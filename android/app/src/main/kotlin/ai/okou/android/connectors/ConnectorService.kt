@@ -30,6 +30,8 @@ import ai.okou.android.api.generated.ConnectorAccountTargetRequestTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountsConnectionsItemConnectionStatus
 import ai.okou.android.api.generated.ConnectorAccountsConnectionsItemTargetVariant1
+import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionConnectionStatus
+import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1IncludeScopeMismatch
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1Kind
@@ -93,6 +95,8 @@ import ai.okou.android.api.generated.connectorOauthCompletion
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -103,7 +107,10 @@ internal data class ConnectorEntry(
     val category: String?,
     val rank: Long?,
     val icon: ConnectorBrandIcon?,
-)
+) {
+    fun matches(query: String): Boolean =
+        name.contains(query, ignoreCase = true) || slug.contains(query, ignoreCase = true)
+}
 
 internal data class ConnectorBrandIcon(
     val url: HttpUrl,
@@ -122,10 +129,16 @@ internal data class ConnectorSavedAccount(
     val id: String,
     val authMethod: String,
     val displayName: String?,
-    val identity: String?,
+    private val identities: List<String>,
     val status: ConnectorAccountStatus,
     val policy: ConnectorMemberPolicy? = null,
-)
+) {
+    val identity: String? = identities.firstOrNull()
+
+    fun matches(query: String): Boolean =
+        displayName?.contains(query, ignoreCase = true) == true ||
+            identities.any { it.contains(query, ignoreCase = true) }
+}
 
 internal data class ConnectorMemberPolicy(
     val allowed: Boolean,
@@ -145,6 +158,13 @@ internal data class ConnectorServiceDetail(
     val methods: List<ConnectorDetailConnectorAuthMethodsItem>,
     val googleSecurityWarning: Boolean,
     val hasPermissions: Boolean,
+)
+
+internal data class ConnectorConnectionReview(
+    val id: String,
+    val label: String?,
+    val authMethod: String,
+    val connected: Boolean,
 )
 
 internal data class ConnectorPermission(val name: String, val description: String?)
@@ -194,6 +214,8 @@ internal sealed interface ConnectorDeviceResult {
 }
 
 class ConnectorService(private val api: ApiClient) {
+    internal val conversation = ConnectorConversationService(api)
+
     internal suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = api.read { connectorDiscovery(it, keyword, category) }
         return ConnectorBrowse(
@@ -216,7 +238,7 @@ class ConnectorService(private val api: ApiClient) {
                                 account.connectionId,
                                 account.authMethod,
                                 account.displayName,
-                                identity(
+                                accountIdentities(
                                     account.externalEmail,
                                     account.externalUsername,
                                     account.externalId,
@@ -322,8 +344,21 @@ class ConnectorService(private val api: ApiClient) {
         return result.permissions.map { ConnectorPermission(it.name, it.description) }
     }
 
-    internal suspend fun accounts(slug: String): List<ConnectorSavedAccount> =
-        accounts(slug, accountPolicies(slug))
+    internal suspend fun accounts(
+        slug: String,
+        onPoliciesUnavailable: () -> Unit = {},
+    ): List<ConnectorSavedAccount> {
+        val policies =
+            try {
+                accountPolicies(slug)
+            } catch (error: ApiFailure.Http) {
+                if (error.status !in 403..404) throw error
+                currentCoroutineContext().ensureActive()
+                onPoliciesUnavailable()
+                emptyMap()
+            }
+        return accounts(slug, policies)
+    }
 
     private suspend fun accounts(
         slug: String,
@@ -353,7 +388,7 @@ class ConnectorService(private val api: ApiClient) {
                             account.id,
                             account.authMethod,
                             account.displayName,
-                            identity(
+                            accountIdentities(
                                 account.externalEmail,
                                 account.externalUsername,
                                 account.externalId,
@@ -408,22 +443,60 @@ class ConnectorService(private val api: ApiClient) {
         return memberPolicy(result.allowed, result.enabled, result.expiresAt)
     }
 
-    internal suspend fun accountIsConnected(slug: String, id: String): Boolean {
-        val account = api.read {
-            connectorAccount(
-                it,
-                id,
-                ConnectorAccountQueryVariant1(ConnectorAccountQueryVariant1Kind.BUILTIN, slug),
+    internal suspend fun connection(slug: String, id: String?): ConnectorConnectionReview? {
+        if (id != null) {
+            val account = api.read {
+                connectorAccount(
+                    it,
+                    id,
+                    ConnectorAccountQueryVariant1(ConnectorAccountQueryVariant1Kind.BUILTIN, slug),
+                )
+            }
+            if (
+                account.id != id ||
+                    (account.target as? ConnectorAccountTargetVariant1)?.connectorSlug != slug
+            ) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+            return ConnectorConnectionReview(
+                account.id,
+                account.displayName ?: account.externalEmail ?: account.externalUsername,
+                account.authMethod,
+                account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED &&
+                    account.scopeMismatch != true,
             )
         }
+        val account =
+            api.read {
+                    connectorAccounts(
+                        it,
+                        ConnectorAccountsQueryVariant1(
+                            ConnectorAccountsQueryVariant1Kind.BUILTIN,
+                            slug,
+                            ConnectorAccountsQueryVariant1IncludeScopeMismatch.TRUE,
+                            limit = 1,
+                        ),
+                    )
+                }
+                .defaultConnection ?: return null
         if (
-            (account.target as? ConnectorAccountTargetVariant1)?.connectorSlug != slug ||
-                account.id != id
+            (account.target as? ConnectorAccountsDefaultConnectionTargetVariant1)?.connectorSlug !=
+                slug
         ) {
             throw ApiFailure.IncompatibleResponse()
         }
-        return account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED
+        return ConnectorConnectionReview(
+            account.id,
+            account.displayName ?: account.externalEmail ?: account.externalUsername,
+            account.authMethod,
+            account.connectionStatus ==
+                ConnectorAccountsDefaultConnectionConnectionStatus.CONNECTED &&
+                account.scopeMismatch != true,
+        )
     }
+
+    internal suspend fun accountIsConnected(slug: String, id: String): Boolean =
+        connection(slug, id)?.connected == true
 
     internal suspend fun impact(slug: String, id: String): Long {
         val response = api.read {
@@ -740,12 +813,17 @@ private fun ConnectorDiscoveryConnectorsItem.entry() =
         brandIcon(icon.url, icon.invertInDarkMode, icon.scale),
     )
 
-private fun brandIcon(url: String, invertInDarkMode: Boolean, scale: Double?): ConnectorBrandIcon? =
+internal fun brandIcon(
+    url: String,
+    invertInDarkMode: Boolean,
+    scale: Double?,
+): ConnectorBrandIcon? =
     url.toHttpUrlOrNull()
         ?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
         ?.let { ConnectorBrandIcon(it, invertInDarkMode, scale?.toFloat() ?: 1f) }
 
-private fun identity(vararg values: String?): String? = values.firstOrNull { !it.isNullOrBlank() }
+private fun accountIdentities(vararg values: String?): List<String> =
+    values.filterNotNull().filter(String::isNotBlank)
 
 private fun status(reconnect: Boolean, scopeMismatch: Boolean) =
     when {

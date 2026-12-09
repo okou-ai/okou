@@ -23,7 +23,6 @@ export interface FeatureSwitch {
   readonly description: string;
   readonly enabled: boolean;
   readonly enabledUserHashes?: readonly string[];
-  readonly enabledEmailHashes?: readonly string[];
   readonly enabledOrgIdHashes?: readonly string[];
   /** Keep opt-in overrides within the configured rollout audience. */
   readonly restrictOverridesToAudience?: boolean;
@@ -42,7 +41,6 @@ export type FeatureSwitchRolloutStage =
 
 export interface FeatureSwitchContext {
   readonly userId?: string;
-  readonly email?: string;
   readonly orgId?: string;
   readonly overrides?: Partial<Record<FeatureSwitchKey, boolean>>;
 }
@@ -51,24 +49,34 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ImageModelPaywall]: {
+  [FeatureSwitchKey.ExpandedImageModels]: {
     maintainer: "bingjie@okou.ai",
-    description:
-      "Require a paid plan for image models in the highest price tier, except the default.",
+    description: "Enable the expanded image generation model catalog.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
+  },
+  [FeatureSwitchKey.ComposerPlaceholder]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Show a default prompt in the empty web chat composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerImageModelPicker]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Choose the default image generation model from the chat composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerReport]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Show the Report tab and slash command in the web composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
     description: "Stack consecutive chat images on iOS and swipe through them.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.IosLiveActivities]: {
-    maintainer: "tongx@okou.ai",
-    description:
-      "Follow tasks sent from iOS in a Live Activity on the Lock Screen and in the Dynamic Island.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -101,25 +109,25 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Review an editable task from a private Marketing prefill link.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.PrivateNetworkSettings]: {
+    maintainer: "ming@okou.ai",
+    description: "Open private network settings as a single editable form.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.PrivateNetworkDialog]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Configure a private network in one dialog with optional setup help.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.RemoteDevices]: {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote connections and access at the device level.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.EmailIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Email Okou and continue each email conversation in its own chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledEmailHashes: [
-      fnv1a("yuma@vm0.ai"),
-      fnv1a("qa-signup-20261112-21e53024@okou.io"),
-    ],
+    enabled: true,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
@@ -127,7 +135,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["032a75d8"],
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
+  },
+  [FeatureSwitchKey.McpFormElicitation]: {
+    maintainer: "liangyou@okou.ai",
+    description: "Answer MCP tool forms in chat or on a standalone page.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
     maintainer: "bingjie@okou.ai",
@@ -135,22 +148,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
-  },
-  [FeatureSwitchKey.PresentationSlideCountPaywall]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Require an upgrade for free workspaces to generate presentations longer than 12 slides.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.DailyCheckins]: {
     maintainer: "yuma@okou.ai",
     description:
       "Record daily check-ins in the app and process rewards asynchronously.",
-    enabled: false,
-    staffOptInOnly: true,
+    enabled: true,
   },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
@@ -194,27 +197,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComputerUseAppStateDirectTransfer]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Deliver the current Mac window state and PNG directly to the Run through its Runner.",
-    enabled: false,
-    staffOptInOnly: true,
-  },
-  [FeatureSwitchKey.DesktopShell]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Use interactive shells on an authorized computer with local opt-in.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ArtifactSharingRoles]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Share editable artifact originals with invited people, a workspace, or anyone with the link.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ArtifactLibrary]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -230,6 +212,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
     restrictOverridesToAudience: true,
   },
+  [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Download unsupported chat files and ZIP archives directly on click instead of opening the sidebar.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ProjectArtifactMentions]: {
     maintainer: "bingjie@okou.ai",
     description: "Mention artifacts from the current Project in chat.",
@@ -242,20 +231,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "tongx@okou.ai",
     description:
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.FollowupPlaceholder]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show the first follow-up in the empty composer and press Tab to accept it.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatLatestTurnScrollRoom]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Leave room below a short reply so the latest question can scroll to the top of the conversation.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -277,15 +252,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Add Quick actions to the composer's add menu, slash menu and capability tray, for ready-made actions from connected tools.",
     enabled: false,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-    enabledEmailHashes: ["6490c77f"], // bingjie@okou.ai
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.FreeImageQuota]: {
-    maintainer: "bingjie@okou.ai",
+  [FeatureSwitchKey.ToolsSettingsCards]: {
+    maintainer: "ming@okou.ai",
     description:
-      "Limit free-plan workspaces to 4 built-in images per Run and 10 every 30 days.",
+      "Show Settings > Tools as two-column connector-style cards, with the image model as a pill on the image generation card.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
@@ -362,12 +336,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send preview chat runs through real agent CLIs instead of preview mock runners.",
     enabled: false,
   },
-  [FeatureSwitchKey.CodexExecution]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Test-only override to use Codex instead of Pi for supported ChatGPT subscription runs. Auto always stays on Pi.",
-    enabled: false,
-  },
   [FeatureSwitchKey.GeminiAntigravity]: {
     maintainer: "lancy@okou.ai",
     description: "Allow adding a personal Google AI subscription.",
@@ -422,15 +390,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
 
 interface ResolvedHashes {
   readonly userHash?: string;
-  readonly emailHash?: string;
   readonly orgIdHash?: string;
 }
 
 function evaluateSwitch(fs: FeatureSwitch, hashes: ResolvedHashes): boolean {
   if (fs.enabled) return true;
   if (hashes.userHash && fs.enabledUserHashes?.includes(hashes.userHash))
-    return true;
-  if (hashes.emailHash && fs.enabledEmailHashes?.includes(hashes.emailHash))
     return true;
   if (hashes.orgIdHash && fs.enabledOrgIdHashes?.includes(hashes.orgIdHash))
     return true;
@@ -460,34 +425,9 @@ export function isFeatureSwitchAvailable(
     !feature.restrictOverridesToAudience ||
     evaluateSwitch(feature, {
       userHash: ctx.userId ? fnv1a(ctx.userId) : undefined,
-      emailHash: ctx.email ? fnv1a(ctx.email.toLowerCase()) : undefined,
       orgIdHash: ctx.orgId ? fnv1a(ctx.orgId) : undefined,
     })
   );
-}
-
-/**
- * Return defaults enabled by the supplied email identity alone.
- *
- * The API feature-switch response cannot evaluate email allowlists because its
- * auth context contains only user and organization IDs. Platform reapplies
- * these defaults after the server's effective map, before stored overrides.
- */
-export function getEmailEnabledFeatureStates(
-  email?: string,
-): Partial<Record<FeatureSwitchKey, true>> {
-  const result: Partial<Record<FeatureSwitchKey, true>> = {};
-  if (!email) {
-    return result;
-  }
-
-  const emailHash = fnv1a(email.toLowerCase());
-  for (const key of Object.values(FeatureSwitchKey)) {
-    if (FEATURE_SWITCHES[key].enabledEmailHashes?.includes(emailHash)) {
-      result[key] = true;
-    }
-  }
-  return result;
 }
 
 /**
@@ -506,13 +446,6 @@ export function getAllFeatureStates(
         return s.enabledUserHashes?.length;
       })
         ? fnv1a(ctx.userId)
-        : undefined,
-    emailHash:
-      ctx?.email &&
-      switches.some((s) => {
-        return s.enabledEmailHashes?.length;
-      })
-        ? fnv1a(ctx.email.toLowerCase())
         : undefined,
     orgIdHash:
       ctx?.orgId &&
@@ -609,11 +542,11 @@ export function filterFeatureSwitchOverrides(
 /**
  * Check if a feature is enabled for the given context.
  *
- * `ctx` is required so callers must pass identity (userId/orgId/email) or an
+ * `ctx` is required so callers must pass identity (userId/orgId) or an
  * explicit `{}`. A switch gated by `enabledUserHashes` / `enabledOrgIdHashes`
  * silently returns `false` when ctx omits identity, which has caused bugs.
- * Client-side callers should usually read the platform `featureSwitches$` signal
- * instead — it also merges DB overrides on top of identity context.
+ * Client-side callers should read the platform `featureSwitches$` signal
+ * instead — it reads the server-evaluated enabled keys.
  */
 export function isFeatureEnabled(
   key: FeatureSwitchKey,
@@ -633,12 +566,6 @@ export function isFeatureEnabled(
   }
   if (ctx.userId && featureSwitch.enabledUserHashes?.length) {
     if (featureSwitch.enabledUserHashes.includes(fnv1a(ctx.userId)))
-      return true;
-  }
-  if (ctx.email && featureSwitch.enabledEmailHashes?.length) {
-    if (
-      featureSwitch.enabledEmailHashes.includes(fnv1a(ctx.email.toLowerCase()))
-    )
       return true;
   }
   if (ctx.orgId && featureSwitch.enabledOrgIdHashes?.length) {

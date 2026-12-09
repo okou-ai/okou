@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import json
 import uuid
 
 import batch_replacement_report as replacement
@@ -22,8 +21,8 @@ from progress_report_fixture import (
 def prepare_status_failure(test):
     report_test.prepare_native_report_fixture(test)
     test.policy = report_test.pressure_policy_fixture()
-    raw = json.dumps(test.policy)
-    test.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+    raw, digest = report_test.serialize_pressure_policy_fixture(test.policy)
+    test.artifacts["policy_sha256"] = digest
     test.collector["metadata"]["native_status_failure_policy_json"] = raw
     originals, sample = test.events, test.samples[0]
     test.events, test.samples, test.witnesses = [], [], []
@@ -159,8 +158,9 @@ def prepare_status_failure(test):
 
 def prepare_speculative_fault(test):
     prepare_status_failure(test)
-    raw = test.collector["metadata"].pop("native_status_failure_policy_json")
-    test.collector["metadata"]["native_speculative_fault_policy_json"] = raw
+    report_test.move_pressure_policy_fixture(
+        test, "native_status_failure_policy_json", "native_speculative_fault_policy_json"
+    )
     original, sample = test.events[:6], test.samples[0]
     test.events, test.samples, test.witnesses = [], [], []
     for index, case in enumerate(sorted(fault.CASES)):
@@ -318,9 +318,9 @@ def prepare_speculative_fault(test):
 
 def prepare_native_unpark(test):
     prepare_speculative_fault(test)
-    test.collector["metadata"]["native_unpark_policy_json"] = test.collector[
-        "metadata"
-    ].pop("native_speculative_fault_policy_json")
+    report_test.move_pressure_policy_fixture(
+        test, "native_speculative_fault_policy_json", "native_unpark_policy_json"
+    )
     original, template, sample = (
         copy.deepcopy(test.events[:6]),
         copy.deepcopy(test.witnesses[:10]),
@@ -468,10 +468,9 @@ def prepare_native_unpark(test):
 
 def prepare_batch_replacement(test, cases):
     prepare_status_failure(test)
-    raw = json.dumps(test.policy)
-    test.collector["metadata"].pop("native_status_failure_policy_json")
-    test.collector["metadata"]["native_batch_replacement_policy_json"] = raw
-    test.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+    report_test.move_pressure_policy_fixture(
+        test, "native_status_failure_policy_json", "native_batch_replacement_policy_json"
+    )
     original, sample = test.events[:6], test.samples[0]
     test.events, test.samples, test.witnesses = [], [], []
     for index, case in enumerate(sorted(cases)):

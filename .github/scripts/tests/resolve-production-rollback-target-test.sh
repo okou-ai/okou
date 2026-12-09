@@ -4,7 +4,18 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 script="${repo_root}/.github/scripts/release/resolve-production-rollback-target.sh"
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "$tmp_dir"' EXIT
+case_pids=()
+case_logs=()
+cleanup() {
+  if (( ${#case_pids[@]} > 0 )); then
+    kill "${case_pids[@]}" 2>/dev/null || true
+    wait "${case_pids[@]}" 2>/dev/null || true
+  fi
+  rm -rf "$tmp_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 fake_bin="${tmp_dir}/bin"
 mkdir -p "$fake_bin"
 
@@ -17,6 +28,13 @@ target_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 model_provider_placeholder_reader_floor=$(<"${repo_root}/.github/rollback-floors/model-provider-placeholder-reader")
 connector_resource_split_floor=$(<"${repo_root}/.github/rollback-floors/connector-resource-split")
 retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-billing-issuance")
+pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-writer-retired")
+pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-route-class-reader-retired")
+antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
+invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
+run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
+chat_event_v9_release_1_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-1-api")
+ios_live_activities_floor=$(<"${repo_root}/.github/rollback-floors/ios-live-activities-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
@@ -39,11 +57,12 @@ agent_connector_schema_floor=$(<"${repo_root}/.github/rollback-floors/agent-conn
 agent_api_profile_floor=$(<"${repo_root}/.github/rollback-floors/agent-api-profile-independent-api")
 connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-connector-skill-publication-view-independent-api")
 member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
+optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'git %s\n' "$*" >>"$MOCK_BOUNDARY_LOG"
+if [ -n "${MOCK_BOUNDARY_FD:-}" ]; then printf 'git %s\n' "$*" >&7; else printf 'git %s\n' "$*" >>"$MOCK_BOUNDARY_LOG"; fi
 case "${1:-}" in
   fetch|cat-file) exit 0 ;;
   for-each-ref)
@@ -52,694 +71,950 @@ case "${1:-}" in
     if (( ${MOCK_PROACTIVE_READER_RELEASES:-2} >= 2 )); then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
     ;;
   merge-base)
-    if [ "${3:-}" = "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}" ]; then
-      [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "a149a149a149a149a149a149a149a149a149a149" ]; then
-      [ "${MOCK_PROACTIVE_HISTORY_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "eddbe0f4edae253b6a9240e0f312f25b36acad5b" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_STAFF_SINGLE_AGENT_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_STAFF_SINGLE_AGENT_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}" ]; then
-      [ "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "deadc0dedeadc0dedeadc0dedeadc0dedeadc0de" ]; then
-      [ "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "f00df00df00df00df00df00df00df00df00df00d" ]; then
-      [ "${MOCK_SINGLE_CHARACTER_SKILL_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "7474747474747474747474747474747474747474" ]; then
-      [ "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "7373737373737373737373737373737373737373" ]; then
-      [ "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_STARTUP_INPUTS_FLOOR" ]; then
-      case "${4:-}" in
-        origin/main) [ "${MOCK_STARTUP_INPUTS_ON_MAIN:-1}" = "1" ] ;;
-        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_STARTUP_INPUTS_RUNNER_VALID:-1}" = "1" ] ;;
-        *) [ "${MOCK_STARTUP_INPUTS_API_VALID:-1}" = "1" ] ;;
-      esac
-    elif [ "${3:-}" = "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR" ] || [ "${3:-}" = "6363636363636363636363636363636363636363" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_REGISTRY_ARCHIVE_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_REGISTRY_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_REGISTRY_ARCHIVE_READER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e" ]; then
-      [ "${MOCK_TEAMS_UPLOAD_V2_CLI_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8" ]; then
-      [ "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d" ]; then
-      [ "${MOCK_TEAMS_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "046a7bac03cc5f5a94cc67394756f69be2eaf111" ]; then
-      [ "${MOCK_MARKETING_SHORT_ADDRESS_WRITER_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "d1739bed31dcde34fead64d82e54489fda10549f" ]; then
-      [ "${MOCK_MARKETING_REWARD_OWNERSHIP_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "ac0609591b2a0a5f159afb50b7561df46a23f6a4" ]; then
-      [ "${MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "01d21f7c5857795104c27cd54e724f2ced2d683e" ]; then
-      [ "${MOCK_IMMUTABLE_DEFAULT_AGENT_WRITER_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc" ]; then
-      [ "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7171717171717171717171717171717171717171" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_WORKFLOW_ATTACHMENT_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_WORKFLOW_ATTACHMENT_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6fd29050029b5a521f75d0500e9876a11649afe6" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_WORKFLOW_DOWNLOAD_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_WORKFLOW_DOWNLOAD_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API" ]; then
-      [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR" ]; then
-      case "${4:-}" in
-        origin/main) exit 0 ;;
-        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
-        *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
-      esac
-    elif [ "${3:-}" = "$MOCK_RUN_EVENTS_FLOOR" ]; then
-      case "${4:-}" in
-        origin/main) exit 0 ;;
-        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUN_EVENTS_RUNNER_VALID:-1}" = "1" ] ;;
-        *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
-      esac
-    elif [ "${3:-}" = "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_DATA_ROUTER_RESPONSE_ID_RUNNER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_HOME_CACHE_CAPACITY_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_HOME_CACHE_CAPACITY_READER_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DESKTOP_MANIFEST_R2_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_DESKTOP_MANIFEST_R2_READER_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DECODED_STORAGE_READER_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_DECODED_STORAGE_READER_RUNNER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6060606060606060606060606060606060606060" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_FLOOR_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "c146c146c146c146c146c146c146c146c146c146" ]; then
-      [ "${MOCK_PROJECT_WIRE_CONTRACTS_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "428f46154beb1a11cdf09f150650c388826e539c" ]; then
-      [ "${MOCK_PROJECT_RUNNER_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "6161616161616161616161616161616161616161" ]; then
-      [ "${MOCK_STORAGE_DEBUG_CONTRACTS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "2eff576ad75d328676834643c1380ff35c2297e2" ] && [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-      [ "${MOCK_GUEST_STORAGE_COMPLETION_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_RUN_STORAGE_OUTPUT_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_RUN_STORAGE_OUTPUT_READER_FLOOR_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "625c4607ccdcd2d46a5c7227f61419928035e13f" ]; then
-      [ "${MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "ced5af12a0a881d545d7b6f571fb107365ea9c65" ]; then
-      [ "${MOCK_CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "e01702c7d762b5d2a76d557db77ccaf19c4f95c8" ]; then
-      [ "${MOCK_STRUCTURED_DISK_READER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "968063848aea8cf54acd6f56facdf7cdcbd79051" ]; then
-      [ "${MOCK_FINALIZING_SOURCE_API_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "430cb92b5431e1554d0a1dceed6d9cfb27762921" ]; then
-      [ "${MOCK_RUNNER_STATE_WSS_INGRESS_FREE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "190cdfba6440b50469117758156616447d707b81" ]; then
-      [ "${MOCK_STRIPE_INVOICE_PAID_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "26bacab4693d32e4a4453dce5c84e565d7129b9c" ]; then
-      [ "${MOCK_RUN_OUTPUT_MEMORY_CITATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "94389e2203aaa62408b780156c2cf8f9a9cc5414" ]; then
-      [ "${MOCK_MEMBER_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "222d8618346194b5af227c5e147a0076181ee3e0" ]; then
-      [ "${MOCK_PROACTIVE_ACTION_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "11b6837e854dcd643e31ca309b450b7a15a5de37" ]; then
-      [ "${MOCK_ARTIFACT_AUTO_OPEN_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "c8de6212dc54a5aae0d4658acf1afa6a35f939ab" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_DAV_RUNNER_READER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_DAV_API_READER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "b610ff61043274157618e3925b13a66dc56ef84b" ]; then
-      [ "${MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5959595959595959595959595959595959595959" ]; then
-      [ "${MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "dfff1605013103371cd90962ee5b54c80fc93140" ]; then
-      [ "${MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290" ] && [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-      [ "${MOCK_DIRECT_DISPATCH_GZIP_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR" ] && [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-      [ "${MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "37e6bb51029f05ff1d7a7a6c28b03f139dfd067c" ]; then
-      [ "${MOCK_LINK_GRANT_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "52525252525252525252525252525252525252ab" ]; then
-      [ "${MOCK_WORKFLOW_NAME_SCOPES_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4747474747474747474747474747474747474747" ]; then
-      [ "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4646464646464646464646464646464646464646" ]; then
-      [ "${MOCK_DESKTOP_MIGRATION_HOP_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4545454545454545454545454545454545454545" ]; then
-      [ "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "9fa8da0d3d25e75e0dcfdd3292e1e2bbe6fe262f" ]; then
-      [ "${MOCK_CHAT_THREAD_PROVENANCE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "febec8a3399be74b0f14a89cb9f42e39dd5ce69f" ]; then
-      [ "${MOCK_BLANK_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "0367d976a87fe1251fcb9b6cfe545a8b24e4f2b6" ]; then
-      [ "${MOCK_BALANCE_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4558c9fac46ce1a96a25745b477b32b70dab7ae6" ]; then
-      [ "${MOCK_CHAT_THREAD_DRAFT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7a187fa0a3fe2f23a134c7cdff66ee9c7e2bdb38" ]; then
-      [ "${MOCK_CHAT_THREAD_DRAFT_OWNER_KEY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "cdeec36c168636b1a2e510e660eb6139c9c4e07a" ]; then
-      [ "${MOCK_COMPUTER_USE_AUDIT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "98b5515ae2874128734b19a17b96dc8c6c7afe47" ]; then
-      [ "${MOCK_CHAT_SEARCH_GIN_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "ee863a302a6c547f94e50ec4069f70910d68bee2" ]; then
-      [ "${MOCK_ADVISORY_LOCK_PREPARATION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "84ac71914345b8360f3df43cc2cd47f0a8af7a23" ]; then
-      [ "${MOCK_QUEUED_RUN_PROMOTION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "553fc566b7e9be2cd4a8c1de314d55939b99490a" ]; then
-      [ "${MOCK_UNIFIED_CHAT_QUEUE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da" ]; then
-      [ "${MOCK_RUNNER_STEER_ENDPOINTS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "45b537a596a153a91b76c3bc7223187840f52775" ]; then
-      [ "${MOCK_VIDEO_GENERATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_LATER_FEEDBACK_FLOOR" ]; then
-      [ "${MOCK_LATER_FEEDBACK_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_WIDGET_PUSH_COLUMNS_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_WIDGET_PUSH_COLUMNS_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_WIDGET_PUSH_COLUMNS_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_AGENT_CONNECTOR_SCHEMA_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_AGENT_CONNECTOR_SCHEMA_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_AGENT_API_PROFILE_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_AGENT_API_PROFILE_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_AGENT_API_PROFILE_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONNECTOR_SKILL_VIEW_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONNECTOR_SKILL_VIEW_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONNECTOR_SKILL_VIEW_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_MEMBER_CONNECTOR_POLICY_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_MEMBER_MEMORY_PROTOCOL_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "66e1cae65d0468a50149f0dafab9d0d35abd0819" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_RUN_REFERENCE_PREPARATION_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_RUN_REFERENCE_PREPARATION_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a" ]; then
-      [ "${MOCK_PI_MEMORY_RETIRED_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "a635ec3afa20cdb5df9c8125afe6cec24ef53e16" ]; then
-      [ "${MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "b6919718b6d856dfa3a7c500b6e899dd3fde7674" ]; then
-      [ "${MOCK_MODEL_EXECUTION_CAPTURE_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3d93ff8d4b4a07a5888e3030e69b340f40da0ad4" ]; then
-      [ "${MOCK_CHAT_THREAD_SNAPSHOT_R2_ONLY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "2222222222222222222222222222222222222222" ]; then
-      [ "${MOCK_PUBLIC_BRAND_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3333333333333333333333333333333333333333" ]; then
-      [ "${MOCK_AGENT_RUN_HEARTBEAT_DROP_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4444444444444444444444444444444444444444" ]; then
-      [ "${MOCK_PERSONAL_SUBSCRIPTION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5555555555555555555555555555555555555555" ]; then
-      [ "${MOCK_SNAPSHOT_JSONB_DROP_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "6666666666666666666666666666666666666666" ]; then
-      [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7777777777777777777777777777777777777777" ]; then
-      [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "8888888888888888888888888888888888888888" ]; then
-      [ "${MOCK_RETIRED_PREFERENCE_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1" ]; then
-      [ "${MOCK_CHAT_EVENT_V8_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "b4a90a6b3f79527f91836df6a2bcc8fe81c622e8" ]; then
-      [ "${MOCK_AGENT_INSTRUCTIONS_API_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "da0dc9cd1b21ecdd91200fb1cad8600ee5fdfd29" ]; then
-      [ "${MOCK_AGENT_INSTRUCTIONS_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7272727272727272727272727272727272727272" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "fc8f99468cc7946843620ff655ae22c09f9cb2ae" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_CONTENT_BUNDLE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "1414141414141414141414141414141414141414" ]; then
-      [ "${MOCK_BROWSER_SESSION_MUTATIONS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7" ]; then
-      [ "${MOCK_RUN_WEBHOOK_PATHS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5858585858585858585858585858585858585858" ]; then
-      [ "${MOCK_HOSTED_SITE_URL_ROUTING_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4343434343434343434343434343434343434343" ]; then
-      [ "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1212121212121212121212121212121212121212" ]; then
-      [ "${MOCK_RETIRED_INTEGRATION_AGENT_TABLES_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" ]; then
-      [ "${MOCK_VIDEO_MODEL_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1313131313131313131313131313131313131313" ]; then
-      [ "${MOCK_IMAGE_MODEL_THREAD_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1515151515151515151515151515151515151515" ]; then
-      [ "${MOCK_VIDEO_ENTITLEMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1616161616161616161616161616161616161616" ]; then
-      [ "${MOCK_RETIRED_MODEL_CONFIGURATION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1717171717171717171717171717171717171717" ]; then
-      [ "${MOCK_CHAT_THREAD_PROVIDER_PIN_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1818181818181818181818181818181818181818" ]; then
-      [ "${MOCK_DEAD_MODEL_PROVIDER_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1919191919191919191919191919191919191919" ]; then
-      [ "${MOCK_CONNECTOR_CATALOG_RELEASE_2_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3737373737373737373737373737373737373737" ]; then
-      [ "${MOCK_MODEL_ROUTE_STATE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3838383838383838383838383838383838383838" ]; then
-      [ "${MOCK_PI_STABLE_CONTEXT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3939393939393939393939393939393939393939" ]; then
-      [ "${MOCK_PI_DEBUG_TRACE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4040404040404040404040404040404040404040" ]; then
-      [ "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4141414141414141414141414141414141414141" ]; then
-      [ "${MOCK_USAGE_ALLOWANCE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4848484848484848484848484848484848484848" ]; then
-      [ "${MOCK_SSH_CANONICAL_TRANSPORT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4949494949494949494949494949494949494949" ]; then
-      [ "${MOCK_OFFICIAL_RESULT_EMAIL_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5050505050505050505050505050505050505050" ]; then
-      [ "${MOCK_OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1638163816381638163816381638163816381638" ]; then
-      [ "${MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1658165816581658165816581658165816581658" ]; then
-      [ "${MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1660166016601660166016601660166016601660" ]; then
-      [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1677167716771677167716771677167716771677" ]; then
-      [ "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5151515151515151515151515151515151515151" ]; then
-      [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5757575757575757575757575757575757575757" ]; then
-      [ "${MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5656565656565656565656565656565656565656" ]; then
-      [ "${MOCK_SESSION_CONVERSATION_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5252525252525252525252525252525252525252" ]; then
-      [ "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    else
-      [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
-    fi
+    case "${3:-}" in
+      "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}")
+        [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
+        ;;
+      "a149a149a149a149a149a149a149a149a149a149")
+        [ "${MOCK_PROACTIVE_HISTORY_READER_VALID:-1}" = "1" ]
+        ;;
+      "eddbe0f4edae253b6a9240e0f312f25b36acad5b")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_STAFF_SINGLE_AGENT_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_STAFF_SINGLE_AGENT_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}")
+        [ "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID:-1}" = "1" ]
+        ;;
+      "deadc0dedeadc0dedeadc0dedeadc0dedeadc0de")
+        [ "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID:-1}" = "1" ]
+        ;;
+      "f00df00df00df00df00df00df00df00df00df00d")
+        [ "${MOCK_SINGLE_CHARACTER_SKILL_API_VALID:-1}" = "1" ]
+        ;;
+      "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "7474747474747474747474747474747474747474")
+        [ "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "7373737373737373737373737373737373737373")
+        [ "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID:-1}" = "1" ]
+        ;;
+      "7676767676767676767676767676767676767676")
+        [ "${MOCK_VERCEL_OAUTH_V2_API_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_STARTUP_INPUTS_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_STARTUP_INPUTS_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_STARTUP_INPUTS_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_STARTUP_INPUTS_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR" | "6363636363636363636363636363636363636363")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_REGISTRY_ARCHIVE_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_REGISTRY_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_REGISTRY_ARCHIVE_READER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e")
+        [ "${MOCK_TEAMS_UPLOAD_V2_CLI_VALID:-1}" = "1" ]
+        ;;
+      "c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8")
+        [ "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID:-1}" = "1" ]
+        ;;
+      "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d")
+        [ "${MOCK_TEAMS_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "046a7bac03cc5f5a94cc67394756f69be2eaf111")
+        [ "${MOCK_MARKETING_SHORT_ADDRESS_WRITER_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "d1739bed31dcde34fead64d82e54489fda10549f")
+        [ "${MOCK_MARKETING_REWARD_OWNERSHIP_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "ac0609591b2a0a5f159afb50b7561df46a23f6a4")
+        [ "${MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "01d21f7c5857795104c27cd54e724f2ced2d683e")
+        [ "${MOCK_IMMUTABLE_DEFAULT_AGENT_WRITER_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc")
+        [ "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_VALID:-1}" = "1" ]
+        ;;
+      "7171717171717171717171717171717171717171")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_WORKFLOW_ATTACHMENT_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_ATTACHMENT_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6fd29050029b5a521f75d0500e9876a11649afe6")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_WORKFLOW_DOWNLOAD_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_DOWNLOAD_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API")
+        [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_RUN_EVENTS_FLOOR")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUN_EVENTS_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DATA_ROUTER_RESPONSE_ID_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_HOME_CACHE_CAPACITY_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_HOME_CACHE_CAPACITY_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DESKTOP_MANIFEST_R2_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_DESKTOP_MANIFEST_R2_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DECODED_STORAGE_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DECODED_STORAGE_READER_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_PI_CODEX_WRITER_RETIRED_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_PI_CODEX_WRITER_RETIRED_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_PI_CODEX_WRITER_RETIRED_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_INVITATION_ATTEMPT_STORAGE_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_BUILT_IN_ADMISSIONS_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_BUILT_IN_ADMISSIONS_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CHAT_EVENT_V9_RELEASE_1_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CHAT_EVENT_V9_RELEASE_1_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CHAT_EVENT_V9_RELEASE_1_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_IOS_LIVE_ACTIVITIES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_IOS_LIVE_ACTIVITIES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_IOS_LIVE_ACTIVITIES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6060606060606060606060606060606060606060")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_FLOOR_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "c146c146c146c146c146c146c146c146c146c146")
+        [ "${MOCK_PROJECT_WIRE_CONTRACTS_VALID:-1}" = "1" ]
+        ;;
+      "428f46154beb1a11cdf09f150650c388826e539c")
+        [ "${MOCK_PROJECT_RUNNER_READER_VALID:-1}" = "1" ]
+        ;;
+      "6161616161616161616161616161616161616161")
+        [ "${MOCK_STORAGE_DEBUG_CONTRACTS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "2eff576ad75d328676834643c1380ff35c2297e2")
+          if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_GUEST_STORAGE_COMPLETION_WRITER_FLOOR_VALID:-1}" = "1" ]
+          else
+            [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+          fi
+        ;;
+      "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_STORAGE_OUTPUT_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_STORAGE_OUTPUT_READER_FLOOR_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "625c4607ccdcd2d46a5c7227f61419928035e13f")
+        [ "${MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "ced5af12a0a881d545d7b6f571fb107365ea9c65")
+        [ "${MOCK_CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_VALID:-1}" = "1" ]
+        ;;
+      "e01702c7d762b5d2a76d557db77ccaf19c4f95c8")
+        [ "${MOCK_STRUCTURED_DISK_READER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "968063848aea8cf54acd6f56facdf7cdcbd79051")
+        [ "${MOCK_FINALIZING_SOURCE_API_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "430cb92b5431e1554d0a1dceed6d9cfb27762921")
+        [ "${MOCK_RUNNER_STATE_WSS_INGRESS_FREE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "190cdfba6440b50469117758156616447d707b81")
+        [ "${MOCK_STRIPE_INVOICE_PAID_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "26bacab4693d32e4a4453dce5c84e565d7129b9c")
+        [ "${MOCK_RUN_OUTPUT_MEMORY_CITATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "94389e2203aaa62408b780156c2cf8f9a9cc5414")
+        [ "${MOCK_MEMBER_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "222d8618346194b5af227c5e147a0076181ee3e0")
+        [ "${MOCK_PROACTIVE_ACTION_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "11b6837e854dcd643e31ca309b450b7a15a5de37")
+        [ "${MOCK_ARTIFACT_AUTO_OPEN_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "c8de6212dc54a5aae0d4658acf1afa6a35f939ab")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DAV_RUNNER_READER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_DAV_API_READER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "b610ff61043274157618e3925b13a66dc56ef84b")
+        [ "${MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5959595959595959595959595959595959595959")
+        [ "${MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "dfff1605013103371cd90962ee5b54c80fc93140")
+        [ "${MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290")
+          if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DIRECT_DISPATCH_GZIP_READER_VALID:-1}" = "1" ]
+          else
+            [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+          fi
+        ;;
+      "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR")
+          if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID:-1}" = "1" ]
+          else
+            [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+          fi
+        ;;
+      "37e6bb51029f05ff1d7a7a6c28b03f139dfd067c")
+        [ "${MOCK_LINK_GRANT_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "52525252525252525252525252525252525252ab")
+        [ "${MOCK_WORKFLOW_NAME_SCOPES_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4747474747474747474747474747474747474747")
+        [ "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4646464646464646464646464646464646464646")
+        [ "${MOCK_DESKTOP_MIGRATION_HOP_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4545454545454545454545454545454545454545")
+        [ "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "9fa8da0d3d25e75e0dcfdd3292e1e2bbe6fe262f")
+        [ "${MOCK_CHAT_THREAD_PROVENANCE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "febec8a3399be74b0f14a89cb9f42e39dd5ce69f")
+        [ "${MOCK_BLANK_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "0367d976a87fe1251fcb9b6cfe545a8b24e4f2b6")
+        [ "${MOCK_BALANCE_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4558c9fac46ce1a96a25745b477b32b70dab7ae6")
+        [ "${MOCK_CHAT_THREAD_DRAFT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "7a187fa0a3fe2f23a134c7cdff66ee9c7e2bdb38")
+        [ "${MOCK_CHAT_THREAD_DRAFT_OWNER_KEY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "cdeec36c168636b1a2e510e660eb6139c9c4e07a")
+        [ "${MOCK_COMPUTER_USE_AUDIT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "98b5515ae2874128734b19a17b96dc8c6c7afe47")
+        [ "${MOCK_CHAT_SEARCH_GIN_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "ee863a302a6c547f94e50ec4069f70910d68bee2")
+        [ "${MOCK_ADVISORY_LOCK_PREPARATION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "84ac71914345b8360f3df43cc2cd47f0a8af7a23")
+        [ "${MOCK_QUEUED_RUN_PROMOTION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "553fc566b7e9be2cd4a8c1de314d55939b99490a")
+        [ "${MOCK_UNIFIED_CHAT_QUEUE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da")
+        [ "${MOCK_RUNNER_STEER_ENDPOINTS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "45b537a596a153a91b76c3bc7223187840f52775")
+        [ "${MOCK_VIDEO_GENERATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_LATER_FEEDBACK_FLOOR")
+        [ "${MOCK_LATER_FEEDBACK_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_WIDGET_PUSH_COLUMNS_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_WIDGET_PUSH_COLUMNS_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_WIDGET_PUSH_COLUMNS_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_AGENT_CONNECTOR_SCHEMA_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_AGENT_CONNECTOR_SCHEMA_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_AGENT_API_PROFILE_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_AGENT_API_PROFILE_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_AGENT_API_PROFILE_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONNECTOR_SKILL_VIEW_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONNECTOR_SKILL_VIEW_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONNECTOR_SKILL_VIEW_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_MEMBER_CONNECTOR_POLICY_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_MEMBER_MEMORY_PROTOCOL_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "66e1cae65d0468a50149f0dafab9d0d35abd0819")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_REFERENCE_PREPARATION_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_REFERENCE_PREPARATION_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a")
+        [ "${MOCK_PI_MEMORY_RETIRED_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "a635ec3afa20cdb5df9c8125afe6cec24ef53e16")
+        [ "${MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "b6919718b6d856dfa3a7c500b6e899dd3fde7674")
+        [ "${MOCK_MODEL_EXECUTION_CAPTURE_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3d93ff8d4b4a07a5888e3030e69b340f40da0ad4")
+        [ "${MOCK_CHAT_THREAD_SNAPSHOT_R2_ONLY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "2222222222222222222222222222222222222222")
+        [ "${MOCK_PUBLIC_BRAND_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3333333333333333333333333333333333333333")
+        [ "${MOCK_AGENT_RUN_HEARTBEAT_DROP_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4444444444444444444444444444444444444444")
+        [ "${MOCK_PERSONAL_SUBSCRIPTION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5555555555555555555555555555555555555555")
+        [ "${MOCK_SNAPSHOT_JSONB_DROP_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "6666666666666666666666666666666666666666")
+        [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "7777777777777777777777777777777777777777")
+        [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "8888888888888888888888888888888888888888")
+        [ "${MOCK_RETIRED_PREFERENCE_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1")
+        [ "${MOCK_CHAT_EVENT_V8_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "b4a90a6b3f79527f91836df6a2bcc8fe81c622e8")
+        [ "${MOCK_AGENT_INSTRUCTIONS_API_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "da0dc9cd1b21ecdd91200fb1cad8600ee5fdfd29")
+        [ "${MOCK_AGENT_INSTRUCTIONS_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "7272727272727272727272727272727272727272")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "fc8f99468cc7946843620ff655ae22c09f9cb2ae")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_CONTENT_BUNDLE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "1414141414141414141414141414141414141414")
+        [ "${MOCK_BROWSER_SESSION_MUTATIONS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7")
+        [ "${MOCK_RUN_WEBHOOK_PATHS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5858585858585858585858585858585858585858")
+        [ "${MOCK_HOSTED_SITE_URL_ROUTING_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4343434343434343434343434343434343434343")
+        [ "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1212121212121212121212121212121212121212")
+        [ "${MOCK_RETIRED_INTEGRATION_AGENT_TABLES_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+        [ "${MOCK_VIDEO_MODEL_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1313131313131313131313131313131313131313")
+        [ "${MOCK_IMAGE_MODEL_THREAD_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1515151515151515151515151515151515151515")
+        [ "${MOCK_VIDEO_ENTITLEMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1616161616161616161616161616161616161616")
+        [ "${MOCK_RETIRED_MODEL_CONFIGURATION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1717171717171717171717171717171717171717")
+        [ "${MOCK_CHAT_THREAD_PROVIDER_PIN_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1818181818181818181818181818181818181818")
+        [ "${MOCK_DEAD_MODEL_PROVIDER_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1919191919191919191919191919191919191919")
+        [ "${MOCK_CONNECTOR_CATALOG_RELEASE_2_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3737373737373737373737373737373737373737")
+        [ "${MOCK_MODEL_ROUTE_STATE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3838383838383838383838383838383838383838")
+        [ "${MOCK_PI_STABLE_CONTEXT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3939393939393939393939393939393939393939")
+        [ "${MOCK_PI_DEBUG_TRACE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4040404040404040404040404040404040404040")
+        [ "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4141414141414141414141414141414141414141")
+        [ "${MOCK_USAGE_ALLOWANCE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4848484848484848484848484848484848484848")
+        [ "${MOCK_SSH_CANONICAL_TRANSPORT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4949494949494949494949494949494949494949")
+        [ "${MOCK_OFFICIAL_RESULT_EMAIL_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5050505050505050505050505050505050505050")
+        [ "${MOCK_OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1638163816381638163816381638163816381638")
+        [ "${MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1658165816581658165816581658165816581658")
+        [ "${MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1660166016601660166016601660166016601660")
+        [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1677167716771677167716771677167716771677")
+        [ "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1688168816881688168816881688168816881688")
+        [ "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5151515151515151515151515151515151515151")
+        [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5757575757575757575757575757575757575757")
+        [ "${MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5656565656565656565656565656565656565656")
+        [ "${MOCK_SESSION_CONVERSATION_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5252525252525252525252525252525252525252")
+        [ "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      *)
+        [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+        ;;
+    esac
     ;;
   log)
-    if [[ "$*" == *1634_connector_identity_writer_preparation.sql* ]]; then
-      [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/single-character-skill-capability-free-api* ]]; then
-      printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_COMMIT-deadc0dedeadc0dedeadc0dedeadc0dedeadc0de}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/single-character-skill-bundle-reader* ]]; then
-      printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_API_COMMIT-f00df00df00df00df00df00df00df00df00df00d}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/connector-skill-bundle-claims* ]]; then
-      printf '%s\n' "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_COMMIT-7474747474747474747474747474747474747474}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/runner-direct-debug-axiom* ]]; then
-      printf '%s\n' "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT-c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/teams-upload-v2-cli* ]]; then
-      printf '%s\n' "${MOCK_TEAMS_UPLOAD_V2_CLI_COMMIT-6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/teams-identity-retirement-preparation* ]]; then
-      printf '%s\n' "${MOCK_TEAMS_IDENTITY_PREPARATION_COMMIT-7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/seed-skill-bundle-only-api* ]]; then
-      printf '%s\n' "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT-7373737373737373737373737373737373737373}"
-      exit 0
-    fi
-    if [[ "$*" == *1538_retire_workflow_publication_bridge.sql* ]]; then
-      printf '%s\n' "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}"
-      exit 0
-    fi
-    if [[ "$*" == *packages/core/src/official-workflow-artifact.ts* ]]; then
-      printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/content-bundle-archive-reader* ]]; then
-      printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
-    elif [[ "$*" == *rollback-floors/workflow-attachments-direct* ]]; then
-      printf '%s\n' "${MOCK_WORKFLOW_ATTACHMENT_COMMIT-7171717171717171717171717171717171717171}"
-    elif [[ "$*" == *rollback-floors/wechat-workflows-only* ]]; then
-      printf '%s\n' "${MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT-5959595959595959595959595959595959595959}"
-    elif [[ "$*" == *1616_retire_agents_table.sql* ]]; then
-      printf '%s\n' "bcd1540000000000000000000000000000000000"
-    elif [[ "$*" == *1375_workflow_name_scopes.sql* ]]; then
-      printf '%s\n' '52525252525252525252525252525252525252ab'
-    elif [[ "$*" == *desktop-electron-migration-release.ts* ]]; then
-      printf '%s\n' '4646464646464646464646464646464646464646'
-    elif [[ "$*" == *src/runtime/computer-use-host.ts* ]]; then
-      printf '%s\n' "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_COMMIT-4545454545454545454545454545454545454545}"
-    elif [[ "$*" == *src/runtime/org-members-metadata.ts* ]]; then
-      printf '%s\n' "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_COMMIT-4747474747474747474747474747474747474747}"
-    elif [[ "$*" == *1255_retire_public_brand.sql* ]]; then
-      printf '%s\n' '2222222222222222222222222222222222222222'
-    elif [[ "$*" == *1259_drop_agent_runs_last_heartbeat_at.sql* ]]; then
-      printf '%s\n' '3333333333333333333333333333333333333333'
-    elif [[ "$*" == *1260_personal_subscription_account_only.sql* ]]; then
-      printf '%s\n' '4444444444444444444444444444444444444444'
-    elif [[ "$*" == *1261_drop_chat_thread_snapshot_jsonb.sql* ]]; then
-      printf '%s\n' '5555555555555555555555555555555555555555'
-    elif [[ "$*" == *stripe-portal-purpose-only* ]]; then
-      printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
-    elif [[ "$*" == *chat-event-schema-header-retired* ]]; then
-      printf '%s\n' '7777777777777777777777777777777777777777'
-    elif [[ "$*" == *1274_drop_retired_voice_reasoning_collection_columns.sql* ]]; then
-      printf '%s\n' '8888888888888888888888888888888888888888'
-    elif [[ "$*" == *1283_drop_retired_video_model_columns.sql* ]]; then
-      printf '%s\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
-    elif [[ "$*" == *1287_drop_image_model_thread_columns.sql* ]]; then
-      printf '%s\n' '1313131313131313131313131313131313131313'
-    elif [[ "$*" == *1315_drop_retired_video_entitlement.sql* ]]; then
-      printf '%s\n' "${MOCK_VIDEO_ENTITLEMENT_COMMIT-1515151515151515151515151515151515151515}"
-    elif [[ "$*" == *1330_drop_retired_model_configuration_columns.sql* ]]; then
-      printf '%s\n' '1616161616161616161616161616161616161616'
-    elif [[ "$*" == *1332_drop_chat_thread_provider_pin_columns.sql* ]]; then
-      printf '%s\n' '1717171717171717171717171717171717171717'
-    elif [[ "$*" == *1333_drop_dead_model_provider_columns.sql* ]]; then
-      printf '%s\n' '1818181818181818181818181818181818181818'
-    elif [[ "$*" == *1334_connector_catalog_release_2_contraction.sql* ]]; then
-      printf '%s\n' '1919191919191919191919191919191919191919'
-    elif [[ "$*" == *1338_retire_model_route_state.sql* ]]; then
-      printf '%s\n' '3737373737373737373737373737373737373737'
-    elif [[ "$*" == *1343_retire_pi_stable_context.sql* ]]; then
-      printf '%s\n' '3838383838383838383838383838383838383838'
-    elif [[ "$*" == *1345_outstanding_the_hood.sql* ]]; then
-      printf '%s\n' '3939393939393939393939393939393939393939'
-    elif [[ "$*" == *1348_connector_catalog_payload_independent_api.sql* ]]; then
-      printf '%s\n' "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_COMMIT-4040404040404040404040404040404040404040}"
-    elif [[ "$*" == *1356_drop_organization_usage_allowance.sql* ]]; then
-      printf '%s\n' '4141414141414141414141414141414141414141'
-    elif [[ "$*" == *1365_tailscale_private_ssh.sql* ]]; then
-      printf '%s\n' "${MOCK_SSH_CANONICAL_TRANSPORT_COMMIT-4848484848484848484848484848484848484848}"
-    elif [[ "$*" == *1382_retire_official_result_email_runtime.sql* ]]; then
-      printf '%s\n' '4949494949494949494949494949494949494949'
-    elif [[ "$*" == *1653_archive_proactive_workflow_history.sql* ]]; then
-      echo a149a149a149a149a149a149a149a149a149a149
-    elif [[ "$*" == *1638_retire_official_workflow_installation_state.sql* ]]; then
-      printf '%s\n' '1638163816381638163816381638163816381638'
-    elif [[ "$*" == *1658_drop_retired_artifact_tables_and_rename_shares.sql* ]]; then
-      printf '%s\n' "${MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT-1658165816581658165816581658165816581658}"
-    elif [[ "$*" == *1660_retire_legacy_workflow_attachment_ownership.sql* ]]; then
-      printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
-    elif [[ "$*" == *1677_drop_claimed_workflow_attachment_run_fk.sql* ]]; then
-      printf '%s\n' "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT-1677167716771677167716771677167716771677}"
-    elif [[ "$*" == *1386_drop_official_result_email_storage.sql* ]]; then
-      printf '%s\n' '5050505050505050505050505050505050505050'
-    elif [[ "$*" == *.github/rollback-floors/project-wire-contracts* ]]; then
-      printf '%s\n' "${MOCK_PROJECT_WIRE_CONTRACTS_COMMIT-c146c146c146c146c146c146c146c146c146c146}"
-    elif [[ "$*" == *.github/rollback-floors/storage-debug-contracts* ]]; then
-      printf '%s\n' "${MOCK_STORAGE_DEBUG_CONTRACTS_COMMIT-6161616161616161616161616161616161616161}"
-    elif [[ "$*" == *.github/rollback-floors/vnc-native-networks-canonical-metadata* ]]; then
-      printf '%s\n' "${MOCK_VNC_CANONICAL_METADATA_COMMIT-5757575757575757575757575757575757575757}"
-    elif [[ "$*" == *.github/rollback-floors/session-conversation-runtime* ]]; then
-      printf '%s\n' "${MOCK_SESSION_CONVERSATION_RUNTIME_COMMIT-5656565656565656565656565656565656565656}"
-    elif [[ "$*" == *runtime/agent-session.ts* ]]; then
-      printf '%s\n' "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_COMMIT-5252525252525252525252525252525252525252}"
-    elif [[ "$*" == *src/runtime/ssh-connection.ts* ]]; then
-      printf '%s\n' "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_COMMIT-5151515151515151515151515151515151515151}"
-    elif [[ "$*" == *chat-event-v8* ]]; then
-      printf '%s\n' "${MOCK_CHAT_EVENT_V8_COMMIT-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1}"
-    elif [[ "$*" == *pi-memory-retired* ]]; then
-      printf '%s\n' "${MOCK_PI_MEMORY_RETIRED_COMMIT-6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a}"
-    elif [[ "$*" == *browser-session-mutations* ]]; then
-      printf '%s\n' "${MOCK_BROWSER_SESSION_MUTATIONS_COMMIT-1414141414141414141414141414141414141414}"
-    elif [[ "$*" == *run-mitm-webhooks* ]]; then
-      printf '%s\n' "${MOCK_RUN_WEBHOOK_PATHS_COMMIT-a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7}"
-    elif [[ "$*" == *hosted-site-url-routing* ]]; then
-      printf '%s\n' '5858585858585858585858585858585858585858'
-    elif [[ "$*" == *computer-use-command-notifications* ]]; then
-      printf '%s\n' "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_COMMIT-4343434343434343434343434343434343434343}"
-    elif [[ "$*" == *1282_drop_retired_integration_agent_tables.sql* ]]; then
-      printf '%s\n' '1212121212121212121212121212121212121212'
-    else
-      exit 2
-    fi
+    case "$*" in
+      *1634_connector_identity_writer_preparation.sql*)
+        [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"
+        ;;
+      *rollback-floors/single-character-skill-capability-free-api*)
+        printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_COMMIT-deadc0dedeadc0dedeadc0dedeadc0dedeadc0de}"
+        ;;
+      *rollback-floors/single-character-skill-bundle-reader*)
+        printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_API_COMMIT-f00df00df00df00df00df00df00df00df00df00d}"
+        ;;
+      *rollback-floors/connector-skill-bundle-claims*)
+        printf '%s\n' "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_COMMIT-7474747474747474747474747474747474747474}"
+        ;;
+      *rollback-floors/runner-direct-debug-axiom*)
+        printf '%s\n' "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT-c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8}"
+        ;;
+      *rollback-floors/teams-upload-v2-cli*)
+        printf '%s\n' "${MOCK_TEAMS_UPLOAD_V2_CLI_COMMIT-6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e}"
+        ;;
+      *rollback-floors/teams-identity-retirement-preparation*)
+        printf '%s\n' "${MOCK_TEAMS_IDENTITY_PREPARATION_COMMIT-7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d}"
+        ;;
+      *rollback-floors/seed-skill-bundle-only-api*)
+        printf '%s\n' "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT-7373737373737373737373737373737373737373}"
+        ;;
+      *rollback-floors/vercel-oauth-v2-api*)
+        printf '%s\n' "${MOCK_VERCEL_OAUTH_V2_API_COMMIT-7676767676767676767676767676767676767676}"
+        ;;
+      *1538_retire_workflow_publication_bridge.sql*)
+        printf '%s\n' "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}"
+        ;;
+      *packages/core/src/official-workflow-artifact.ts*)
+        printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
+        ;;
+      *rollback-floors/content-bundle-archive-reader*)
+        printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
+        ;;
+      *rollback-floors/workflow-attachments-direct*)
+        printf '%s\n' "${MOCK_WORKFLOW_ATTACHMENT_COMMIT-7171717171717171717171717171717171717171}"
+        ;;
+      *rollback-floors/wechat-workflows-only*)
+        printf '%s\n' "${MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT-5959595959595959595959595959595959595959}"
+        ;;
+      *1616_retire_agents_table.sql*)
+        printf '%s\n' "bcd1540000000000000000000000000000000000"
+        ;;
+      *1375_workflow_name_scopes.sql*)
+        printf '%s\n' '52525252525252525252525252525252525252ab'
+        ;;
+      *desktop-electron-migration-release.ts*)
+        printf '%s\n' '4646464646464646464646464646464646464646'
+        ;;
+      *src/runtime/computer-use-host.ts*)
+        printf '%s\n' "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_COMMIT-4545454545454545454545454545454545454545}"
+        ;;
+      *src/runtime/org-members-metadata.ts*)
+        printf '%s\n' "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_COMMIT-4747474747474747474747474747474747474747}"
+        ;;
+      *1255_retire_public_brand.sql*)
+        printf '%s\n' '2222222222222222222222222222222222222222'
+        ;;
+      *1259_drop_agent_runs_last_heartbeat_at.sql*)
+        printf '%s\n' '3333333333333333333333333333333333333333'
+        ;;
+      *1260_personal_subscription_account_only.sql*)
+        printf '%s\n' '4444444444444444444444444444444444444444'
+        ;;
+      *1261_drop_chat_thread_snapshot_jsonb.sql*)
+        printf '%s\n' '5555555555555555555555555555555555555555'
+        ;;
+      *stripe-portal-purpose-only*)
+        printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
+        ;;
+      *chat-event-schema-header-retired*)
+        printf '%s\n' '7777777777777777777777777777777777777777'
+        ;;
+      *1274_drop_retired_voice_reasoning_collection_columns.sql*)
+        printf '%s\n' '8888888888888888888888888888888888888888'
+        ;;
+      *1283_drop_retired_video_model_columns.sql*)
+        printf '%s\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+        ;;
+      *1287_drop_image_model_thread_columns.sql*)
+        printf '%s\n' '1313131313131313131313131313131313131313'
+        ;;
+      *1315_drop_retired_video_entitlement.sql*)
+        printf '%s\n' "${MOCK_VIDEO_ENTITLEMENT_COMMIT-1515151515151515151515151515151515151515}"
+        ;;
+      *1330_drop_retired_model_configuration_columns.sql*)
+        printf '%s\n' '1616161616161616161616161616161616161616'
+        ;;
+      *1332_drop_chat_thread_provider_pin_columns.sql*)
+        printf '%s\n' '1717171717171717171717171717171717171717'
+        ;;
+      *1333_drop_dead_model_provider_columns.sql*)
+        printf '%s\n' '1818181818181818181818181818181818181818'
+        ;;
+      *1334_connector_catalog_release_2_contraction.sql*)
+        printf '%s\n' '1919191919191919191919191919191919191919'
+        ;;
+      *1338_retire_model_route_state.sql*)
+        printf '%s\n' '3737373737373737373737373737373737373737'
+        ;;
+      *1343_retire_pi_stable_context.sql*)
+        printf '%s\n' '3838383838383838383838383838383838383838'
+        ;;
+      *1345_outstanding_the_hood.sql*)
+        printf '%s\n' '3939393939393939393939393939393939393939'
+        ;;
+      *1348_connector_catalog_payload_independent_api.sql*)
+        printf '%s\n' "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_COMMIT-4040404040404040404040404040404040404040}"
+        ;;
+      *1356_drop_organization_usage_allowance.sql*)
+        printf '%s\n' '4141414141414141414141414141414141414141'
+        ;;
+      *1365_tailscale_private_ssh.sql*)
+        printf '%s\n' "${MOCK_SSH_CANONICAL_TRANSPORT_COMMIT-4848484848484848484848484848484848484848}"
+        ;;
+      *1382_retire_official_result_email_runtime.sql*)
+        printf '%s\n' '4949494949494949494949494949494949494949'
+        ;;
+      *1653_archive_proactive_workflow_history.sql*)
+        echo a149a149a149a149a149a149a149a149a149a149
+        ;;
+      *1638_retire_official_workflow_installation_state.sql*)
+        printf '%s\n' '1638163816381638163816381638163816381638'
+        ;;
+      *1658_drop_retired_artifact_tables_and_rename_shares.sql*)
+        printf '%s\n' "${MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT-1658165816581658165816581658165816581658}"
+        ;;
+      *1660_retire_legacy_workflow_attachment_ownership.sql*)
+        printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
+        ;;
+      *1677_drop_claimed_workflow_attachment_run_fk.sql*)
+        printf '%s\n' "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT-1677167716771677167716771677167716771677}"
+        ;;
+      *1688_add_memory_version_retiring_at.sql*)
+        printf '%s\n' "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_COMMIT-1688168816881688168816881688168816881688}"
+        ;;
+      *1386_drop_official_result_email_storage.sql*)
+        printf '%s\n' '5050505050505050505050505050505050505050'
+        ;;
+      *.github/rollback-floors/project-wire-contracts*)
+        printf '%s\n' "${MOCK_PROJECT_WIRE_CONTRACTS_COMMIT-c146c146c146c146c146c146c146c146c146c146}"
+        ;;
+      *.github/rollback-floors/storage-debug-contracts*)
+        printf '%s\n' "${MOCK_STORAGE_DEBUG_CONTRACTS_COMMIT-6161616161616161616161616161616161616161}"
+        ;;
+      *.github/rollback-floors/vnc-native-networks-canonical-metadata*)
+        printf '%s\n' "${MOCK_VNC_CANONICAL_METADATA_COMMIT-5757575757575757575757575757575757575757}"
+        ;;
+      *.github/rollback-floors/session-conversation-runtime*)
+        printf '%s\n' "${MOCK_SESSION_CONVERSATION_RUNTIME_COMMIT-5656565656565656565656565656565656565656}"
+        ;;
+      *runtime/agent-session.ts*)
+        printf '%s\n' "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_COMMIT-5252525252525252525252525252525252525252}"
+        ;;
+      *src/runtime/ssh-connection.ts*)
+        printf '%s\n' "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_COMMIT-5151515151515151515151515151515151515151}"
+        ;;
+      *chat-event-v8*)
+        printf '%s\n' "${MOCK_CHAT_EVENT_V8_COMMIT-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1}"
+        ;;
+      *pi-memory-retired*)
+        printf '%s\n' "${MOCK_PI_MEMORY_RETIRED_COMMIT-6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a}"
+        ;;
+      *browser-session-mutations*)
+        printf '%s\n' "${MOCK_BROWSER_SESSION_MUTATIONS_COMMIT-1414141414141414141414141414141414141414}"
+        ;;
+      *run-mitm-webhooks*)
+        printf '%s\n' "${MOCK_RUN_WEBHOOK_PATHS_COMMIT-a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7}"
+        ;;
+      *hosted-site-url-routing*)
+        printf '%s\n' '5858585858585858585858585858585858585858'
+        ;;
+      *computer-use-command-notifications*)
+        printf '%s\n' "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_COMMIT-4343434343434343434343434343434343434343}"
+        ;;
+      *1282_drop_retired_integration_agent_tables.sql*)
+        printf '%s\n' '1212121212121212121212121212121212121212'
+        ;;
+      *)
+        exit 2
+        ;;
+    esac
     ;;
   tag)
     printf 'vm0-v1.2.3\n'
     ;;
   show)
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/model-provider-placeholder-reader" ]; then
-      printf '%s\n' "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/single-character-skill-bundle-reader" ]; then
-      [ "${MOCK_SINGLE_CHARACTER_SKILL_READ_FAIL:-0}" = "0" ] || exit 1
-      printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_COMMIT-beefbeefbeefbeefbeefbeefbeefbeefbeefbeef}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/template-guidance-bundle-writer" ]; then
-      [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/startup-inputs" ]; then
-      printf '%s\n' "$MOCK_STARTUP_INPUTS_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/template-guidance-bundle-reader" ]; then
-      [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/registry-archive-reader" ]; then
-      [ "${MOCK_REGISTRY_ARCHIVE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_REGISTRY_ARCHIVE_READER_COMMIT-$MOCK_REGISTRY_ARCHIVE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/built-in-skill-catalog-api" ]; then
-      [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_BUILT_IN_SKILL_CATALOG_API_COMMIT-$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/content-bundle-reference-only-api* ]]; then
-      [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_AVAILABLE:-1}" = "1" ] || exit 1
-      printf '%s\n' "${MOCK_CONTENT_BUNDLE_REFERENCE_API_COMMIT-$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/suggestion-later-feedback" ]; then
-      [ "${MOCK_LATER_FEEDBACK_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_LATER_FEEDBACK_COMMIT-$MOCK_LATER_FEEDBACK_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/ios-widget-push-columns-independent-api" ]; then
-      [ "${MOCK_WIDGET_PUSH_COLUMNS_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_WIDGET_PUSH_COLUMNS_COMMIT-$MOCK_WIDGET_PUSH_COLUMNS_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/agent-connector-schema-independent-api" ]; then
-      [ "${MOCK_AGENT_CONNECTOR_SCHEMA_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_AGENT_CONNECTOR_SCHEMA_COMMIT-$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/agent-api-profile-independent-api" ]; then
-      [ "${MOCK_AGENT_API_PROFILE_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_AGENT_API_PROFILE_COMMIT-$MOCK_AGENT_API_PROFILE_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/custom-connector-skill-publication-view-independent-api" ]; then
-      [ "${MOCK_CONNECTOR_SKILL_VIEW_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_SKILL_VIEW_COMMIT-$MOCK_CONNECTOR_SKILL_VIEW_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/member-connector-account-policy" ]; then
-      [ "${MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_MEMBER_CONNECTOR_POLICY_COMMIT-$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/member-memory-dual-writer" ]; then
-      [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-reference-preparation" ]; then
-      [ "${MOCK_RUN_REFERENCE_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_RUN_REFERENCE_PREPARATION_COMMIT-66e1cae65d0468a50149f0dafab9d0d35abd0819}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/official-workflow-bundle-reader" ]; then
-      [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_COMMIT-$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/home-cache-capacity-reader" ]; then
-      [ "${MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-columns-independent-api" ]; then
-      printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/runner-firewall-catalog-get" ]; then
-      printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-release-1" ]; then
-      printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/data-router-response-id" ]; then
-      [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT-$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/data-router-stateless-mcp-api" ]; then
-      [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_DATA_ROUTER_STATELESS_MCP_API_COMMIT-$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/desktop-manifest-r2-reader" ]; then
-      [ "${MOCK_DESKTOP_MANIFEST_R2_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/decoded-storage-capacity-reader" ]; then
-      [ "${MOCK_DECODED_STORAGE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/connector-diagnostic-targets" ]; then
-      [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_COMMIT-$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/retired-billing-issuance" ]; then
-      [ "${MOCK_RETIRED_BILLING_ISSUANCE_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_RETIRED_BILLING_ISSUANCE_COMMIT-$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/connector-resource-split" ]; then
-      [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/guest-storage-output-completion-reader" ]; then
-      [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_GUEST_STORAGE_COMPLETION_READER_COMMIT-6060606060606060606060606060606060606060}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-storage-output-reader" ]; then
-      [ "${MOCK_RUN_STORAGE_OUTPUT_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_RUN_STORAGE_OUTPUT_READER_COMMIT-c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de}"
-      exit 0
-    fi
-    printf '[package]\nversion = "%s"\n' "${MOCK_RUNNER_VERSION:-1.2.3}"
+    case "${2:-}" in
+      "origin/main:.github/rollback-floors/model-provider-placeholder-reader")
+        printf '%s\n' "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/single-character-skill-bundle-reader")
+        [ "${MOCK_SINGLE_CHARACTER_SKILL_READ_FAIL:-0}" = "0" ] || exit 1
+        printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_COMMIT-beefbeefbeefbeefbeefbeefbeefbeefbeefbeef}"
+        ;;
+      "origin/main:.github/rollback-floors/template-guidance-bundle-writer")
+        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/startup-inputs")
+        printf '%s\n' "$MOCK_STARTUP_INPUTS_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/template-guidance-bundle-reader")
+        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/registry-archive-reader")
+        [ "${MOCK_REGISTRY_ARCHIVE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_REGISTRY_ARCHIVE_READER_COMMIT-$MOCK_REGISTRY_ARCHIVE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/built-in-skill-catalog-api")
+        [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_BUILT_IN_SKILL_CATALOG_API_COMMIT-$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR}"
+        ;;
+      *rollback-floors/content-bundle-reference-only-api*)
+        [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_AVAILABLE:-1}" = "1" ] || exit 1
+        printf '%s\n' "${MOCK_CONTENT_BUNDLE_REFERENCE_API_COMMIT-$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/suggestion-later-feedback")
+        [ "${MOCK_LATER_FEEDBACK_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_LATER_FEEDBACK_COMMIT-$MOCK_LATER_FEEDBACK_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/ios-widget-push-columns-independent-api")
+        [ "${MOCK_WIDGET_PUSH_COLUMNS_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_WIDGET_PUSH_COLUMNS_COMMIT-$MOCK_WIDGET_PUSH_COLUMNS_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/agent-connector-schema-independent-api")
+        [ "${MOCK_AGENT_CONNECTOR_SCHEMA_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_AGENT_CONNECTOR_SCHEMA_COMMIT-$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/agent-api-profile-independent-api")
+        [ "${MOCK_AGENT_API_PROFILE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_AGENT_API_PROFILE_COMMIT-$MOCK_AGENT_API_PROFILE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/custom-connector-skill-publication-view-independent-api")
+        [ "${MOCK_CONNECTOR_SKILL_VIEW_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_SKILL_VIEW_COMMIT-$MOCK_CONNECTOR_SKILL_VIEW_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/member-connector-account-policy")
+        [ "${MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_MEMBER_CONNECTOR_POLICY_COMMIT-$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/optional-storage-mount-path-completion-reader")
+        [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_COMMIT-$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/member-memory-dual-writer")
+        [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-reference-preparation")
+        [ "${MOCK_RUN_REFERENCE_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_REFERENCE_PREPARATION_COMMIT-66e1cae65d0468a50149f0dafab9d0d35abd0819}"
+        ;;
+      "origin/main:.github/rollback-floors/official-workflow-bundle-reader")
+        [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_COMMIT-$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/home-cache-capacity-reader")
+        [ "${MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-events-columns-independent-api")
+        printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
+        ;;
+      "origin/main:.github/rollback-floors/runner-firewall-catalog-get")
+        printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/run-events-release-1")
+        printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/data-router-response-id")
+        [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT-$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/data-router-stateless-mcp-api")
+        [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_DATA_ROUTER_STATELESS_MCP_API_COMMIT-$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/desktop-manifest-r2-reader")
+        [ "${MOCK_DESKTOP_MANIFEST_R2_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/decoded-storage-capacity-reader")
+        [ "${MOCK_DECODED_STORAGE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/connector-diagnostic-targets")
+        [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_COMMIT-$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/retired-billing-issuance")
+        [ "${MOCK_RETIRED_BILLING_ISSUANCE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RETIRED_BILLING_ISSUANCE_COMMIT-$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/pi-codex-writer-retired")
+        [ "${MOCK_PI_CODEX_WRITER_RETIRED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_PI_CODEX_WRITER_RETIRED_COMMIT-$MOCK_PI_CODEX_WRITER_RETIRED_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/pi-route-class-reader-retired")
+        [ "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_COMMIT-$MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/antigravity-member-profiles-independent-api")
+        [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT-$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/invitation-attempt-storage-independent-api")
+        [ "${MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_INVITATION_ATTEMPT_STORAGE_COMMIT-$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-built-in-admissions-independent-api")
+        [ "${MOCK_RUN_BUILT_IN_ADMISSIONS_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_BUILT_IN_ADMISSIONS_COMMIT-$MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/chat-event-v9-release-1-api")
+        [ "${MOCK_CHAT_EVENT_V9_RELEASE_1_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CHAT_EVENT_V9_RELEASE_1_COMMIT-$MOCK_CHAT_EVENT_V9_RELEASE_1_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/ios-live-activities-independent-api")
+        [ "${MOCK_IOS_LIVE_ACTIVITIES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_IOS_LIVE_ACTIVITIES_COMMIT-$MOCK_IOS_LIVE_ACTIVITIES_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/connector-resource-split")
+        [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/guest-storage-output-completion-reader")
+        [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_GUEST_STORAGE_COMPLETION_READER_COMMIT-6060606060606060606060606060606060606060}"
+        ;;
+      "origin/main:.github/rollback-floors/run-storage-output-reader")
+        [ "${MOCK_RUN_STORAGE_OUTPUT_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_STORAGE_OUTPUT_READER_COMMIT-c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de}"
+        ;;
+      *)
+      printf '[package]\nversion = "%s"\n' "${MOCK_RUNNER_VERSION:-1.2.3}"
+        ;;
+    esac
     ;;
   rev-list)
     printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n'
@@ -751,13 +1026,15 @@ case "${1:-}" in
 esac
 SH
 
-# Reuse the parsed Git stub for the resolver's shell calls. The subshell owns
-# the stub's exits, and the executable still handles calls through PATH.
+# Reuse the parsed Git stub in-process for the resolver's shell calls, while the
+# executable on PATH still handles external callers. The stub assigns no shell
+# variables, so replacing subshell exits with function returns avoids thousands
+# of forks per suite run without altering resolver state.
 git_startup="${tmp_dir}/git-startup.bash"
 {
-  printf '%s\n' 'git() ('
-  cat "${fake_bin}/git"
-  printf '%s\n' ')'
+  printf '%s\n' 'git() {'
+  sed -e '1,2d' -e 's/\bexit\b/return/g' "${fake_bin}/git"
+  printf '%s\n' '}'
 } >"$git_startup"
 
 cat >"${fake_bin}/curl" <<'SH'
@@ -805,6 +1082,7 @@ chmod +x "${fake_bin}/git" "${fake_bin}/curl" "${fake_bin}/ssh"
 run_resolver() {
   local output_file=$1
   shift
+  local boundary_log="${CASE_BOUNDARY_LOG:-${tmp_dir}/boundaries.log}"
   : >"$output_file"
   env -i \
     PATH="${fake_bin}:$PATH" \
@@ -815,10 +1093,17 @@ run_resolver() {
     GITHUB_OUTPUT="$output_file" \
     GITHUB_REPOSITORY=okou-ai/okou \
     METAL_USER=ci \
-    MOCK_BOUNDARY_LOG="${tmp_dir}/boundaries.log" \
+    MOCK_BOUNDARY_LOG="$boundary_log" \
     MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR="$model_provider_placeholder_reader_floor" \
     MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR="$connector_resource_split_floor" \
     MOCK_RETIRED_BILLING_ISSUANCE_FLOOR="$retired_billing_issuance_floor" \
+    MOCK_PI_CODEX_WRITER_RETIRED_FLOOR="$pi_codex_writer_retired_floor" \
+    MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR="$pi_route_class_reader_retired_floor" \
+    MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
+    MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
+    MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
+    MOCK_CHAT_EVENT_V9_RELEASE_1_FLOOR="$chat_event_v9_release_1_floor" \
+    MOCK_IOS_LIVE_ACTIVITIES_FLOOR="$ios_live_activities_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
@@ -835,6 +1120,7 @@ run_resolver() {
     MOCK_AGENT_API_PROFILE_FLOOR="$agent_api_profile_floor" \
     MOCK_CONNECTOR_SKILL_VIEW_FLOOR="$connector_skill_view_floor" \
     MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
+    MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -846,8 +1132,92 @@ run_resolver() {
     VERCEL_ORG_ID=test-org \
     VERCEL_PROJECT_ID=test-project \
     VERCEL_TOKEN=test-vercel-token \
+    MOCK_BOUNDARY_FD=7 \
     "$@" \
-    bash "$script"
+    bash "$script" 7>>"$boundary_log"
+}
+
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+max_jobs="$(resolve_internal_jobs)"
+case_index=0
+
+drain_oldest_rejection() {
+  local pid="${case_pids[0]}"
+  local log="${case_logs[0]}"
+  case_pids=("${case_pids[@]:1}")
+  case_logs=("${case_logs[@]:1}")
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+}
+
+wait_rejections() {
+  while (( ${#case_pids[@]} > 0 )); do
+    drain_oldest_rejection
+  done
+}
+
+# Queue an isolated rejection case for bounded parallel execution.
+# Arguments: expected_message forbidden_boundary_regex required_err_substr required_boundary_line [env_overrides...]
+queue_rejection() {
+  local expected_message=$1
+  local forbidden_boundary=$2
+  local required_err=$3
+  local required_boundary=$4
+  shift 4
+  case_index=$((case_index + 1))
+  local case_dir="${tmp_dir}/case-${case_index}"
+  mkdir -p "$case_dir"
+  (
+    set -euo pipefail
+    local output_file="${case_dir}/output"
+    local boundary_log="${case_dir}/boundaries.log"
+    local err_file="${case_dir}/failure.err"
+    : >"$boundary_log"
+    if CASE_BOUNDARY_LOG="$boundary_log" run_resolver "$output_file" "$@" >"${case_dir}/failure.out" 2>"$err_file"; then
+      fail "expected command to fail: ${expected_message}"
+    fi
+    if ! grep -q "$expected_message" "$err_file"; then
+      cat "$err_file" >&2
+      fail "missing failure message: ${expected_message}"
+    fi
+    if [[ -s "$output_file" ]]; then
+      fail "rejected case must not publish outputs: ${expected_message}"
+    fi
+    if [[ -n "$required_err" ]] && ! grep -Fq "$required_err" "$err_file"; then
+      cat "$err_file" >&2
+      fail "missing error detail (${required_err}) for: ${expected_message}"
+    fi
+    if [[ -n "$forbidden_boundary" ]] && grep -Eq "$forbidden_boundary" "$boundary_log"; then
+      fail "rejected case crossed forbidden boundary (${forbidden_boundary}): ${expected_message}"
+    fi
+    if [[ -n "$required_boundary" ]] && ! grep -Fxq "$required_boundary" "$boundary_log"; then
+      fail "missing expected boundary (${required_boundary}) for: ${expected_message}"
+    fi
+  ) >"${case_dir}/worker.log" 2>&1 &
+  case_pids+=("$!")
+  case_logs+=("${case_dir}/worker.log")
+  if (( ${#case_pids[@]} >= max_jobs )); then
+    drain_oldest_rejection
+  fi
 }
 
 assert_failure() {
@@ -863,19 +1233,14 @@ assert_failure() {
 }
 
 # Identity constraints require the prepared writer, including during rollback.
-# Invalid history and old writers must fail before any provider or host access.
+# Representative git-log loader error matrix: invalid history and old writers
+# must fail before any provider or host access.
 for identity_case in \
   "MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE=0|Cannot resolve the merged Connector identity writer preparation on main" \
   "MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT=|Cannot resolve the merged Connector identity writer preparation on main" \
   "MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT=invalid|Cannot resolve the merged Connector identity writer preparation on main" \
   "MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID=0|Rollback target predates Connector identity writer preparation"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${identity_case#*|}" \
-    run_resolver "${tmp_dir}/connector-identity-preparation.output" "${identity_case%%|*}"
-  [ ! -s "${tmp_dir}/connector-identity-preparation.output" ] || fail "unprepared identity writer must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "identity writer policy must reject before provider or host access"
-  fi
+  queue_rejection "${identity_case#*|}" '^(curl|ssh) ' '' '' "${identity_case%%|*}"
 done
 
 # The deployed preparation is a valid target even though it predates activation.
@@ -888,147 +1253,75 @@ grep -Fxq "git merge-base --is-ancestor ${target_commit} ${target_commit}" "${tm
 
 # Staff activation must not select an API or Runner without the separately
 # deployed readers, even when the other artifact contains them.
-: >"${tmp_dir}/boundaries.log"
 # Expansion leaves the outgoing API eligible. Once two archive-capable API tags
 # exist, cleanup can have run and every rollback must preserve archive reads.
+: >"${tmp_dir}/boundaries.log"
 run_resolver "${tmp_dir}/proactive-history-first.output" MOCK_PROACTIVE_READER_RELEASES=1 MOCK_PROACTIVE_HISTORY_READER_VALID=0 >"${tmp_dir}/proactive-history-first.log"
-assert_failure "Rollback target predates archived proactive workflow history" \
-  run_resolver "${tmp_dir}/proactive-history-retired.output" MOCK_PROACTIVE_READER_RELEASES=2 MOCK_PROACTIVE_HISTORY_READER_VALID=0
+queue_rejection "Rollback target predates archived proactive workflow history" '' '' '' \
+  MOCK_PROACTIVE_READER_RELEASES=2 MOCK_PROACTIVE_HISTORY_READER_VALID=0
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates staff Single Agent preparation" \
-  run_resolver "${tmp_dir}/staff-single-agent-api.output" MOCK_STAFF_SINGLE_AGENT_API_VALID=0
-[ ! -s "${tmp_dir}/staff-single-agent-api.output" ] || fail "preparation-free staff API must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "preparation-free staff API must fail before provider or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Runner release runner-rs-v1.2.3 predates staff Single Agent preparation" \
-  run_resolver "${tmp_dir}/staff-single-agent-runner.output" MOCK_STAFF_SINGLE_AGENT_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/staff-single-agent-runner.output" ] || fail "preparation-free staff Runner must not publish outputs"
-if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "preparation-free staff Runner must fail before Runner artifact or host access"
-fi
+queue_rejection "Rollback target predates staff Single Agent preparation" '^(curl|ssh) ' '' '' \
+  MOCK_STAFF_SINGLE_AGENT_API_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates staff Single Agent preparation" '^ssh |releases/tags/' '' '' \
+  MOCK_STAFF_SINGLE_AGENT_RUNNER_VALID=0
 
 # A paired rollback must not reintroduce an API without current-content
 # downloads or independently restart a Runner that still consumes inline claims.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates Workflow download preparation" \
-  run_resolver "${tmp_dir}/workflow-download-api.output" MOCK_WORKFLOW_DOWNLOAD_API_VALID=0
-[ ! -s "${tmp_dir}/workflow-download-api.output" ] || fail "preparation-free Workflow API must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "preparation-free Workflow API must fail before provider or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Runner release runner-rs-v1.2.3 predates Workflow download preparation" \
-  run_resolver "${tmp_dir}/workflow-download-runner.output" MOCK_WORKFLOW_DOWNLOAD_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/workflow-download-runner.output" ] || fail "inline Workflow Runner must not publish outputs"
-if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "inline Workflow Runner must fail before Runner artifact or host access"
-fi
+queue_rejection "Rollback target predates Workflow download preparation" '^(curl|ssh) ' '' '' \
+  MOCK_WORKFLOW_DOWNLOAD_API_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates Workflow download preparation" '^ssh |releases/tags/' '' '' \
+  MOCK_WORKFLOW_DOWNLOAD_RUNNER_VALID=0
 
 # Publishing DAV catalog rules must not make either independently selected
 # rollback artifact unable to read the catalog or bypass the iCloud rollout.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates DAV connector preparation" \
-  run_resolver "${tmp_dir}/dav-api-reader.output" MOCK_DAV_API_READER_VALID=0
-[ ! -s "${tmp_dir}/dav-api-reader.output" ] || fail "pre-DAV API must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-DAV API must fail before provider or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates DAV firewall method support" \
-  run_resolver "${tmp_dir}/dav-runner-reader.output" MOCK_DAV_RUNNER_READER_VALID=0
-[ ! -s "${tmp_dir}/dav-runner-reader.output" ] || fail "pre-DAV Runner must not publish outputs"
-if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "pre-DAV Runner must fail before Runner artifact or host access"
-fi
+queue_rejection "Rollback target predates DAV connector preparation" '^(curl|ssh) ' '' '' \
+  MOCK_DAV_API_READER_VALID=0
+queue_rejection "predates DAV firewall method support" '^ssh |releases/tags/' '' '' \
+  MOCK_DAV_RUNNER_READER_VALID=0
 
 # Outgoing configuration requests must not overlap a rollback that can adopt
 # already-visible custom Agents as the workspace default.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates immutable default Agent identity" \
-  run_resolver "${tmp_dir}/immutable-default-agent.output" MOCK_IMMUTABLE_DEFAULT_AGENT_WRITER_TARGET_VALID=0
-[ ! -s "${tmp_dir}/immutable-default-agent.output" ] || fail "mutable default Agent API must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "mutable default Agent API must fail before provider or host access"
-fi
+queue_rejection "Rollback target predates immutable default Agent identity" '^(curl|ssh) ' '' '' \
+  MOCK_IMMUTABLE_DEFAULT_AGENT_WRITER_TARGET_VALID=0
 
 # App assets no longer accept a full-hash-only creation response.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates Marketing handoff short-address responses" \
-  run_resolver "${tmp_dir}/marketing-short-address.output" MOCK_MARKETING_SHORT_ADDRESS_WRITER_TARGET_VALID=0
-[ ! -s "${tmp_dir}/marketing-short-address.output" ] || fail "full-hash-only API must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "full-hash-only API must fail before provider or host access"
-fi
+queue_rejection "Rollback target predates Marketing handoff short-address responses" '^(curl|ssh) ' '' '' \
+  MOCK_MARKETING_SHORT_ADDRESS_WRITER_TARGET_VALID=0
 
 # Removing the retired routing variable must not let rollback select a writer
 # that can independently fund campaign rewards in App.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target cannot preserve sole Marketing reward ownership" \
-  run_resolver "${tmp_dir}/marketing-reward-ownership.output" MOCK_MARKETING_REWARD_OWNERSHIP_TARGET_VALID=0
-[ ! -s "${tmp_dir}/marketing-reward-ownership.output" ] || fail "incompatible campaign owner must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "incompatible campaign owner must fail before provider or host access"
-fi
+queue_rejection "Rollback target cannot preserve sole Marketing reward ownership" '^(curl|ssh) ' '' '' \
+  MOCK_MARKETING_REWARD_OWNERSHIP_TARGET_VALID=0
 
 # Current Apps refresh chat indicators only from chatIndicatorsChanged.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates chat indicator change signals" \
-  run_resolver "${tmp_dir}/chat-indicators-changed.output" MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID=0
-[ ! -s "${tmp_dir}/chat-indicators-changed.output" ] || fail "signal-free API must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "signal-free API must fail before provider or host access"
-fi
+queue_rejection "Rollback target predates chat indicator change signals" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID=0
 
-# One malformed SHA exercises each floor's shape guard. The Project history
-# and template reader cases also cover the empty value for each floor source.
-# The prepared API reader is required even when the rollback selects an older
-# Runner, because a larger current Runner may still own claimed/finalizing work.
+# Representative git-show API floor loader error matrix (missing/malformed/off-main/old-target).
+# The template reader case below also covers an empty floor file.
 for home_cache_case in \
   "MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE=0|Cannot read the home cache capacity reader rollback floor from main" \
   "MOCK_HOME_CACHE_CAPACITY_READER_COMMIT=not-a-commit|Missing or invalid home cache capacity reader rollback floor" \
   "MOCK_HOME_CACHE_CAPACITY_READER_ON_MAIN=0|Home cache capacity reader rollback floor is not on main" \
   "MOCK_HOME_CACHE_CAPACITY_READER_TARGET_VALID=0|Rollback target predates the home cache capacity reader"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${home_cache_case#*|}" \
-    run_resolver "${tmp_dir}/home-cache-capacity.output" "${home_cache_case%%|*}"
-  [ ! -s "${tmp_dir}/home-cache-capacity.output" ] || fail "incompatible home cache API must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "incompatible home cache API must fail before provider or host access"
-  fi
+  queue_rejection "${home_cache_case#*|}" '^(curl|ssh) ' '' '' "${home_cache_case%%|*}"
 done
 
-# Missing or unmerged current-main policy must fail before provider or host access.
+# Representative git-show Runner floor loader error matrix (missing/malformed/off-main).
 for data_router_case in \
   "MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE=0|Cannot read the Data Router response ID rollback floor from main" \
   "MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT=invalid|Missing or invalid Data Router response ID rollback floor" \
   "MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN=0|Data Router response ID rollback floor is not on main"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${data_router_case#*|}" \
-    run_resolver "${tmp_dir}/data-router-policy.output" "${data_router_case%%|*}"
-  [ ! -s "${tmp_dir}/data-router-policy.output" ] || fail "invalid Data Router policy must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "invalid Data Router policy must fail before provider or host access"
-  fi
+  queue_rejection "${data_router_case#*|}" '^(curl|ssh) ' '' '' "${data_router_case%%|*}"
 done
 
 # Reject the old protocol in both a paired rollback and a compatible API target
 # whose independently resolved Runner artifact still predates response tracking.
 for data_router_api_target in bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$target_commit"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "Runner release runner-rs-v0.237.7 predates Data Router response ID tracking" \
-    run_resolver "${tmp_dir}/data-router-old-runner.output" \
-    TARGET_COMMIT="$data_router_api_target" MOCK_RUNNER_VERSION=0.237.7 \
+  queue_rejection "Runner release runner-rs-v0.237.7 predates Data Router response ID tracking" \
+    '^ssh |releases/tags/' '' '' \
+    "TARGET_COMMIT=${data_router_api_target}" MOCK_RUNNER_VERSION=0.237.7 \
     MOCK_DATA_ROUTER_RESPONSE_ID_RUNNER_VALID=0
-  [ ! -s "${tmp_dir}/data-router-old-runner.output" ] || fail "old Data Router protocol must not publish outputs"
-  if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-    fail "old Data Router protocol must fail before Runner artifact or host access"
-  fi
 done
 
 # The first Runner release containing #43113 remains eligible.
@@ -1036,87 +1329,71 @@ run_resolver "${tmp_dir}/data-router-compatible.output" MOCK_RUNNER_VERSION=0.23
   >"${tmp_dir}/data-router-compatible.log"
 grep -Fxq 'runner_version=0.237.8' "${tmp_dir}/data-router-compatible.output" || fail "compatible Data Router Runner must remain eligible"
 
-# Current-main policy must reject pre-preparation APIs before provider or host
-# access. Valid descendants still resolve through the existing success case.
-for desktop_manifest_case in \
-  "MOCK_DESKTOP_MANIFEST_R2_READER_AVAILABLE=0|Cannot read the Desktop manifest R2 reader rollback floor from main" \
-  "MOCK_DESKTOP_MANIFEST_R2_READER_ON_MAIN=0|Desktop manifest R2 reader rollback floor is not on main" \
-  "MOCK_DESKTOP_MANIFEST_R2_READER_TARGET_VALID=0|Rollback target predates the Desktop manifest R2 reader"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${desktop_manifest_case#*|}" \
-    run_resolver "${tmp_dir}/desktop-manifest-r2-reader.output" "${desktop_manifest_case%%|*}"
-  [ ! -s "${tmp_dir}/desktop-manifest-r2-reader.output" ] || fail "unsupported Desktop manifest reader must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Desktop manifest R2 policy must reject before provider or host access"
-  fi
-done
-
-# APIs before #43447 send envelope-less JSON-RPC that Router no longer serves.
-for data_router_mcp_case in \
-  "MOCK_DATA_ROUTER_STATELESS_MCP_API_AVAILABLE=0|Cannot read the Data Router stateless MCP API rollback floor from main" \
-  "MOCK_DATA_ROUTER_STATELESS_MCP_API_COMMIT=not-a-commit|Missing or invalid Data Router stateless MCP API rollback floor" \
-  "MOCK_DATA_ROUTER_STATELESS_MCP_API_ON_MAIN=0|Data Router stateless MCP API rollback floor is not on main" \
-  "MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID=0|Rollback target predates the Data Router stateless MCP requests"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${data_router_mcp_case#*|}" \
-    run_resolver "${tmp_dir}/data-router-stateless-mcp.output" "${data_router_mcp_case%%|*}"
-  [ ! -s "${tmp_dir}/data-router-stateless-mcp.output" ] || fail "pre-stateless Data Router API must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Data Router stateless MCP policy must reject before provider or host access"
-  fi
-done
-
-# An API rollback cannot recreate Custom plans after their read contract retires.
-for retired_billing_case in \
-  "MOCK_RETIRED_BILLING_ISSUANCE_AVAILABLE=0|Cannot read the retired billing issuance rollback floor from main" \
-  "MOCK_RETIRED_BILLING_ISSUANCE_COMMIT=not-a-commit|Missing or invalid retired billing issuance rollback floor" \
-  "MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN=0|Retired billing issuance rollback floor is not on main" \
-  "MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID=0|Rollback target predates Custom/Atom issuance retirement"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${retired_billing_case#*|}" \
-    run_resolver "${tmp_dir}/retired-billing-issuance.output" "${retired_billing_case%%|*}"
-  [ ! -s "${tmp_dir}/retired-billing-issuance.output" ] || fail "retired billing writer must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "retired billing issuance policy must reject before artifact or host access"
-  fi
-done
-
-for connector_case in \
-  "MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE=0|Cannot read the Connector resource split rollback floor from main" \
-  "MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT=not-a-commit|Missing or invalid Connector resource split rollback floor" \
-  "MOCK_CONNECTOR_RESOURCE_SPLIT_ON_MAIN=0|Connector resource split rollback floor is not on main" \
-  "MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0|Rollback target predates the Connector resource split"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${connector_case#*|}" \
-    run_resolver "${tmp_dir}/connector-resource-split.output" "${connector_case%%|*}"
-  [ ! -s "${tmp_dir}/connector-resource-split.output" ] || fail "incompatible Connector API must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Connector resource split policy must reject before artifact or host access"
-  fi
-done
-
-# Missing policy must fail before any provider or host access.
-for decoded_reader_case in \
-  "MOCK_DECODED_STORAGE_READER_AVAILABLE=0|Cannot read the decoded storage capacity reader rollback floor from main" \
-  "MOCK_DECODED_STORAGE_READER_COMMIT=invalid|Missing or invalid decoded storage capacity reader rollback floor" \
-  "MOCK_DECODED_STORAGE_READER_ON_MAIN=0|Decoded storage capacity reader rollback floor is not on main"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${decoded_reader_case#*|}" \
-    run_resolver "${tmp_dir}/decoded-reader-policy.output" "${decoded_reader_case%%|*}"
-  [ ! -s "${tmp_dir}/decoded-reader-policy.output" ] || fail "invalid decoded reader policy must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "invalid decoded reader policy must fail before provider or host access"
-  fi
-done
+# Current-main policy must reject pre-preparation APIs and Runners before provider or host access.
+queue_rejection "Rollback target predates the Desktop manifest R2 reader" '^(curl|ssh) ' '' '' \
+  MOCK_DESKTOP_MANIFEST_R2_READER_TARGET_VALID=0
+queue_rejection "Rollback target predates the Data Router stateless MCP requests" '^(curl|ssh) ' '' '' \
+  MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID=0
+queue_rejection "Rollback target predates Custom/Atom issuance retirement" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID=0
+queue_rejection "Rollback target predates the Pi Codex writer retirement" '^(curl|ssh) ' '' '' \
+  MOCK_PI_CODEX_WRITER_RETIRED_TARGET_VALID=0
+queue_rejection "Pi Codex writer retirement rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_PI_CODEX_WRITER_RETIRED_ON_MAIN=0
+queue_rejection "Cannot read the Pi Codex writer retirement rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_PI_CODEX_WRITER_RETIRED_AVAILABLE=0
+queue_rejection "Rollback target predates the Pi route class reader retirement" '^(curl|ssh) ' '' '' \
+  MOCK_PI_ROUTE_CLASS_READER_RETIRED_TARGET_VALID=0
+queue_rejection "Pi route class reader retirement rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_PI_ROUTE_CLASS_READER_RETIRED_ON_MAIN=0
+queue_rejection "Cannot read the Pi route class reader retirement rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_PI_ROUTE_CLASS_READER_RETIRED_AVAILABLE=0
+queue_rejection "Rollback target predates the Antigravity member profiles retirement" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID=0
+queue_rejection "Antigravity member profiles rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN=0
+queue_rejection "Cannot read the Antigravity member profiles rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE=0
+queue_rejection "Missing or invalid Antigravity member profiles rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the invitation-attempt storage retirement" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID=0
+queue_rejection "Invitation-attempt storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_ON_MAIN=0
+queue_rejection "Cannot read the invitation-attempt storage rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE=0
+queue_rejection "Missing or invalid invitation-attempt storage rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the Run built-in admissions retirement" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_TARGET_VALID=0
+queue_rejection "Run built-in admissions rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_ON_MAIN=0
+queue_rejection "Cannot read the Run built-in admissions rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_AVAILABLE=0
+queue_rejection "Missing or invalid Run built-in admissions rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_COMMIT=not-a-commit
+queue_rejection "Rollback target predates Chat Event V9 Release 1" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_EVENT_V9_RELEASE_1_TARGET_VALID=0
+queue_rejection "Chat Event V9 Release 1 rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_EVENT_V9_RELEASE_1_ON_MAIN=0
+queue_rejection "Cannot read the Chat Event V9 Release 1 rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_EVENT_V9_RELEASE_1_AVAILABLE=0
+queue_rejection "Missing or invalid Chat Event V9 Release 1 rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_EVENT_V9_RELEASE_1_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the iOS Live Activities retirement" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_TARGET_VALID=0
+queue_rejection "iOS Live Activities rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_ON_MAIN=0
+queue_rejection "Cannot read the iOS Live Activities rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_AVAILABLE=0
+queue_rejection "Missing or invalid iOS Live Activities rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the Connector resource split" '^(curl|ssh) ' '' '' \
+  MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0
 
 # A compatible API does not make an independently selected old Runner safe.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the decoded storage capacity reader" \
-  run_resolver "${tmp_dir}/decoded-reader-runner.output" MOCK_DECODED_STORAGE_READER_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/decoded-reader-runner.output" ] || fail "incompatible decoded reader must not publish outputs"
-if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "incompatible decoded reader must fail before Runner artifact or host access"
-fi
+queue_rejection "predates the decoded storage capacity reader" '^ssh |releases/tags/' '' '' \
+  MOCK_DECODED_STORAGE_READER_RUNNER_VALID=0
 
 # The exact prepared Runner remains a valid rollback; activation is not the floor.
 run_resolver "${tmp_dir}/decoded-reader-exact.output" \
@@ -1124,19 +1401,8 @@ run_resolver "${tmp_dir}/decoded-reader-exact.output" \
   >"${tmp_dir}/decoded-reader-exact.log"
 [ -s "${tmp_dir}/decoded-reader-exact.output" ] || fail "exact prepared Runner must remain eligible"
 
-for diagnostic_case in \
-  "MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_AVAILABLE=0|Cannot read the Connector diagnostic targets rollback floor from main" \
-  "MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_COMMIT=not-a-commit|Missing or invalid Connector diagnostic targets rollback floor" \
-  "MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_ON_MAIN=0|Connector diagnostic targets rollback floor is not on main" \
-  "MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID=0|Rollback target predates canonical Connector diagnostic targets"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${diagnostic_case#*|}" \
-    run_resolver "${tmp_dir}/connector-diagnostic-targets.output" "${diagnostic_case%%|*}"
-  [ ! -s "${tmp_dir}/connector-diagnostic-targets.output" ] || fail "incompatible diagnostic API must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Connector diagnostic policy must reject before artifact or host access"
-  fi
-done
+queue_rejection "Rollback target predates canonical Connector diagnostic targets" '^(curl|ssh) ' '' '' \
+  MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID=0
 
 # A compatible API target must resolve its independently compatible Runner tag.
 : >"${tmp_dir}/boundaries.log"
@@ -1214,46 +1480,19 @@ jq -e '
 
 grep -Fxq "git merge-base --is-ancestor a635ec3afa20cdb5df9c8125afe6cec24ef53e16 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the versioned Pi OpenRouter writer floor"
 grep -Fxq "git merge-base --is-ancestor b6919718b6d856dfa3a7c500b6e899dd3fde7674 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the model execution capture writer floor"
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the model execution capture writer" \
-  run_resolver "${tmp_dir}/model-execution-capture-floor.output" MOCK_MODEL_EXECUTION_CAPTURE_WRITER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/model-execution-capture-floor.output" ] || fail "pre-capture writer must not publish rollback outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-capture writer must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the mirror-free custom connector Skill API" \
-  run_resolver "${tmp_dir}/custom-connector-skill-writer.output" MOCK_CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_VALID=0
-[ ! -s "${tmp_dir}/custom-connector-skill-writer.output" ] || fail "legacy Skill writer must not publish rollback outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "legacy Skill writer must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the structured-only disk telemetry reader" \
-  run_resolver "${tmp_dir}/structured-disk-reader-floor.output" MOCK_STRUCTURED_DISK_READER_FLOOR_VALID=0
-grep -Fq 'e01702c7d762b5d2a76d557db77ccaf19c4f95c8' "${tmp_dir}/failure.err" || fail "disk telemetry rejection must identify the receiving preparation commit"
-[ ! -s "${tmp_dir}/structured-disk-reader-floor.output" ] || fail "required-pair API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "required-pair API must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the independent finalizing source writer" \
-  run_resolver "${tmp_dir}/finalizing-source-api-floor.output" MOCK_FINALIZING_SOURCE_API_WRITER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/finalizing-source-api-floor.output" ] || fail "old-source API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "old-source API must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the wss_ingress_service_active-free Runner state mapping" \
-  run_resolver "${tmp_dir}/runner-state-wss-ingress-floor.output" MOCK_RUNNER_STATE_WSS_INGRESS_FREE_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/runner-state-wss-ingress-floor.output" ] || fail "ingress-mapping API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "ingress-mapping API must fail before artifact or host access"
-fi
+queue_rejection "Rollback target predates the model execution capture writer" '^(curl|ssh) ' '' '' \
+  MOCK_MODEL_EXECUTION_CAPTURE_WRITER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the mirror-free custom connector Skill API" '^(curl|ssh) ' '' '' \
+  MOCK_CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_VALID=0
+queue_rejection "Rollback target predates the structured-only disk telemetry reader" \
+  '^(curl|ssh|git (show|rev-list)) ' 'e01702c7d762b5d2a76d557db77ccaf19c4f95c8' '' \
+  MOCK_STRUCTURED_DISK_READER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the independent finalizing source writer" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_FINALIZING_SOURCE_API_WRITER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the wss_ingress_service_active-free Runner state mapping" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_RUNNER_STATE_WSS_INGRESS_FREE_FLOOR_VALID=0
 
 # The preparation remains a valid target independently of the later DROP.
 run_resolver "${tmp_dir}/managed-data-runtime-exact.output" \
@@ -1262,573 +1501,168 @@ run_resolver "${tmp_dir}/managed-data-runtime-exact.output" \
 grep -qx "target_commit=b220a504c5e633de162791f1216c4458188ffe72" \
   "${tmp_dir}/managed-data-runtime-exact.output" || fail "exact Data runtime preparation must remain eligible"
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the Run events column-independent API" \
-  run_resolver "${tmp_dir}/run-events-columns-independent-api.output" MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID=0
-[ ! -s "${tmp_dir}/run-events-columns-independent-api.output" ] || fail "column-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "column-dependent API must fail before deployment or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates Runner firewall catalog GET" \
-  run_resolver "${tmp_dir}/runner-firewall-catalog-get.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID=0
-[ ! -s "${tmp_dir}/runner-firewall-catalog-get.output" ] || fail "pre-GET API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-GET API must fail before deployment or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" \
-  run_resolver "${tmp_dir}/runner-firewall-catalog-get-runner.output" MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/runner-firewall-catalog-get-runner.output" ] || fail "pre-GET Runner must not publish rollback outputs"
-if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-GET Runner must fail before Runner artifact or host access"
-fi
+queue_rejection "predates the Run events column-independent API" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID=0
+queue_rejection "predates Runner firewall catalog GET" '^(curl|ssh) ' '' '' \
+  MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
 
 for component in API RUNNER; do
-  : >"${tmp_dir}/boundaries.log"
-  output="${tmp_dir}/run-events-floor-${component}.output"
-  assert_failure "predates Run events Release 1" \
-    run_resolver "$output" "MOCK_RUN_EVENTS_${component}_VALID=0"
-  [ ! -s "$output" ] || fail "pre-Release 1 rollback must not publish outputs"
-  if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
-    fail "pre-Release 1 rollback must fail before Runner artifact or host access"
-  fi
+  queue_rejection "predates Run events Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
+    "MOCK_RUN_EVENTS_${component}_VALID=0"
 done
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates gzip direct dispatch" \
-  run_resolver "${tmp_dir}/gzip-runner-floor.output" MOCK_DIRECT_DISPATCH_GZIP_READER_VALID=0
-[ ! -s "${tmp_dir}/gzip-runner-floor.output" ] || fail "old Runner must not publish rollback outputs"
-if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
-  fail "old Runner must fail before Runner artifact or host access"
-fi
+queue_rejection "predates gzip direct dispatch" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_DIRECT_DISPATCH_GZIP_READER_VALID=0
+queue_rejection "predates the independent finalizing source reader" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Run Storage-output log reader" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_STORAGE_OUTPUT_READER_FLOOR_VALID=0
+queue_rejection "predates the Guest Storage-output completion writer" '^ssh |releases/tags/' '' '' \
+  MOCK_GUEST_STORAGE_COMPLETION_WRITER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Storage debug contract cleanup" '^(curl|ssh) ' \
+  '6161616161616161616161616161616161616161' \
+  'git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/storage-debug-contracts' \
+  MOCK_STORAGE_DEBUG_CONTRACTS_FLOOR_VALID=0
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the independent finalizing source reader" \
-  run_resolver "${tmp_dir}/finalizing-source-runner-floor.output" MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/finalizing-source-runner-floor.output" ] || fail "strict old Runner must not publish rollback outputs"
-if grep -Eq '^curl .*releases/tags/|^ssh ' "${tmp_dir}/boundaries.log"; then
-  fail "strict old Runner must fail before Runner artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Missing or invalid Run Storage-output reader rollback floor" \
-  run_resolver "${tmp_dir}/storage-reader-policy.output" "MOCK_RUN_STORAGE_OUTPUT_READER_COMMIT=invalid"
-[ ! -s "${tmp_dir}/storage-reader-policy.output" ] || fail "invalid Storage reader policy must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid Storage reader policy must fail before artifact or host access"
-fi
-
-for storage_reader_case in \
-  "MOCK_RUN_STORAGE_OUTPUT_READER_AVAILABLE=0|Cannot read the Run Storage-output reader rollback floor from main" \
-  "MOCK_RUN_STORAGE_OUTPUT_READER_ON_MAIN=0|Run Storage-output reader rollback floor is not on main" \
-  "MOCK_RUN_STORAGE_OUTPUT_READER_FLOOR_VALID=0|Rollback target predates the Run Storage-output log reader"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${storage_reader_case#*|}" \
-    run_resolver "${tmp_dir}/storage-reader-floor.output" "${storage_reader_case%%|*}"
-  [ ! -s "${tmp_dir}/storage-reader-floor.output" ] || fail "unsupported Storage reader must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "unsupported Storage reader must fail before artifact or host access"
-  fi
-done
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the Guest Storage-output completion writer" \
-  run_resolver "${tmp_dir}/completion-writer-floor.output" MOCK_GUEST_STORAGE_COMPLETION_WRITER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/completion-writer-floor.output" ] || fail "old Guest writer must not publish rollback outputs"
-if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "old Guest writer must fail before Runner artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Storage debug contract cleanup on main" \
-  run_resolver "${tmp_dir}/context-policy.output" "MOCK_STORAGE_DEBUG_CONTRACTS_COMMIT=invalid"
-[ ! -s "${tmp_dir}/context-policy.output" ] || fail "invalid context policy must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid context policy must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Storage debug contract cleanup" \
-  run_resolver "${tmp_dir}/context-floor.output" MOCK_STORAGE_DEBUG_CONTRACTS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/context-floor.output" ] || fail "pre-cleanup API must not publish outputs"
-grep -Fq '6161616161616161616161616161616161616161' "${tmp_dir}/failure.err" || fail "context floor must identify its merged cleanup"
-grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/storage-debug-contracts" "${tmp_dir}/boundaries.log" || fail "context floor must resolve main history, not target history"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-cleanup API must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
 run_resolver "${tmp_dir}/context-exact.output" "MOCK_STORAGE_DEBUG_CONTRACTS_COMMIT=${target_commit}" >"${tmp_dir}/context-exact.log"
 [ -s "${tmp_dir}/context-exact.output" ] || fail "exact context cleanup artifact must remain eligible"
 
-for project_commit in "" invalid; do
-  assert_failure "Cannot resolve the merged Project wire contract activation on main" \
-    run_resolver "${tmp_dir}/project-policy.output" "MOCK_PROJECT_WIRE_CONTRACTS_COMMIT=${project_commit}"
-  [ ! -s "${tmp_dir}/project-policy.output" ] || fail "invalid Project policy must not publish outputs"
-done
+queue_rejection "Rollback target predates the Project wire contract activation" '' '' '' \
+  MOCK_PROJECT_WIRE_CONTRACTS_VALID=0
+queue_rejection "predates the Project CLI readers" '' '' '' \
+  MOCK_PROJECT_RUNNER_READER_VALID=0
+queue_rejection "Rollback target predates the Guest Storage-output completion reader" '^(curl|ssh) ' '' '' \
+  MOCK_GUEST_STORAGE_COMPLETION_READER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the versioned Pi OpenRouter writer" \
+  '^(curl|ssh|git (show|rev-list)) ' 'a635ec3afa20cdb5df9c8125afe6cec24ef53e16' '' \
+  MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the chat thread draft child-only writer" \
+  '^(curl|ssh|git (show|rev-list)) ' '4558c9fac46ce1a96a25745b477b32b70dab7ae6' '' \
+  MOCK_CHAT_THREAD_DRAFT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the computer-use audit approval column cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' 'cdeec36c168636b1a2e510e660eb6139c9c4e07a' '' \
+  MOCK_COMPUTER_USE_AUDIT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the chat search GIN maintenance removal" \
+  '^(curl|ssh|git (show|rev-list)) ' '98b5515ae2874128734b19a17b96dc8c6c7afe47' '' \
+  MOCK_CHAT_SEARCH_GIN_FLOOR_VALID=0
+queue_rejection "Rollback target predates the advisory lock replacement protocols" \
+  '^(curl|ssh|git (show|rev-list)) ' 'ee863a302a6c547f94e50ec4069f70910d68bee2' '' \
+  MOCK_ADVISORY_LOCK_PREPARATION_FLOOR_VALID=0
+queue_rejection "Rollback target predates the queued run promotion removal" \
+  '^(curl|ssh|git (show|rev-list)) ' '84ac71914345b8360f3df43cc2cd47f0a8af7a23' '' \
+  MOCK_QUEUED_RUN_PROMOTION_FLOOR_VALID=0
+queue_rejection "Rollback target predates the unified chat queue release" \
+  '^(curl|ssh|git (show|rev-list)) ' '553fc566b7e9be2cd4a8c1de314d55939b99490a' '' \
+  MOCK_UNIFIED_CHAT_QUEUE_FLOOR_VALID=0
+queue_rejection "Rollback target predates the runner steer endpoints" \
+  '^(curl|ssh|git (show|rev-list)) ' 'fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da' '' \
+  MOCK_RUNNER_STEER_ENDPOINTS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the video generation retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '45b537a596a153a91b76c3bc7223187840f52775' '' \
+  MOCK_VIDEO_GENERATION_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Stripe Portal purpose-only cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_PORTAL_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Chat Event schema header retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID=0
+queue_rejection "Rollback target predates the retired preference column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_RETIRED_PREFERENCE_COLUMNS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the video model column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_VIDEO_MODEL_COLUMNS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the image model thread column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_IMAGE_MODEL_THREAD_COLUMNS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the video entitlement column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '1515151515151515151515151515151515151515' '' \
+  MOCK_VIDEO_ENTITLEMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the retired model configuration column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '1616161616161616161616161616161616161616' '' \
+  MOCK_RETIRED_MODEL_CONFIGURATION_FLOOR_VALID=0
+queue_rejection "Rollback target predates the chat thread provider pin column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '1717171717171717171717171717171717171717' '' \
+  MOCK_CHAT_THREAD_PROVIDER_PIN_FLOOR_VALID=0
+queue_rejection "Rollback target predates the dead model provider column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '1818181818181818181818181818181818181818' '' \
+  MOCK_DEAD_MODEL_PROVIDER_COLUMNS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the connector catalog Release 2 contraction" \
+  '^(curl|ssh|git (show|rev-list)) ' '1919191919191919191919191919191919191919' '' \
+  MOCK_CONNECTOR_CATALOG_RELEASE_2_FLOOR_VALID=0
+queue_rejection "Rollback target predates the model route state retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '3737373737373737373737373737373737373737' '' \
+  MOCK_MODEL_ROUTE_STATE_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Pi stable-context retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '3838383838383838383838383838383838383838' '' \
+  MOCK_PI_STABLE_CONTEXT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the chat thread provenance runtime removal" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_CHAT_THREAD_PROVENANCE_FLOOR_VALID=0
+queue_rejection "Rollback target predates the database-only Agent instructions reader" \
+  '^(curl|ssh|git rev-list) ' 'b4a90a6b3f79527f91836df6a2bcc8fe81c622e8' '' \
+  MOCK_AGENT_INSTRUCTIONS_API_FLOOR_VALID=0
+queue_rejection "predates inline Agent instructions" '' '' '' \
+  MOCK_AGENT_INSTRUCTIONS_RUNNER_FLOOR_VALID=0
+queue_rejection "Rollback target predates immutable content bundle publication" \
+  '^(curl|ssh|git rev-list) ' 'fc8f99468cc7946843620ff655ae22c09f9cb2ae' '' \
+  MOCK_CONTENT_BUNDLE_API_VALID=0
+queue_rejection "predates hash-addressed content bundles" '^ssh ' \
+  'fc8f99468cc7946843620ff655ae22c09f9cb2ae' '' \
+  MOCK_CONTENT_BUNDLE_RUNNER_VALID=0
+queue_rejection "predates bounded content bundle archive delivery" \
+  '^ssh |api.github.com/repos/' '' '' \
+  MOCK_CONTENT_BUNDLE_ARCHIVE_RUNNER_VALID=0
 
-assert_failure "Rollback target predates the Project wire contract activation" \
-  run_resolver "${tmp_dir}/project-api.output" MOCK_PROJECT_WIRE_CONTRACTS_VALID=0
-[ ! -s "${tmp_dir}/project-api.output" ] || fail "pre-activation API must not publish outputs"
-
-assert_failure "predates the Project CLI readers" \
-  run_resolver "${tmp_dir}/project-runner.output" MOCK_PROJECT_RUNNER_READER_VALID=0
-[ ! -s "${tmp_dir}/project-runner.output" ] || fail "unprepared Runner must not publish outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Missing or invalid Guest Storage-output completion reader rollback floor" \
-  run_resolver "${tmp_dir}/completion-reader-policy.output" "MOCK_GUEST_STORAGE_COMPLETION_READER_COMMIT=invalid"
-[ ! -s "${tmp_dir}/completion-reader-policy.output" ] || fail "invalid completion reader policy must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid completion reader policy must fail before artifact or host access"
-fi
-
-for completion_reader_case in \
-  "MOCK_GUEST_STORAGE_COMPLETION_READER_AVAILABLE=0|Cannot read the Guest Storage-output completion reader rollback floor from main" \
-  "MOCK_GUEST_STORAGE_COMPLETION_READER_ON_MAIN=0|Guest Storage-output completion reader rollback floor is not on main" \
-  "MOCK_GUEST_STORAGE_COMPLETION_READER_FLOOR_VALID=0|Rollback target predates the Guest Storage-output completion reader"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${completion_reader_case#*|}" \
-    run_resolver "${tmp_dir}/completion-reader-floor.output" "${completion_reader_case%%|*}"
-  [ ! -s "${tmp_dir}/completion-reader-floor.output" ] || fail "unsupported completion reader must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "unsupported completion reader must fail before artifact or host access"
-  fi
-done
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the versioned Pi OpenRouter writer" \
-  run_resolver "${tmp_dir}/pi-openrouter-versioned-writer-floor.output" MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID=0
-grep -Fq 'a635ec3afa20cdb5df9c8125afe6cec24ef53e16' "${tmp_dir}/failure.err" || fail "Pi writer rejection must identify the permanent versioned writer commit"
-[ ! -s "${tmp_dir}/pi-openrouter-versioned-writer-floor.output" ] || fail "unversioned Pi writer must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "unversioned Pi writer must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the chat thread draft child-only writer" \
-  run_resolver "${tmp_dir}/chat-thread-draft-floor.output" MOCK_CHAT_THREAD_DRAFT_FLOOR_VALID=0
-grep -Fq '4558c9fac46ce1a96a25745b477b32b70dab7ae6' "${tmp_dir}/failure.err" || fail "draft contraction rejection must identify the child-only writer commit"
-[ ! -s "${tmp_dir}/chat-thread-draft-floor.output" ] || fail "pre-child-writer API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-child-writer API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the computer-use audit approval column cutover" \
-  run_resolver "${tmp_dir}/computer-use-audit-floor.output" MOCK_COMPUTER_USE_AUDIT_FLOOR_VALID=0
-grep -Fq 'cdeec36c168636b1a2e510e660eb6139c9c4e07a' "${tmp_dir}/failure.err" || fail "audit column contraction rejection must identify the cutover commit"
-[ ! -s "${tmp_dir}/computer-use-audit-floor.output" ] || fail "pre-cutover API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-cutover API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the chat search GIN maintenance removal" \
-  run_resolver "${tmp_dir}/chat-search-gin-floor.output" MOCK_CHAT_SEARCH_GIN_FLOOR_VALID=0
-grep -Fq '98b5515ae2874128734b19a17b96dc8c6c7afe47' "${tmp_dir}/failure.err" || fail "pgstattuple drop rejection must identify the maintenance removal commit"
-[ ! -s "${tmp_dir}/chat-search-gin-floor.output" ] || fail "pre-removal API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-removal API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the advisory lock replacement protocols" \
-  run_resolver "${tmp_dir}/advisory-lock-preparation-floor.output" MOCK_ADVISORY_LOCK_PREPARATION_FLOOR_VALID=0
-grep -Fq 'ee863a302a6c547f94e50ec4069f70910d68bee2' "${tmp_dir}/failure.err" || fail "advisory retirement rejection must identify the preparation commit"
-[ ! -s "${tmp_dir}/advisory-lock-preparation-floor.output" ] || fail "pre-preparation API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-preparation API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the queued run promotion removal" \
-  run_resolver "${tmp_dir}/queued-run-promotion-floor.output" MOCK_QUEUED_RUN_PROMOTION_FLOOR_VALID=0
-grep -Fq '84ac71914345b8360f3df43cc2cd47f0a8af7a23' "${tmp_dir}/failure.err" || fail "agent_run_queue drop rejection must identify the queued run promotion removal commit"
-[ ! -s "${tmp_dir}/queued-run-promotion-floor.output" ] || fail "pre-#37063 API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-#37063 API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the unified chat queue release" \
-  run_resolver "${tmp_dir}/unified-chat-queue-floor.output" MOCK_UNIFIED_CHAT_QUEUE_FLOOR_VALID=0
-grep -Fq '553fc566b7e9be2cd4a8c1de314d55939b99490a' "${tmp_dir}/failure.err" || fail "active input delivery drop rejection must identify the release 3 merge commit"
-[ ! -s "${tmp_dir}/unified-chat-queue-floor.output" ] || fail "pre-#37082 API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-#37082 API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the runner steer endpoints" \
-  run_resolver "${tmp_dir}/runner-steer-endpoints-floor.output" MOCK_RUNNER_STEER_ENDPOINTS_FLOOR_VALID=0
-grep -Fq 'fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da' "${tmp_dir}/failure.err" || fail "steer endpoint rejection must identify the release 4 merge commit"
-[ ! -s "${tmp_dir}/runner-steer-endpoints-floor.output" ] || fail "pre-#37115 API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-#37115 API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the video generation retirement" \
-  run_resolver "${tmp_dir}/video-generation-retirement-floor.output" MOCK_VIDEO_GENERATION_RETIREMENT_FLOOR_VALID=0
-grep -Fq '45b537a596a153a91b76c3bc7223187840f52775' "${tmp_dir}/failure.err" || fail "video retirement rejection must identify the #37242 merge commit"
-[ ! -s "${tmp_dir}/video-generation-retirement-floor.output" ] || fail "pre-#37242 API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-#37242 API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Stripe Portal purpose-only cutover" \
-  run_resolver "${tmp_dir}/stripe-portal-history.output" "MOCK_STRIPE_PORTAL_COMMIT=invalid"
-[ ! -s "${tmp_dir}/stripe-portal-history.output" ] || fail "invalid Stripe Portal history must not publish outputs"
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Stripe Portal purpose-only cutover" \
-  run_resolver "${tmp_dir}/stripe-portal-floor.output" MOCK_STRIPE_PORTAL_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/stripe-portal-floor.output" ] || fail "pre-cutover API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Stripe Portal cutover floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Chat Event schema header retirement" \
-  run_resolver "${tmp_dir}/chat-event-schema-header-floor.output" MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/chat-event-schema-header-floor.output" ] || fail "pre-retirement API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Chat Event schema header floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the retired preference column drop" \
-  run_resolver "${tmp_dir}/retired-preference-columns-floor.output" MOCK_RETIRED_PREFERENCE_COLUMNS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/retired-preference-columns-floor.output" ] || fail "pre-drop API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "retired preference column drop floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the video model column drop" \
-  run_resolver "${tmp_dir}/video-model-columns-floor.output" MOCK_VIDEO_MODEL_COLUMNS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/video-model-columns-floor.output" ] || fail "pre-drop API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "video model column drop floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the image model thread column drop" \
-  run_resolver "${tmp_dir}/image-model-thread-columns-floor.output" MOCK_IMAGE_MODEL_THREAD_COLUMNS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/image-model-thread-columns-floor.output" ] || fail "pre-drop API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "image model thread column drop floor must fail before artifact or host access"
-fi
-
-# This is the current rollback safety boundary, not retired-feature absence.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged video entitlement column drop" \
-  run_resolver "${tmp_dir}/video-entitlement-history.output" "MOCK_VIDEO_ENTITLEMENT_COMMIT=invalid"
-[ ! -s "${tmp_dir}/video-entitlement-history.output" ] || fail "invalid video entitlement history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid video entitlement history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the video entitlement column drop" \
-  run_resolver "${tmp_dir}/video-entitlement-floor.output" MOCK_VIDEO_ENTITLEMENT_FLOOR_VALID=0
-grep -Fq '1515151515151515151515151515151515151515' "${tmp_dir}/failure.err" || fail "video entitlement rejection must identify the canonical drop commit"
-[ ! -s "${tmp_dir}/video-entitlement-floor.output" ] || fail "incompatible entitlement API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "video entitlement floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the retired model configuration column drop" \
-  run_resolver "${tmp_dir}/retired-model-configuration-floor.output" MOCK_RETIRED_MODEL_CONFIGURATION_FLOOR_VALID=0
-grep -Fq '1616161616161616161616161616161616161616' "${tmp_dir}/failure.err" || fail "retired model configuration rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/retired-model-configuration-floor.output" ] || fail "pre-drop API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "retired model configuration floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the chat thread provider pin column drop" \
-  run_resolver "${tmp_dir}/chat-thread-provider-pin-floor.output" MOCK_CHAT_THREAD_PROVIDER_PIN_FLOOR_VALID=0
-grep -Fq '1717171717171717171717171717171717171717' "${tmp_dir}/failure.err" || fail "chat thread provider pin rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/chat-thread-provider-pin-floor.output" ] || fail "pre-drop API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "chat thread provider pin floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the dead model provider column drop" \
-  run_resolver "${tmp_dir}/dead-model-provider-columns-floor.output" MOCK_DEAD_MODEL_PROVIDER_COLUMNS_FLOOR_VALID=0
-grep -Fq '1818181818181818181818181818181818181818' "${tmp_dir}/failure.err" || fail "dead model provider column rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/dead-model-provider-columns-floor.output" ] || fail "pre-drop API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "dead model provider column floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the connector catalog Release 2 contraction" \
-  run_resolver "${tmp_dir}/connector-catalog-release-2-floor.output" MOCK_CONNECTOR_CATALOG_RELEASE_2_FLOOR_VALID=0
-grep -Fq '1919191919191919191919191919191919191919' "${tmp_dir}/failure.err" || fail "connector catalog Release 2 rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/connector-catalog-release-2-floor.output" ] || fail "pre-Release 2 API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "connector catalog Release 2 floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the model route state retirement" \
-  run_resolver "${tmp_dir}/model-route-state-floor.output" MOCK_MODEL_ROUTE_STATE_FLOOR_VALID=0
-grep -Fq '3737373737373737373737373737373737373737' "${tmp_dir}/failure.err" || fail "model route state rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/model-route-state-floor.output" ] || fail "pre-retirement API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "model route state floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Pi stable-context retirement" \
-  run_resolver "${tmp_dir}/pi-stable-context-floor.output" MOCK_PI_STABLE_CONTEXT_FLOOR_VALID=0
-grep -Fq '3838383838383838383838383838383838383838' "${tmp_dir}/failure.err" || fail "Pi stable-context retirement rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/pi-stable-context-floor.output" ] || fail "pre-retirement API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Pi stable-context retirement floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the chat thread provenance runtime removal" \
-  run_resolver "${tmp_dir}/chat-thread-provenance-floor.output" MOCK_CHAT_THREAD_PROVENANCE_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/chat-thread-provenance-floor.output" ] || fail "provenance-dependent API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "chat thread provenance floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the database-only Agent instructions reader" \
-  run_resolver "${tmp_dir}/agent-instructions-api-floor.output" MOCK_AGENT_INSTRUCTIONS_API_FLOOR_VALID=0
-grep -Fq 'b4a90a6b3f79527f91836df6a2bcc8fe81c622e8' "${tmp_dir}/failure.err" || fail "Agent instruction rejection must identify the database-only reader commit"
-[ ! -s "${tmp_dir}/agent-instructions-api-floor.output" ] || fail "Storage instruction reader must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-  fail "Agent instruction API floor must fail before artifact or host access"
-fi
-assert_failure "predates inline Agent instructions" \
-  run_resolver "${tmp_dir}/agent-instructions-runner-floor.output" MOCK_AGENT_INSTRUCTIONS_RUNNER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/agent-instructions-runner-floor.output" ] || fail "old instruction Runner must not publish rollback outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates immutable content bundle publication" \
-  run_resolver "${tmp_dir}/content-bundle-api-floor.output" MOCK_CONTENT_BUNDLE_API_VALID=0
-grep -Fq 'fc8f99468cc7946843620ff655ae22c09f9cb2ae' "${tmp_dir}/failure.err" || fail "content bundle API rejection must identify the preparation commit"
-[ ! -s "${tmp_dir}/content-bundle-api-floor.output" ] || fail "legacy-only publisher must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-  fail "content bundle API floor must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates hash-addressed content bundles" \
-  run_resolver "${tmp_dir}/content-bundle-runner-floor.output" MOCK_CONTENT_BUNDLE_RUNNER_VALID=0
-grep -Fq 'fc8f99468cc7946843620ff655ae22c09f9cb2ae' "${tmp_dir}/failure.err" || fail "content bundle Runner rejection must identify the preparation commit"
-[ ! -s "${tmp_dir}/content-bundle-runner-floor.output" ] || fail "legacy-only Runner must not publish rollback outputs"
-if grep -Eq '^ssh ' "${tmp_dir}/boundaries.log"; then
-  fail "content bundle Runner floor must fail before host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged content bundle archive reader" \
-  run_resolver "${tmp_dir}/bundle-archive-history.output" "MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT=invalid"
-[ ! -s "${tmp_dir}/bundle-archive-history.output" ] || fail "invalid archive reader history must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid archive reader history must fail before provider access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Content bundle archive reader rollback floor is not on main" \
-  run_resolver "${tmp_dir}/bundle-archive-main.output" MOCK_CONTENT_BUNDLE_ARCHIVE_READER_ON_MAIN=0
-[ ! -s "${tmp_dir}/bundle-archive-main.output" ] || fail "unmerged archive reader must not publish outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "unmerged archive reader must fail before provider access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates bounded content bundle archive delivery" \
-  run_resolver "${tmp_dir}/bundle-archive-runner.output" MOCK_CONTENT_BUNDLE_ARCHIVE_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/bundle-archive-runner.output" ] || fail "per-file archive Runner must not publish outputs"
-if grep -Eq '^ssh |api.github.com/repos/' "${tmp_dir}/boundaries.log"; then
-  fail "per-file archive Runner must fail before Runner artifact or host access"
-fi
 run_resolver "${tmp_dir}/bundle-archive-older-api.output" MOCK_CONTENT_BUNDLE_ARCHIVE_API_VALID=0 >/dev/null
 grep -Fq "target_commit=${target_commit}" "${tmp_dir}/bundle-archive-older-api.output" || fail "older compatible API with corrected Runner must remain eligible"
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Workflow namespace preparation" \
-  run_resolver "${tmp_dir}/workflow-name-scopes-floor.output" MOCK_WORKFLOW_NAME_SCOPES_FLOOR_VALID=0
-grep -Fq '52525252525252525252525252525252525252ab' "${tmp_dir}/failure.err" || fail "Workflow namespace rejection must identify the canonical preparation commit"
-[ ! -s "${tmp_dir}/workflow-name-scopes-floor.output" ] || fail "name-only API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Workflow namespace floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Computer Use session-only host mapping" \
-  run_resolver "${tmp_dir}/computer-use-host-history.output" "MOCK_COMPUTER_USE_HOST_SESSION_ONLY_COMMIT=invalid"
-[ ! -s "${tmp_dir}/computer-use-host-history.output" ] || fail "invalid host preparation history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid host preparation history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Computer Use session-only host mapping" \
-  run_resolver "${tmp_dir}/computer-use-host-floor.output" MOCK_COMPUTER_USE_HOST_SESSION_ONLY_FLOOR_VALID=0
-grep -Fq '4545454545454545454545454545454545454545' "${tmp_dir}/failure.err" || fail "host preparation rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/computer-use-host-floor.output" ] || fail "token-hash-dependent API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "host preparation floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Native Morning Brief member runtime preparation" \
-  run_resolver "${tmp_dir}/native-brief-member-history.output" "MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_COMMIT=invalid"
-[ ! -s "${tmp_dir}/native-brief-member-history.output" ] || fail "invalid Native member preparation history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid Native member preparation history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Native Morning Brief member runtime preparation" \
-  run_resolver "${tmp_dir}/native-brief-member-floor.output" MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_FLOOR_VALID=0
-grep -Fq '4747474747474747474747474747474747474747' "${tmp_dir}/failure.err" || fail "Native member preparation rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/native-brief-member-floor.output" ] || fail "fence-dependent API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Native member runtime floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged connector catalog payload-independent API" \
-  run_resolver "${tmp_dir}/connector-catalog-payload-independent-history.output" "MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_COMMIT=invalid"
-[ ! -s "${tmp_dir}/connector-catalog-payload-independent-history.output" ] || fail "invalid catalog preparation history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid catalog preparation history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the connector catalog payload-independent API" \
-  run_resolver "${tmp_dir}/connector-catalog-payload-independent-floor.output" MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_FLOOR_VALID=0
-grep -Fq '4040404040404040404040404040404040404040' "${tmp_dir}/failure.err" || fail "catalog preparation rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/connector-catalog-payload-independent-floor.output" ] || fail "payload-dependent API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "catalog preparation floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Pi debug trace retirement" \
-  run_resolver "${tmp_dir}/pi-debug-trace-floor.output" MOCK_PI_DEBUG_TRACE_FLOOR_VALID=0
-grep -Fq '3939393939393939393939393939393939393939' "${tmp_dir}/failure.err" || fail "Pi debug trace rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/pi-debug-trace-floor.output" ] || fail "pre-retirement API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Pi debug trace floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Usage Allowance retirement" \
-  run_resolver "${tmp_dir}/usage-allowance-floor.output" MOCK_USAGE_ALLOWANCE_FLOOR_VALID=0
-grep -Fq '4141414141414141414141414141414141414141' "${tmp_dir}/failure.err" || fail "Usage Allowance rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/usage-allowance-floor.output" ] || fail "pre-Allowance-retirement API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Usage Allowance floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged canonical SSH transport" \
-  run_resolver "${tmp_dir}/ssh-canonical-history.output" "MOCK_SSH_CANONICAL_TRANSPORT_COMMIT=invalid"
-[ ! -s "${tmp_dir}/ssh-canonical-history.output" ] || fail "invalid SSH canonical history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid SSH canonical history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates canonical SSH transport" \
-  run_resolver "${tmp_dir}/ssh-canonical-floor.output" MOCK_SSH_CANONICAL_TRANSPORT_FLOOR_VALID=0
-grep -Fq '4848484848484848484848484848484848484848' "${tmp_dir}/failure.err" || fail "SSH transport rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/ssh-canonical-floor.output" ] || fail "pre-canonical SSH API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "SSH transport floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Official result-email runtime retirement" \
-  run_resolver "${tmp_dir}/official-result-email-floor.output" MOCK_OFFICIAL_RESULT_EMAIL_RUNTIME_FLOOR_VALID=0
-grep -Fq '4949494949494949494949494949494949494949' "${tmp_dir}/failure.err" || fail "Official result-email rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/official-result-email-floor.output" ] || fail "pre-retirement Official result-email API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Official result-email floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Official result-email storage contraction" \
-  run_resolver "${tmp_dir}/official-result-email-contraction-floor.output" MOCK_OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_FLOOR_VALID=0
-grep -Fq '5050505050505050505050505050505050505050' "${tmp_dir}/failure.err" || fail "Official result-email contraction rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/official-result-email-contraction-floor.output" ] || fail "API that names the dropped Official result-email storage must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Official result-email contraction floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Official Workflow storage retirement" \
-  run_resolver "${tmp_dir}/official-storage-retirement-floor.output" MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/official-storage-retirement-floor.output" ] || fail "API that requires the retired Official tables must not publish rollback outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Artifact storage retirement on main" \
-  run_resolver "${tmp_dir}/artifact-storage-retirement-history.output" "MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT=invalid"
-[ ! -s "${tmp_dir}/artifact-storage-retirement-history.output" ] || fail "invalid Artifact retirement history must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid Artifact retirement history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Artifact storage retirement" \
-  run_resolver "${tmp_dir}/artifact-storage-retirement-floor.output" MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID=0
-grep -Fq '1658165816581658165816581658165816581658' "${tmp_dir}/failure.err" || fail "Artifact retirement rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/artifact-storage-retirement-floor.output" ] || fail "API that queries artifact_user_shares must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Artifact retirement floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Workflow backfill runtime retirement on main" \
-  run_resolver "${tmp_dir}/workflow-backfill-runtime-history.output" MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT=invalid
-[ ! -s "${tmp_dir}/workflow-backfill-runtime-history.output" ] || fail "invalid Workflow backfill history must not publish rollback outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Workflow backfill runtime retirement" \
-  run_resolver "${tmp_dir}/workflow-backfill-runtime-floor.output" MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID=0
-grep -Fq '1660166016601660166016601660166016601660' "${tmp_dir}/failure.err" || fail "Workflow backfill rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/workflow-backfill-runtime-floor.output" ] || fail "API that queries the backfill table must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Workflow backfill floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged claimed Workflow attachment removal on main" \
-  run_resolver "${tmp_dir}/claimed-workflow-attachment-history.output" MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT=invalid
-[ ! -s "${tmp_dir}/claimed-workflow-attachment-history.output" ] || fail "invalid claimed Workflow attachment history must not publish rollback outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the claimed Workflow attachment removal" \
-  run_resolver "${tmp_dir}/claimed-workflow-attachment-floor.output" MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID=0
-grep -Fq '1677167716771677167716771677167716771677' "${tmp_dir}/failure.err" || fail "claimed Workflow attachment rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/claimed-workflow-attachment-floor.output" ] || fail "API that deletes claimed Workflow attachments must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "claimed Workflow attachment floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged needs_rebind-independent SSH preparation" \
-  run_resolver "${tmp_dir}/ssh-preparation-history.output" "MOCK_SSH_NEEDS_REBIND_INDEPENDENT_COMMIT=invalid"
-[ ! -s "${tmp_dir}/ssh-preparation-history.output" ] || fail "invalid SSH preparation history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid SSH preparation history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the needs_rebind-independent SSH preparation" \
-  run_resolver "${tmp_dir}/ssh-preparation-floor.output" MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID=0
-grep -Fq '5151515151515151515151515151515151515151' "${tmp_dir}/failure.err" || fail "SSH preparation rejection must identify the canonical main commit"
-[ ! -s "${tmp_dir}/ssh-preparation-floor.output" ] || fail "legacy-dependent SSH API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "SSH preparation floor must fail before artifact or host access"
-fi
+queue_rejection "Rollback target predates the Workflow namespace preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '52525252525252525252525252525252525252ab' '' \
+  MOCK_WORKFLOW_NAME_SCOPES_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Computer Use session-only host mapping" \
+  '^(curl|ssh|git (show|rev-list)) ' '4545454545454545454545454545454545454545' '' \
+  MOCK_COMPUTER_USE_HOST_SESSION_ONLY_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Native Morning Brief member runtime preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '4747474747474747474747474747474747474747' '' \
+  MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_FLOOR_VALID=0
+queue_rejection "Rollback target predates the connector catalog payload-independent API" \
+  '^(curl|ssh|git (show|rev-list)) ' '4040404040404040404040404040404040404040' '' \
+  MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Pi debug trace retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '3939393939393939393939393939393939393939' '' \
+  MOCK_PI_DEBUG_TRACE_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Usage Allowance retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '4141414141414141414141414141414141414141' '' \
+  MOCK_USAGE_ALLOWANCE_FLOOR_VALID=0
+queue_rejection "Rollback target predates canonical SSH transport" \
+  '^(curl|ssh|git (show|rev-list)) ' '4848484848484848484848484848484848484848' '' \
+  MOCK_SSH_CANONICAL_TRANSPORT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Official result-email runtime retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '4949494949494949494949494949494949494949' '' \
+  MOCK_OFFICIAL_RESULT_EMAIL_RUNTIME_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Official result-email storage contraction" \
+  '^(curl|ssh|git (show|rev-list)) ' '5050505050505050505050505050505050505050' '' \
+  MOCK_OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Official Workflow storage retirement" '' '' '' \
+  MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Artifact storage retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '1658165816581658165816581658165816581658' '' \
+  MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Workflow backfill runtime retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '1660166016601660166016601660166016601660' '' \
+  MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the claimed Workflow attachment removal" \
+  '^(curl|ssh|git (show|rev-list)) ' '1677167716771677167716771677167716771677' '' \
+  MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Memory version retirement fence" \
+  '^(curl|ssh|git (show|rev-list)) ' '1688168816881688168816881688168816881688' '' \
+  MOCK_MEMORY_VERSION_RETIREMENT_FENCE_FLOOR_VALID=0
+queue_rejection "Rollback target predates the needs_rebind-independent SSH preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '5151515151515151515151515151515151515151' '' \
+  MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID=0
 
 # The producer artifact itself is eligible, as well as the descendant covered
 # by the ordinary successful resolver case above.
@@ -1837,253 +1671,88 @@ run_resolver "${tmp_dir}/vnc-canonical-exact.output" "MOCK_VNC_CANONICAL_METADAT
 [ -s "${tmp_dir}/vnc-canonical-exact.output" ] || fail "exact VNC producer artifact must remain eligible"
 grep -Fxq "git merge-base --is-ancestor ${target_commit} ${target_commit}" "${tmp_dir}/boundaries.log" || fail "exact VNC producer must be checked against the requested artifact"
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged VNC canonical metadata producer" \
-  run_resolver "${tmp_dir}/vnc-canonical-history.output" "MOCK_VNC_CANONICAL_METADATA_COMMIT=invalid"
-[ ! -s "${tmp_dir}/vnc-canonical-history.output" ] || fail "invalid VNC producer history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "VNC history must be validated before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the VNC canonical metadata producer" \
-  run_resolver "${tmp_dir}/vnc-canonical-floor.output" MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/vnc-canonical-floor.output" ] || fail "B-F API must not publish rollback outputs"
-grep -Fq '5757575757575757575757575757575757575757' "${tmp_dir}/failure.err" || fail "VNC floor must identify its merged producer"
-grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/vnc-native-networks-canonical-metadata" "${tmp_dir}/boundaries.log" || fail "VNC floor must resolve main history, not target history"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "VNC floor must fail before artifact or host access"
-fi
+queue_rejection "Rollback target predates the VNC canonical metadata producer" \
+  '^(curl|ssh|git (show|rev-list)) ' '5757575757575757575757575757575757575757' \
+  'git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/vnc-native-networks-canonical-metadata' \
+  MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID=0
 
 # WeChat retirement rejects incompatible artifacts before provider or host access.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged WeChat Workflows-only receiver" \
-  run_resolver "${tmp_dir}/wechat-history.output" "MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT=invalid"
-[ ! -s "${tmp_dir}/wechat-history.output" ] || fail "invalid WeChat history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "WeChat history must be validated before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the WeChat Workflows-only receiver" \
-  run_resolver "${tmp_dir}/wechat-floor.output" MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/wechat-floor.output" ] || fail "legacy WeChat API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "WeChat floor must fail before artifact or host access"
-fi
+queue_rejection "Rollback target predates the WeChat Workflows-only receiver" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID=0
 run_resolver "${tmp_dir}/wechat-exact.output" "MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT=${target_commit}" >"${tmp_dir}/wechat-exact.log"
 [ -s "${tmp_dir}/wechat-exact.output" ] || fail "exact WeChat cutover artifact must remain eligible"
 
 # A native producer excludes Session-dependent rollback artifacts before any
 # deployment/artifact side effects are attempted.
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates native-only Session/Conversation retirement" \
-  run_resolver "${tmp_dir}/session-conversation-floor.output" MOCK_SESSION_CONVERSATION_RUNTIME_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/session-conversation-floor.output" ] || fail "Session-dependent API must not publish rollback outputs"
-grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/session-conversation-runtime" "${tmp_dir}/boundaries.log" || fail "Native cutover floor must use main's marker history"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Native cutover floor must fail before artifact or host access"
-fi
+queue_rejection "Rollback target predates native-only Session/Conversation retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' \
+  'git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/session-conversation-runtime' \
+  MOCK_SESSION_CONVERSATION_RUNTIME_FLOOR_VALID=0
 
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Session storage-mount runtime preparation" \
-  run_resolver "${tmp_dir}/session-storage-mount-history.output" "MOCK_SESSION_STORAGE_MOUNT_RUNTIME_COMMIT=invalid"
-[ ! -s "${tmp_dir}/session-storage-mount-history.output" ] || fail "invalid Session mount history must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid Session mount history must fail before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Session storage-mount runtime preparation" \
-  run_resolver "${tmp_dir}/session-storage-mount-floor.output" MOCK_SESSION_STORAGE_MOUNT_RUNTIME_FLOOR_VALID=0
-grep -Fq '5252525252525252525252525252525252525252' "${tmp_dir}/failure.err" || fail "Session mount rejection must identify the shipped preparation commit"
-[ ! -s "${tmp_dir}/session-storage-mount-floor.output" ] || fail "Session mount reader must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Session mount floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Chat Event V8 migration" \
-  run_resolver "${tmp_dir}/chat-event-v8-history.output" "MOCK_CHAT_EVENT_V8_COMMIT=invalid"
-[ ! -s "${tmp_dir}/chat-event-v8-history.output" ] || fail "invalid Chat Event V8 history must not publish outputs"
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Chat Event V8 migration" \
-  run_resolver "${tmp_dir}/chat-event-v8-floor.output" MOCK_CHAT_EVENT_V8_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/chat-event-v8-floor.output" ] || fail "pre-V8 API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Chat Event V8 floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Browser session mutation contract" \
-  run_resolver "${tmp_dir}/browser-session-mutations-history.output" "MOCK_BROWSER_SESSION_MUTATIONS_COMMIT=invalid"
-[ ! -s "${tmp_dir}/browser-session-mutations-history.output" ] || fail "invalid Browser mutation history must not publish outputs"
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Browser session mutation contract" \
-  run_resolver "${tmp_dir}/browser-session-mutations-floor.output" MOCK_BROWSER_SESSION_MUTATIONS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/browser-session-mutations-floor.output" ] || fail "incompatible Browser mutation API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Browser mutation floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Run webhook paths" \
-  run_resolver "${tmp_dir}/run-webhook-paths-history.output" "MOCK_RUN_WEBHOOK_PATHS_COMMIT=invalid"
-[ ! -s "${tmp_dir}/run-webhook-paths-history.output" ] || fail "invalid Run webhook history must not publish outputs"
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Run webhook paths" \
-  run_resolver "${tmp_dir}/run-webhook-paths-floor.output" MOCK_RUN_WEBHOOK_PATHS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/run-webhook-paths-floor.output" ] || fail "incompatible Run webhook API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Run webhook floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the hosted-site URL routing contract" \
-  run_resolver "${tmp_dir}/hosted-site-url-floor.output" MOCK_HOSTED_SITE_URL_ROUTING_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/hosted-site-url-floor.output" ] || fail "incompatible hosted-site API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "hosted-site URL routing floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the frozen Desktop migration-hop policy" \
-  run_resolver "${tmp_dir}/desktop-migration-hop-floor.output" MOCK_DESKTOP_MIGRATION_HOP_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/desktop-migration-hop-floor.output" ] || fail "dynamic Squirrel API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Desktop migration-hop floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Cannot resolve the merged Computer Use command notification contract" \
-  run_resolver "${tmp_dir}/computer-use-notifications-history.output" "MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_COMMIT=invalid"
-[ ! -s "${tmp_dir}/computer-use-notifications-history.output" ] || fail "invalid Computer Use notification history must not publish outputs"
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Computer Use command notification contract" \
-  run_resolver "${tmp_dir}/computer-use-notifications-floor.output" MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/computer-use-notifications-floor.output" ] || fail "incompatible Computer Use API must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Computer Use notification floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the retired integration agent table drop" \
-  run_resolver "${tmp_dir}/retired-integration-agent-tables-floor.output" MOCK_RETIRED_INTEGRATION_AGENT_TABLES_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/retired-integration-agent-tables-floor.output" ] || fail "pre-drop API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "retired integration agent table drop floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the public_brand retirement" \
-  run_resolver "${tmp_dir}/public-brand-floor.output" MOCK_PUBLIC_BRAND_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/public-brand-floor.output" ] || fail "pre-retirement API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "public_brand retirement floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the agent_runs heartbeat column drop" \
-  run_resolver "${tmp_dir}/agent-run-heartbeat-floor.output" MOCK_AGENT_RUN_HEARTBEAT_DROP_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/agent-run-heartbeat-floor.output" ] || fail "pre-drop API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "agent_runs heartbeat column drop floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the personal subscription account-only store" \
-  run_resolver "${tmp_dir}/personal-subscription-floor.output" MOCK_PERSONAL_SUBSCRIPTION_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/personal-subscription-floor.output" ] || fail "pre-account-only API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "personal subscription account-only floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the R2-only chat thread snapshot API" \
-  run_resolver "${tmp_dir}/snapshot-r2-only-floor.output" MOCK_CHAT_THREAD_SNAPSHOT_R2_ONLY_FLOOR_VALID=0
-grep -Fq '3d93ff8d4b4a07a5888e3030e69b340f40da0ad4' "${tmp_dir}/failure.err" || fail "R2-only rejection must identify the #36945 merge commit"
-[ ! -s "${tmp_dir}/snapshot-r2-only-floor.output" ] || fail "pre-R2-only API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "R2-only floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the chat thread snapshot JSONB drop" \
-  run_resolver "${tmp_dir}/snapshot-jsonb-floor.output" MOCK_SNAPSHOT_JSONB_DROP_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/snapshot-jsonb-floor.output" ] || fail "pre-drop API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "snapshot JSONB drop floor must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the chat thread draft owner key writer" \
-  run_resolver "${tmp_dir}/chat-thread-draft-owner-key-floor.output" MOCK_CHAT_THREAD_DRAFT_OWNER_KEY_FLOOR_VALID=0
-grep -Fq '7a187fa0a3fe2f23a134c7cdff66ee9c7e2bdb38' "${tmp_dir}/failure.err" || fail "draft owner key rejection must identify the owner key commit"
-[ ! -s "${tmp_dir}/chat-thread-draft-owner-key-floor.output" ] || fail "pre-owner-key API target must not publish outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "pre-owner-key API target must fail before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates structured provider balance failures" \
-  run_resolver "${tmp_dir}/balance-runner.output" MOCK_BALANCE_RUNNER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/balance-runner.output" ] || fail "incompatible retained Runner must not publish outputs"
-if grep -Eq '^ssh |api.github.com/repos/.*/releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "incompatible retained Runner must fail before Runner artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the pair-free disk telemetry writer" \
-  run_resolver "${tmp_dir}/pair-free-disk-writer.output" MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID=0
-grep -Fq '625c4607ccdcd2d46a5c7227f61419928035e13f' "${tmp_dir}/failure.err" || fail "disk writer rejection must identify the producer commit"
-[ ! -s "${tmp_dir}/pair-free-disk-writer.output" ] || fail "dual-writing Runner must not publish rollback outputs"
-if grep -Eq '^ssh |api.github.com/repos/.*/releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "dual-writing Runner must fail before Runner artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "found 0" run_resolver "${tmp_dir}/zero.output" MOCK_VERCEL_MATCH_COUNT=0
-[ ! -s "${tmp_dir}/zero.output" ] || fail "failed resolution must not publish outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the Link wallet grant metadata writer" \
-  run_resolver "${tmp_dir}/link-grant-writer.output" MOCK_LINK_GRANT_WRITER_FLOOR_VALID=0
-
-assert_failure "predates bundled-only CLI startup" \
-  run_resolver "${tmp_dir}/bundled-cli-runner.output" MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/bundled-cli-runner.output" ] || fail "incompatible CLI Runner must not publish outputs"
-if grep -Eq '^ssh |api.github.com/repos/.*/releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "incompatible CLI Runner must fail before Runner artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates the model-provider placeholder cutover" \
-  run_resolver "${tmp_dir}/model-provider-placeholder-runner.output" MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/model-provider-placeholder-runner.output" ] || fail "pre-cutover Runner must not publish rollback outputs"
-if grep -Eq '^ssh |api.github.com/repos/.*/releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "pre-cutover Runner must fail before Runner artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "found 2" run_resolver "${tmp_dir}/multiple.output" MOCK_VERCEL_MATCH_COUNT=2
-[ ! -s "${tmp_dir}/multiple.output" ] || fail "ambiguous API resolution must not publish outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "is missing runner-v1.2.3-x86_64-linux" run_resolver "${tmp_dir}/missing-runner.output" MOCK_RUNNER_ASSETS_VALID=0
-[ ! -s "${tmp_dir}/missing-runner.output" ] || fail "missing Runner asset must not publish outputs"
-
-invalid_commit=not-a-full-sha
-target_commit_before=$target_commit
-target_commit=$invalid_commit
-: >"${tmp_dir}/boundaries.log"
-assert_failure "must be a full lowercase SHA-1" run_resolver "${tmp_dir}/invalid.output"
-target_commit=$target_commit_before
-[ ! -s "${tmp_dir}/boundaries.log" ] || fail "invalid target must fail before external boundaries"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Runner release runner-rs-v1.2.3 predates the blank sandbox status reader" \
-  run_resolver "${tmp_dir}/blank-runner-floor.output" MOCK_BLANK_RUNNER_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/blank-runner-floor.output" ] || fail "old Runner artifact must not publish outputs"
-if grep -q 'api.github.com/repos/.*/releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "blank reader artifact rejection must precede asset resolution"
-fi
+queue_rejection "Rollback target predates the Session storage-mount runtime preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '5252525252525252525252525252525252525252' '' \
+  MOCK_SESSION_STORAGE_MOUNT_RUNTIME_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Chat Event V8 migration" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_CHAT_EVENT_V8_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Browser session mutation contract" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_BROWSER_SESSION_MUTATIONS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Run webhook paths" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_RUN_WEBHOOK_PATHS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the hosted-site URL routing contract" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_HOSTED_SITE_URL_ROUTING_FLOOR_VALID=0
+queue_rejection "Rollback target predates the frozen Desktop migration-hop policy" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_DESKTOP_MIGRATION_HOP_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Computer Use command notification contract" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_FLOOR_VALID=0
+queue_rejection "Rollback target predates the retired integration agent table drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_RETIRED_INTEGRATION_AGENT_TABLES_FLOOR_VALID=0
+queue_rejection "Rollback target predates the public_brand retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_PUBLIC_BRAND_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the agent_runs heartbeat column drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_AGENT_RUN_HEARTBEAT_DROP_FLOOR_VALID=0
+queue_rejection "Rollback target predates the personal subscription account-only store" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_PERSONAL_SUBSCRIPTION_FLOOR_VALID=0
+queue_rejection "Rollback target predates the R2-only chat thread snapshot API" \
+  '^(curl|ssh|git (show|rev-list)) ' '3d93ff8d4b4a07a5888e3030e69b340f40da0ad4' '' \
+  MOCK_CHAT_THREAD_SNAPSHOT_R2_ONLY_FLOOR_VALID=0
+queue_rejection "Rollback target predates the chat thread snapshot JSONB drop" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_SNAPSHOT_JSONB_DROP_FLOOR_VALID=0
+queue_rejection "Rollback target predates the chat thread draft owner key writer" \
+  '^(curl|ssh|git (show|rev-list)) ' '7a187fa0a3fe2f23a134c7cdff66ee9c7e2bdb38' '' \
+  MOCK_CHAT_THREAD_DRAFT_OWNER_KEY_FLOOR_VALID=0
+queue_rejection "predates structured provider balance failures" \
+  '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
+  MOCK_BALANCE_RUNNER_FLOOR_VALID=0
+queue_rejection "predates the pair-free disk telemetry writer" \
+  '^ssh |api.github.com/repos/.*/releases/tags/' '625c4607ccdcd2d46a5c7227f61419928035e13f' '' \
+  MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID=0
+queue_rejection "found 0" '' '' '' MOCK_VERCEL_MATCH_COUNT=0
+queue_rejection "predates the Link wallet grant metadata writer" '' '' '' \
+  MOCK_LINK_GRANT_WRITER_FLOOR_VALID=0
+queue_rejection "predates bundled-only CLI startup" \
+  '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
+  MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID=0
+queue_rejection "predates the model-provider placeholder cutover" \
+  '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
+  MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID=0
+queue_rejection "found 2" '' '' '' MOCK_VERCEL_MATCH_COUNT=2
+queue_rejection "is missing runner-v1.2.3-x86_64-linux" '' '' '' MOCK_RUNNER_ASSETS_VALID=0
+queue_rejection "must be a full lowercase SHA-1" '.' '' '' TARGET_COMMIT=not-a-full-sha
+queue_rejection "Runner release runner-rs-v1.2.3 predates the blank sandbox status reader" \
+  'api.github.com/repos/.*/releases/tags/' '' '' \
+  MOCK_BLANK_RUNNER_FLOOR_VALID=0
 
 release_target_script="${tmp_dir}/resolve-release-target.sh"
 ruby -e '
@@ -2394,68 +2063,30 @@ ruby - \
   raise "deploy-app must not upload per-file App artifacts" if artifact_upload_run.include?("aws s3 cp turbo/apps/platform/dist")
 RUBY
 
-assert_failure "Rollback target predates Pi memory storage retirement" \
-  run_resolver "${tmp_dir}/pi-memory-retired-floor.output" MOCK_PI_MEMORY_RETIRED_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/pi-memory-retired-floor.output" ] || fail "incompatible Pi memory API must not publish rollback outputs"
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Stripe invoice-paid automation retirement" \
-  run_resolver "${tmp_dir}/stripe-invoice-paid-floor.output" MOCK_STRIPE_INVOICE_PAID_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/stripe-invoice-paid-floor.output" ] || fail "table-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Stripe invoice-paid retirement must reject before artifact or host access"
-fi
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the Run output memory citation retirement" \
-  run_resolver "${tmp_dir}/memory-citation-floor.output" MOCK_RUN_OUTPUT_MEMORY_CITATION_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/memory-citation-floor.output" ] || fail "citation-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Run output memory citation retirement must reject before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the retired member preference mapping" \
-  run_resolver "${tmp_dir}/member-preference-floor.output" MOCK_MEMBER_PREFERENCE_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/member-preference-floor.output" ] || fail "member-preference-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Retired member preference mapping must reject before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the retired proactive action preference mapping" \
-  run_resolver "${tmp_dir}/proactive-action-floor.output" MOCK_PROACTIVE_ACTION_PREFERENCE_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/proactive-action-floor.output" ] || fail "proactive-action-floor-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Retired proactive action preference mapping must reject before artifact or host access"
-fi
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates the retired artifacts auto-open preference mapping" \
-  run_resolver "${tmp_dir}/artifact-auto-open-floor.output" MOCK_ARTIFACT_AUTO_OPEN_PREFERENCE_RETIREMENT_FLOOR_VALID=0
-[ ! -s "${tmp_dir}/artifact-auto-open-floor.output" ] || fail "artifact-auto-open-floor-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-  fail "Retired artifacts auto-open preference mapping must reject before artifact or host access"
-fi
-
-assert_failure "Cannot resolve the merged direct Workflow attachment runtime" \
-  run_resolver "${tmp_dir}/workflow-attachment-missing.output" MOCK_WORKFLOW_ATTACHMENT_COMMIT=
-[ ! -s "${tmp_dir}/workflow-attachment-missing.output" ] || fail "missing Workflow floor must not publish outputs"
-assert_failure "Rollback target predates direct Workflow attachment ownership" \
-  run_resolver "${tmp_dir}/workflow-attachment-api.output" MOCK_WORKFLOW_ATTACHMENT_API_VALID=0
-[ ! -s "${tmp_dir}/workflow-attachment-api.output" ] || fail "legacy Workflow API must not publish outputs"
-assert_failure "predates verified Workflow attachment delivery" \
-  run_resolver "${tmp_dir}/workflow-attachment-runner.output" MOCK_WORKFLOW_ATTACHMENT_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/workflow-attachment-runner.output" ] || fail "unverified Workflow Runner must not publish outputs"
-
-for expectation in \
-  "MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT=invalid|Cannot resolve the merged Workflow publication bridge retirement on main" \
-  "MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID=0|Rollback target predates the Workflow publication bridge retirement"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${expectation#*|}" \
-    run_resolver "${tmp_dir}/workflow-publication-bridge.output" "${expectation%%|*}"
-  [ ! -s "${tmp_dir}/workflow-publication-bridge.output" ] || fail "table-dependent Workflow API must not publish outputs"
-  if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-    fail "Workflow publication bridge floor must reject before artifact or host access"
-  fi
-done
+queue_rejection "Rollback target predates Pi memory storage retirement" '' '' '' \
+  MOCK_PI_MEMORY_RETIRED_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Stripe invoice-paid automation retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_INVOICE_PAID_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Run output memory citation retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_RUN_OUTPUT_MEMORY_CITATION_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the retired member preference mapping" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_MEMBER_PREFERENCE_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the retired proactive action preference mapping" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_PROACTIVE_ACTION_PREFERENCE_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates the retired artifacts auto-open preference mapping" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_ARTIFACT_AUTO_OPEN_PREFERENCE_RETIREMENT_FLOOR_VALID=0
+queue_rejection "Rollback target predates direct Workflow attachment ownership" '' '' '' \
+  MOCK_WORKFLOW_ATTACHMENT_API_VALID=0
+queue_rejection "predates verified Workflow attachment delivery" '' '' '' \
+  MOCK_WORKFLOW_ATTACHMENT_RUNNER_VALID=0
+queue_rejection "Rollback target predates the Workflow publication bridge retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID=0
 
 # The prepared release itself remains eligible after table contraction.
 : >"${tmp_dir}/boundaries.log"
@@ -2464,335 +2095,83 @@ run_resolver "${tmp_dir}/workflow-publication-bridge-exact.output" \
 grep -Fq "target_commit=${target_commit}" "${tmp_dir}/workflow-publication-bridge-exact.output" || fail "prepared Workflow API must remain eligible"
 grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql" "${tmp_dir}/boundaries.log" || fail "Workflow publication bridge floor must use preparation history on current main"
 
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback target predates explicit Run reference cleanup" \
-  run_resolver "${tmp_dir}/run-reference-preparation.output" MOCK_RUN_REFERENCE_PREPARATION_VALID=0
-[ ! -s "${tmp_dir}/run-reference-preparation.output" ] || fail "cascade-dependent API must not publish rollback outputs"
-if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-  fail "Run reference preparation must reject before provider or host access"
-fi
-
-for run_reference_case in \
-  "MOCK_RUN_REFERENCE_PREPARATION_AVAILABLE=0|Cannot read the Run reference preparation rollback floor from main" \
-  "MOCK_RUN_REFERENCE_PREPARATION_COMMIT=invalid|Missing or invalid Run reference preparation rollback floor" \
-  "MOCK_RUN_REFERENCE_PREPARATION_ON_MAIN=0|Run reference preparation rollback floor is not on main"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${run_reference_case#*|}" \
-    run_resolver "${tmp_dir}/run-reference-policy.output" "${run_reference_case%%|*}"
-  [ ! -s "${tmp_dir}/run-reference-policy.output" ] || fail "invalid Run policy must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "invalid Run policy must reject before provider or host access"
-  fi
-done
-
-for official_bundle_case in \
-  "MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_AVAILABLE=0|Cannot read the Official Workflow bundle reader rollback floor from main" \
-  "MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_COMMIT=invalid|Missing or invalid Official Workflow bundle reader rollback floor" \
-  "MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_ON_MAIN=0|Official Workflow bundle reader rollback floor is not on main" \
-  "MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_VALID=0|Rollback target predates Official Workflow bundle reader preparation"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${official_bundle_case#*|}" \
-    run_resolver "${tmp_dir}/official-workflow-bundle.output" "${official_bundle_case%%|*}"
-  [ ! -s "${tmp_dir}/official-workflow-bundle.output" ] || fail "incompatible Official bundle API must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Official bundle reader floor must reject before provider or host access"
-  fi
-done
-
-for template_writer_case in \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_AVAILABLE=0|Cannot read the template guidance bundle writer rollback floor from main" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_COMMIT=invalid|Missing or invalid template guidance bundle writer rollback floor" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN=0|Template guidance bundle writer rollback floor is not on main" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_VALID=0|Rollback target predates anchor-free template diagnostics readers"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${template_writer_case#*|}" \
-    run_resolver "${tmp_dir}/template-writer.output" "${template_writer_case%%|*}"
-  [ ! -s "${tmp_dir}/template-writer.output" ] || fail "legacy template writer must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "template writer floor must reject before provider or host access"
-  fi
-done
-
-for template_reader_case in \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_AVAILABLE=0|Cannot read the template guidance bundle reader rollback floor from main" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT=|Missing or invalid template guidance bundle reader rollback floor" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT=invalid|Missing or invalid template guidance bundle reader rollback floor" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_ON_MAIN=0|Template guidance bundle reader rollback floor is not on main" \
-  "MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID=0|Rollback target predates anchor-free template startup readers"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${template_reader_case#*|}" \
-    run_resolver "${tmp_dir}/template-reader.output" "${template_reader_case%%|*}"
-  [ ! -s "${tmp_dir}/template-reader.output" ] || fail "incompatible template API must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "template API reader floor must reject before provider or host access"
-  fi
-done
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "Rollback API target predates startup inputs" \
-  run_resolver "${tmp_dir}/startup-api.output" MOCK_STARTUP_INPUTS_API_VALID=0
-assert_failure "predates startup inputs" \
-  run_resolver "${tmp_dir}/startup-runner.output" MOCK_STARTUP_INPUTS_RUNNER_VALID=0
-
-assert_failure "predates anchor-free template startup readers" \
-  run_resolver "${tmp_dir}/template-runner.output" MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/template-runner.output" ] || fail "incompatible template Runner must not publish rollback outputs"
-if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-  fail "template Runner floor must reject before Runner artifact or host access"
-fi
+queue_rejection "Rollback target predates explicit Run reference cleanup" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_REFERENCE_PREPARATION_VALID=0
+queue_rejection "Rollback target predates Official Workflow bundle reader preparation" '^(curl|ssh) ' '' '' \
+  MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_VALID=0
+queue_rejection "Rollback target predates anchor-free template diagnostics readers" '^(curl|ssh) ' '' '' \
+  MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_VALID=0
+# Empty floor file coverage for git-show floor loaders.
+queue_rejection "Missing or invalid template guidance bundle reader rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT=
+queue_rejection "Rollback target predates anchor-free template startup readers" '^(curl|ssh) ' '' '' \
+  MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID=0
+queue_rejection "Rollback API target predates startup inputs" '' '' '' \
+  MOCK_STARTUP_INPUTS_API_VALID=0
+queue_rejection "predates startup inputs" '' '' '' \
+  MOCK_STARTUP_INPUTS_RUNNER_VALID=0
+queue_rejection "predates anchor-free template startup readers" '^ssh |releases/tags/' '' '' \
+  MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID=0
 
 # A main policy update is authoritative even when the selected artifact is old.
+: >"${tmp_dir}/boundaries.log"
 run_resolver "${tmp_dir}/template-reader-main.output" \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT=6363636363636363636363636363636363636363 \
   >"${tmp_dir}/template-reader-main.log"
 grep -Fxq "git merge-base --is-ancestor 6363636363636363636363636363636363636363 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "template API must obey current main's floor"
 grep -Fxq "git merge-base --is-ancestor 6363636363636363636363636363636363636363 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" "${tmp_dir}/boundaries.log" || fail "template Runner must obey current main's floor"
 
-for registry_reader_case in \
-  "MOCK_REGISTRY_ARCHIVE_READER_AVAILABLE=0|Cannot read the Registry archive reader rollback floor from main" \
-  "MOCK_REGISTRY_ARCHIVE_READER_COMMIT=invalid|Missing or invalid Registry archive reader rollback floor" \
-  "MOCK_REGISTRY_ARCHIVE_READER_ON_MAIN=0|Registry archive reader rollback floor is not on main" \
-  "MOCK_REGISTRY_ARCHIVE_READER_VALID=0|Rollback target predates independent Registry archive reads"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${registry_reader_case#*|}" \
-    run_resolver "${tmp_dir}/registry-reader.output" "${registry_reader_case%%|*}"
-  [ ! -s "${tmp_dir}/registry-reader.output" ] || fail "incompatible Registry API must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Registry reader floor must reject before provider or host access"
-  fi
-done
+queue_rejection "Rollback target predates independent Registry archive reads" '^(curl|ssh) ' '' '' \
+  MOCK_REGISTRY_ARCHIVE_READER_VALID=0
+queue_rejection "Rollback target predates manifest-free Official Workflow artifacts" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_VALID=0
+queue_rejection "Rollback target predates reference-only content bundle claims" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_CONTENT_BUNDLE_REFERENCE_API_VALID=0
+queue_rejection "Rollback target predates Vercel OAuth v2 support" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_VERCEL_OAUTH_V2_API_VALID=0
+queue_rejection "Rollback target predates the Seed Skill bundle-only publisher" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID=0
+queue_rejection "Rollback target predates the independent built-in Skill publisher" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_BUILT_IN_SKILL_CATALOG_API_VALID=0
+queue_rejection "Rollback target predates Connector Skill bundle claim precedence" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_VALID=0
+queue_rejection "Rollback target predates the single-character Skill API reader" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_SINGLE_CHARACTER_SKILL_API_VALID=0
+queue_rejection "predates single-character Skill bundle support" '^ssh ' '' '' \
+  MOCK_SINGLE_CHARACTER_SKILL_RUNNER_VALID=0
+queue_rejection "Rollback target predates capability-free single-character Skill claims" \
+  '^(curl|ssh|git rev-list) ' '' '' \
+  MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID=0
+queue_rejection "Rollback target predates Teams identity preparation" '^(curl|ssh) ' '' '' \
+  MOCK_TEAMS_IDENTITY_PREPARATION_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates the Teams v2 upload CLI" '^ssh |releases/tags/' '' '' \
+  MOCK_TEAMS_UPLOAD_V2_CLI_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates direct debug Axiom delivery" '^ssh |releases/tags/' '' '' \
+  MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID=0
+queue_rejection "Rollback target predates the supported member Memory protocol" '^(curl|ssh) ' '' '' \
+  MOCK_MEMBER_MEMORY_PROTOCOL_VALID=0
+queue_rejection "Rollback target predates the iOS widget push columns retirement" '^(curl|ssh) ' '' '' \
+  MOCK_WIDGET_PUSH_COLUMNS_VALID=0
+queue_rejection "Rollback target predates Later suggestion feedback support" '^(curl|ssh) ' '' '' \
+  MOCK_LATER_FEEDBACK_TARGET_VALID=0
+queue_rejection "Rollback target predates the Agent connector schema retirement" '^(curl|ssh) ' '' '' \
+  MOCK_AGENT_CONNECTOR_SCHEMA_VALID=0
+queue_rejection "Rollback target predates the Agent API profile retirement" '^(curl|ssh) ' '' '' \
+  MOCK_AGENT_API_PROFILE_VALID=0
+queue_rejection "Rollback target predates direct Custom Connector Skill publication reads" '^(curl|ssh) ' '' '' \
+  MOCK_CONNECTOR_SKILL_VIEW_VALID=0
+queue_rejection "Rollback target predates the column-independent Connector account API" '^(curl|ssh) ' '' '' \
+  MOCK_MEMBER_CONNECTOR_POLICY_VALID=0
+queue_rejection "Rollback API target predates mountPath-free storage output completion requests" '^(curl|ssh) ' '' '' \
+  MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID=0
 
-for official_artifact_case in \
-  "MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT=invalid|Cannot resolve the merged Official Workflow artifact reader on main" \
-  "MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_VALID=0|Rollback target predates manifest-free Official Workflow artifacts"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${official_artifact_case#*|}" \
-    run_resolver "${tmp_dir}/official-workflow-artifact.output" "${official_artifact_case%%|*}"
-  [ ! -s "${tmp_dir}/official-workflow-artifact.output" ] || fail "incompatible Official publisher must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git (show|rev-list)) ' "${tmp_dir}/boundaries.log"; then
-    fail "Official artifact floor must reject before artifact or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_CONTENT_BUNDLE_REFERENCE_API_AVAILABLE=0|Cannot read the reference-only content bundle API rollback floor from main" \
-  "MOCK_CONTENT_BUNDLE_REFERENCE_API_COMMIT=invalid|Missing or invalid reference-only content bundle API rollback floor" \
-  "MOCK_CONTENT_BUNDLE_REFERENCE_API_ON_MAIN=0|Reference-only content bundle API rollback floor is not on main" \
-  "MOCK_CONTENT_BUNDLE_REFERENCE_API_VALID=0|Rollback target predates reference-only content bundle claims"; do
-  : >"${tmp_dir}/boundaries.log"
-  setting=${expectation%%|*}
-  message=${expectation#*|}
-  assert_failure "$message" run_resolver "${tmp_dir}/content-bundle-reference-api.output" "$setting"
-  [ ! -s "${tmp_dir}/content-bundle-reference-api.output" ] || fail "incompatible API must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-    fail "reference-only API floor must fail before artifact or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT=invalid|Cannot resolve the merged Seed Skill bundle-only publisher on main" \
-  "MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID=0|Rollback target predates the Seed Skill bundle-only publisher"; do
-  : >"${tmp_dir}/boundaries.log"
-  setting=${expectation%%|*}
-  message=${expectation#*|}
-  assert_failure "$message" run_resolver "${tmp_dir}/seed-skill-bundle-only-api.output" "$setting"
-  [ ! -s "${tmp_dir}/seed-skill-bundle-only-api.output" ] || fail "incompatible Seed publisher must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-    fail "Seed publisher floor must fail before artifact or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_BUILT_IN_SKILL_CATALOG_API_AVAILABLE=0|Cannot read the built-in Skill catalog API rollback floor" \
-  "MOCK_BUILT_IN_SKILL_CATALOG_API_COMMIT=invalid|Missing or invalid built-in Skill catalog API rollback floor" \
-  "MOCK_BUILT_IN_SKILL_CATALOG_API_ON_MAIN=0|Built-in Skill catalog API rollback floor is not on main" \
-  "MOCK_BUILT_IN_SKILL_CATALOG_API_VALID=0|Rollback target predates the independent built-in Skill publisher"; do
-  : >"${tmp_dir}/boundaries.log"
-  setting=${expectation%%|*}
-  message=${expectation#*|}
-  assert_failure "$message" run_resolver "${tmp_dir}/built-in-skill-catalog-api.output" "$setting"
-  [ ! -s "${tmp_dir}/built-in-skill-catalog-api.output" ] || fail "incompatible catalog reader must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-    fail "built-in catalog floor must fail before artifact or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_COMMIT=invalid|Cannot resolve the merged Connector Skill bundle claim reader on main" \
-  "MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_VALID=0|Rollback target predates Connector Skill bundle claim precedence"; do
-  : >"${tmp_dir}/boundaries.log"
-  setting=${expectation%%|*}
-  message=${expectation#*|}
-  assert_failure "$message" run_resolver "${tmp_dir}/connector-skill-bundle-claims.output" "$setting"
-  [ ! -s "${tmp_dir}/connector-skill-bundle-claims.output" ] || fail "incompatible Connector claim reader must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-    fail "Connector claim reader floor must fail before artifact or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_SINGLE_CHARACTER_SKILL_READ_FAIL=1|Cannot read the single-character Skill Runner reader rollback floor from main" \
-  "MOCK_SINGLE_CHARACTER_SKILL_RUNNER_COMMIT=invalid|Missing or invalid single-character Skill Runner reader rollback floor" \
-  "MOCK_SINGLE_CHARACTER_SKILL_RUNNER_ON_MAIN=0|Single-character Skill Runner reader rollback floor is not on main" \
-  "MOCK_SINGLE_CHARACTER_SKILL_API_COMMIT=invalid|Cannot resolve the merged single-character Skill API reader on main" \
-  "MOCK_SINGLE_CHARACTER_SKILL_API_VALID=0|Rollback target predates the single-character Skill API reader"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${expectation#*|}" run_resolver "${tmp_dir}/single-character-api.output" "${expectation%%|*}"
-  [ ! -s "${tmp_dir}/single-character-api.output" ] || fail "incompatible Skill readers must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-    fail "invalid Skill API floors must fail before artifact or host access"
-  fi
-done
-
-: >"${tmp_dir}/boundaries.log"
-assert_failure "predates single-character Skill bundle support" \
-  run_resolver "${tmp_dir}/single-character-runner.output" MOCK_SINGLE_CHARACTER_SKILL_RUNNER_VALID=0
-[ ! -s "${tmp_dir}/single-character-runner.output" ] || fail "incompatible Skill Runner must not publish rollback outputs"
-if grep -Eq '^ssh ' "${tmp_dir}/boundaries.log"; then
-  fail "invalid Skill Runner floors must fail before host access"
-fi
-
-for expectation in \
-  "MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_COMMIT=invalid|Cannot resolve the merged capability-free single-character Skill API on main" \
-  "MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID=0|Rollback target predates capability-free single-character Skill claims"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${expectation#*|}" run_resolver "${tmp_dir}/single-character-capability-free-api.output" "${expectation%%|*}"
-  [ ! -s "${tmp_dir}/single-character-capability-free-api.output" ] || fail "incompatible Skill claim API must not publish rollback outputs"
-  if grep -Eq '^(curl|ssh|git rev-list) ' "${tmp_dir}/boundaries.log"; then
-    fail "capability-free Skill claim floor must fail before artifact or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_TEAMS_IDENTITY_PREPARATION_COMMIT=invalid|Cannot resolve the merged Teams identity preparation on main" \
-  "MOCK_TEAMS_IDENTITY_PREPARATION_VALID=0|Rollback target predates Teams identity preparation"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${expectation#*|}" \
-    run_resolver "${tmp_dir}/teams-identity-preparation.output" "${expectation%%|*}"
-  [ ! -s "${tmp_dir}/teams-identity-preparation.output" ] || fail "incompatible Teams API must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Teams preparation floor must reject before provider or host access"
-  fi
-done
-
-for expectation in \
-  "MOCK_TEAMS_UPLOAD_V2_CLI_COMMIT=invalid|Cannot resolve the merged Teams v2 upload CLI on main" \
-  "MOCK_TEAMS_UPLOAD_V2_CLI_VALID=0|Runner release runner-rs-v1.2.3 predates the Teams v2 upload CLI"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${expectation#*|}" \
-    run_resolver "${tmp_dir}/teams-upload-v2-cli.output" "${expectation%%|*}"
-  [ ! -s "${tmp_dir}/teams-upload-v2-cli.output" ] || fail "v1 Teams Runner must not publish outputs"
-  if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-    fail "v1 Teams Runner must reject before Runner artifact or host access"
-  fi
-done
-
-
-for expectation in \
-  "MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT=invalid|Cannot resolve the merged Runner direct debug Axiom rollback floor on main" \
-  "MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID=0|Runner release runner-rs-v1.2.3 predates direct debug Axiom delivery"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${expectation#*|}" \
-    run_resolver "${tmp_dir}/runner-direct-debug-axiom.output" "${expectation%%|*}"
-  [ ! -s "${tmp_dir}/runner-direct-debug-axiom.output" ] || fail "incompatible Runner must not publish rollback outputs"
-  if grep -Eq '^ssh |releases/tags/' "${tmp_dir}/boundaries.log"; then
-    fail "direct debug Axiom floor must reject before Runner artifact or host access"
-  fi
-done
-
-for memory_case in \
-  "MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE=0|Cannot read the member Memory protocol rollback floor from main" \
-  "MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT=invalid|Missing or invalid member Memory protocol rollback floor" \
-  "MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN=0|Member Memory protocol rollback floor is not on main" \
-  "MOCK_MEMBER_MEMORY_PROTOCOL_VALID=0|Rollback target predates the supported member Memory protocol"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${memory_case#*|}" \
-    run_resolver "${tmp_dir}/memory-policy.output" "${memory_case%%|*}"
-  [ ! -s "${tmp_dir}/memory-policy.output" ] || fail "invalid Memory floor must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Memory floor must reject before provider or host access"
-  fi
-done
-
-for widget_case in \
-  "MOCK_WIDGET_PUSH_COLUMNS_AVAILABLE=0|Cannot read the iOS widget push columns rollback floor from main" \
-  "MOCK_WIDGET_PUSH_COLUMNS_COMMIT=invalid|Missing or invalid iOS widget push columns rollback floor" \
-  "MOCK_WIDGET_PUSH_COLUMNS_ON_MAIN=0|iOS widget push columns rollback floor is not on main" \
-  "MOCK_WIDGET_PUSH_COLUMNS_VALID=0|Rollback target predates the iOS widget push columns retirement"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${widget_case#*|}" \
-    run_resolver "${tmp_dir}/widget-push-policy.output" "${widget_case%%|*}"
-  [ ! -s "${tmp_dir}/widget-push-policy.output" ] || fail "invalid widget push columns floor must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Widget push columns floor must reject before provider or host access"
-  fi
-done
-for later_feedback_case in \
-  "MOCK_LATER_FEEDBACK_AVAILABLE=0|Cannot read the Later suggestion feedback rollback floor from main" \
-  "MOCK_LATER_FEEDBACK_COMMIT=invalid|Missing or invalid Later suggestion feedback rollback floor" \
-  "MOCK_LATER_FEEDBACK_TARGET_VALID=0|Rollback target predates Later suggestion feedback support"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${later_feedback_case#*|}" \
-    run_resolver "${tmp_dir}/suggestion-later.output" "${later_feedback_case%%|*}"
-  [ ! -s "${tmp_dir}/suggestion-later.output" ] || fail "an incompatible feedback API must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "an incompatible feedback API must fail before provider or host access"
-  fi
-done
-for connector_schema_case in \
-  "MOCK_AGENT_CONNECTOR_SCHEMA_AVAILABLE=0|Cannot read the Agent connector schema rollback floor from main" \
-  "MOCK_AGENT_CONNECTOR_SCHEMA_COMMIT=invalid|Missing or invalid Agent connector schema rollback floor" \
-  "MOCK_AGENT_CONNECTOR_SCHEMA_ON_MAIN=0|Agent connector schema rollback floor is not on main" \
-  "MOCK_AGENT_CONNECTOR_SCHEMA_VALID=0|Rollback target predates the Agent connector schema retirement"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${connector_schema_case#*|}" \
-    run_resolver "${tmp_dir}/agent-connector-schema-policy.output" "${connector_schema_case%%|*}"
-  [ ! -s "${tmp_dir}/agent-connector-schema-policy.output" ] || fail "invalid Agent connector schema floor must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Agent connector schema floor must reject before provider or host access"
-  fi
-done
-for agent_api_profile_case in \
-  "MOCK_AGENT_API_PROFILE_AVAILABLE=0|Cannot read the Agent API profile rollback floor from main" \
-  "MOCK_AGENT_API_PROFILE_COMMIT=invalid|Missing or invalid Agent API profile rollback floor" \
-  "MOCK_AGENT_API_PROFILE_ON_MAIN=0|Agent API profile rollback floor is not on main" \
-  "MOCK_AGENT_API_PROFILE_VALID=0|Rollback target predates the Agent API profile retirement"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${agent_api_profile_case#*|}" \
-    run_resolver "${tmp_dir}/agent-api-profile-policy.output" "${agent_api_profile_case%%|*}"
-  [ ! -s "${tmp_dir}/agent-api-profile-policy.output" ] || fail "invalid Agent API profile floor must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Agent API profile floor must reject before provider or host access"
-  fi
-done
-
-for connector_skill_view_case in \
-  "MOCK_CONNECTOR_SKILL_VIEW_AVAILABLE=0|Cannot read the Custom Connector Skill view rollback floor from main" \
-  "MOCK_CONNECTOR_SKILL_VIEW_COMMIT=invalid|Missing or invalid Custom Connector Skill view rollback floor" \
-  "MOCK_CONNECTOR_SKILL_VIEW_ON_MAIN=0|Custom Connector Skill view rollback floor is not on main" \
-  "MOCK_CONNECTOR_SKILL_VIEW_VALID=0|Rollback target predates direct Custom Connector Skill publication reads"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${connector_skill_view_case#*|}" \
-    run_resolver "${tmp_dir}/connector-skill-view-policy.output" "${connector_skill_view_case%%|*}"
-  [ ! -s "${tmp_dir}/connector-skill-view-policy.output" ] || fail "invalid Custom Connector Skill view floor must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Custom Connector Skill view floor must reject before provider or host access"
-  fi
-done
-
-for member_connector_policy_case in \
-  "MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE=0|Cannot read the member Connector account policy rollback floor from main" \
-  "MOCK_MEMBER_CONNECTOR_POLICY_COMMIT=invalid|Missing or invalid member Connector account policy rollback floor" \
-  "MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN=0|Member Connector account policy rollback floor is not on main" \
-  "MOCK_MEMBER_CONNECTOR_POLICY_VALID=0|Rollback target predates the column-independent Connector account API"; do
-  : >"${tmp_dir}/boundaries.log"
-  assert_failure "${member_connector_policy_case#*|}" \
-    run_resolver "${tmp_dir}/member-connector-policy.output" "${member_connector_policy_case%%|*}"
-  [ ! -s "${tmp_dir}/member-connector-policy.output" ] || fail "invalid member Connector account policy floor must not publish outputs"
-  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
-    fail "Member Connector account policy floor must reject before provider or host access"
-  fi
-done
+wait_rejections
 
 echo "resolve-production-rollback-target tests passed"

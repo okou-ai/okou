@@ -59,3 +59,28 @@ export const mailDrafts = pgTable(
     ];
   },
 );
+
+/**
+ * One review link's ordered draft membership. Owned through its chat thread;
+ * every member is also re-authorized when the reviewer reads it.
+ */
+export const mailDraftBatches = pgTable(
+  "mail_draft_batches",
+  {
+    id: uuid("id").primaryKey(),
+    chatThreadId: uuid("chat_thread_id")
+      .references(
+        () => {
+          return chatThreads.id;
+        },
+        { onDelete: "cascade" },
+      )
+      .notNull(),
+    title: text("title").notNull(),
+    mailDraftIds: uuid("mail_draft_ids").array().notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => {
+    return [index("idx_mail_draft_batches_chat_thread").on(table.chatThreadId)];
+  },
+);

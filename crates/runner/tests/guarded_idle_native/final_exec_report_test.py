@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Original final-exec bytes/ext4/CLI regressions; synthetic data is not native proof."""
 import copy
-import hashlib
 import json
 import pathlib
 import struct
@@ -12,18 +11,15 @@ import uuid
 
 import final_exec_report as final
 import guest_preparation_report_fixture as fixture
-
-
-def frame(kind, payload):
-    raw = struct.pack(">IBI",5+len(payload),kind,2)+payload
-    return dict(message_type=kind,sequence=2,raw_hex=raw.hex(),sha256=hashlib.sha256(raw).hexdigest())
+import report_test
 
 
 class FinalExecReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare(self)
-        raw = self.collector["metadata"].pop("native_fixed_restore_policy_json")
-        self.collector["metadata"]["native_final_exec_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_fixed_restore_policy_json", "native_final_exec_policy_json"
+        )
         self.request = self.make_request()
         self.result = {"before":{"availableBytes":256*1024**2,"availableInodes":2048},
                        "after":{"availableBytes":256*1024**2,"availableInodes":2048},
@@ -51,12 +47,12 @@ class FinalExecReportTests(unittest.TestCase):
         payload = bytes((lifecycle,0,0))+struct.pack(">I",timeout)+b"\x01"
         payload += struct.pack(">I",len(command))+command+bytes(4)+struct.pack(">H",len(label))+label
         payload += (b"\x01"+struct.pack(">I",65536))*2+bytes(3)+b"\x01"+struct.pack(">I",len(stdin))+stdin
-        return frame(0x0b,payload)
+        return fixture.frame(0x0b, payload)
 
     def make_result(self, stdout=None, exit_code=0):
         stdout = json.dumps(self.result,separators=(",", ":")).encode() if stdout is None else stdout
         data = b"\0"+struct.pack(">iI",exit_code,3)+b"\x01\0"+struct.pack(">I",len(stdout))+stdout
-        return frame(0x0e,data+b"\x01\0"+bytes(4)+bytes(2))
+        return fixture.frame(0x0e, data+b"\x01\0"+bytes(4)+bytes(2))
 
     def select(self, case):
         fixture.select_case(self, case, terminal=case.startswith("FinalExec-terminal-"))

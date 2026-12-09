@@ -7,10 +7,7 @@ import {
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
-import {
-  type WebsiteTemplateItem,
-  findWebsiteTemplateItem,
-} from "@okouai/core/website-template-items";
+import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 
 function WebsiteTemplatePreviewDialog({
@@ -20,7 +17,7 @@ function WebsiteTemplatePreviewDialog({
   onOpenChangeComplete,
   signals,
 }: {
-  item: WebsiteTemplateItem;
+  item: BuiltinWebsiteTemplateItem;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenChangeComplete: (open: boolean) => void;
@@ -102,12 +99,10 @@ export function WebsiteTemplatePreviewDialogSlot({
 }: {
   signals: ComposerSignals;
 }) {
-  const previewId = useGet(signals.template.websiteTemplatePreviewId$);
+  const item = useGet(signals.template.websiteTemplatePreviewItem$);
   const open = useGet(signals.template.templatePreviewOpen$);
   const closePreview = useSet(signals.template.closeTemplatePreview$);
   const completeClose = useSet(signals.template.completeTemplatePreviewClose$);
-  const item =
-    previewId === null ? null : (findWebsiteTemplateItem(previewId) ?? null);
 
   if (item === null) {
     return null;

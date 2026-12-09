@@ -14,6 +14,7 @@ use super::protocol::{
     ExecRequest, TerminateAction, TerminateRequest, TerminateResponse, TerminateStatus,
 };
 use super::resolver::resolve_control_socket;
+use crate::exec_operation_result::exec_termination_from_vsock_termination;
 use crate::paths::RuntimePaths;
 
 /// Firecracker-backed sandbox control.
@@ -131,7 +132,7 @@ fn remote_exec_result_from_result(
             stderr_truncated,
             diagnostic,
         } => Ok(RemoteExecResult {
-            termination,
+            termination: exec_termination_from_vsock_termination(termination),
             stdout,
             stderr,
             diagnostic,

@@ -5,11 +5,14 @@ import {
   type InFlightScheduleAdvance,
 } from "./workflow-schedule-settlement";
 import { command } from "ccstate";
-import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "@okouai/api-contracts/contracts/morning-brief-preference";
+import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "../../lib/proactive-constants";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
+import { chatEvents } from "@okouai/db/schema/chat-event";
+import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { and, eq, sql } from "drizzle-orm";
-import { writeDb$ } from "../external/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { advanceTimeAutomationAfterCompletion } from "./time-automation";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
@@ -18,18 +21,7 @@ import {
   automationDisabledFeedEventInsertSql,
   automationDisableTransitionColumns,
 } from "./automation-disabled-feed-event-sql";
-import type {
-  InternalRunCallbackDispatchResult,
-  InternalRunCallbackEnvelope,
-  InternalRunCallbackKind,
-} from "./internal-run-callback";
 import { settleMorningBriefScheduleForRun$ } from "./legacy-morning-brief-settlement.service";
-import {
-  automationCronCallbackPayloadSchema,
-  type AutomationCronCallbackPayload,
-  automationLoopCallbackPayloadSchema,
-  type AutomationLoopCallbackPayload,
-} from "./automation-callback-payload";
 
 const MAX_CONSECUTIVE_FAILURES = 3;
 interface MorningBriefCallbackLineage {
@@ -39,34 +31,13 @@ interface MorningBriefCallbackLineage {
   readonly automationId: string;
 }
 
-type WorkflowAutomationInternalRunCallbackKind = Extract<
-  InternalRunCallbackKind,
-  "workflow-automation:cron" | "workflow-automation:loop"
->;
+export type TerminalRunSettlementResult =
+  | { readonly success: true; readonly skipped?: true }
+  | { readonly success: false; readonly error: string };
 
-type WorkflowAutomationPayload =
-  | { readonly kind: "cron"; readonly data: AutomationCronCallbackPayload }
-  | { readonly kind: "loop"; readonly data: AutomationLoopCallbackPayload };
-
-interface HandleWorkflowAutomationInternalCallbackInput {
-  readonly kind: WorkflowAutomationInternalRunCallbackKind;
-  readonly callback: InternalRunCallbackEnvelope;
-}
-
-function parseWorkflowAutomationPayload(
-  kind: WorkflowAutomationInternalRunCallbackKind,
-  payload: unknown,
-): WorkflowAutomationPayload | null {
-  switch (kind) {
-    case "workflow-automation:cron": {
-      const result = automationCronCallbackPayloadSchema.safeParse(payload);
-      return result.success ? { kind: "cron", data: result.data } : null;
-    }
-    case "workflow-automation:loop": {
-      const result = automationLoopCallbackPayloadSchema.safeParse(payload);
-      return result.success ? { kind: "loop", data: result.data } : null;
-    }
-  }
+interface TerminalRunSettlementEnvelope {
+  readonly runId: string;
+  readonly status: "completed" | "failed";
 }
 
 interface MorningBriefCallbackLineageCandidate {
@@ -106,7 +77,7 @@ function sameMorningBriefCallbackLineage(
 type UnjournaledCallbackSettlementAttempt =
   | {
       readonly kind: "settled";
-      readonly result: InternalRunCallbackDispatchResult;
+      readonly result: TerminalRunSettlementResult;
     }
   | {
       readonly kind: "retry-selected";
@@ -177,7 +148,7 @@ function revalidateUnjournaledCallbackLineage(args: {
 
 interface WorkflowCallbackSettlementInput {
   readonly automationId: string;
-  readonly callback: InternalRunCallbackEnvelope;
+  readonly callback: TerminalRunSettlementEnvelope;
   readonly lineage: MorningBriefCallbackLineage | undefined;
 }
 
@@ -306,7 +277,7 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
     { set },
     args: WorkflowCallbackSettlementInput,
     signal?: AbortSignal,
-  ): Promise<InternalRunCallbackDispatchResult> => {
+  ): Promise<TerminalRunSettlementResult> => {
     const first = await set(
       attemptUnjournaledWorkflowAutomationCallbackSettlement$,
       args,
@@ -326,27 +297,76 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
   },
 );
 
+const loadScheduledAutomationIdForRun$ = command(
+  async (
+    { get },
+    runId: string,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const db = get(db$);
+    const [fromEvent] = await db
+      .select({ automationId: chatAutomationContext.automationId })
+      .from(chatEvents)
+      .innerJoin(
+        chatAutomationContext,
+        eq(chatAutomationContext.id, chatEvents.contextId),
+      )
+      .where(
+        and(eq(chatEvents.id, runId), eq(chatEvents.contextType, "automation")),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (fromEvent) {
+      return fromEvent.automationId;
+    }
+    // Deleted-thread fallback: recover schedule ownership from persisted schedule tables.
+    const [fromMorningBrief] = await db
+      .select({ automationId: morningBriefScheduleClaims.automationId })
+      .from(morningBriefScheduleClaims)
+      .where(eq(morningBriefScheduleClaims.runId, runId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (fromMorningBrief) {
+      return fromMorningBrief.automationId;
+    }
+    const [fromAutomation] = await db
+      .select({ id: workflowAutomations.id })
+      .from(workflowAutomations)
+      .where(
+        and(
+          eq(workflowAutomations.lastRunId, runId),
+          eq(workflowAutomations.kind, "schedule"),
+          inArray(workflowAutomations.scheduleType, ["cron", "loop"]),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return fromAutomation?.id ?? null;
+  },
+);
+
 /** Complete the exact journaled occurrence, or preserve the ordinary recurrence contract. */
-export const handleWorkflowAutomationInternalCallback$ = command(
+export const settleWorkflowAutomationRun$ = command(
   async (
     { set },
-    input: HandleWorkflowAutomationInternalCallbackInput,
+    input: TerminalRunSettlementEnvelope,
     signal: AbortSignal,
-  ): Promise<InternalRunCallbackDispatchResult> => {
-    const payload = parseWorkflowAutomationPayload(
-      input.kind,
-      input.callback.payload,
+  ): Promise<TerminalRunSettlementResult> => {
+    const automationId = await set(
+      loadScheduledAutomationIdForRun$,
+      input.runId,
+      signal,
     );
-    if (!payload) {
-      return { success: false, error: "Invalid or missing payload" };
+    signal.throwIfAborted();
+    if (!automationId) {
+      return { success: true, skipped: true };
     }
     const settled = await set(
       settleMorningBriefScheduleForRun$,
       {
-        automationId: payload.data.automationId,
-        runId: input.callback.runId,
-        settlement:
-          input.callback.status === "completed" ? "completed" : "failed",
+        automationId,
+        runId: input.runId,
+        settlement: input.status === "completed" ? "completed" : "failed",
       },
       signal,
     );
@@ -356,24 +376,30 @@ export const handleWorkflowAutomationInternalCallback$ = command(
     const db = set(writeDb$);
     const [candidate] = await db
       .select({
+        kind: workflowAutomations.kind,
+        scheduleType: workflowAutomations.scheduleType,
         orgId: workflowAutomations.orgId,
         ownerUserId: workflowAutomations.ownerUserId,
         workflowId: workflowAutomations.workflowId,
         officialBlueprintKey: workflowAutomations.officialBlueprintKey,
       })
       .from(workflowAutomations)
-      .where(eq(workflowAutomations.id, payload.data.automationId))
+      .where(eq(workflowAutomations.id, automationId))
       .limit(1);
     signal.throwIfAborted();
+    if (
+      !candidate ||
+      candidate.kind !== "schedule" ||
+      (candidate.scheduleType !== "cron" && candidate.scheduleType !== "loop")
+    ) {
+      return { success: true, skipped: true };
+    }
     return await set(
       settleUnjournaledWorkflowAutomationCallback$,
       {
-        automationId: payload.data.automationId,
-        callback: input.callback,
-        lineage: morningBriefCallbackLineage(
-          payload.data.automationId,
-          candidate,
-        ),
+        automationId,
+        callback: input,
+        lineage: morningBriefCallbackLineage(automationId, candidate),
       },
       signal,
     );

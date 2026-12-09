@@ -1,5 +1,16 @@
 //! Error types for the guest agent.
 
+/// Disk-probe policy for a native CLI protocol or transport error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliDiskProbe {
+    /// Process/transport vanished or the selected error already proved disk exhaustion.
+    Always,
+    /// Opaque error: probe only when drained stderr explicitly reports disk exhaustion.
+    IfStderrExplicit,
+    /// Explained request or turn rejection: never probe even if params or stderr mention disk full.
+    Never,
+}
+
 /// Agent error type covering all failure modes.
 #[derive(thiserror::Error, Debug)]
 pub enum AgentError {
@@ -34,6 +45,14 @@ pub enum AgentError {
     CliProcessExited {
         message: String,
         status: std::process::ExitStatus,
+    },
+
+    /// A native CLI failure whose protocol or I/O cause determines disk-probe eligibility.
+    #[error("execution: {message}")]
+    NativeCliFailure {
+        message: String,
+        /// Decided before request parameters or unrelated stderr can enter the display message.
+        disk_probe: CliDiskProbe,
     },
 
     /// Codex rejected an app-server turn because its text input exceeded the
@@ -93,4 +112,54 @@ pub enum AgentError {
     /// The aggregate final telemetry budget expired before worker retirement.
     #[error("final telemetry shutdown deadline exceeded")]
     TelemetryShutdownTimeout,
+}
+
+impl AgentError {
+    /// Whether the selected execution error warrants checking disk space.
+    pub fn warrants_disk_probe(&self) -> bool {
+        use crate::failure_diagnostics::is_explicit_disk_full_message;
+        match self {
+            Self::CliProcessExited { .. } => true,
+            Self::NativeCliFailure { disk_probe, .. } => *disk_probe == CliDiskProbe::Always,
+            Self::Io(error) => cli_io_warrants_disk_probe(error),
+            Self::SessionHistoryRead(error) => error.kind() == std::io::ErrorKind::StorageFull,
+            Self::Execution(message) | Self::Finalization(message) => {
+                is_explicit_disk_full_message(message)
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn apply_stderr_disk_evidence(&mut self, stderr: &[String]) {
+        if let Self::NativeCliFailure { disk_probe, .. } = self
+            && *disk_probe == CliDiskProbe::IfStderrExplicit
+            && crate::failure_diagnostics::stderr_reports_disk_full(stderr)
+        {
+            *disk_probe = CliDiskProbe::Always;
+        }
+    }
+
+    pub(crate) fn from_cli_io(message: String, error: &std::io::Error) -> Self {
+        let disk_probe = if cli_io_warrants_disk_probe(error) {
+            CliDiskProbe::Always
+        } else {
+            CliDiskProbe::IfStderrExplicit
+        };
+        Self::NativeCliFailure {
+            message,
+            disk_probe,
+        }
+    }
+}
+
+fn cli_io_warrants_disk_probe(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::BrokenPipe
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::UnexpectedEof
+            | ErrorKind::StorageFull
+    )
 }

@@ -1,11 +1,24 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { screen } from "@testing-library/react";
+import { vi } from "vitest";
 
 import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
+
+/** happy-dom does not lay out the catalog scroll viewport. */
+export function mockArtifactCatalogViewport(): void {
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      return this.dataset.slot === "scroll-area-viewport"
+        ? new DOMRect(0, 0, 1280, 800)
+        : measure.call(this);
+    },
+  );
+}
 
 export function artifact(
   overrides: Partial<ArtifactSummary> = {},

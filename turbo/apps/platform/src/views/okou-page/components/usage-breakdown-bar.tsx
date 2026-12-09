@@ -2,7 +2,7 @@ import type {
   UsageRecordKind,
   UsageRecordKindBreakdown,
 } from "@okouai/api-contracts/contracts/usage-record";
-import { useGet, useLastResolved } from "ccstate-react";
+import { useGet } from "ccstate-react";
 import {
   Tooltip,
   TooltipContent,
@@ -11,7 +11,6 @@ import {
 
 import { i18n } from "../../../i18n/index.ts";
 import { buildCreditUsageDisplaySegments } from "../../../lib/credit-usage-display.ts";
-import { modelCatalog$ } from "../../../signals/external/model-catalog.ts";
 import { numberFormat$ } from "../../../signals/locale-formatters.ts";
 
 export const USAGE_KIND_META = {
@@ -73,9 +72,8 @@ export function UsageBreakdownBar({
   max: number;
   testIdPrefix?: string;
 }) {
-  const catalog = useLastResolved(modelCatalog$);
   const numberFormat = useGet(numberFormat$);
-  const segments = buildCreditUsageDisplaySegments(breakdown, catalog);
+  const segments = buildCreditUsageDisplaySegments(breakdown);
   if (credits <= 0 || segments.length === 0) {
     return null;
   }

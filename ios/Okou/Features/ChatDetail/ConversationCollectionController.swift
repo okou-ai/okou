@@ -63,8 +63,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   private var displayedRows: [String: ConversationCollectionRow] = [:]
   private var displayedWidth: CGFloat = 0
   private var displayedCategory = UIContentSizeCategory.unspecified
-  private var preparation: Task<Void, Never>?
-  private var preparationID = UUID()
+  private let preparations = ConversationRowPreparations()
   private var requestedRows: [ConversationCollectionRow] = []
   private var requestedWidth: CGFloat = 0
   private var requestedCategory = UIContentSizeCategory.unspecified
@@ -217,8 +216,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     source.sendTransition?.didBegin = nil
     source.sendTransition?.didFinish = nil
     loading.stop()
-    preparation?.cancel()
-    preparation = nil
+    preparations.cancelAll()
     refreshTask?.cancel()
     refreshTask = nil
     heightObservations.close()
@@ -244,69 +242,64 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     if requestedEnvironment != environment {
       content.clearPrefetchedContent()
     }
+    if requestedWidth != width || requestedCategory != category
+      || requestedEnvironment != environment
+    {
+      preparations.cancelAll()
+    }
     requestedRows = source.rows
     requestedWidth = width
     requestedCategory = category
     requestedEnvironment = environment
-    preparation?.cancel()
-    preparation = nil
-    let generation = UUID()
-    preparationID = generation
+    prepareRequestedRows(
+      ConversationMeasurementLayout(width: width, category: category, environment: environment))
+  }
+
+  /// Publishes the requested rows once every row is measured. A row change keeps running
+  /// measurements that cover the rows still missing and measures only the rows they do not.
+  private func prepareRequestedRows(_ layout: ConversationMeasurementLayout) {
     preparedRows = nil
-    let rows = source.rows
-    var preparedMeasurements: [String: Measurement] = [:]
-    for row in rows {
-      if let measured = measurements[row.id], measured.row.hasSameMeasuredLayout(as: row),
-        measured.width == width, measured.category == category,
-        measured.environment == environment
-      {
-        preparedMeasurements[row.id] = measured.withRow(row)
-      } else if let measured = source.measurements.measurement(
-        for: row, width: width, category: category, environment: environment)
-      {
-        preparedMeasurements[row.id] = measured
-      }
-    }
+    let rows = requestedRows
+    var preparedMeasurements = preparations.reusableMeasurements(
+      for: rows, layout: layout, displayed: measurements, cache: source.measurements)
     let missing = rows.filter { preparedMeasurements[$0.id] == nil }
     let validIDs = Set(rows.map(\.id)).subtracting(missing.map(\.id))
     heightObservations.prune(validIDs: validIDs)
-    if missing.isEmpty {
-      preparedRows = PreparedRows(rows: rows, measurements: preparedMeasurements)
-      applyPreparedRows()
-      return
-    }
-    let layout = ConversationMeasurementLayout(
-      width: width, category: category, environment: environment)
-    if let immediate = measurer.immediateMeasurements(for: missing, layout: layout) {
+    if !missing.isEmpty {
+      guard let immediate = measurer.immediateMeasurements(for: missing, layout: layout) else {
+        let uncovered = preparations.keep(covering: missing)
+        if !uncovered.isEmpty { startPreparation(uncovered, layout: layout) }
+        return
+      }
       preparedMeasurements.merge(immediate) { _, newest in newest }
-      preparedRows = PreparedRows(rows: rows, measurements: preparedMeasurements)
-      applyPreparedRows()
-      return
     }
-    preparation = Task { [weak self] in
-      guard let self else { return }
-      await prepareMissingRows(
-        missing, rows: rows, layout: layout, generation: generation,
-        preparedMeasurements: preparedMeasurements)
-    }
+    preparations.cancelAll()
+    preparedRows = PreparedRows(rows: rows, measurements: preparedMeasurements)
+    applyPreparedRows()
   }
 
-  private func prepareMissingRows(
-    _ missing: [ConversationCollectionRow], rows: [ConversationCollectionRow],
-    layout: ConversationMeasurementLayout, generation: UUID,
-    preparedMeasurements initial: [String: Measurement]
-  ) async {
-    guard
-      let result = await measurer.prepareMissingRows(
-        missing, source: source, layout: layout, preparedMeasurements: initial,
-        isCurrent: { [weak self] in self?.preparationID == generation && self?.stopped == false })
-    else { return }
-    guard !Task.isCancelled, preparationID == generation, !stopped else { return }
-    preparation = nil
-    preparedRows = PreparedRows(rows: rows, measurements: result.measurements)
-    applyPreparedRows()
-    if !result.settledHeights.isEmpty {
-      await ConversationHeightDiskCache.shared.store(result.settledHeights)
+  private func startPreparation(
+    _ missing: [ConversationCollectionRow], layout: ConversationMeasurementLayout
+  ) {
+    preparations.start(missing) { id in
+      Task { [weak self] in
+        guard let self else { return }
+        guard
+          let result = await measurer.prepareMissingRows(
+            missing, source: source, layout: layout, preparedMeasurements: [:],
+            isCurrent: { [weak self] in
+              self?.preparations.isRunning(id) == true && self?.stopped == false
+            }),
+          !stopped,
+          let current = preparations.finish(
+            id, measurements: result.measurements, requested: requestedRows)
+        else { return }
+        for measurement in current { source.measurements.store(measurement) }
+        prepareRequestedRows(layout)
+        if !result.settledHeights.isEmpty {
+          await ConversationHeightDiskCache.shared.store(result.settledHeights)
+        }
+      }
     }
   }
 

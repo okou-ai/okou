@@ -245,7 +245,7 @@ export interface ClerkOrganizationsApi {
     params: { organizationId: string } | { slug: string },
     context?: ClerkReadContext,
     signal?: AbortSignal,
-  ): Promise<ClerkOrganization>;
+  ): Promise<ClerkOrganization & { readonly maxAllowedMemberships: number }>;
   getOrganizationMembershipList(
     params: {
       organizationId: string;
@@ -293,21 +293,13 @@ export interface ClerkOrganizationsApi {
   }): Promise<ClerkOrganizationMembership>;
   updateOrganization(
     organizationId: string,
-    params: { name?: string },
-  ): Promise<ClerkOrganization>;
+    params: { name?: string; maxAllowedMemberships?: number },
+  ): Promise<ClerkOrganization & { readonly maxAllowedMemberships: number }>;
   updateOrganizationLogo(
     organizationId: string,
     params: { file: Blob | File; uploaderUserId?: string },
   ): Promise<ClerkOrganization>;
   deleteOrganization(organizationId: string): Promise<ClerkOrganization>;
-}
-
-export interface ClerkMachineToMachineApi {
-  createToken(params: {
-    machineSecretKey: string;
-    secondsUntilExpiration?: number;
-    minRemainingTtlSeconds?: number;
-  }): Promise<{ readonly token?: string }>;
 }
 
 export interface ClerkSessionsApi {
@@ -327,7 +319,6 @@ export interface ClerkClient {
   readonly sessions: ClerkSessionsApi;
   readonly users: ClerkUsersApi;
   readonly organizations: ClerkOrganizationsApi;
-  readonly m2m: ClerkMachineToMachineApi;
   readonly blocklistIdentifiers: {
     getBlocklistIdentifierList(
       params: { limit: number; offset: number },
@@ -489,13 +480,56 @@ export async function readClerkInvitationAuthority(
     );
   }
   if (!result.ok) {
-    if (
-      isClerkAPIResponseError(result.error) &&
-      result.error.status >= 500 &&
-      result.error.status <= 599
-    ) {
-      throw new ClerkReadUnavailableError(result.error.status, result.error);
+    const retry = clerkReadRetry(result.error);
+    if (retry) {
+      throw new ClerkReadUnavailableError(retry.providerStatus, result.error);
     }
+    throw result.error;
+  }
+  return result.value;
+}
+
+/** The SDK cannot cancel reads; these authority reads share a real HTTP deadline. */
+export async function verifyClerkComputerUseMembership(
+  identity: {
+    readonly userId: string;
+    readonly orgId: string;
+  },
+  signal: AbortSignal,
+): Promise<boolean> {
+  const deadline = AbortSignal.timeout(3000);
+  const readSignal = AbortSignal.any([signal, deadline]);
+  const context = createClerkReadContext();
+  const result = await settleIncludingAbort(async () => {
+    const query = new URLSearchParams({ user_id: identity.userId, limit: "1" });
+    const membershipsBody = await retryClerkRead(
+      () => {
+        return readClerkAuthorityResource(
+          `organizations/${encodeURIComponent(identity.orgId)}/memberships?${query}`,
+          readSignal,
+        );
+      },
+      context,
+      readSignal,
+    );
+    if (membershipsBody === undefined) {
+      return false;
+    }
+    return computerUseMembershipsSchema
+      .parse(membershipsBody)
+      .data.some((member) => {
+        return member.public_user_data?.user_id === identity.userId;
+      });
+  });
+  signal.throwIfAborted();
+  if (deadline.aborted) {
+    throw new ClerkReadUnavailableError(
+      null,
+      deadline.reason,
+      "deadline_exceeded",
+    );
+  }
+  if (!result.ok) {
     throw result.error;
   }
   return result.value;
@@ -614,6 +648,22 @@ export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
 }
 
+export function hasClerkMembershipQuotaError(
+  errors: readonly { readonly code: string }[],
+): boolean {
+  return errors.some(({ code }) => {
+    return code === "organization_membership_quota_exceeded";
+  });
+}
+
+export function isClerkOrganizationMemberLimitReached(error: unknown): boolean {
+  return (
+    isClerkAPIResponseError(error) &&
+    error.status === 403 &&
+    hasClerkMembershipQuotaError(error.errors)
+  );
+}
+
 export function isClerkInvitationNotPending(error: unknown): boolean {
   return (
     isClerkAPIResponseError(error) &&
@@ -701,26 +751,42 @@ interface ClerkReadRetry {
   readonly providerStatus: number | null;
 }
 
+function isClerkTransportErrorMessage(message: unknown): boolean {
+  return message === "fetch failed" || message === "terminated";
+}
+
 function clerkReadRetry(error: unknown): ClerkReadRetry | null {
   // Cancellable REST reads expose the same native failure that the SDK wraps below.
-  if (error instanceof TypeError && error.message === "fetch failed") {
+  if (
+    error instanceof TypeError &&
+    isClerkTransportErrorMessage(error.message)
+  ) {
     return {
       delayMs: CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS,
       providerStatus: null,
     };
   }
+  if (error instanceof HttpStatusError) {
+    const { status } = error.response;
+    return status >= 500 && status <= 599
+      ? {
+          delayMs: CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS,
+          providerStatus: status,
+        }
+      : null;
+  }
   if (!isClerkAPIResponseError(error)) {
     return null;
   }
 
-  // Clerk 3.13.1 wraps fetch failures without a status. Its catch also wraps
-  // parsing errors, so only the observed singleton transport signature retries.
+  // Clerk 3.13.1 wraps fetch/body transport failures without a status. Its catch
+  // also wraps parsing errors, so only observed singleton transport signatures retry.
   if (
     error.status === undefined &&
     Array.isArray(error.errors) &&
     error.errors.length === 1 &&
     error.errors[0]?.code === "unexpected_error" &&
-    error.errors[0]?.message === "fetch failed"
+    isClerkTransportErrorMessage(error.errors[0]?.message)
   ) {
     return {
       delayMs: CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS,
@@ -790,19 +856,9 @@ export interface ClerkSessionIdentity {
   readonly orgRole: string | null;
 }
 
-export type ClerkSessionAuthentication =
-  | {
-      readonly identity: ClerkSessionIdentity;
-      readonly rejection: null;
-    }
-  | {
-      readonly identity: null;
-      /**
-       * Clerk's own `AuthReason`, or why the API refused a session Clerk
-       * accepted. Bounded values without identity.
-       */
-      readonly rejection: string;
-    };
+export interface ClerkSessionAuthentication {
+  readonly identity: ClerkSessionIdentity | null;
+}
 
 /** The only two fields the Clerk webhook route reads off an event. */
 export interface ClerkWebhookEvent {
@@ -931,11 +987,6 @@ const clerkClient = singleton((): ClerkClient => {
         return sdk.organizations.deleteOrganization(organizationId);
       },
     },
-    m2m: {
-      createToken: (params) => {
-        return sdk.m2m.createToken(params);
-      },
-    },
     blocklistIdentifiers: {
       getBlocklistIdentifierList: (params, context, signal) => {
         return clerkRead(
@@ -957,7 +1008,7 @@ export const clerk$: Computed<ClerkClient> = computed((): ClerkClient => {
 /**
  * Clerk's `RequestState` is a wide union whose members disagree about what
  * `toAuth()` returns, so it is collapsed here rather than mirrored: callers
- * keep only the signed-in identity, or the bounded reason there is none.
+ * keep only the signed-in identity.
  */
 export async function authenticateClerkSession(
   request: Request,
@@ -996,7 +1047,7 @@ export async function authenticateClerkSession(
   const requestState = verification.value;
 
   if (!requestState.isAuthenticated) {
-    return { identity: null, rejection: requestState.reason };
+    return { identity: null };
   }
 
   const auth = requestState.toAuth();
@@ -1004,7 +1055,7 @@ export async function authenticateClerkSession(
   if (typeof party === "string") {
     const origin = url().safeParse(party);
     if (!origin.success) {
-      return { identity: null, rejection: "authorized-party-invalid" };
+      return { identity: null };
     }
     const hostname = new URL(origin.data).hostname.replace(/\.$/u, "");
     // User-hosted origins are never general App clients, including credentials
@@ -1017,12 +1068,12 @@ export async function authenticateClerkSession(
         },
       )
     ) {
-      return { identity: null, rejection: "authorized-party-hosted-origin" };
+      return { identity: null };
     }
   }
   const userId: unknown = auth.userId;
   if (typeof userId !== "string" || userId.length === 0) {
-    return { identity: null, rejection: "user-missing" };
+    return { identity: null };
   }
 
   return {
@@ -1035,7 +1086,6 @@ export async function authenticateClerkSession(
       orgId: auth.orgId ?? null,
       orgRole: auth.orgRole ?? null,
     },
-    rejection: null,
   };
 }
 

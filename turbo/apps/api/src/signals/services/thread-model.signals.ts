@@ -105,7 +105,6 @@ type QueuedModelContext =
   | {
       readonly pin: ModelFirstPin;
       readonly admissionError: ThreadModelError | undefined;
-      readonly featureSwitchContext: FeatureSwitchContext;
       readonly runCodexServiceTier: "fast" | "ultrafast" | undefined;
       readonly reasoningEffort: ReasoningEffort | undefined;
       readonly pricedBuiltInRoute: PricedBuiltInRoute | null | undefined;
@@ -244,9 +243,8 @@ function createQueuedModel(
     creditsWaived$,
   );
   const queuedModel$ = computed(async (get): Promise<QueuedModelContext> => {
-    const [resolved, featureSwitchContext] = await Promise.all([
+    const [resolved] = await Promise.all([
       get(modelPin$),
-      get(bootstrap.featureSwitches$),
       get(bootstrap.plan$),
     ]);
     if ("status" in resolved) {
@@ -274,7 +272,6 @@ function createQueuedModel(
         admission.error ??
         unpriced ??
         (admission.hasSpendableCredits ? undefined : insufficientCredits()),
-      featureSwitchContext,
       runCodexServiceTier: isAutoSelectedModel(pin.selectedModel)
         ? undefined
         : (selection.codexServiceTier ?? undefined),
@@ -412,7 +409,6 @@ function createModelSelection(
       const catalog = await get(bootstrap.modelCatalog$);
       const piExecution = shouldUsePiExecution({
         chatThreadId,
-        featureSwitchContext: model.featureSwitchContext,
         modelProviderType,
         catalogModel: piCatalogModel(catalog, model.pin.selectedModel),
         codexServiceTier: model.runCodexServiceTier,
@@ -503,9 +499,8 @@ function createProviderContext(
       return selection;
     }
     const timing = get(dispatchTiming$);
-    const catalog = await get(bootstrap.modelCatalog$);
     const framework = getFrameworkForType(selection.pin.modelProviderType);
-    return { selection, catalog, timing, framework };
+    return { selection, timing, framework };
   });
   return providerContext$;
 }
@@ -570,7 +565,6 @@ function createModelEnvironment(
         upstreamModel,
         userId: selection.owner.userId,
         sourceId: pin.modelProviderId,
-        piExecution: selection.piExecution,
       });
     },
   );
@@ -615,15 +609,7 @@ function createModelRoute(
       }
       const selection = context.selection;
       const materialized = safeSync(() => {
-        return materializePreparedPiProvider(
-          {
-            catalog: context.catalog,
-            piExecution: selection.piExecution,
-            codexServiceTier: selection.codexServiceTier,
-            reasoningEffort: selection.reasoningEffort,
-          },
-          provider,
-        );
+        return materializePreparedPiProvider(selection.piExecution, provider);
       });
       return "ok" in materialized
         ? materialized.ok

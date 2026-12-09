@@ -5,7 +5,6 @@ import {
   piCatalogModel,
 } from "../pi-execution";
 import type { PiRuntimeIdentity } from "../pi-runtime-capability";
-import { SEEDED_MODEL_CATALOG } from "./seeded-model-catalog";
 
 // The pinned runtime capability gate remains load-bearing for the fixed Auto
 // route, not merely for the retired platform multi-model catalog.
@@ -32,16 +31,5 @@ describe("Pi capability gate", () => {
     } as const;
     expect(isPiAdmittedRoute(args)).toBe(true);
     expect(isPiExecutionRoute(args)).toBe(false);
-  });
-
-  it("leaves a resolvable personal Codex subscription available", () => {
-    expect(
-      isPiExecutionRoute({
-        catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, "gpt-6-luna"),
-        modelProviderType: "codex-oauth-token",
-        runtimeProviderType: "codex-oauth-token",
-        codexServiceTier: undefined,
-      }),
-    ).toBe(true);
   });
 });

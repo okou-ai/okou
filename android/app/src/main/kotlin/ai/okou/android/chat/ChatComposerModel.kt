@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -25,6 +26,8 @@ class ChatComposerModel(
     recovery: AssistantRecoveryModel? = null,
     history: ConversationHistoryModel? = recovery?.history,
     chatList: ChatListModel? = null,
+    onMessageAccepted: () -> Unit = {},
+    projectExpansion: ProjectExpansionModel? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val attachmentPickerKey =
@@ -52,6 +55,7 @@ class ChatComposerModel(
             history,
             chatList,
             workflowCatalog,
+            onMessageAccepted,
         )
     private val owner = store.attach(identity, connection)
     val uiState = owner.uiState
@@ -64,6 +68,13 @@ class ChatComposerModel(
     }
 
     init {
+        if (chatList != null && projectExpansion != null)
+            viewModelScope.reconcileWorkspaceProjectChildren(
+                this,
+                chatList,
+                projectExpansion,
+                connection::current,
+            )
         if (history != null)
             viewModelScope.launch {
                 history.uiState.collect { state ->
@@ -124,6 +135,9 @@ class ChatComposerModel(
 
     fun edit(target: ComposerTarget, text: String) = owner.edit(connection, target, text)
 
+    internal fun receiveShare(text: String, uris: List<Uri>) =
+        owner.receiveShare(connection, text, uris)
+
     internal fun addAttachments(
         draftKey: String,
         source: String,
@@ -148,20 +162,33 @@ class ChatComposerModel(
     internal fun editDraftModel(target: ComposerTarget, selection: DraftModelSelection) =
         owner.editDraftModel(connection, target, selection)
 
-    fun retry(target: ComposerTarget) = owner.retry(connection, target)
-
     internal fun retryRejectedSend(threadId: String, eventId: String) =
         owner.retryRejectedSend(connection, threadId, eventId)
 
     fun observe(target: ComposerTarget) = owner.observe(connection, target)
 
-    fun restoreDraft(target: ComposerTarget, key: String) =
-        owner.restoreDraft(connection, target, key)
-
     fun beginNew(projectId: String?) = owner.beginNew(connection, projectId)
 
     internal fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
         owner.selectDestination(connection, target, destination)
+
+    internal fun observeProjectDraftRecovery(
+        target: ComposerTarget,
+        chats: ChatListModel,
+        active: () -> Boolean,
+        onRecovered: () -> Unit,
+    ) = viewModelScope.launch {
+        combine(uiState, chats.uiState) { _, list -> list }
+            .collect { list ->
+                if (active() && recoverDeletedProjectDraft(target, list)) onRecovered()
+            }
+    }
+
+    internal fun recoverDeletedProjectDraft(
+        target: ComposerTarget,
+        list: ChatListUiState,
+        deletingProjectId: String? = null,
+    ) = owner.recoverDeletedProjectNewChat(connection, target, list, deletingProjectId)
 
     internal fun showFirstSendFeedbackFor(targetKey: String?) =
         connection.showFirstSendFeedbackFor(targetKey)
@@ -169,8 +196,8 @@ class ChatComposerModel(
     internal fun dismissFirstSendFailure(receipt: FeedbackReceipt<Int>) =
         connection.dismissFirstSendFailure(receipt)
 
-    internal fun acknowledgeProjectChildren(ids: Set<String>) =
-        owner.acknowledgeProjectChildren(connection, ids)
+    internal fun acknowledgeProjectChildren(children: Map<String, NewProjectChild>) =
+        owner.acknowledgeProjectChildren(connection, children)
 
     fun acknowledge(threadId: String) = owner.acknowledge(connection, threadId)
 

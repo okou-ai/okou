@@ -74,7 +74,7 @@ test("clerk-bootstrap-004 Shell publishes the same pending load that belongs to 
 });
 
 test("clerk-bootstrap-003 Early Clerk navigation sends sign-in to the browser", async () => {
-  const { core, runtime, provider, loadGate, shell } = openShell("app.okou.ai");
+  const { core, runtime, provider, loadGate } = openShell("app.okou.ai");
   core.dispatchEvent(new Event("load"));
   await runtime;
   const browserNavigate = vi.fn<(url: string | URL) => void>();
@@ -82,7 +82,6 @@ test("clerk-bootstrap-003 Early Clerk navigation sends sign-in to the browser", 
     windowNavigate: browserNavigate,
   });
   expect(browserNavigate).toHaveBeenCalledWith("/sign-in");
-  expect(shell.__okouClerkRouter).toBeUndefined();
   loadGate.resolve();
 });
 

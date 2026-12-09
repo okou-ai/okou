@@ -35,9 +35,10 @@ export const usageRecordKindSchema = zEnum([
 export type UsageRecordKind = zInfer<typeof usageRecordKindSchema>;
 
 export const usageRecordProviderBreakdownSchema = object({
-  // Captured ledger provider for every usage kind. Clients resolve model aliases
-  // through the product catalog for display; reporting does not rewrite billing.
+  // Captured ledger provider for every usage kind; reporting does not rewrite billing.
   provider: string(),
+  // Resolved server-side display name for model usage providers (including retired models).
+  displayName: string().optional(),
   credits: number(),
   usageKinds: array(
     object({

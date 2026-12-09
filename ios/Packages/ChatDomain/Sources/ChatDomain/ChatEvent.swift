@@ -7,7 +7,6 @@ public enum ChatEventType: String, Decodable, Sendable {
   case inputRejected = "input.rejected"
   case outputMessage = "output.message"
   case outputError = "output.error"
-  case outputFollowups = "output.followups"
   case runCompleted = "run.completed"
   case runFailed = "run.failed"
   case runCancelled = "run.cancelled"

@@ -63,7 +63,7 @@ test("subscription-linking-001 the composer offers Auto credits and the two elig
   ).resolves.toBeInTheDocument();
   const menu = within(await plans());
   expect(
-    menu.getByLabelText("Auto", { selector: '[role="menuitemradio"]' }),
+    menu.getByLabelText("Okou", { selector: '[role="menuitemradio"]' }),
   ).toHaveAccessibleDescription("Uses Okou credits");
   expect(
     menu.getByLabelText("Claude", { selector: '[role="menuitem"]' }),
@@ -97,25 +97,23 @@ test("subscription-linking-002 completing Codex returns to Auto without replacin
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
   });
-  await expect(composerModelTrigger("Auto")).resolves.toBeEnabled();
+  await expect(composerModelTrigger("Okou")).resolves.toBeEnabled();
   expect(composer).toHaveTextContent("Keep this draft");
   expect(
     screen.queryByLabelText("Use more models", { selector: "button" }),
   ).toBeNull();
   expect(within(await accountMenu()).queryByText("Use more models")).toBeNull();
 });
-test("subscription-linking-003 the ChatGPT five-hour limit is visible before authorizing the other plan", async () => {
+test("subscription-linking-003 linked and unlinked plan groups stay visible before authorizing the other plan", async () => {
   linked();
   serveClaudeLogin(context);
   await home();
-  click(await composerModelTrigger("Auto"));
+  click(await composerModelTrigger("Okou"));
   const panel = within(
     await screen.findByRole("dialog", { name: "Chat models" }),
   );
   expect(panel.getByText("Your ChatGPT plan")).toBeVisible();
   expect(panel.getByText("Your Claude plan")).toBeVisible();
-  const quota = await panel.findByText("0% left");
-  expect(quota.parentElement).toHaveTextContent("5h · 0% left");
   click(panel.getByLabelText("Claude", { selector: "button" }));
   const auth = await screen.findByRole("dialog", { name: "Connect Claude" });
   await expect(
@@ -125,7 +123,7 @@ test("subscription-linking-003 the ChatGPT five-hour limit is visible before aut
 test("subscription-linking-004 Manage plans takes the member from the picker into Models settings", async () => {
   linked();
   await home();
-  click(await composerModelTrigger("Auto"));
+  click(await composerModelTrigger("Okou"));
   const panel = await screen.findByRole("dialog", { name: "Chat models" });
   click(getAction("button", "Manage plans", panel));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
@@ -153,7 +151,7 @@ test("subscription-linking-005 cancelling Claude approval keeps the account menu
 test("subscription-linking-007 expired Codex retains its picker and subscription usage entry", async () => {
   linked(true);
   await home();
-  click(await composerModelTrigger("Auto"));
+  click(await composerModelTrigger("Okou"));
   const panel = await screen.findByRole("dialog", { name: "Chat models" });
   expect(within(panel).queryByText("Use more models")).toBeNull();
   await userEvent.setup().keyboard("{Escape}");

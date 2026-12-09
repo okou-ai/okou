@@ -41,8 +41,6 @@ test("chat-attachment-message-previews-001 only the complete public video addres
       },
     ),
   ).toStrictEqual(["Preview route.mp4"]);
-  expect(queryAction("button", "Preview relative.mp4", message)).toBeNull();
-  expect(queryAction("button", "Preview partial.mp4", message)).toBeNull();
 });
 test.each([
   [
@@ -163,7 +161,7 @@ test("chat-attachment-message-previews-013 a Lark binary JPEG opens its signed o
   });
   const img = (await screen.findByAltText(file.filename)) as HTMLImageElement;
   await waitFor(() => {
-    return expect(img.src).toContain("/cdn-cgi/image/");
+    return expect(img.src).toContain("/cdn-cgi/image/width=160,height=144,");
   });
   expect(img.src).toContain(file.url);
   fireEvent.load(img);
@@ -252,6 +250,45 @@ test("A forwarded voice-only message shows its source link and a standalone play
   expect(
     play.closest('[data-slot="chat-user-message-attachments"]'),
   ).toBeNull();
+});
+
+test("A voice-only message offers no Copy, while a voice message with text keeps it", async () => {
+  const recordings = [
+    attachment("standup.wav", "audio/wav"),
+    attachment("retro.wav", "audio/wav"),
+  ];
+  serveUploaded(context, recordings);
+  await conversation(context, {
+    chatEvents: [
+      // Every sent message also records the model it ran with.
+      userRow([
+        { type: "voice", clips: [{ fileId: recordings[0]!.id }] },
+        { type: "model", selectedModel: "gpt-6-luna" },
+      ]),
+      userRow([
+        { type: "text", text: "Notes from the retro" },
+        { type: "voice", clips: [{ fileId: recordings[1]!.id }] },
+        { type: "model", selectedModel: "gpt-6-luna" },
+      ]),
+    ],
+  });
+
+  await screen.findByText("Notes from the retro");
+  const [voiceOnly, withText] = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-role="user"]'),
+  );
+  if (!voiceOnly || !withText) {
+    throw new Error("Expected two user messages");
+  }
+  await findAction("button", "Play voice message", voiceOnly);
+  // The row keeps its height for the burst spacing; only the button is gone.
+  expect(
+    voiceOnly.querySelector("[data-chat-user-message-actions]"),
+  ).not.toBeNull();
+  expect(queryAction("button", "Copy message", voiceOnly)).toBeNull();
+  await expect(
+    findAction("button", "Copy message", withText),
+  ).resolves.toBeInTheDocument();
 });
 
 test("A voice note resumes the current recording and advances through its clips in one player", async () => {

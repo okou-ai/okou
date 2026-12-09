@@ -3,7 +3,7 @@ use std::os::unix::net::UnixStream;
 
 use crate::{
     ControlRequest, ControlResponse, ControlResponseStatus, MAX_CONTROL_PAYLOAD_BYTES,
-    MAX_DIAGNOSTIC_BYTES,
+    MAX_DIAGNOSTIC_BYTES, framing::read_bounded_length,
 };
 
 const MAX_MESSAGE_ID_BYTES: usize = u16::MAX as usize;
@@ -215,15 +215,8 @@ fn write_frame(stream: &mut UnixStream, kind: u8, payload: &[u8]) -> io::Result<
 }
 
 fn read_frame(stream: &mut impl Read) -> io::Result<Frame> {
-    let mut len = [0u8; 4];
-    stream.read_exact(&mut len)?;
-    let body_len = u32::from_be_bytes(len) as usize;
-    if !(2..=MAX_FRAME_BYTES).contains(&body_len) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid control frame length",
-        ));
-    }
+    let body_len =
+        read_bounded_length(stream, 2..=MAX_FRAME_BYTES, "invalid control frame length")?;
     let mut body = vec![0u8; body_len];
     stream.read_exact(&mut body)?;
     let Some((&version, rest)) = body.split_first() else {

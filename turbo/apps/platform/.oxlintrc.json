@@ -59,6 +59,53 @@
       "plugins": ["jest", "vitest"],
       "rules": {
         "no-restricted-imports": "allow",
+        "no-restricted-globals": [
+          "error",
+          {
+            "message": "Use signal-timers instead of setTimeout to avoid floating promises.",
+            "name": "setTimeout"
+          },
+          {
+            "message": "Use signal-timers instead of setTimeout to avoid floating promises.",
+            "name": "clearTimeout"
+          },
+          {
+            "message": "Use signal-timers instead of setTimeout to avoid floating promises.",
+            "name": "setImmediate"
+          },
+          {
+            "message": "Use signal-timers instead of setTimeout to avoid floating promises.",
+            "name": "clearImmediate"
+          },
+          {
+            "message": "Use signal-timers instead of setTimeout to avoid floating promises.",
+            "name": "requestAnimationFrame"
+          },
+          {
+            "message": "Use signal-timers instead of setTimeout to avoid floating promises.",
+            "name": "cancelAnimationFrame"
+          },
+          {
+            "message": "Use signal-timers instead of queueMicroTask to avoid floating promises.",
+            "name": "queueMicroTask"
+          },
+          {
+            "message": "Use signal-timers instead of setInterval to avoid floating promises.",
+            "name": "setInterval"
+          },
+          {
+            "message": "ResizeObserver turns layout into a render side effect. Continue the orchestration in the command that causes the change; see docs/app/resize-observer.md.",
+            "name": "ResizeObserver"
+          },
+          {
+            "message": "IntersectionObserver turns visibility into a render side effect. Orchestrate in setup/commands, use document.visibilitychange, or use pre-rendered media; see docs/react.md and docs/app/resize-observer.md.",
+            "name": "IntersectionObserver"
+          },
+          {
+            "message": "PerformanceObserver is not allowed in Platform or @okouai/ui. Measure explicitly at command boundaries or offline; see docs/react.md and docs/app/resize-observer.md.",
+            "name": "PerformanceObserver"
+          }
+        ],
         "consistent-test-it": "deny",
         "eslint/max-nested-callbacks": ["allow"],
         "expect-expect": "allow",
@@ -244,6 +291,18 @@
       {
         "message": "ResizeObserver turns layout into a render side effect. Continue the orchestration in the command that causes the change; see docs/app/resize-observer.md.",
         "name": "ResizeObserver"
+      },
+      {
+        "message": "IntersectionObserver turns visibility into a render side effect. Orchestrate in setup/commands, use document.visibilitychange, or use pre-rendered media; see docs/react.md and docs/app/resize-observer.md.",
+        "name": "IntersectionObserver"
+      },
+      {
+        "message": "MutationObserver turns DOM mutations into a render side effect. Continue the orchestration in the command that causes the change; see docs/react.md and docs/app/resize-observer.md.",
+        "name": "MutationObserver"
+      },
+      {
+        "message": "PerformanceObserver is not allowed in Platform or @okouai/ui. Measure explicitly at command boundaries or offline; see docs/react.md and docs/app/resize-observer.md.",
+        "name": "PerformanceObserver"
       }
     ],
     "no-restricted-imports": [

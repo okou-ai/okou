@@ -297,25 +297,12 @@ export function installContinuityWorkspace(
         pinnedAt: thread.pinnedAt,
         archived: thread.archived,
         muted: thread.muted ?? false,
+        workspace: thread.workspace ?? null,
         computerUseHostId: thread.computerUseHostId,
         cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
       });
     },
   );
-  context.mocks.api(chatThreadByIdContract.get, ({ params, respond }) => {
-    if (!threadById.has(params.id)) {
-      return respond(404, {
-        error: {
-          code: "CHAT_THREAD_NOT_FOUND",
-          message: "Chat thread not found",
-        },
-      });
-    }
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   context.mocks.api(
     chatThreadDraftContract.get,
     async ({ params, respond }) => {

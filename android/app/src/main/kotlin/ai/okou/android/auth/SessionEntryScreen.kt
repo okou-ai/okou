@@ -1,8 +1,10 @@
 package ai.okou.android.auth
 
+import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
@@ -12,7 +14,8 @@ import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.entryTopPadding
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.settingsRowRipple
+import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,9 +36,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,14 +49,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -114,12 +115,11 @@ internal fun SessionEntryScreen(
             accessRemoved -> R.string.auth_access_removed_detail
             else -> null
         }
-    val canRetry =
+    val canCheckWorkspace =
         !state.signingOut &&
             !state.working &&
             !state.entryReadFailed &&
-            (!choosing || noWorkspace) &&
-            state.stage != SessionStage.UpdateRequired
+            (accessRemoved || noWorkspace)
     val canSignOut =
         !state.signingOut &&
             state.stage != SessionStage.LoadingWorkspace &&
@@ -163,7 +163,7 @@ internal fun SessionEntryScreen(
                 waiting = state.signingOut || state.working,
             )
             if (choosing && !noWorkspace) {
-                SettingsGroup(color = MaterialTheme.colorScheme.surface) {
+                SettingsGroup {
                     state.memberships.forEachIndexed { index, workspace ->
                         key(workspace.id) {
                             if (index != 0) {
@@ -194,13 +194,13 @@ internal fun SessionEntryScreen(
                     }
                 }
             }
-            if (canRetry || canSignOut || noWorkspace) {
+            if (canCheckWorkspace || canSignOut || noWorkspace) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (noWorkspace) {
                         SessionPrimaryAction(R.string.auth_workspace_setup, openWorkspaceSetup)
-                    } else if (canRetry) {
+                    } else if (canCheckWorkspace) {
                         SessionPrimaryAction(
-                            if (accessRemoved) R.string.auth_check_access else R.string.retry,
+                            R.string.auth_check_access,
                             retry,
                             enabled = !state.checkingWorkspace,
                         )
@@ -211,7 +211,7 @@ internal fun SessionEntryScreen(
                             Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (canRetry && noWorkspace) {
+                        if (canCheckWorkspace && noWorkspace) {
                             SessionTextAction(
                                 R.string.auth_check_workspace,
                                 retry,
@@ -237,7 +237,7 @@ internal fun SessionEntryScreen(
                         when (state.entryFailure) {
                             SessionEntryFailure.Check -> R.string.auth_check_failed
                             SessionEntryFailure.Selection -> R.string.auth_selection_failed
-                            SessionEntryFailure.Browser -> R.string.auth_browser_unavailable
+                            SessionEntryFailure.Browser -> R.string.browser_unavailable
                             SessionEntryFailure.SignOut -> R.string.auth_sign_out_failed
                             null ->
                                 R.string.auth_checking_workspace.takeIf { state.checkingWorkspace }
@@ -250,7 +250,10 @@ internal fun SessionEntryScreen(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color =
-                                if (state.entryFailure == SessionEntryFailure.SignOut)
+                                if (
+                                    state.entryFailure == SessionEntryFailure.SignOut ||
+                                        state.entryFailure == SessionEntryFailure.Browser
+                                )
                                     MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -291,24 +294,30 @@ private fun SessionWorkspaceRow(
     Row(
         modifier
             .fillMaxWidth()
+            .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
-            .clickable(role = Role.Button) { onClick(focused) }
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .clickable(
+                interactionSource = null,
+                indication = settingsRowRipple,
+                role = Role.Button,
+            ) {
+                onClick(focused)
+            }
+            .heightIn(min = 56.dp)
+            .padding(ListItemDefaults.ContentPadding),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceLogo(workspace.id, workspace.name, workspace.uploadedImageUrl, 36.dp)
+        WorkspaceLogo(workspace.id, workspace.name, workspace.uploadedImageUrl, 40.dp)
         Text(
             workspace.name,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyLarge,
         )
         Icon(
             painterResource(R.drawable.ic_chevron_right),
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -355,30 +364,13 @@ private fun SessionEntryHeading(
 
 @Composable
 private fun SessionEntryProgress() {
-    var animate by remember { mutableStateOf<Boolean?>(null) }
+    var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(250)
-        val motion = coroutineContext[MotionDurationScale]
-        // Android starts its scale observer on first access, before snapshotFlow can read it.
-        animate = motion?.scaleFactor != 0f
-        snapshotFlow { motion?.scaleFactor != 0f }.collect { animate = it }
+        delay(ContentReadFeedbackDelayMillis)
+        visible = true
     }
     Box(Modifier.size(20.dp).clearAndSetSemantics {}) {
-        when (animate) {
-            true ->
-                CircularProgressIndicator(
-                    modifier = Modifier.fillMaxSize(),
-                    strokeWidth = 2.dp,
-                )
-            false ->
-                CircularProgressIndicator(
-                    progress = { 0.25f },
-                    modifier = Modifier.fillMaxSize(),
-                    trackColor = Color.Transparent,
-                    strokeWidth = 2.dp,
-                )
-            null -> Unit
-        }
+        if (visible) OkouCircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 2.dp)
     }
 }
 
@@ -428,7 +420,8 @@ private fun SessionTextAction(
         shape = shape,
         colors =
             defaults.copy(
-                contentColor = if (enabled) colors.onSurface else defaults.disabledContentColor,
+                contentColor =
+                    if (enabled) defaults.contentColor else defaults.disabledContentColor,
             ),
     ) {
         Text(stringResource(label), textAlign = TextAlign.Center)

@@ -11,12 +11,40 @@ interface RunnerDispatchPoolStats {
   readonly pending: number;
 }
 
+export interface RunnerDispatchWarmOrigin {
+  readonly origin: string;
+  readonly state:
+    | "connecting"
+    | "ready"
+    | "claimed"
+    | "skipped_free"
+    | "skipped_cap"
+    | "expired"
+    | "peer_closed"
+    | "unusable"
+    | "connect_error";
+}
+
+export type RunnerDispatchWarmSocketOutcome =
+  | "ready_hit"
+  | "connecting_hit"
+  | "miss_no_entry"
+  | "miss_incompatible"
+  | "miss_unusable";
+
+// A connection can serve a different request from the one that opened it.
+export const runnerDispatchWarmSocketOutcomes = singleton(() => {
+  return new WeakMap<object, RunnerDispatchWarmSocketOutcome>();
+});
+
 export interface RunnerDispatchTiming {
   readonly preconnectStartedAt?: number;
   poolAtStart?: RunnerDispatchPoolStats;
   sendCount: number;
   connection?: "first_use" | "reused";
   sentHeadersAt?: number;
+  warmOriginOutcome?: RunnerDispatchWarmSocketOutcome;
+  warmCandidateState?: RunnerDispatchWarmOrigin["state"] | "origin_mismatch";
 }
 
 export function runnerDispatchHeaderTimings(
@@ -55,6 +83,9 @@ export type RunnerDispatchEncoding = "identity" | "gzip";
 export interface RunnerDispatchTransport {
   readonly request: (url: string, options: RequestInit) => Promise<Response>;
   readonly poolStats?: (origin: string) => RunnerDispatchPoolStats;
+  readonly warmOrigin?: (
+    origin: string,
+  ) => RunnerDispatchWarmOrigin | undefined;
   readonly reserve: (
     runId: string,
     url: string,

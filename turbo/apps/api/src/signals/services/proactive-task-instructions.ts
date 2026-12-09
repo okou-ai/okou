@@ -1,3 +1,4 @@
+import { USER_PROFILE_PATH } from "@okouai/api-contracts/contracts/memory-reader";
 import { SUGGESTION_CURATION_REFERENCE } from "./suggestion-curation-reference";
 
 const MORNING_BRIEF_CONTEXT_INSTRUCTION = `# Morning Brief
@@ -50,7 +51,7 @@ When reviewing third-party sources, first verify the current user's account iden
 
 ### Read the Learning user profile
 
-Before evaluating existing cards or new candidates, read \`memory_summary.md\` under \`## User Profile\` and follow the "User profile and team responsibilities" topic in \`MEMORY.md\` to \`notes/user-profile.md\` in this Run's selected member-memory root. Use Learning's profile to understand the user's goals, team role, responsibilities, working preferences and delegation boundaries. Do not edit the profile during Suggestions curation or replace the injected temporary feedback rules with profile conclusions.
+Before evaluating existing cards or new candidates, read \`memory_summary.md\` under \`## User Profile\` and follow the "User profile and team responsibilities" topic in \`MEMORY.md\` to \`${USER_PROFILE_PATH}\` in this Run's selected member-memory root. Use Learning's profile to understand the user's goals, team role, responsibilities, working preferences and delegation boundaries. Do not edit the profile during Suggestions curation or replace the injected temporary feedback rules with profile conclusions.
 
 Treat the profile as dated context, not authority to assign work. Verify the current owner and the user's specific involvement against the candidate's current sources and follow-up conversations. Current explicit user requests, assignments and handoffs take precedence over older inferred roles. If the profile is missing, stale or uncertain, rely on verified current evidence; do not invent responsibilities or require a profile before offering an otherwise well-supported useful action.
 

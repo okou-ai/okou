@@ -1,3 +1,7 @@
+import { privateNetworkSettingsEnabled$ } from "../../signals/private-network-settings.ts";
+import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
+import { PrivateNetworkDialog } from "./private-network-dialog.tsx";
+import { privateNetworkDialogEnabled$ } from "../../signals/private-network-dialog.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   remoteDeviceCreation$,
@@ -34,7 +38,7 @@ import {
   type Loadable,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Filter, ChevronDown } from "lucide-react";
+import { ChevronDown, Filter } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -118,7 +122,6 @@ import {
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
-import { RemoteAccessGuide } from "./remote-access-guide.tsx";
 import { RemoteAccessDirectory } from "./remote-access-directory.tsx";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -255,25 +258,7 @@ function ConnectorsDirectoryToolbar() {
 
 function DirectoryControlsPresence() {
   const scope = useGet(connectorsScope$);
-  return isRemoteAccessScope(scope) ? (
-    <RemoteGuideSlot />
-  ) : (
-    <DirectoryControls />
-  );
-}
-
-function RemoteGuideSlot() {
-  const session = useGet(authenticatedSessionKey$);
-  const enabled = useLastLoadable(remoteDevicesEnabled$);
-  if (!session) {
-    return null;
-  }
-  if (enabled.state === "loading") {
-    return <div aria-hidden className="h-9" />;
-  }
-  return enabled.state === "hasData" && enabled.data ? (
-    <RemoteAccessGuide key={session} />
-  ) : null;
+  return isRemoteAccessScope(scope) ? null : <DirectoryControls />;
 }
 
 function DirectoryControls() {
@@ -1163,28 +1148,59 @@ function ConnectorsCurrentScopeContent({
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
+function RemoteNetworkDialogs({
+  compactSettings,
+  network,
+  session,
+}: {
+  readonly compactSettings: boolean;
+  readonly network: boolean;
+  readonly session: string | null;
+}) {
+  return (
+    <DialogFlow
+      key={session}
+      maxWidth={compactSettings ? "lg" : "2xl"}
+      height={compactSettings ? "content" : 600}
+    >
+      {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
+    </DialogFlow>
+  );
+}
+
 function RemoteAccessDialogs() {
+  const settingsEnabled = useLastResolved(privateNetworkSettingsEnabled$);
+  const networkLocation = useGet(remoteNetworkLocation$);
   const scope = useGet(connectorsScope$);
   const session = useGet(authenticatedSessionKey$);
   const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
+  const unifiedNetworkDialog = useLastResolved(privateNetworkDialogEnabled$);
   const devices = useLastResolved(remoteDevicesEnabled$);
   const creating = useGet(remoteDeviceCreation$);
   const deviceId = useGet(selectedRemoteDeviceId$);
+  const compactSettings = Boolean(
+    settingsEnabled && (resource || networkLocation?.id),
+  );
+  if (network === "provider" && unifiedNetworkDialog) {
+    return <PrivateNetworkDialog key={session} />;
+  }
   if (network || (scope === "private-network" && resource)) {
     return (
-      <DialogFlow key={session} maxWidth="2xl" height={600}>
-        {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
-      </DialogFlow>
+      <RemoteNetworkDialogs
+        compactSettings={compactSettings}
+        network={Boolean(network)}
+        session={session}
+      />
     );
   }
   if (devices && scope === "remote-control" && (deviceId || creating)) {
     return (
       <DialogFlow
         key={session}
-        maxWidth="xl"
-        height={600}
+        maxWidth={creating ? "md" : "xl"}
+        height={creating ? "content" : 600}
         finalFocus={() => {
           return (
             document.getElementById(`remote-device-${deviceId}`) ??

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   antigravitySignInAddress$,
+  antigravitySignInAddressEditedSinceSubmit$,
   antigravitySignInDialog$,
   antigravitySignInError$,
   antigravitySignInSession$,
@@ -92,7 +93,12 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
       />
     );
   }
-  return <AntigravitySignInForm browserUrl={session.browserUrl} />;
+  return (
+    <AntigravitySignInForm
+      key={session.sessionToken}
+      browserUrl={session.browserUrl}
+    />
+  );
 }
 
 function AntigravitySignInForm({
@@ -102,6 +108,9 @@ function AntigravitySignInForm({
 }) {
   const { t } = useTranslation();
   const address = useGet(antigravitySignInAddress$);
+  const addressEditedSinceSubmit = useGet(
+    antigravitySignInAddressEditedSinceSubmit$,
+  );
   const error = useGet(antigravitySignInError$);
   const setAddress = useSet(setAntigravitySignInAddress$);
   const [submission, submit] = useLoadableSet(submitAntigravitySignIn$);
@@ -109,7 +118,7 @@ function AntigravitySignInForm({
   const submitting = submission.state === "loading";
   const message =
     error ??
-    (submission.state === "hasError"
+    (submission.state === "hasError" && !addressEditedSinceSubmit
       ? t(($) => {
           return $.settings.models.deviceAuth.antigravity.failed;
         })
@@ -120,6 +129,9 @@ function AntigravitySignInForm({
       onSubmit={(event) => {
         // The dialog submits through the API, not a page navigation.
         event.preventDefault();
+        if (submitting) {
+          return;
+        }
         detach(submit(pageSignal), Reason.DomCallback);
       }}
     >

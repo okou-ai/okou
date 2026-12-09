@@ -83,6 +83,7 @@ import response_streaming
 import run_usage
 import runner_control
 import runner_flush_lifecycle
+import subscription_usage
 import tcp_logging
 import terminal_usage
 import upstream_admission
@@ -955,11 +956,7 @@ def _requestheaders_after_authority(
                 )
                 _terminate_classified_requestheaders(flow)
                 return None
-            try:
-                auth_base_forwarder.attach_forward_request_admission_to_flow(flow, admission)
-            except BaseException:
-                auth_base_forwarder.release_forward_request_admission(admission)
-                raise
+            admission.transfer_to_flow(flow)
             return None
 
         if firewall_auth_config.uses_aws_sigv4(allow.api_entry.get("auth", {})):
@@ -1209,11 +1206,7 @@ def _admit_buffered_public_destination_request(
         ):
             error = "public_destination_request_body_admission_saturated"
         else:
-            try:
-                public_destination_body_admission.attach_to_flow(flow, admission)
-            except BaseException:
-                public_destination_body_admission.release(admission)
-                raise
+            admission.transfer_to_flow(flow)
             return
     elif body_check.kind == "too_large":
         error = "public_destination_request_body_too_large"
@@ -1245,11 +1238,7 @@ def _admit_buffered_aws_sigv4_request(
         except aws_sigv4_body_admission.AwsSigV4BodyAdmissionSaturatedError:
             pass
         else:
-            try:
-                aws_sigv4_body_admission.attach_to_flow(flow, admission)
-            except BaseException:
-                aws_sigv4_body_admission.release(admission)
-                raise
+            admission.transfer_to_flow(flow)
             return
 
     _start_request_timing(flow)
@@ -1400,8 +1389,7 @@ async def _try_firewall_request_stream_from_headers(
         # Complete the local error through native framing before upload EOF.
         # The compatibility owner bypasses body buffering and retires the upload.
         managed_openrouter.release_from_flow(flow)
-        aws_sigv4_flow.release_inspection(flow)
-        request_classification.pop_cached_classification(flow)
+        _release_request_probe_state(flow)
         _mark_local_requestheaders_response(flow)
         return
     if result is not FirewallHeaderPhaseAuthResult.APPLIED:
@@ -1668,13 +1656,18 @@ def _unhandled_request_classification(classification: NoReturn) -> NoReturn:
     raise AssertionError(f"Unhandled request classification: {classification!r}")
 
 
+def _release_request_probe_state(flow: http.HTTPFlow) -> None:
+    """Discard the reusable SigV4 inspection and cached request classification."""
+    aws_sigv4_flow.release_inspection(flow)
+    request_classification.pop_cached_classification(flow)
+
+
 def _release_early_request_preparation(flow: http.HTTPFlow) -> None:
     """Release preparation state when the request hook skips normal dispatch."""
     auth_base_forwarder.release_forward_request_admission_from_flow(flow)
     aws_sigv4_body_admission.release_from_flow(flow)
     public_destination_body_admission.release_from_flow(flow)
-    aws_sigv4_flow.release_inspection(flow)
-    request_classification.pop_cached_classification(flow)
+    _release_request_probe_state(flow)
 
 
 async def request(flow: http.HTTPFlow) -> None:
@@ -1889,8 +1882,7 @@ async def request(flow: http.HTTPFlow) -> None:
         terminal_usage.release_tracked_flow(flow)
         raise
     finally:
-        aws_sigv4_flow.release_inspection(flow)
-        request_classification.pop_cached_classification(flow)
+        _release_request_probe_state(flow)
 
 
 # ============================================================================
@@ -2148,8 +2140,8 @@ def _finish_response_handling(
     response_streaming.finalize_model_json_usage(flow, proxy_log_path)
 
     if not model_websocket_usage.is_enabled(flow):
-        run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
-        run_usage.finish(flow)
+        run_usage.observe_terminal_http(flow)
+        subscription_usage.report_http(flow, latency_ms=latency_ms)
 
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
@@ -2240,8 +2232,8 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     # connection error occurred.  Partial data is better than none.
     response_streaming.finalize_model_sse_usage(flow)
     response_streaming.observe_interrupted_model_json(flow)
-    run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
-    run_usage.finish(flow, interrupted=True)
+    run_usage.observe_terminal_http(flow, interrupted=True)
+    subscription_usage.report_http(flow, latency_ms=latency_ms, interrupted=True)
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
     # Connector parsers opt into interrupted reporting only when accumulated
@@ -2305,14 +2297,10 @@ def _drain_addon_workers() -> None:
     platform_http_transport.close_transport()
     managed_upload.close_all()
     try:
-        runner_flush_lifecycle.drain_and_close()
+        runner_flush_lifecycle.shutdown()
     finally:
         try:
-            try:
-                usage.webhook.shutdown_delivery_executor(wait=True)
-                runner_flush_lifecycle.drain_delivery_work_after_executor_shutdown()
-            finally:
-                auth_base_forwarder.shutdown_forward_request_workers(wait=False)
+            auth_base_forwarder.shutdown_forward_request_workers(wait=False)
         finally:
             try:
                 codex_model_catalog_cache.shutdown()

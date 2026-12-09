@@ -1,5 +1,3 @@
-mod memory;
-
 use std::collections::{HashMap, HashSet};
 
 use api_contracts::generated::constants::model_provider_env::placeholders as model_provider_placeholders;
@@ -50,6 +48,8 @@ fn pi_launch_config_for_test() -> serde_json::Value {
     json!({ "schemaVersion": 2 })
 }
 
+/// `openai-codex-responses` builds the retired Codex subscription route, which
+/// the Runner must now reject at every generation.
 fn pi_model_config_v2_for_test(dialect: &str) -> serde_json::Value {
     if dialect == "openai-codex-responses" {
         return json!({
@@ -410,16 +410,6 @@ fn execution_context_validation_rejects_append_system_prompt_nul_before_sandbox(
     assert!(error.contains("NUL byte"));
     assert!(error.contains("OKOU_APPEND_SYSTEM_PROMPT"));
     assert!(!error.contains(secret));
-}
-
-#[test]
-fn execution_context_validation_accepts_raw_secret_value_nul_before_sandbox() {
-    let mut ctx = minimal_context();
-    ctx.secret_values = Some(vec!["secret\0value".into()]);
-
-    assert!(validate_context_for_test(&ctx).is_ok());
-    let payload = build_run_payload_for_run(&ctx).unwrap();
-    assert!(!payload.secret_values.contains('\0'));
 }
 
 #[test]
@@ -859,37 +849,6 @@ fn build_env_json_empty_artifacts_emits_no_env_var() {
 }
 
 #[test]
-fn build_env_json_with_secrets() {
-    let mut ctx = minimal_context();
-    // Raw delimiters in secret values must survive base64 transport.
-    ctx.secret_values = Some(vec!["secret1".into(), "secret,with\nnewline".into()]);
-
-    let payload = build_run_payload_for_run(&ctx).unwrap();
-    let val = &payload.secret_values;
-
-    use base64::Engine as _;
-    let parts: Vec<&str> = val.split(',').collect();
-    assert_eq!(parts.len(), 3);
-    let decoded: Vec<String> = parts
-        .iter()
-        .map(|part| {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(part)
-                .unwrap();
-            String::from_utf8(bytes).unwrap()
-        })
-        .collect();
-    assert_eq!(
-        decoded,
-        vec![
-            "tok".to_string(),
-            "secret1".to_string(),
-            "secret,with\nnewline".to_string(),
-        ]
-    );
-}
-
-#[test]
 fn build_env_json_with_resume_session() {
     let mut ctx = minimal_context();
     ctx.local_resume_session_id = Some("sess-123".into());
@@ -953,19 +912,10 @@ fn build_env_json_with_api_start_time() {
 }
 
 #[test]
-fn build_env_json_empty_secrets_still_has_sandbox_token() {
+fn build_env_json_has_sandbox_token_without_firewall_token() {
     let mut ctx = minimal_context();
-    ctx.secret_values = Some(vec![]);
     ctx.firewall_token = Some("host-only-firewall-authority".into());
 
-    // The private run payload always includes the sandbox token for masking.
-    let payload = build_run_payload_for_run(&ctx).unwrap();
-    let val = &payload.secret_values;
-    use base64::Engine as _;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(val)
-        .unwrap();
-    assert_eq!(decoded, b"tok");
     let env = build_env_for_test(&ctx, "http://localhost");
     assert_eq!(
         env.get(guest_contracts::env::CANONICAL_API_TOKEN_ENV)
@@ -1064,7 +1014,7 @@ fn pi_execution_context_preserves_additive_launch_fields_in_run_payload() {
     let sandbox_id = SandboxId::new_v4().to_string();
     let payload = validate_execution_context_before_sandbox(&ctx, "http://localhost", &sandbox_id)
         .unwrap()
-        .into_run_payload(&ctx)
+        .into_run_payload()
         .unwrap();
 
     assert_eq!(
@@ -1115,7 +1065,7 @@ fn pi_additive_launch_fields_use_only_the_private_run_payload() {
     let payload =
         validate_execution_context_before_sandbox(&context, "http://localhost", &sandbox_id)
             .unwrap()
-            .into_run_payload(&context)
+            .into_run_payload()
             .unwrap();
 
     let launch: serde_json::Value = serde_json::from_str(&payload.pi_launch_config).unwrap();
@@ -1147,18 +1097,9 @@ fn pi_execution_context_rejects_an_unsupported_launch_schema_before_sandbox() {
 #[test]
 fn pi_execution_context_restricts_model_base_url_schemes_before_sandbox() {
     let v2_public = pi_model_config_v2_for_test("openai-responses");
-    let v2_codex = pi_model_config_v2_for_test("openai-codex-responses");
     let mut v3_public = v2_public.clone();
     v3_public["schemaVersion"] = json!(3);
-    let mut v3_codex = v2_codex.clone();
-    v3_codex["schemaVersion"] = json!(3);
-    let configs = [
-        pi_model_config_v5_for_test(),
-        v2_public,
-        v2_codex,
-        v3_public,
-        v3_codex,
-    ];
+    let configs = [pi_model_config_v5_for_test(), v2_public, v3_public];
 
     for (base_url, supported) in [
         ("http://provider.example/v1", true),
@@ -1190,32 +1131,46 @@ fn pi_execution_context_restricts_model_base_url_schemes_before_sandbox() {
 #[test]
 fn pi_execution_context_accepts_and_preserves_versioned_dialect_tiers() {
     for generation in [2, 3] {
-        for dialect in ["openai-responses", "openai-codex-responses"] {
-            for tier in [None, Some("priority"), Some("fast"), Some("default")] {
-                let mut context = pi_context_for_test();
-                let mut config = pi_model_config_v2_for_test(dialect);
-                config["schemaVersion"] = json!(generation);
-                if let Some(tier) = tier {
-                    config["serviceTier"] = json!(tier);
-                }
-                context.pi_model_config = Some(config.clone());
-                let supported = tier.is_none()
-                    || (dialect == "openai-responses" && tier == Some("priority"))
-                    || (generation == 3
-                        && dialect == "openai-codex-responses"
-                        && tier == Some("fast"));
-                assert_eq!(
-                    validate_context_for_test(&context).is_ok(),
-                    supported,
-                    "{config}"
-                );
-                if supported {
-                    let payload = build_run_payload_for_run(&context).unwrap();
-                    let forwarded: serde_json::Value =
-                        serde_json::from_str(&payload.pi_model_config).unwrap();
-                    assert_eq!(forwarded, config);
-                }
+        for tier in [None, Some("priority"), Some("fast"), Some("default")] {
+            let mut context = pi_context_for_test();
+            let mut config = pi_model_config_v2_for_test("openai-responses");
+            config["schemaVersion"] = json!(generation);
+            if let Some(tier) = tier {
+                config["serviceTier"] = json!(tier);
             }
+            context.pi_model_config = Some(config.clone());
+            let supported = tier.is_none() || tier == Some("priority");
+            assert_eq!(
+                validate_context_for_test(&context).is_ok(),
+                supported,
+                "{config}"
+            );
+            if supported {
+                let payload = build_run_payload_for_run(&context).unwrap();
+                let forwarded: serde_json::Value =
+                    serde_json::from_str(&payload.pi_model_config).unwrap();
+                assert_eq!(forwarded, config);
+            }
+        }
+    }
+}
+
+#[test]
+fn pi_execution_context_rejects_the_retired_codex_route_at_every_generation() {
+    for generation in [2, 3] {
+        for tier in [None, Some("fast")] {
+            let mut context = pi_context_for_test();
+            let mut config = pi_model_config_v2_for_test("openai-codex-responses");
+            config["schemaVersion"] = json!(generation);
+            if let Some(tier) = tier {
+                config["serviceTier"] = json!(tier);
+            }
+            context.pi_model_config = Some(config.clone());
+            let error = validate_context_for_test(&context).unwrap_err();
+            assert!(
+                error.contains(&format!("Pi model config v{generation} is invalid")),
+                "{config}: {error}"
+            );
         }
     }
 }
@@ -1285,7 +1240,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-codex-responses");
+                let mut config = pi_model_config_v2_for_test("openai-responses");
                 config["transport"] = json!("auto");
                 config
             },
@@ -1293,15 +1248,15 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-codex-responses");
-                config["provider"] = json!("openrouter");
+                let mut config = pi_model_config_v2_for_test("openai-responses");
+                config["provider"] = json!("openai-codex");
                 config
             },
-            "Pi Codex Responses route is invalid",
+            "Pi model config v2 is invalid",
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-codex-responses");
+                let mut config = pi_model_config_v2_for_test("openai-responses");
                 config["credentialBindings"] = json!([{
                     "kind": "access-token",
                     "environment": "CHATGPT_ACCESS_TOKEN",
@@ -1309,7 +1264,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
                 }]);
                 config
             },
-            "Pi credential bindings do not match the route dialect",
+            "Pi model config v2 is invalid",
         ),
         (
             {
@@ -1348,11 +1303,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
                 config["schemaVersion"] = json!(generation);
             }
             let mut context = pi_context_for_test();
-            let expected = if generation == 3
-                && (config["transport"] == json!("auto")
-                    || (config["dialect"] == json!("openai-codex-responses")
-                        && config["provider"] == json!("openrouter")))
-            {
+            let expected = if generation == 3 && config["transport"] == json!("auto") {
                 "Pi model config v3 is invalid".to_string()
             } else {
                 expected.replace("v2", &format!("v{generation}"))
@@ -1385,7 +1336,7 @@ fn pi_execution_context_accepts_and_preserves_chat_completions_route() {
 
 #[test]
 fn pi_execution_context_rejects_invalid_chat_completions_routes() {
-    let codex_bindings =
+    let retired_codex_bindings =
         pi_model_config_v2_for_test("openai-codex-responses")["credentialBindings"].clone();
     let invalid_configs = [
         (
@@ -1435,8 +1386,8 @@ fn pi_execution_context_rejects_invalid_chat_completions_routes() {
         ),
         (
             "credentialBindings",
-            codex_bindings,
-            "Pi credential bindings do not match the route dialect",
+            retired_codex_bindings,
+            "Pi model config v5 is invalid",
         ),
         (
             "credentialBindings",
@@ -1492,7 +1443,6 @@ fn pi_execution_context_confines_chat_completions_to_its_generation() {
     for config in [
         pi_model_config_v5_for_test(),
         pi_model_config_v2_for_test("openai-responses"),
-        pi_model_config_v2_for_test("openai-codex-responses"),
     ] {
         let mut config = config;
         config["schemaVersion"] = json!(4);

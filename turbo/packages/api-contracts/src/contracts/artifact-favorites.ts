@@ -33,6 +33,7 @@ export const artifactFavoritesListQuerySchema = object({
   limit: coerce.number().int().positive().max(50).optional(),
   cursor: string().max(2048).optional(),
   category: zEnum(ARTIFACT_CATALOG_CATEGORIES).optional(),
+  projectId: uuid().optional(),
   keyword: string().trim().min(1).max(256).optional(),
 });
 
@@ -88,6 +89,7 @@ export const artifactFavoritesContract = c.router({
       200: object({
         favorites: array(artifactFavoriteSchema),
         nextCursor: string().nullable(),
+        projectId: uuid().optional(),
       }),
       500: apiErrorSchema,
       400: apiErrorSchema,

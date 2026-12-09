@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-import { ChatComposerFooter, ChatPageLayout } from "./chat-page-layout.tsx";
+import {
+  ChatComposerFooter,
+  ChatPageHeader,
+  ChatPageLayout,
+} from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Compass } from "lucide-react";
@@ -20,7 +24,8 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
-import { GrowthEntryHeader } from "./growth-entry.tsx";
+import { FriendReferralEntry } from "./friend-referral-entry.tsx";
+import { GetStartedEntry } from "./get-started-entry.tsx";
 import { SuggestionSaveErrors } from "./agent-suggestions.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
 import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
@@ -160,8 +165,8 @@ function ExploreCapabilityCard({
 }
 
 /**
- * The blog link. It rides in the corner beside the growth entry, outside the
- * page's flow, so it costs the home no height and belongs to no card.
+ * The blog link. It rides in the home header outside the page's flow, so it
+ * costs the home no height and belongs to no card.
  */
 function ExploreLink() {
   const { t } = useTranslation();
@@ -420,9 +425,11 @@ export function CapabilityHomePage({
   return (
     <ChatPageLayout
       header={
-        <GrowthEntryHeader>
+        <ChatPageHeader className="hidden justify-end gap-2 md:flex">
           <ExploreLink />
-        </GrowthEntryHeader>
+          <FriendReferralEntry />
+          <GetStartedEntry />
+        </ChatPageHeader>
       }
       footer={
         <ChatComposerFooter>

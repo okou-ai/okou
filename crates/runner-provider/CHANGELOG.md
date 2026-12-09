@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.27.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.0...runner-provider-v0.27.1) (2026-12-09)
+
+## [0.27.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.12...runner-provider-v0.27.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+## [0.26.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.11...runner-provider-v0.26.12) (2026-12-08)
+
+## [0.26.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.10...runner-provider-v0.26.11) (2026-12-08)
+
+## [0.26.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.9...runner-provider-v0.26.10) (2026-12-07)
+
+## [0.26.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.8...runner-provider-v0.26.9) (2026-12-07)
+
+## [0.26.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.7...runner-provider-v0.26.8) (2026-12-07)
+
+## [0.26.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.6...runner-provider-v0.26.7) (2026-12-07)
+
+## [0.26.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.5...runner-provider-v0.26.6) (2026-12-07)
+
+## [0.26.5](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.4...runner-provider-v0.26.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.26.4](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.3...runner-provider-v0.26.4) (2026-12-07)
+
+## [0.26.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.2...runner-provider-v0.26.3) (2026-12-07)
+
+## [0.26.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.1...runner-provider-v0.26.2) (2026-12-06)
+
+## [0.26.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.0...runner-provider-v0.26.1) (2026-12-06)
+
+## [0.26.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.25.1...runner-provider-v0.26.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+## [0.25.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.25.0...runner-provider-v0.25.1) (2026-12-06)
+
+## [0.25.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.19...runner-provider-v0.25.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
+## [0.24.19](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.18...runner-provider-v0.24.19) (2026-12-04)
+
+## [0.24.18](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.17...runner-provider-v0.24.18) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
+## [0.24.17](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.16...runner-provider-v0.24.17) (2026-12-04)
+
 ## [0.24.16](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.15...runner-provider-v0.24.16) (2026-12-04)
 
 ## [0.24.15](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.14...runner-provider-v0.24.15) (2026-12-03)

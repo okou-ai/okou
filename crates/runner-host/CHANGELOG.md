@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.12.67](https://github.com/okou-ai/okou/compare/runner-host-v0.12.66...runner-host-v0.12.67) (2026-12-09)
+
+## [0.12.66](https://github.com/okou-ai/okou/compare/runner-host-v0.12.65...runner-host-v0.12.66) (2026-12-09)
+
+## [0.12.65](https://github.com/okou-ai/okou/compare/runner-host-v0.12.64...runner-host-v0.12.65) (2026-12-08)
+
+## [0.12.64](https://github.com/okou-ai/okou/compare/runner-host-v0.12.63...runner-host-v0.12.64) (2026-12-07)
+
+## [0.12.63](https://github.com/okou-ai/okou/compare/runner-host-v0.12.62...runner-host-v0.12.63) (2026-12-07)
+
+
+### Refactoring
+
+* **runner-host:** share procfs stat line parsing ([#54843](https://github.com/okou-ai/okou/issues/54843)) ([8079c37](https://github.com/okou-ai/okou/commit/8079c37d6799c523bd612e05c724b7dd90ce0953)) [#54838](https://github.com/okou-ai/okou/issues/54838)
+
+## [0.12.62](https://github.com/okou-ai/okou/compare/runner-host-v0.12.61...runner-host-v0.12.62) (2026-12-07)
+
+## [0.12.61](https://github.com/okou-ai/okou/compare/runner-host-v0.12.60...runner-host-v0.12.61) (2026-12-07)
+
+## [0.12.60](https://github.com/okou-ai/okou/compare/runner-host-v0.12.59...runner-host-v0.12.60) (2026-12-07)
+
+## [0.12.59](https://github.com/okou-ai/okou/compare/runner-host-v0.12.58...runner-host-v0.12.59) (2026-12-07)
+
+## [0.12.58](https://github.com/okou-ai/okou/compare/runner-host-v0.12.57...runner-host-v0.12.58) (2026-12-06)
+
+## [0.12.57](https://github.com/okou-ai/okou/compare/runner-host-v0.12.56...runner-host-v0.12.57) (2026-12-06)
+
+## [0.12.56](https://github.com/okou-ai/okou/compare/runner-host-v0.12.55...runner-host-v0.12.56) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-host:** share blocking directory entry reads ([#54442](https://github.com/okou-ai/okou/issues/54442)) ([0ce7b7a](https://github.com/okou-ai/okou/commit/0ce7b7a3c7c30d75da3f1fa4286ae3849d6a4186))
+
+## [0.12.55](https://github.com/okou-ai/okou/compare/runner-host-v0.12.54...runner-host-v0.12.55) (2026-12-05)
+
+## [0.12.54](https://github.com/okou-ai/okou/compare/runner-host-v0.12.53...runner-host-v0.12.54) (2026-12-04)
+
+## [0.12.53](https://github.com/okou-ai/okou/compare/runner-host-v0.12.52...runner-host-v0.12.53) (2026-12-04)
+
+## [0.12.52](https://github.com/okou-ai/okou/compare/runner-host-v0.12.51...runner-host-v0.12.52) (2026-12-04)
+
 ## [0.12.51](https://github.com/okou-ai/okou/compare/runner-host-v0.12.50...runner-host-v0.12.51) (2026-12-04)
 
 

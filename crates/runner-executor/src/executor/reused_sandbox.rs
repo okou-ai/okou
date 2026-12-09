@@ -95,7 +95,13 @@ pub(super) async fn execute_reused_sandbox(
     let disk_recovery = inputs.controls.disk_recovery;
     info!(run_id = %context.run_id, sandbox_id = %run.sandbox.id(), "reusing kept-alive sandbox");
     let prepare_started = Instant::now();
-    let storage = StoragePreparation::new(context, start.prev_storage, telemetry);
+    let storage = StoragePreparation::new(
+        context,
+        start.prev_storage,
+        config,
+        &inputs.controls.cancel,
+        telemetry,
+    );
     let overlap = storage
         .as_ref()
         .ok()
@@ -109,13 +115,13 @@ pub(super) async fn execute_reused_sandbox(
                 restore,
                 &mut inputs.controls,
                 telemetry,
-                async |cancel, telemetry| storage.prepare(config, cancel, telemetry).await,
+                async |cancel, telemetry| storage.prepare(context, config, cancel, telemetry).await,
             ))
             .await
         }
         (Ok(storage), None) => {
             let prepared_storage = storage
-                .prepare(config, &inputs.controls.cancel, telemetry)
+                .prepare(context, config, &inputs.controls.cancel, telemetry)
                 .await;
             match prepared_storage {
                 Ok(mut storage) => {

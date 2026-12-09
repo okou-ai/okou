@@ -25,9 +25,9 @@ import {
 } from "../types";
 import { modelProviderCodexRuntimeConfigSchema } from "../../contracts/model-providers";
 import {
+  artifactMissingRootPolicySchema,
   piLaunchConfigSchema,
   piModelConfigV2Schema,
-  storageMountEntrySchema,
 } from "../../contracts/runners";
 import { fileEntryWithHashSchema } from "../../contracts/storages";
 import {
@@ -414,7 +414,7 @@ describe("Rust type bindings", () => {
     expect(firstRender).toContain("pub enum PiModelConfigV3 {");
     expect(firstRender).toContain("pub struct PiModelConfigV5 {");
     expect(firstRender).toContain(
-      "pub enum PiModelConfigV3OpenaiCodexResponsesServiceTier {",
+      "pub enum PiModelConfigV3OpenaiResponsesServiceTier {",
     );
     expect(firstRender).toContain("pub enum PiModelConfigV2Dialect {");
     expect(firstRender).toContain("pub enum PiModelConfigV2Provider {");
@@ -533,30 +533,16 @@ describe("Rust type bindings", () => {
       properties: {
         schemaVersion: { const: 2 },
         dialect: {
-          enum: ["openai-responses", "openai-codex-responses"],
+          enum: ["openai-responses"],
         },
         transport: { const: "sse" },
         provider: {
-          enum: ["openrouter", "openai-codex"],
+          enum: ["openrouter"],
         },
         credentialBindings: {
           minItems: 1,
-          maxItems: 2,
+          maxItems: 1,
         },
-      },
-    });
-  });
-
-  it("keeps canonical Storage mount override aligned with its schema", () => {
-    const mountSchema = toJSONSchema(storageMountEntrySchema);
-
-    expect(mountSchema).toMatchObject({
-      required: ["name", "storageId", "versionId", "mountPath"],
-      properties: {
-        missingRootPolicy: {
-          enum: ["fail", "preserveParentVersion"],
-        },
-        writeback: { type: "boolean" },
       },
     });
   });
@@ -584,7 +570,7 @@ describe("Rust type bindings", () => {
 
   it("keeps completion output policy aligned with the runner policy schema", () => {
     const runnerPolicySchema = toJSONSchema(
-      storageMountEntrySchema.shape.missingRootPolicy,
+      artifactMissingRootPolicySchema.optional(),
     );
     const completionPolicySchema = toJSONSchema(
       runCompletionMetadataSchema.shape.storageOutputs.unwrap().element.shape

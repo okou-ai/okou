@@ -7,8 +7,9 @@ import { chromium, webkit, type Page } from "@playwright/test";
 // script only holds GET responses; it does not create messages or grant access.
 // pnpm exec tsx playwright/regressions/chat-card-scroll.ts \
 //   <app-origin> <api-origin> <thread-id> <storage-state.json> <output-dir> \
-//   <recovery|connector|mail|browser|banking|permission> <card-count>
+//   <recovery|connector|mail|browser|banking|permission|elicitation> <card-count>
 // The chat must overflow by at least 240px and contain the selected card family.
+// For elicitation, use an unanswered form or one with a receipt outside the loaded transcript.
 
 const scenarios = {
   recovery: {
@@ -49,6 +50,14 @@ const scenarios = {
     pending: '[data-testid="permission-action-card"][aria-busy="true"]',
     ready: '[data-testid="permission-action-card"][aria-busy="false"]',
     request: /^\/api\/connector-catalog\/[^/]+\/permissions$/u,
+  },
+  elicitation: {
+    frame: '[data-testid="elicitation-action-card"]',
+    pending: '[data-testid="elicitation-action-card"] form[aria-busy="true"]',
+    ready:
+      '[data-testid="elicitation-action-card"] button[type="submit"]:enabled, [data-testid="elicitation-action-card-submitted"]',
+    request:
+      /^\/api\/chat-threads\/[0-9a-f-]{36}\/inputs\/[0-9a-f-]{36}\/status$/u,
   },
 };
 

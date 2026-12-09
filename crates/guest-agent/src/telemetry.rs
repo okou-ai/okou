@@ -17,12 +17,10 @@ use self::delta::{read_file_delta, read_jsonl_delta};
 use crate::constants;
 use crate::error::AgentError;
 use crate::http::HttpClient;
-use crate::masker::SecretMasker;
 use crate::paths::{self, GuestPaths};
 use guest_telemetry::log_warn;
 use serde_json::json;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -225,7 +223,6 @@ fn save_positions_with_warning(positions: [Option<(&str, u64)>; 3], warning: &st
 /// producer completes the line.
 async fn upload_telemetry(
     http: &HttpClient,
-    masker: &SecretMasker,
     run_id: &str,
     telemetry_paths: &TelemetryPaths,
     mode: UploadMode,
@@ -280,23 +277,11 @@ async fn upload_telemetry(
         });
     }
 
-    // Mask secrets in text content
-    let masked_log = if system_log.content.is_empty() {
-        String::new()
-    } else {
-        masker.mask_diagnostic_string(system_log.content)
-    };
-    let metrics_entries = metrics.entries;
-    let mut sandbox_ops_entries = sandbox_ops.entries;
-    for entry in &mut sandbox_ops_entries {
-        masker.mask_string_values(entry);
-    }
-
     let payload = json!({
         "runId": run_id,
-        "systemLog": masked_log,
-        "metrics": metrics_entries,
-        "sandboxOperations": sandbox_ops_entries,
+        "systemLog": system_log.content,
+        "metrics": metrics.entries,
+        "sandboxOperations": sandbox_ops.entries,
     });
 
     // Use 1 attempt for telemetry (non-critical, best-effort)
@@ -355,7 +340,6 @@ impl Telemetry {
     pub fn spawn_for_run(
         run_id: String,
         telemetry_paths: TelemetryPaths,
-        masker: Arc<SecretMasker>,
         http: HttpClient,
     ) -> Self {
         let (tx, rx) = mpsc::channel(COMMAND_CHANNEL_CAPACITY);
@@ -365,7 +349,7 @@ impl Telemetry {
             last: None,
             path: format!("{}.oom-evidence.json", telemetry_paths.metrics_log_file),
         };
-        let handle = tokio::spawn(run(rx, run_id, telemetry_paths, masker, http, incidents));
+        let handle = tokio::spawn(run(rx, run_id, telemetry_paths, http, incidents));
         Self {
             tx,
             handle,
@@ -382,18 +366,8 @@ impl Telemetry {
     }
 
     /// Spawn the uploader task using explicit guest runtime paths.
-    pub fn spawn_for_paths(
-        run_id: String,
-        guest_paths: &GuestPaths,
-        masker: Arc<SecretMasker>,
-        http: HttpClient,
-    ) -> Self {
-        Self::spawn_for_run(
-            run_id,
-            TelemetryPaths::from_guest_paths(guest_paths),
-            masker,
-            http,
-        )
+    pub fn spawn_for_paths(run_id: String, guest_paths: &GuestPaths, http: HttpClient) -> Self {
+        Self::spawn_for_run(run_id, TelemetryPaths::from_guest_paths(guest_paths), http)
     }
 
     /// Trigger a telemetry upload and await completion.
@@ -482,7 +456,6 @@ async fn run(
     mut rx: mpsc::Receiver<Cmd>,
     run_id: String,
     telemetry_paths: TelemetryPaths,
-    masker: Arc<SecretMasker>,
     http: HttpClient,
     mut incidents: IncidentUploads,
 ) {
@@ -499,13 +472,12 @@ async fn run(
             biased;
             cmd = rx.recv() => match cmd {
                 Some(Cmd::Flush { mode, reply }) => {
-                    let result = upload_with_incidents(&http, &masker, &run_id, &telemetry_paths, mode, &mut incidents).await;
+                    let result = upload_with_incidents(&http, &run_id, &telemetry_paths, mode, &mut incidents).await;
                     let _ = reply.send(result);
                 }
                 Some(Cmd::FinalFlushAndShutdown { reply }) => {
                     let result = upload_with_incidents(
                         &http,
-                        &masker,
                         &run_id,
                         &telemetry_paths,
                         UploadMode::Final,
@@ -521,7 +493,7 @@ async fn run(
                 incidents.flush(&http, &run_id).await;
             }
             _ = interval.tick() => {
-                let _ = upload_with_incidents(&http, &masker, &run_id, &telemetry_paths, UploadMode::Live, &mut incidents).await;
+                let _ = upload_with_incidents(&http, &run_id, &telemetry_paths, UploadMode::Live, &mut incidents).await;
             }
         }
     }
@@ -529,7 +501,6 @@ async fn run(
 
 async fn upload_with_incidents(
     http: &HttpClient,
-    masker: &SecretMasker,
     run_id: &str,
     paths: &TelemetryPaths,
     mode: UploadMode,
@@ -542,7 +513,7 @@ async fn upload_with_incidents(
             position_persisted: true,
         });
     }
-    let upload = upload_telemetry(http, masker, run_id, paths, mode);
+    let upload = upload_telemetry(http, run_id, paths, mode);
     tokio::pin!(upload);
     loop {
         tokio::select! {

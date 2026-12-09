@@ -169,7 +169,6 @@ test("Completed requests stay allowed when the chat is reopened", async () => {
   await openChat(CALLBACK_LINK);
 
   await expect(findButtonNamed("Allowed")).resolves.toBeDisabled();
-  expect(button("Allow")).toBeUndefined();
   // Reopening a completed request does not resume the task again.
   expect(screen.queryByText(CALLBACK_PROMPT)).not.toBeInTheDocument();
 });

@@ -40,7 +40,6 @@ import {
   triggerAblyReconnect,
   triggerAblyResume,
 } from "../../mocks/ably.ts";
-import { setMockRedeemResponse } from "../../mocks/handlers/api-billing.ts";
 import { setMockConnectors } from "../../mocks/handlers/api-connectors.ts";
 import { setMockAgentPhoneIntegration } from "../../mocks/handlers/api-integrations-agentphone.ts";
 import {
@@ -82,7 +81,6 @@ import {
 } from "../../test/mocks/sentry-behavior.ts";
 import { createDeferredPromise } from "../utils.ts";
 import { mockDedicatedWorker } from "../../test/mocks/dedicated-worker.ts";
-import { mockNativeTextInsertion } from "../../test/mocks/native-text-insertion.ts";
 
 interface WindowOpenCall {
   url: string | null;
@@ -371,9 +369,6 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       ) => {
         setMockUserModelPreference(...args);
       },
-      redeemResponse: (...args: Parameters<typeof setMockRedeemResponse>) => {
-        setMockRedeemResponse(...args);
-      },
       githubIntegration: (
         ...args: Parameters<typeof setMockGithubIntegration>
       ) => {
@@ -407,9 +402,6 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       },
     },
     browser: {
-      nativeTextInsertion: (): void => {
-        mockNativeTextInsertion(getSignal());
-      },
       webSocket: (
         respond: (
           data: string,

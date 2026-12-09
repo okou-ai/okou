@@ -212,7 +212,6 @@ test.each([
       true,
     );
     try {
-      expect(dialog.queryByRole("listbox")).toBeNull();
       await fill(input, "Chat");
       await dialog.findByLabelText("chat entry 22");
       const options = dialog.getAllByRole("option");

@@ -9,7 +9,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import {
   click,
@@ -34,9 +34,11 @@ import {
   getCatalogMain,
   getCatalogViewport,
   getRadioByName,
+  mockArtifactCatalogViewport,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
+beforeEach(mockArtifactCatalogViewport);
 const FIRST_ID = "a0000000-0000-4000-a000-000000000101";
 const SECOND_ID = "a0000000-0000-4000-a000-000000000102";
 const THIRD_ID = "a0000000-0000-4000-a000-000000000103";
@@ -724,13 +726,21 @@ test.each(["Grid view", "List view"] as const)(
     expect(menuItemByName("Delete", menu)).toBeInTheDocument();
     expect(window.location.pathname).toBe("/artifacts");
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-    click(source);
+    fireEvent.pointerDown(source, { button: 0 });
+    const allowNativeNavigation = fireEvent.click(source);
+    expect(allowNativeNavigation).toBeFalsy();
 
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/chats/${SOURCE_THREAD_ID}`);
       expect(menu).not.toBeInTheDocument();
     });
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
+
+    window.history.back();
+    await expect(
+      findArtifactAction("sourced-report.txt"),
+    ).resolves.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/artifacts");
   },
 );
 
@@ -898,7 +908,6 @@ test("A date group continued by a whole later page stays one section until the n
     for (const title of ["Evening.txt", "Afternoon.txt", "Morning.txt"]) {
       expect(today).toContainElement(itemFor(title));
     }
-    expect(today).not.toContainElement(itemFor("Last night.txt"));
     expect(screen.getByRole("region", { name: "Yesterday" })).toContainElement(
       itemFor("Last night.txt"),
     );

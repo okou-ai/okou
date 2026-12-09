@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.4.93](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.92...guest-state-restore-v0.4.93) (2026-12-09)
+
+## [0.4.92](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.91...guest-state-restore-v0.4.92) (2026-12-09)
+
+## [0.4.91](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.90...guest-state-restore-v0.4.91) (2026-12-08)
+
+## [0.4.90](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.89...guest-state-restore-v0.4.90) (2026-12-08)
+
+## [0.4.89](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.88...guest-state-restore-v0.4.89) (2026-12-07)
+
+## [0.4.88](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.87...guest-state-restore-v0.4.88) (2026-12-07)
+
+## [0.4.87](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.86...guest-state-restore-v0.4.87) (2026-12-07)
+
+## [0.4.86](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.85...guest-state-restore-v0.4.86) (2026-12-07)
+
+## [0.4.85](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.84...guest-state-restore-v0.4.85) (2026-12-07)
+
+## [0.4.84](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.83...guest-state-restore-v0.4.84) (2026-12-06)
+
+## [0.4.83](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.82...guest-state-restore-v0.4.83) (2026-12-06)
+
+## [0.4.82](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.81...guest-state-restore-v0.4.82) (2026-12-06)
+
+## [0.4.81](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.80...guest-state-restore-v0.4.81) (2026-12-05)
+
+## [0.4.80](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.79...guest-state-restore-v0.4.80) (2026-12-04)
+
+## [0.4.79](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.78...guest-state-restore-v0.4.79) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.4.78](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.77...guest-state-restore-v0.4.78) (2026-12-03)
 
 ## [0.4.77](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.76...guest-state-restore-v0.4.77) (2026-12-03)

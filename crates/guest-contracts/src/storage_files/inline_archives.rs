@@ -12,6 +12,10 @@ use std::path::Path;
 const ARCHIVE_TAG: [u8; 4] = [0; 4];
 // A decoded-file mount count cannot reach this tag.
 const ORDERED_TAG: [u8; 4] = u32::MAX.to_be_bytes();
+const MIXED_TAG: [u8; 4] = (u32::MAX - 2).to_be_bytes();
+
+/// Guest status when a mixed request needs staged delivery before any target is changed.
+pub const STAGING_REQUIRED_EXIT_CODE: i32 = 4;
 
 /// Determine whether a binary Storage payload carries compressed archives.
 pub fn is_archive_payload(payload: &[u8]) -> bool {
@@ -31,6 +35,73 @@ pub fn encode_input(manifest: &[u8], sources: &[(&str, &[u8])]) -> Option<Vec<u8
     Some(output)
 }
 
+/// Attach ready archives to the same manifest and decoded group list.
+pub fn encode_mixed_input(sources: &[(&str, &[u8])], files: &PreparedInput<'_>) -> Option<Vec<u8>> {
+    let archives_len = encoded_payload_len(sources.iter().copied())?;
+    let size = 2 * size_of::<u32>() + archives_len + files.payload_len();
+    if size > MAX_PAYLOAD_BYTES {
+        return None;
+    }
+    let mut output = Vec::with_capacity(16 + files.manifest_len() + size);
+    encode_header(&mut output, &files.manifest, size);
+    output.extend_from_slice(&MIXED_TAG);
+    output.extend_from_slice(&(archives_len as u32).to_be_bytes());
+    encode_archives(&mut output, sources);
+    encode_groups_into(&mut output, &files.groups);
+    Some(output)
+}
+
+/// Ordered ordinary and decoded inputs share one control request but do not share a manifest.
+/// A mixed input instead carries these two payloads for a single manifest.
+pub struct MixedInput<'a> {
+    /// The compressed archive table.
+    pub archives: &'a [u8],
+    /// The decoded file groups.
+    pub decoded_files: &'a [u8],
+}
+
+/// Split a mixed input without copying either part.
+pub fn split_mixed_payload(payload: &[u8]) -> io::Result<Option<MixedInput<'_>>> {
+    let Some(mut rest) = payload.strip_prefix(&MIXED_TAG) else {
+        return Ok(None);
+    };
+    let archives = bytes(&mut rest, MAX_PAYLOAD_BYTES)?;
+    if !is_archive_payload(archives) || rest.len() < size_of::<u32>() {
+        return Err(io::Error::other("invalid mixed Storage payload"));
+    }
+    Ok(Some(MixedInput {
+        archives,
+        decoded_files: rest,
+    }))
+}
+
+fn ordered_payload_sizes<'a>(
+    manifest_len: usize,
+    sources: impl ExactSizeIterator<Item = (&'a str, &'a [u8])>,
+    decoded: &PreparedInput<'_>,
+) -> Option<(usize, usize)> {
+    if manifest_len > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    let archives_len = encoded_payload_len(sources)?;
+    let payload_len = ORDERED_TAG.len()
+        + 2 * size_of::<u32>()
+        + archives_len
+        + decoded.manifest_len()
+        + decoded.payload_len();
+    (payload_len <= MAX_PAYLOAD_BYTES).then_some((archives_len, payload_len))
+}
+
+/// Return the encoded ordered payload size when the archive batch and decoded
+/// batch fit within the existing single-request byte budget.
+pub fn encoded_ordered_payload_len<'a>(
+    manifest_len: usize,
+    sources: impl ExactSizeIterator<Item = (&'a str, &'a [u8])>,
+    decoded: &PreparedInput<'_>,
+) -> Option<usize> {
+    ordered_payload_sizes(manifest_len, sources, decoded).map(|(_, payload_len)| payload_len)
+}
+
 /// Carry two ready batches within the existing single-request byte budget.
 /// The outer manifest owns the first, inline archive batch. The second
 /// manifest and decoded files retain their individual codec limits.
@@ -39,18 +110,8 @@ pub fn encode_ordered_input(
     sources: &[(&str, &[u8])],
     decoded: &PreparedInput<'_>,
 ) -> Option<Vec<u8>> {
-    if manifest.len() > MAX_MANIFEST_BYTES {
-        return None;
-    }
-    let archives_len = encoded_payload_len(sources.iter().copied())?;
-    let payload_len = ORDERED_TAG.len()
-        + 2 * size_of::<u32>()
-        + archives_len
-        + decoded.manifest_len()
-        + decoded.payload_len();
-    if payload_len > MAX_PAYLOAD_BYTES {
-        return None;
-    }
+    let (archives_len, payload_len) =
+        ordered_payload_sizes(manifest.len(), sources.iter().copied(), decoded)?;
     let mut output = Vec::with_capacity(16 + manifest.len() + payload_len);
     encode_header(&mut output, manifest, payload_len);
     output.extend_from_slice(&ORDERED_TAG);
@@ -83,6 +144,7 @@ pub fn split_ordered_payload(payload: &[u8]) -> io::Result<Option<OrderedBatches
         || rest.len() < size_of::<u32>()
         || is_archive_payload(rest)
         || rest.starts_with(&ORDERED_TAG)
+        || rest.starts_with(&MIXED_TAG)
     {
         return Err(io::Error::other("invalid ordered Storage batches"));
     }

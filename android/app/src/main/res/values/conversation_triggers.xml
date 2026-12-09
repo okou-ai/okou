@@ -19,5 +19,5 @@
     <string name="conversation_trigger_body_meet">A Google Meet transcript is ready.</string>
     <string name="conversation_trigger_body_chat_completed">The source chat’s task completed.</string>
     <string name="conversation_trigger_body_chat_failed">The source chat’s task failed.</string>
-    <string name="conversation_trigger_body_chat_cancelled">The source chat’s task was cancelled.</string>
+    <string name="conversation_trigger_body_chat_cancelled">The source chat’s task was canceled.</string>
 </resources>

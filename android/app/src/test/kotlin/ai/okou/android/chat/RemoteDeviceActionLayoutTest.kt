@@ -1,0 +1,317 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectory
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.net.ConnectException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class RemoteDeviceActionLayoutTest {
+    private val animationScale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = animationScale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
+    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+    private val deviceId = "11111111-1111-4111-8111-111111111111"
+    private val actionId = "22222222-2222-4222-8222-222222222222"
+    private val approval =
+        "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun sameChatApprovalWrapsAndKeepsBothControlsReachableAtLargeFontScale() {
+        val deviceName = "Desktop in the North Conference Room"
+        val granted = mutableListOf<Pair<String, String>>()
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() =
+                    RemoteDeviceDirectory(
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItem(
+                                deviceId,
+                                deviceName,
+                                false,
+                                null,
+                                emptyList(),
+                            ),
+                        ),
+                    )
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): RemoteDevice {
+                    granted += threadId to deviceId
+                    return RemoteDevice(deviceId, deviceName, true, null)
+                }
+            }
+        compose.setContent {
+            val model = viewModel {
+                RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+            }
+            CompositionLocalProvider(
+                LocalRemoteDeviceActions provides model,
+                LocalDensity provides Density(1f, 2f),
+            ) {
+                OkouTheme(dark = true) {
+                    Box(Modifier.width(272.dp)) {
+                        HistoryMarkdown(
+                            source = "Before. $approval After.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "remote-device",
+                            artifactTurnKey = "remote-device",
+                            actionContext = ConversationActionContext(threadId),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Before.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("After.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(deviceName).assertIsDisplayed()
+        compose.onNodeWithText("Check the desktop").assertIsDisplayed()
+        val allow = compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
+        val cancel = compose.onNodeWithText("Cancel").assertIsDisplayed()
+        val allowBounds = allow.getUnclippedBoundsInRoot()
+        val cancelBounds = cancel.getUnclippedBoundsInRoot()
+        assertTrue(allowBounds.bottom - allowBounds.top >= 48.dp)
+        assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp)
+        assertTrue(allowBounds.right <= 272.dp && cancelBounds.right <= 272.dp)
+        assertTrue(
+            "Expected wrapped controls to leave an 8dp vertical gap: $allowBounds to $cancelBounds",
+            cancelBounds.top - allowBounds.bottom in 7.dp..9.dp,
+        )
+        allow.performClick()
+        compose.onNodeWithText("Access allowed").assertIsDisplayed()
+        cancel.assertDoesNotExist()
+        assertEquals(listOf(threadId to deviceId), granted)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun firstReadShowsAnAccessibleStaticSkeletonWithAndWithoutMotion() {
+        val reading = CompletableDeferred<RemoteDeviceDirectory>()
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() = reading.await()
+
+                override suspend fun approveRemoteDevice(threadId: String, deviceId: String) =
+                    error("The grant must stay disabled while reading")
+            }
+        val skeleton = compose.onNodeWithTag("remote_device_name_skeleton")
+        val fill =
+            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerHigh
+        fun sampleFill() =
+            skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                val model = viewModel {
+                    RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+                }
+                CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                    OkouTheme(dark = false) {
+                        RemoteDeviceApprovalCard(
+                            RemoteDeviceRequest(
+                                threadId,
+                                deviceId,
+                                actionId,
+                                "Check the desktop",
+                                null,
+                            ),
+                        )
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(224)
+            skeleton.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(64)
+            skeleton.assertContentDescriptionEquals("Checking request…")
+            assertEquals(fill, sampleFill())
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(fill, sampleFill())
+
+            compose.runOnIdle { animationScale.floatValue = 0f }
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(fill, sampleFill())
+        } finally {
+            reading.cancel()
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun removalAfterAConnectionFailureMakesTheApprovalUnavailable() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var devices =
+            listOf(RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()))
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() = RemoteDeviceDirectory(devices)
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): RemoteDevice {
+                    throw ApiFailure.Network(ConnectException("connection refused"))
+                }
+            }
+        compose.setContent {
+            val model = viewModel {
+                RemoteDeviceActionModel(service, TestChatComposerService(), changes, {}, {})
+            }
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                OkouTheme(dark = false) {
+                    RemoteDeviceApprovalCard(
+                        RemoteDeviceRequest(
+                            threadId,
+                            deviceId,
+                            actionId,
+                            "Check the desktop",
+                            null,
+                        ),
+                    )
+                }
+            }
+        }
+        val allow = compose.onNodeWithText("Allow for 1 hour")
+        allow.performClick()
+        compose.onNodeWithText("Couldn’t reach Okou.").assertIsDisplayed()
+
+        compose.runOnIdle {
+            devices = emptyList()
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        allow.assertDoesNotExist()
+    }
+
+    @Test
+    fun removingDeviceAfterReceiptCheckFailsMakesTheApprovalUnavailable() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var devices =
+            listOf(RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()))
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() = RemoteDeviceDirectory(devices)
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): RemoteDevice = error("The grant must stay disabled")
+            }
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(
+                    threadId: String,
+                    eventId: String,
+                ): InputObservation {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+            }
+        compose.setContent {
+            val model = viewModel { RemoteDeviceActionModel(service, composer, changes, {}, {}) }
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                OkouTheme(dark = false) {
+                    RemoteDeviceApprovalCard(
+                        RemoteDeviceRequest(
+                            threadId,
+                            deviceId,
+                            actionId,
+                            "Check the desktop",
+                            "Continue",
+                        ),
+                    )
+                }
+            }
+        }
+        val failure = compose.onNodeWithText("Couldn’t check this request.")
+        failure.assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+
+        compose.runOnIdle {
+            devices = emptyList()
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        failure.assertDoesNotExist()
+    }
+
+    @Test
+    fun legacyHandoffAndRemoteApprovalInATableOpenExactBrowserTargets() {
+        val legacy =
+            "https://app.okou.ai/ssh/authorize/$actionId?threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
+        val opened = mutableListOf<ConversationLink>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "$legacy\n\n| Request |\n| --- |\n| [Table approval]($approval) |",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "remote-handoff",
+                    artifactTurnKey = "remote-handoff",
+                    links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                    actionContext = ConversationActionContext(threadId),
+                )
+            }
+        }
+        compose.onAllNodesWithTag("remote_authorization_card").assertCountEquals(1)
+        compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
+        compose.onNodeWithText("Authorize SSH in your browser.").assertIsDisplayed()
+        compose.onNodeWithText("Continue authorization").performClick()
+        compose.onNodeWithText("Table approval").performFirstLinkClick()
+        assertEquals(conversationLink(legacy), opened[0])
+        assertEquals(conversationLink(approval), opened[1])
+        assertEquals(legacy, (opened[0] as ConversationLink.Web).url.toString())
+    }
+}

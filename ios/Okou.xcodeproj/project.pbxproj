@@ -99,7 +99,6 @@
 		0000000000000000000000B0 /* Exceptions for "Okou" folder in "OkouWidgets" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				App/OkouTaskActivity.swift,
 				DesignSystem/Foundations/OkouColor.generated.swift,
 				DesignSystem/Foundations/OkouPlatformColor.swift,
 			);
@@ -815,10 +814,10 @@
 		};
 		000000000000000000000025 /* XCRemoteSwiftPackageReference "textual" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/textual.git";
+			repositoryURL = "https://github.com/okou-ai/textual.git";
 			requirement = {
-				kind = exactVersion;
-				version = 0.5.0;
+				kind = revision;
+				revision = 0cb82f38ba1412e2659cfcb70cfc62b147a28c58;
 			};
 		};
 		000000000000000000000060 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {

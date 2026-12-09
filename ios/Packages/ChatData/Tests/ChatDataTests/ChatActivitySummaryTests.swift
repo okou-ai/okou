@@ -41,7 +41,18 @@ final class ChatActivitySummaryTests: XCTestCase {
         + "],\"status\":\"available\"}"
     ]
     for body in invalid {
-      let fixture = ChatHTTPFixture { _ in ChatHTTPResponse(body: body) }
+      let fixture = ChatHTTPFixture { [thread, run] request in
+        guard
+          matchesChatRequest(
+            request, method: "POST", path: "/api/chat-threads/\(thread)/activity-summary")
+        else { throw URLError(.unsupportedURL) }
+        guard
+          (try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request))) == [
+            "runId": run
+          ]
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(body: body)
+      }
       do {
         _ = try await fixture.client.activitySummary(threadID: thread, runID: run)
         XCTFail("Invalid summary was accepted")
@@ -52,8 +63,17 @@ final class ChatActivitySummaryTests: XCTestCase {
       }
     }
     for status in [401, 403, 404, 426, 500] {
-      let fixture = ChatHTTPFixture { _ in
-        ChatHTTPResponse(
+      let fixture = ChatHTTPFixture { [thread, run] request in
+        guard
+          matchesChatRequest(
+            request, method: "POST", path: "/api/chat-threads/\(thread)/activity-summary")
+        else { throw URLError(.unsupportedURL) }
+        guard
+          (try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request))) == [
+            "runId": run
+          ]
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(
           status: status, body: "{\"error\":{\"code\":\"TEST_ERROR\",\"message\":\"Unavailable\"}}")
       }
       do {

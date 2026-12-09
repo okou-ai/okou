@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.23.5](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.4...claude-mock-v0.23.5) (2026-12-09)
+
+## [0.23.4](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.3...claude-mock-v0.23.4) (2026-12-09)
+
+## [0.23.3](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.2...claude-mock-v0.23.3) (2026-12-08)
+
+## [0.23.2](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.1...claude-mock-v0.23.2) (2026-12-07)
+
+## [0.23.1](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.0...claude-mock-v0.23.1) (2026-12-07)
+
+## [0.23.0](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.175...claude-mock-v0.23.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
+## [0.22.175](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.174...claude-mock-v0.22.175) (2026-12-07)
+
+## [0.22.174](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.173...claude-mock-v0.22.174) (2026-12-07)
+
+## [0.22.173](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.172...claude-mock-v0.22.173) (2026-12-07)
+
+
+### Bug Fixes
+
+* **claude-mock:** wake injected oom fixture on pre-select sigint ([#54690](https://github.com/okou-ai/okou/issues/54690)) ([9b420aa](https://github.com/okou-ai/okou/commit/9b420aa375607924b92a3162e1112527a740fb44))
+
+## [0.22.172](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.171...claude-mock-v0.22.172) (2026-12-06)
+
+## [0.22.171](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.170...claude-mock-v0.22.171) (2026-12-06)
+
+## [0.22.170](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.169...claude-mock-v0.22.170) (2026-12-06)
+
+## [0.22.169](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.168...claude-mock-v0.22.169) (2026-12-05)
+
+## [0.22.168](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.167...claude-mock-v0.22.168) (2026-12-04)
+
+## [0.22.167](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.166...claude-mock-v0.22.167) (2026-12-04)
+
 ## [0.22.166](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.165...claude-mock-v0.22.166) (2026-12-03)
 
 ## [0.22.165](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.164...claude-mock-v0.22.165) (2026-12-03)

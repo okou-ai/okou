@@ -6,6 +6,10 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
+# shellcheck source=.github/scripts/tests/fixtures/use-installed-rust-toolchain.sh
+source "${SCRIPT_DIR}/tests/fixtures/use-installed-rust-toolchain.sh"
+use_installed_fixture_rust_toolchain
+
 fail() {
   echo "FAIL: $1" >&2
   exit 1

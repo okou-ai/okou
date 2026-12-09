@@ -100,15 +100,15 @@ def open_target(root, path, device):
             if not component:
                 continue
             child = os.open(component, DIRECTORY_FLAGS, dir_fd=current)
-            os.close(current)
-            current = child
+            previous, current = current, child
+            os.close(previous)
             if os.fstat(current).st_dev != device:
-                os.close(current)
                 return None
-        return current
-    except BaseException:
-        os.close(current)
-        raise
+        target, current = current, None
+        return target
+    finally:
+        if current is not None:
+            os.close(current)
 
 
 def main():

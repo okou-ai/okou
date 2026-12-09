@@ -54,7 +54,6 @@ import { migrationTimestamp } from "./migration-timestamp";
 import { applyPendingMigrations } from "./migration-runner";
 import { validateChatThreadEventExecutorRetirement } from "./test-chat-thread-event-executor-retirement";
 import { validateAgentRunLaunchSnapshotSchema } from "./test-agent-run-launch-snapshot";
-import { validateAgentRunOfficialWorkflowProvenanceSchema } from "./test-agent-run-official-workflow-provenance";
 import { validateOfficialWorkflowCatalogArchive } from "./test-official-workflow-catalog-archive";
 import {
   validateOfficialWorkflowIdentityRetirement,
@@ -94,9 +93,9 @@ import { validatePermanentRegistryArchives } from "./test-registry-archives-perm
 import { validatePermanentRunnerStateStorage } from "./test-runner-state-storage-permanent";
 import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-storage-permanent";
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
-import { validateProactiveInstallationRetirement } from "./test-proactive-installation-retirement";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
+import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
 import { validatePermanentSshStorage } from "./test-ssh-storage-permanent";
 import { validateCustomConnectorCloudflareStorage } from "./test-custom-connector-cloudflare-storage-permanent";
@@ -279,7 +278,6 @@ async function validateCanonicalChatEventTypes(dbUrl: string): Promise<void> {
       "input.prompt",
       "input.rejected",
       "output.error",
-      "output.followups",
       "output.message",
       "run.cancelled",
       "run.completed",
@@ -373,6 +371,8 @@ async function validateCanonicalChatMessageStorage(
     `
       INSERT INTO "chat_events" (
         "chat_thread_id",
+        "user_id",
+        "org_id",
         "context_type",
         "event_type",
         "payload",
@@ -380,6 +380,8 @@ async function validateCanonicalChatMessageStorage(
       )
       VALUES (
         $1,
+        'user_migration_test',
+        'org_migration_test',
         'web',
         'input.prompt',
         $3::jsonb,
@@ -408,12 +410,16 @@ async function validateCanonicalChatMessageStorage(
     `
       INSERT INTO "chat_events" (
         "chat_thread_id",
+        "user_id",
+        "org_id",
         "event_type",
         "payload",
         "seq_id"
       )
       VALUES (
         $1,
+        'user_migration_test',
+        'org_migration_test',
         'output.message',
         '{"content":"second typed API migration test"}'::jsonb,
         $2
@@ -685,6 +691,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -695,6 +703,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074510',
             $1,
+            'user_context_check',
+            'org_context_check',
             'output.message',
             NULL,
             NULL,
@@ -704,6 +714,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074511',
             $1,
+            'user_context_check',
+            'org_context_check',
             'output.message',
             'slack',
             '00000000-0000-4000-8000-000000074503',
@@ -713,6 +725,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074512',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'web',
             NULL,
@@ -722,6 +736,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074515',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.rejected',
             'web',
             NULL,
@@ -731,6 +747,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074517',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'discord',
             '00000000-0000-4000-8000-000000074506',
@@ -740,6 +758,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074599',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'email',
             '00000000-0000-4000-8000-000000074507',
@@ -749,6 +769,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074521',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'proactive',
             '00000000-0000-4000-8000-000000074521',
@@ -790,6 +812,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_id",
           "seq_id"
@@ -797,6 +821,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074513',
           $1,
+          'user_context_check',
+          'org_context_check',
           'output.message',
           '00000000-0000-4000-8000-000000074504',
           3
@@ -811,6 +837,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -819,6 +847,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074514',
           $1,
+          'user_context_check',
+          'org_context_check',
           'output.message',
           'unsupported',
           '00000000-0000-4000-8000-000000074505',
@@ -834,6 +864,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -843,6 +875,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074516',
           $1,
+          'user_context_check',
+          'org_context_check',
           'input.prompt',
           NULL,
           NULL,
@@ -859,6 +893,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -868,6 +904,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074518',
           $1,
+          'user_context_check',
+          'org_context_check',
           'input.rejected',
           NULL,
           NULL,
@@ -878,8 +916,115 @@ async function validateChatEventContextPointerConstraints(
       values: [threadId],
     });
 
+    const autonomyConstraint = await client.query<{ validated: boolean }>(`
+      SELECT convalidated AS validated
+      FROM pg_constraint
+      WHERE conrelid = 'public.chat_events'::regclass
+        AND conname = 'chat_events_autonomy_budget_check'
+    `);
+    assert.equal(autonomyConstraint.rows.length, 1);
+    assert.equal(autonomyConstraint.rows[0]?.validated, true);
+
+    await client.query(
+      `
+        INSERT INTO "chat_events" (
+          "id",
+          "chat_thread_id",
+          "user_id",
+          "org_id",
+          "autonomy_budget",
+          "event_type",
+          "context_type",
+          "payload",
+          "seq_id"
+        )
+        VALUES
+          (
+            '00000000-0000-4000-8000-000000074519',
+            $1,
+            'user_context_check',
+            'org_context_check',
+            0,
+            'input.prompt',
+            'agent_run',
+            '{"userMessage":{"version":1,"parts":[{"type":"text","text":"zero budget"}]}}'::jsonb,
+            100
+          ),
+          (
+            '00000000-0000-4000-8000-000000074520',
+            $1,
+            'user_context_check',
+            'org_context_check',
+            128,
+            'input.prompt',
+            'agent_run',
+            '{"userMessage":{"version":1,"parts":[{"type":"text","text":"ceiling budget"}]}}'::jsonb,
+            101
+          )
+      `,
+      [threadId],
+    );
+    await expectDatabaseError(client, {
+      code: "23514",
+      messageIncludes: "chat_events_autonomy_budget_check",
+      query: `
+        INSERT INTO "chat_events" (
+          "id",
+          "chat_thread_id",
+          "user_id",
+          "org_id",
+          "autonomy_budget",
+          "event_type",
+          "context_type",
+          "payload",
+          "seq_id"
+        )
+        VALUES (
+          '00000000-0000-4000-8000-000000074521',
+          $1,
+          'user_context_check',
+          'org_context_check',
+          -1,
+          'input.prompt',
+          'agent_run',
+          '{"userMessage":{"version":1,"parts":[{"type":"text","text":"negative budget"}]}}'::jsonb,
+          102
+        )
+      `,
+      values: [threadId],
+    });
+    await expectDatabaseError(client, {
+      code: "23514",
+      messageIncludes: "chat_events_autonomy_budget_check",
+      query: `
+        INSERT INTO "chat_events" (
+          "id",
+          "chat_thread_id",
+          "user_id",
+          "org_id",
+          "autonomy_budget",
+          "event_type",
+          "context_type",
+          "payload",
+          "seq_id"
+        )
+        VALUES (
+          '00000000-0000-4000-8000-000000074522',
+          $1,
+          'user_context_check',
+          'org_context_check',
+          129,
+          'input.prompt',
+          'agent_run',
+          '{"userMessage":{"version":1,"parts":[{"type":"text","text":"overflow budget"}]}}'::jsonb,
+          103
+        )
+      `,
+      values: [threadId],
+    });
+
     console.log(
-      "   ✅ Chat event contexts require input discriminators, including rejected inputs\n",
+      "   ✅ Chat event contexts require input discriminators, including rejected inputs, and enforce autonomy_budget bounds\n",
     );
   } finally {
     await client.query(`DELETE FROM "chat_threads" WHERE "id" = $1`, [
@@ -1056,13 +1201,16 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${chatThreadDeletion}`,
   );
-  const runBuiltInAdmission = await fs.readFile(
-    path.join(PACKAGE_DIR, "src/functions/start-run-built-in-admission.sql"),
+  const runBuiltInImageAdmission = await fs.readFile(
+    path.join(
+      PACKAGE_DIR,
+      "src/functions/admit-run-built-in-image-generation.sql",
+    ),
     "utf-8",
   );
   await fs.appendFile(
     path.join(MIGRATIONS_DIR, finalSql),
-    `\n--> statement-breakpoint\n${runBuiltInAdmission}`,
+    `\n--> statement-breakpoint\n${runBuiltInImageAdmission}`,
   );
   const chatEventSearchProjection = await fs.readFile(
     path.join(
@@ -1426,14 +1574,14 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   },
   {
     schemaName: "public",
-    functionName: "start_run_built_in_admission",
+    functionName: "admit_run_built_in_image_generation",
     identityArguments:
-      "p_run_id uuid, p_now timestamp without time zone, p_max_in_flight integer, p_max_started integer, p_ttl_ms integer",
+      "p_run_id uuid, p_generation_id uuid, p_org_id text, p_user_id text, p_request jsonb, p_now timestamp without time zone, p_max_in_flight integer, p_max_started integer, p_ttl_ms integer",
     kind: "f",
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "c0151c83c8e52d965b9764bc702adf35",
+    bodyHash: "9dc066fe6232c48f0a2e5d52f6c0a820",
   },
   {
     schemaName: "public",
@@ -1589,7 +1737,9 @@ async function validatePermanentAgentRunMetadataState(
       WHERE "conrelid" = 'public.agent_runs'::regclass
         AND "conname" IN (
           'agent_runs_autonomy_budget_check',
-          'agent_runs_metadata_presence_check'
+          'agent_runs_builtin_capture_owner_check',
+          'agent_runs_metadata_presence_check',
+          'agent_runs_personal_capture_check'
         )
       ORDER BY "conname"
     `);
@@ -1599,7 +1749,9 @@ async function validatePermanentAgentRunMetadataState(
       }),
       [
         { name: "agent_runs_autonomy_budget_check", validated: true },
+        { name: "agent_runs_builtin_capture_owner_check", validated: true },
         { name: "agent_runs_metadata_presence_check", validated: true },
+        { name: "agent_runs_personal_capture_check", validated: true },
       ],
     );
     const metadataPresence = constraints.rows.find((constraint) => {
@@ -1609,7 +1761,6 @@ async function validatePermanentAgentRunMetadataState(
     const metadataColumns = [
       "trigger_source",
       "autonomy_budget",
-      "workflow_automation_id",
       "model_provider",
       "model_provider_id",
       "model_provider_credential_scope",
@@ -1617,13 +1768,10 @@ async function validatePermanentAgentRunMetadataState(
       "model_runtime_provider",
       "model_runtime_model",
       "built_in_model_key_id",
-      "codex_service_tier",
       "selected_image_model",
       "chat_thread_id",
       "api_started_at",
       "first_assistant_event_acknowledged_at",
-      "summary",
-      "trigger_brief",
     ] as const;
     for (const column of metadataColumns) {
       assert.ok(metadataPresence.definition.includes(`${column} IS NULL`));
@@ -1635,7 +1783,7 @@ async function validatePermanentAgentRunMetadataState(
       metadataPresence.definition.includes("autonomy_budget IS NOT NULL"),
     );
 
-    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 17);
+    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 13);
     assert.equal(
       metadataPresence.definition.match(/ IS NOT NULL/gu)?.length,
       2,
@@ -1774,13 +1922,6 @@ async function validatePermanentAgentRunMetadataState(
     });
     await expectDatabaseError(client, {
       code: "23514",
-      messageIncludes: "agent_runs_metadata_presence_check",
-      query: `UPDATE "agent_runs" SET "summary" = 'invented provenance'
-        WHERE "id" = $1`,
-      values: [fixture.lifecycleRunId],
-    });
-    await expectDatabaseError(client, {
-      code: "23514",
       messageIncludes: "agent_runs_autonomy_budget_check",
       query: `INSERT INTO "agent_runs" (
         "id", "user_id", "status", "prompt", "org_id",
@@ -1794,7 +1935,6 @@ async function validatePermanentAgentRunMetadataState(
     const metadataValues = {
       trigger_source: "'chat'",
       autonomy_budget: "1",
-      workflow_automation_id: "gen_random_uuid()",
       model_provider: "'fixture'",
       model_provider_id: "gen_random_uuid()",
       model_provider_credential_scope: "'user'",
@@ -1802,13 +1942,10 @@ async function validatePermanentAgentRunMetadataState(
       model_runtime_provider: "'fixture'",
       model_runtime_model: "'fixture'",
       built_in_model_key_id: "gen_random_uuid()",
-      codex_service_tier: "'priority'",
       selected_image_model: "'fixture'",
       chat_thread_id: "gen_random_uuid()",
       api_started_at: "now()",
       first_assistant_event_acknowledged_at: "now()",
-      summary: "'fixture'",
-      trigger_brief: "'fixture'",
     } as const;
     for (const column of metadataColumns) {
       await expectDatabaseError(client, {
@@ -1822,15 +1959,13 @@ async function validatePermanentAgentRunMetadataState(
     const validStates = await client.query<{
       autonomyBudget: number | null;
       id: string;
-      summary: string | null;
       triggerSource: string | null;
     }>(
       `
       SELECT
         "id"::text AS "id",
         "trigger_source" AS "triggerSource",
-        "autonomy_budget" AS "autonomyBudget",
-        "summary"
+        "autonomy_budget" AS "autonomyBudget"
       FROM "agent_runs"
       WHERE "id" IN ($1, $2)
       ORDER BY "id"
@@ -1841,13 +1976,11 @@ async function validatePermanentAgentRunMetadataState(
       {
         autonomyBudget: 128,
         id: fixture.productRunId,
-        summary: null,
         triggerSource: "chat",
       },
       {
         autonomyBudget: null,
         id: fixture.lifecycleRunId,
-        summary: null,
         triggerSource: null,
       },
     ]);
@@ -2933,6 +3066,10 @@ async function main(): Promise<void> {
         "1650_invalidate_domain_verification_without_record_checks",
       ),
     );
+    await validateRevokedDesktopHostCleanup(
+      dbUrl1,
+      await migrationTimestamp("1689_delete_revoked_desktop_hosts"),
+    );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
 
@@ -2941,19 +3078,6 @@ async function main(): Promise<void> {
     await resetDatabase(dbUrl1);
     await runMigrations(dbUrl1);
     console.log("   ✅ Consecutive database resets completed successfully\n");
-
-    const proactiveRetirementDb =
-      "migration_proactive_retirement_" + process.pid;
-    await executeOnPostgres(
-      `CREATE DATABASE ${proactiveRetirementDb} TEMPLATE ${TEST_DB_1}`,
-    );
-    try {
-      await validateProactiveInstallationRetirement(
-        createTestDbUrl(proactiveRetirementDb),
-      );
-    } finally {
-      await dropDatabase(proactiveRetirementDb);
-    }
 
     await validatePermanentRegistryArchives(dbUrl1);
 
@@ -3004,7 +3128,6 @@ async function main(): Promise<void> {
     await validateModelCatalogSeed(dbUrl1);
     await validateXResourceUsageSchema(dbUrl1);
     await validateAgentRunLaunchSnapshotSchema(dbUrl1);
-    await validateAgentRunOfficialWorkflowProvenanceSchema(dbUrl1);
     // Transition regression uses retained SQL before fresh-schema generation.
     await validateOfficialWorkflowStorageRetirement(dbUrl1);
     await validateOfficialWorkflowCatalogArchive(dbUrl1);
@@ -3065,7 +3188,6 @@ async function main(): Promise<void> {
     await validateCanonicalModelSelections(dbUrl2);
     await validateXResourceUsageSchema(dbUrl2);
     await validateAgentRunLaunchSnapshotSchema(dbUrl2);
-    await validateAgentRunOfficialWorkflowProvenanceSchema(dbUrl2);
     await validateConnectorSkillBundleSchema(dbUrl2);
     await validateChatConnectorAccessSchema(dbUrl2);
     await validateConnectorDefaultPromotion(dbUrl2);

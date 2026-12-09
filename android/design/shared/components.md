@@ -11,29 +11,63 @@
 | Runtime data                | Actual content, capabilities, resource permissions, versions, progress, quota and model multipliers                                                                                                                       |
 
 The shared component audit used [Compose Material 3
-1.5.0](https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3-android/1.5.0/material3-android-1.5.0-sources.jar),
-resolved by BOM 2026.11.01. Use the repository's resolved native components and
-evaluate their defaults when upgrading.
+1.5.0](https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3-android/1.5.0/material3-android-1.5.0-sources.jar).
+Use the repository's resolved native components and evaluate their defaults
+when upgrading.
 
 ## Type, shape, and accessibility
 
-Use Geist with Android system fallback for missing glyphs. Use sp and Android
-font conversion for text and line height, dp for geometry. For a threshold
-expressed in multiples of the base font size, use the dp corresponding to
-scaled 16sp. Support 200% text sizing. Give long text room to wrap, let rows
-grow, and allow eligible filter strips to scroll. TalkBack reads complete
-labels, titles, and status, including text ellipsized on screen.
+Use Geist with Android system fallback for missing glyphs. Author UI styles
+using only the four standard weights — Normal (400), Medium (500), SemiBold
+(600), and Bold (700) — and inherit Compose Material 3's default Type Scale
+sizes, line heights, letter spacing, and default weights across all 15 roles
+(injecting only `fontFamily`). Register `Geist.ttf`'s `wght` variable axis
+across `100–900` isolated to `Geist` itself while propagating the matching
+`FontStyle` weight to Android's untouched `"sans-serif"` system fallback chain,
+so static and OEM-calibrated variable CJK fallback fonts match requested weights
+and Android accessibility font-weight adjustment (`fontWeightAdjustment`)
+without fallback axis overrides. Do not use non-standard weights (such as 550,
+650, or 750) or ad-hoc font-size/line-height overrides.
+Use sp and Android font conversion for text and line height, dp for geometry.
+For a threshold expressed in multiples of the base font size, use the dp
+corresponding to scaled 16sp. Support 200% text sizing. Give long text room to
+wrap, let rows grow, and allow eligible filter strips to scroll. TalkBack reads
+complete labels, titles, and status, including text ellipsized on screen.
 
-| Role                                                           | Size / line height                         |
-| -------------------------------------------------------------- | ------------------------------------------ |
-| Confirmation and app update detail titles                      | 24/32sp                                    |
-| Panel and compact full-screen panel titles                     | `titleLarge`, 22/28sp                      |
-| Settings, tools, preview bars, and compact confirmation titles | 20/28sp                                    |
-| Main body, default list title, and setting choice              | `bodyLarge`, 16/24sp                       |
-| Standard supporting copy and Snackbar                          | `bodyMedium`, 14/20sp                      |
-| Compact supporting text, filter and activity label             | 13/20sp                                    |
-| Field supporting text and compact label                        | 12/16sp                                    |
-| Conversation text, composer text, and search                   | 16/28sp, 16/26sp, and 16/24sp respectively |
+| Material 3 role  | Size / line height / default weight                                   | Primary uses                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headlineLarge`  | 32/40sp, 400                                                          | Full-screen entry brand title                                                                                                                                                               |
+| `headlineMedium` | 28/36sp, 400 (`600` on entry/welcome titles)                          | Full-screen entry and new-chat welcome titles (regular height)                                                                                                                              |
+| `headlineSmall`  | 24/32sp, 400 (`500` on Credits balance, `600` on detail titles)       | Confirmation dialog titles, workflow/connector detail titles, Credits balance                                                                                                               |
+| `titleLarge`     | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1)   | Small `TopAppBar` titles (except the conversation bar), adaptive panel titles (including app update detail), compact confirmation/entry/welcome titles, monospace device codes, Markdown H1 |
+| `titleMedium`    | 16/24sp, 500 (`700` on Markdown H2–H6)                                | Markdown H2–H6 headings, failure/recovery card headings, empty/load-failure titles                                                                                                          |
+| `titleSmall`     | 14/20sp, 500                                                          | Section and group headings across Settings, catalogs, workspace search, conversation Find, resources, and Chat Options                                                                      |
+| `bodyLarge`      | 16/24sp, 400 (`600` for unread chat rows and detail section headings) | Conversation replies and user bubbles, composer and form inputs, search fields, default list/settings row titles, setting choices                                                           |
+| `bodyMedium`     | 14/20sp, 400                                                          | Standard supporting copy, list/settings/account subtitles, sheet explanations, collapsed earlier replies, trigger sources, Snackbar copy, monospace code blocks                             |
+| `bodySmall`      | 12/16sp, 400                                                          | Field `supportingText`, above-field labels, activity status (`Working…`), turn summaries, completion timestamps, model notices, status/workflow metadata, code headers/footers              |
+| `labelLarge`     | 14/20sp, 500 (`700` for matched characters)                           | Buttons, `FilterChip`, `SuggestionChip`, `ExtendedFAB`, `PrimaryTabRow`, `DropdownMenuItem`, viewer scope labels, slash command names                                                       |
+| `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings                                                                             |
+| `labelSmall`     | 11/16sp, 500                                                          | Numeric `Badge` counts (For You unread and queue count)                                                                                                                                     |
+
+Use 600 for the Okou name above replies, artifact card titles, conversation
+links and Markdown table headers to distinguish them from nearby body copy.
+Use 600 for integration and automation names in their detail sections, the
+account being disconnected, and the plain preview failure title. These use
+their existing type role and line height.
+
+Three deliberate text-size exceptions apply beyond the 15 default roles: the
+conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
+keep dynamic chat titles compact beside the optional Project subtitle while
+other small `TopAppBar` screens remain on `titleLarge`; see
+[conversation](../features/conversation.md#transcript-and-app-bar)), plus two
+geometric exceptions where fixed circular bounds govern legibility: the home
+toolbar update download percentage (`12sp` Bold tabular cap with `0sp` tracking
+inside the 48dp button, see
+[app updates](../features/app-updates.md#entry-and-presentation)) and the
+circular [workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)
+(44% of diameter for wide glyphs and 50% otherwise, converted to sp at the
+current font scale, with a 16sp cap for the neutral failed-upload fallback).
+Use `SemiBold` and `0sp` tracking for both monogram variants.
 
 Common compact gaps are 4, 6, and 8dp. Content and group spacing use 12, 16,
 24, and 32dp. Use 1dp for separators and thin borders, and 2dp for an independent
@@ -68,13 +102,13 @@ mode to the app and system bars.
   decorative card edges, separators and timelines. Outlined buttons in tool
   actions and recovery cards use their default `OutlineVariant` border and
   `OnSurfaceVariant` label, with the label identifying the action.
-- Use the page background under content, reading-edge fades, and transcript
-  feedback rows. Use `OnSurface` for primary text and `OnSurfaceVariant` for
-  supporting copy. Use `Primary` for unread, running, update-available,
-  upload, and loading indicators. Use `Error` for actionable account errors,
-  field or upload failure, unavailable originals, system incompatibility, and
-  installation error. Run failure and temporary update check/download failure
-  use ordinary surfaces and supporting text. Snackbar uses its inverse roles.
+- Use the page background under content and reading-edge fades. Use `OnSurface`
+  for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
+  for unread, running, update-available, upload, and loading indicators. Use
+  `Error` for actionable account errors, field or upload failure, unavailable
+  originals, system incompatibility, and installation error. Run failure and
+  temporary update check/download failure use ordinary surfaces and supporting
+  text. Snackbar uses its inverse roles.
 - On neutral surfaces use the theme's main text color for the independent
   keyboard focus outline. Inside a filled control use its paired foreground.
   Snackbar focus uses `InversePrimary`. Check focus against its actual
@@ -86,17 +120,25 @@ The table records intentional treatments. Evaluate other standard controls
 using their Material 3 defaults. Inspect color arguments, overridden theme
 scopes, borders, and backgrounds when changing these surfaces.
 
-| Control                                                                                                       | Treatment and scope                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Confirm delete or disconnect                                                                                  | Enabled destructive `TextButton` uses `Error`. Disabled uses `TextButton` defaults.                                                                                                                                                                                                       |
-| [Queue count](../features/composer.md#send-and-queue) and [For You count](../features/for-you.md#inbox-entry) | `Primary` container and `OnPrimary` number                                                                                                                                                                                                                                                |
-| [For You feedback reasons](../features/for-you.md#feedback)                                                   | Single-line `ListItem` has a transparent normal and disabled container to show the shared panel surface. Text, icons, shape, and state layers follow `ListItem` defaults.                                                                                                                 |
-| [Composer](../features/composer.md#input-layout)                                                              | `SurfaceContainerLow` with `Outline` for a recognizable input boundary                                                                                                                                                                                                                    |
-| [Draft image remove](../features/composer.md#attachments)                                                     | Circular `SurfaceContainerLow` backing with `OutlineVariant` edge and `OnSurface` glyph over the thumbnail. Clip default state layers to the circle.                                                                                                                                      |
-| [Return to latest](../features/conversation.md#reading-and-live-history)                                      | `SurfaceContainerLow` with `Outline` to distinguish the floating control from content                                                                                                                                                                                                     |
-| Selected tool and connector filters                                                                           | `SecondaryContainer` and `OnSecondaryContainer`                                                                                                                                                                                                                                           |
-| [Settings group](../features/settings.md#settings-layout)                                                     | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                                               |
-| Selected and current rows                                                                                     | Settings, workspaces, models, accounts, multi-select, current two-pane row, and workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on a selected row adds 8% `OnSecondaryContainer`. Preserve selection marker and default control semantics. |
+| Control                                                                                                       | Treatment and scope                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Confirm delete or disconnect                                                                                  | Enabled destructive `TextButton` uses `Error`. Disabled uses `TextButton` defaults.                                                                                                                                                                               |
+| [Queue count](../features/composer.md#send-and-queue) and [For You count](../features/for-you.md#inbox-entry) | `Primary` container and `OnPrimary` number                                                                                                                                                                                                                        |
+| [For You feedback reasons](../features/for-you.md#feedback)                                                   | Single-line `ListItem` has a transparent normal and disabled container to show the shared panel surface. Text, icons, shape, and state layers follow `ListItem` defaults.                                                                                         |
+| [Composer](../features/composer.md#input-layout)                                                              | `SurfaceContainerLow` with `Outline` for a recognizable input boundary                                                                                                                                                                                            |
+| [Draft image remove](../features/composer.md#attachments)                                                     | Circular `SurfaceContainerLow` backing with `OutlineVariant` edge and `OnSurface` glyph over the thumbnail. Clip default state layers to the circle.                                                                                                              |
+| [Return to latest](../features/conversation.md#reading-and-live-history)                                      | `SurfaceContainerLow` with `Outline` to distinguish the floating control from content                                                                                                                                                                             |
+| [Omnibox secondary-filter button](../features/inbox.md#workspace-search)                                      | The category strip's trailing `filter_list` `IconButton` uses `SecondaryContainer` and `OnSecondaryContainer` when a non-default secondary filter is active.                                                                                                      |
+| [Blank workspace search directory cards](#workspace-search-directory-entries)                                 | `SurfaceContainerLow` card with `SecondaryContainer` and `OnSecondaryContainer` for the leading icon tile.                                                                                                                                                        |
+| [Settings group](../features/settings.md#settings-layout)                                                     | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                       |
+| Segmented search, directory, and resource rows                                                                | Resting and disabled `SegmentedListItem` rows and loading skeletons use `SurfaceContainerLow` on `Background` to express group boundaries; selected rows use native `SecondaryContainer` and `OnSecondaryContainer`.                                              |
+| [Selected single-choice rows in adaptive panels](#switches-and-single-choices)                                 | Full-row `SecondaryContainer` and enabled `OnSecondaryContainer` content for check and radio rows in Settings options, Workspaces, Models, [Artifact access](../features/artifacts-and-sharing.md#sharing-and-access), [Conversation share visibility](../features/conversation.md#share-conversation), and [Connector authorization](../features/connectors.md#authorization). Disabled selected rows keep the container and use 38% `OnSurface` for content and marks. |
+| Other selected and current rows                                                                               | The current two-pane row and selected workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on an enabled selected row adds 8% `OnSecondaryContainer`. Preserve selection markers and default control semantics. |
+| [Selected conversation share messages](../features/conversation.md#share-conversation)                        | The selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                    |
+| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio and semibold current status identify selection. |
+| [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                  |
+| [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
+| [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
 theme integration. See [Clerk sign-in](../features/workspace.md#clerk-sign-in).
@@ -107,7 +149,12 @@ Use the native Material 3 indication on buttons, rows, menu items, tabs, cards,
 standalone image links, and selection controls. Clip press and hover to the
 visible shape. The touch target can extend beyond this shape. Use one ripple
 for a row-owned choice. Disabled controls use their ordinary disabled surface
-and semantics. Inline text links use the native text link interaction.
+and semantics. In shared settings rows, switch rows and adaptive single-choice
+rows, disabled titles, supporting copy, values, icons, and selection marks
+use 38% `OnSurface`. Apply the opacity to each content color while preserving
+the row surface and any decorative placeholder. The switch itself uses the
+native disabled colors. Read-only information retains its normal content
+colors. Inline text links use the native text link interaction.
 
 Use the component's ripple timing, radius, and theme color. The audited state
 layers use a 10% press starting opacity and 8% hover. Reference foregrounds are
@@ -116,27 +163,75 @@ layers use a 10% press starting opacity and 8% hover. Reference foregrounds are
 menu items, and `InversePrimary` / `InverseOnSurface` for Snackbar Undo and
 Dismiss. Keep keyboard focus distinct from selection and hover.
 
+A pending confirmation keeps its focused action in place with disabled
+styling and semantics. Announce the pending label and suppress repeat
+activation until the operation settles.
+
 ## List rows
 
 Use Material 3 `ListItem` with the trailing `content` parameter for chat,
-Project, search, queue, and tool rows. Baseline content padding is 16dp at
-both ends and 10dp vertically. The component owns the precise-pointer value
-(12dp reference). Default minimum heights for one, two and three lines are
-56, 72 and 88dp. Let actual text and system size expand the row. The heading
-uses `bodyLarge`, supporting copy uses `bodyMedium`.
+Project, queue, and modal-sheet rows. Baseline content padding is 16dp at both
+ends and 10dp vertically. The component owns the precise-pointer value (12dp
+reference). Default minimum heights for one, two and three lines are 56, 72 and
+88dp. Let actual text and system size expand the row. The heading uses
+`bodyLarge`, supporting copy uses `bodyMedium`.
+
+Custom Settings rows and adaptive panel option and action rows use the same
+touch-mode padding from `ListItemDefaults.ContentPadding`.
 
 Use `ListItemDefaults.shapes()` (default theme references are 4dp at rest,
 12dp on hover, and 28dp on selected, pressed, and focused states). The
 [chat row](../features/inbox.md#chat-and-project-rows) uses its specified
 full-pill treatment in the last three states.
 
+For full-page search, tool directory, and conversation resource lists
+(Workspace Search, Workflows, Artifacts, Connectors catalog, Find messages, and
+Conversation Resources), use Material 3 `SegmentedListItem` grouped by semantic
+section. Inset each segmented row 16dp horizontally from the content column
+edges so the outer card edges align with the 16dp search bar, filter strip, and
+section headings while `ListItemDefaults.ContentPadding` (16dp inner horizontal
+padding) places row content at a 32dp inset. Separate consecutive rows within a
+group by `ListItemDefaults.SegmentedGap` (2dp), use
+`ListItemDefaults.segmentedShapes(index, count)` (16dp `CornerLarge` outer
+corners, 4dp `CornerExtraSmall` inner corners, 16dp selected/pressed/focused,
+and 12dp hovered), and use `SurfaceContainerLow` for resting and disabled row
+containers (see [color exceptions](#color-exceptions)). Keep rows hosted inside
+a `SurfaceContainerLow` modal sheet (such as [connectors in
+chat](../features/connectors.md#connectors-in-chat)) as flat transparent
+`ListItem` rows.
+
+### Workspace search directory entries
+
+Use equal-width Material 3 cards for the
+[blank workspace search directories](../features/inbox.md#workspace-search).
+Inset the group 16dp horizontally and 8dp below the filter strip. Use an
+8dp gap, 16dp corners, `SurfaceContainerLow`, the default ripple, and the
+shared keyboard focus outline. Place each 20dp glyph in a 28dp
+`SecondaryContainer` with `OnSecondaryContainer`. Use the same color pair
+for all three entries and identify each directory by its glyph and title.
+Use a single line each of `labelLarge` and
+`bodySmall` for the title and subtitle, with `OnSurfaceVariant` for the
+enabled subtitle.
+
+If the inset content width is less than 19 times the dp equivalent of
+scaled 16sp, or a translated title needs more room than its card offers,
+use the shared segmented directory rows. Keep the leading icon and
+trailing chevron and allow both text lines to wrap.
+
 ## Search bars and filters
 
 Use the Material 3 `SearchBar` appearance for search and its normal focus
-behavior. The Okou bar height is the larger of 48dp and the dp equivalent of
-the scaled 24sp line height plus 16dp. Use a radius of half the resulting
-height, 12dp inner horizontal padding, a 20dp search icon and an 8dp gap to
-the 16/24sp text. The roles are `SurfaceContainerHigh`, `OnSurface`, and
+behavior. The home and workspace search fields and reference-panel inputs use the larger
+of 48dp and the dp equivalent of the scaled 24sp line height plus 16dp, a
+radius of half the resulting height, 12dp inner horizontal padding, a 20dp
+search icon, and an 8dp gap to the 16/24sp text. The [workspace search
+hub](../features/inbox.md#workspace-search) places Back in the toolbar's leading
+slot. Find messages uses an integrated search pill with a
+minimum height of the larger of 56dp and the scaled 24sp line height plus 16dp,
+inset 16dp horizontally from the content column, with 4dp leading padding
+around the 48 × 48dp Back `IconButton`, a 4dp gap to the 16/24sp text, and
+symmetric 4dp trailing padding when the clear `IconButton` is shown (16dp when
+absent). The roles are `SurfaceContainerHigh`, `OnSurface`, and
 `OnSurfaceVariant`. Use a `Primary` cursor and the theme selection background
 (40% `Primary`). Keep the start and height stable across focus changes.
 
@@ -146,22 +241,51 @@ focus. Update results once IME composition commits. Give the field a localized
 name that includes the search scope. In a reference panel, keep the field
 under the title and 8dp above the independently scrolling results.
 
-Use [list rows](#list-rows) for results. Group headers use 13/20sp.
-“View all” and “Search all types” use `TextButton` defaults. The latter
-returns focus to All. A horizontal filter option is at least 48dp high with
-12dp corners, 13/20sp text and 6dp gaps. Selection changes color while
-preserving geometry and weight. In a narrow viewport, allow horizontal scroll
-with a 16dp fade on the side that has more options. Bring the chosen or
-keyboard-focused filter into view.
+Use segmented [list rows](#list-rows) for search, directory, and resource
+results. Group headers use `titleSmall` (14/20sp, weight 500) aligned at 16dp
+with 8dp bottom padding above segmented cards (0dp bottom padding when a
+trailing 48dp “View all” `TextButton` already supplies vertical clearance), 8dp
+top padding on a leading group, and 12dp top padding on subsequent groups.
+Unheaded segmented lists and skeletons start 8dp below the filter strip. “View
+all” and “Search all types” use `TextButton` defaults, offsetting a trailing
+“View all” button by 4dp from the pane edge so its label aligns with the 16dp
+outer edge. “Search all types”
+returns focus to All.
+
+Use Material 3 `FilterChip` with its default 32dp visual height, 48 × 48dp
+minimum touch target, 8dp corners, `labelLarge` text and `OutlineVariant`
+unselected border. Use `SecondaryContainer` and `OnSecondaryContainer` for
+the selected state.
+
+- Single-select filters and categories, including the omnibox and the Feature
+  switches maintainer filter, omit the leading check icon. The selected colors
+  convey selection without changing chip width.
+- Multi-select chips, including the workflow schedule's `Run days`, always
+  reserve a leading slot sized to `FilterChipDefaults.IconSize` (18dp). Show
+  `check` when selected so selection has a cue beyond color and chip widths
+  stay stable when options are toggled.
+
+Use 8dp horizontal gaps. Standalone filter strips span the full content column and
+scroll edge-to-edge with 16dp internal start and end content padding and a 16dp
+fade on any side that has more options. Bring the chosen or keyboard-focused
+filter into view outside the edge fade.
 
 ## Tool directory and actions
 
-Workflow, connector, and artifact catalogs use [list rows](#list-rows) in a
-container with 16dp horizontal padding. The leading icon or thumbnail region
-is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the title.
-Use the shared search bar with an 8dp gap to filters. Filter and query updates
-replace results in place. In an empty detail pane, center 14/20sp
-`OnSurfaceVariant` guidance within 16dp padding.
+Workflow, connector, and artifact catalogs live inside the
+[workspace search](../features/inbox.md#workspace-search) omnibox hub. Their
+rows and loading placeholders use 16dp-inset segmented [list rows](#list-rows)
+within the hub's 720dp content width cap. Cards align with the leading chip
+start edge and share their trailing edge with the expanded search field and
+the trailing filter button's 40dp visual edge. Row media tiles sit at 32dp
+from the column edge. Align group headings with the 16dp card start edge, using
+8dp top and 8dp bottom padding on a leading heading (0dp bottom padding when a
+trailing 48dp `New` or `View all` `TextButton` supplies clearance) and 12dp top
+and 8dp bottom padding on subsequent headings; start unheaded segmented lists
+and loading skeletons 8dp below the filter strip. The leading icon or thumbnail
+region is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the
+title. Filter and query updates replace results in place. In an empty detail
+pane, center 14/20sp `OnSurfaceVariant` guidance within 16dp padding.
 
 Use Material 3 filled `Button` for a primary action, `OutlinedButton` for
 a secondary action with a boundary, and `TextButton` for tertiary actions.
@@ -172,10 +296,15 @@ text-height growth.
 Filled and outlined buttons use 8dp vertical and 24dp horizontal padding at
 the baseline. Leading icons use 16dp start and 24dp end padding. Text buttons
 use 12dp horizontally, with 16dp at the end when leading with an icon.
-`ButtonDefaults.IconSize` is 18dp with an 8dp label gap.
+`ButtonDefaults.IconSize` is 18dp with an 8dp label gap. The
+[conversation follow-up chip](../features/conversation.md#completion-and-follow-ups)
+uses a standard outlined `SuggestionChip` with 4dp top and bottom inner
+padding to fit single-line and two-line labels.
 
-Workflow and connector details use a 730dp maximum body and action container
-with the same insets, 20dp per side in one pane and 32dp per side in two.
+Workflow and connector detail bodies and action containers share the 720dp
+cap used by directories, search, Inbox, and Settings. Inset detail content
+20dp per side in one pane and 32dp per side in two. Conversation, composer,
+conversation resources, and standard artifact previews use a 768dp cap.
 Detail titles are 24/32sp. Section headings and prose are 16/24sp. Anchor
 bottom actions to the page surface with a 1dp divider. Use full content width
 in one pane and end alignment in two. An editor places Save and Cancel in its
@@ -192,8 +321,8 @@ outline, default indicator motion, arrow navigation, and accessibility state.
 
 ## Switches and single choices
 
-Use Material 3 `Switch` for settings, chat options, connector defaults,
-and model fast mode, with one row-owned `toggleable` action and role.
+Use Material 3 `Switch` for settings and model fast mode, with one row-owned
+`toggleable` action and role.
 Use the component defaults for interaction and animation. Its reference
 track is 52 × 32dp with 16dp corners. Off thumb is 16dp with 8dp end
 inset and on thumb is 24dp with 4dp inset. During an enabled press the
@@ -206,14 +335,27 @@ composited on `Surface`, on track uses 12% `OnSurface` and its thumb
 uses `Surface`. Off track uses 12% of its track color, outline 12%
 `OnSurface`, and thumb 38% `OnSurface`.
 
-Text-only single-choice settings use the shared adaptive panel with its
-16dp side padding and 28dp grouped shape. Use `titleLarge` and leave
-8dp below the header. At least 56dp row height, 12dp corner radius,
-12dp horizontal and 8dp vertical padding, with 16/24sp wrapping label.
-Reserve a 20dp trailing selection mark and an 8dp gap. Use the shared
-selected-row and 2dp focus treatment. Where specified, use a default
-Material 3 `RadioButton` in this trailing slot. The entire row is one
-selectable target and announces its complete label and selection.
+A selected row in an adaptive modal single-choice list uses full-row
+`SecondaryContainer` with `OnSecondaryContainer` for enabled row content.
+Apply this treatment to both check and radio rows. Keep the default enabled
+radio mark colors. A disabled selected row retains its container and
+selection with 38% `OnSurface` for content and the selection mark. Hover on
+an enabled selected row uses the 8% `OnSecondaryContainer` layer. An in-flight
+operation in the indicator slot uses `Primary` for its active progress.
+The [Model accounts card header](../features/settings.md#model-accounts-and-quota)
+is the registered exception for a row that shares one `SurfaceContainerLow`
+with its details.
+
+Text-only single-choice settings use the [shared adaptive panel](#menus-panels-and-confirmation-dialogs)
+with 16dp side padding and a 28dp grouped shape. Use `titleLarge` and leave
+8dp below the header. At least 56dp row height (72dp with supporting text),
+12dp corner radius, shared [ListItem padding](#list-rows), and 12dp element
+spacing, with `bodyLarge` (16/24sp) wrapping label and `bodyMedium` (14/20sp)
+supporting text. Reserve a 24dp trailing selection mark slot (or centered
+20dp progress indicator while switching). Use the shared 2dp focus treatment.
+Where specified, use a default Material 3 `RadioButton` in this trailing
+slot. The entire row is one selectable target and announces its complete
+label and selection.
 
 Open with the current choice in the independent scrolling region,
 or first eligible choice if unresolved. Keep the title fixed. Move
@@ -233,22 +375,34 @@ for its two-line variant.
   use the default 38% `OnSurface`. Scroll a constrained menu internally.
   Direction keys skip disabled choices. Tab or Escape dismisses and restores
   origin focus.
-- On phones use `ModalBottomSheet`, default `SurfaceContainerLow`, top shape
+- On phones at regular heights (480dp and above), use `ModalBottomSheet`,
+  default `SurfaceContainerLow`, top shape
   (28dp in the default theme), shadow, and `BottomSheetDefaults.SheetMaxWidth`
   (640dp reference). Use the default visible handle (`OnSurfaceVariant`,
   32 × 4dp reference) where drag dismissal is available. Respect the top
   safe area and keep the measured body during drag. From scrolled content,
   drag it to the top and hand the remaining displacement of the same gesture
   to the sheet. Use native release, dismiss, rebound, and predictive Back.
-- A wide centered panel has 28dp corners and a 460dp width cap. It has no
-  drag handle. Use shared side padding of 16dp, bottom padding of 22dp
-  (12dp in a short window) and separate system insets. A reading or editing
-  panel at compact height fills the available window with square corners
-  and the small `TopAppBar`. Use `titleLarge` (22/28sp) for panel titles
-  unless the feature specifies another size. Panel options are 16/24sp,
-  at least 56dp high, with 12dp corners. Leading icons on options
-  such as Move to Project are 20dp, with 12dp horizontal padding and gap.
-  Panel explanations use 13/20sp supporting text unless specified.
+- At regular heights, the wide centered panel has 28dp corners, a 460dp width
+  cap and no drag handle. Use 16dp side padding, 22dp bottom padding and
+  separate system insets for both regular-height variants.
+- Every adaptive `SettingsSheet` fills the available window with square
+  corners below 480dp of pre-IME window height. This includes reading, editing,
+  single-choice and update-detail panels at any width. Use a small
+  `TopAppBar` with Back and a 1dp `OutlineVariant` bottom divider spanning
+  the safe width. The body and footer have their own 16dp side padding, with
+  12dp bottom padding and separate system insets.
+- Keep a reading footer pinned when a body line fits above it. Reduce the
+  gaps above and below the body when needed to fit that line. If the inset
+  viewport is shorter, let the body and footer scroll together. Keep the app
+  bar fixed while at least one 48dp touch target fits below it.
+- Use `titleLarge` (22/28sp) for panel titles.
+  Panel option and action rows align with Material 3 `ListItem` geometry:
+  56dp one-line or 72dp two-line minimum height, 12dp corners, shared
+  [ListItem padding](#list-rows), 12dp element spacing, `bodyLarge` (16/24sp) titles,
+  `bodyMedium` (14/20sp) supporting text, and 24dp standard leading icons
+  and trailing selection mark slots. Panel explanations use `bodyMedium`
+  (14/20sp) supporting text unless specified.
 - Use the shared centered Material 3 confirmation dialog for delete, discard,
   disconnect, sign-out, usage reset, skipping unuploaded attachments, and
   install-source explanation. Use `SurfaceContainerHigh`, 28dp corners, a
@@ -258,7 +412,7 @@ for its two-line variant.
   title to body and 24dp to the action row. Actions are default `TextButton`
   with 48dp touch height and 8dp gaps. See [destructive color](#color-exceptions).
 - When usable dialog height is below 12 base-font units, use 12dp outer
-  margin, 16dp padding, 20/28sp title, 8dp between title and body, 12dp
+  margin, 16dp padding, `titleLarge` (22/28sp) title, 8dp between title and body, 12dp
   between body and actions, and 8dp button side padding. Leave at least
   two readable body lines. At smaller height, allow the entire dialog to
   scroll through all actions. System permission, settings, and installer
@@ -281,7 +435,7 @@ label and value use 38% `OnSurface`, disabled outline uses 12%. Show field
 failure via `isError`, which colors the label, hint, outline, and cursor with
 `Error` while the value stays readable in `OnSurface`.
 
-Outlined selectors for settings, workflow schedules, and task options use
+Outlined selectors for settings and workflow schedules use
 the same field frame and above-label rules. The time field launches the
 platform time picker and shows an `OnSurfaceVariant` clock. Secure inputs
 and Clerk follow their owning component.
@@ -316,33 +470,63 @@ Animate an affected region's size when a user's action changes the layout.
 Use Compose size transitions for supporting-text height and panel substeps,
 anchoring the sheet bottom or centered panel as applicable. At zero animation
 scale, update directly and keep reading anchor, focus, tracking and static
-status. Waiting thresholds count elapsed time from the operation independent
+status. Indeterminate circular progress becomes a static three-quarter arc
+with the same bounds and accessibility status. Its default color is
+`Primary`. Waiting thresholds count elapsed time from the operation independent
 of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
 
+Primary page push and pop use a 250ms horizontal shared-axis transition.
+On push, move the source 30dp toward start and bring the destination in from
+30dp toward end. Pop reverses those directions. Use standard easing for
+translation, accelerating fade-out for the first 90ms and decelerating
+fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
+return follows the same visual path from the current progress.
+
 ## Icons
 
-Use Material Symbols Outlined by default. The named update icons use Rounded.
-Use Google's 24dp Android vectors with weight 400, grade 0, fill 0, and
-component-provided tint. Use native `Icon(painterResource(...))`, preserve
-the asset viewport, and auto-mirror directional navigation. A toolbar icon
-is 24dp and the stop icon is 20dp. Standalone icons have localized action
-names. Decorative icons inherit a visible label or parent semantics.
+Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
+400, grade 0, fill 0, and component-provided tint. Use native
+`Icon(painterResource(...))`. Preserve the source viewport and
+`android:autoMirrored` setting. Directional navigation mirrors in RTL.
+A toolbar icon is 24dp and the stop icon is 20dp. Trailing disclosure
+chevrons (`chevron_right`) and expand arrows (`expand_more`) follow three
+Material 3 host-default tiers: 24dp on standard list rows, directory/resource
+rows, settings rows, workspace rows, artifact cards, and outlined selection
+fields; 18dp (`ButtonDefaults.IconSize` / `InputChipDefaults.IconSize`, with
+`ButtonDefaults.IconSpacing` inside buttons) on `TextButton` and `InputChip`
+controls; and 16dp on compact inline text actions and Project group-header
+collapse chevrons paired with 16dp leading icons.
+Standalone icons have localized action names. Decorative icons inherit a
+visible label or parent semantics.
 
-| Use                                         | Symbol                                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------ |
-| Filter, Search, Settings, More              | `filter_list`, `search`, `settings`, `more_horiz`                              |
-| Insert, Photo/video, File, Remove           | `add`, `image`, `folder`, `close`                                              |
-| Back, New chat, Send, Latest, Source chat   | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward` |
-| Archive, Pin, Mute, Mark all read           | `archive`, `keep`, `notifications_off`, `done_all`                             |
-| Read and unread actions                     | `mark_chat_read`, `mark_chat_unread`                                           |
-| Inbox, Unread, Archived, Muted filters      | `inbox`, `mail`, `archive`, `notifications_off`                                |
-| Draft attachment and local status           | `folder_open`, `info`                                                          |
-| Draft, New Project, closed/open Project     | `edit_note`, `create_new_folder`, `folder`, `folder_open`                      |
-| Reply actions, Copy, Share, Quote, New chat | `more_vert`, `content_copy`, `share`, `chat_bubble`, `edit_square`             |
-| Stop, Stopped, Follow-up, Done selecting    | `stop_circle`, `stop`, `chat_bubble`, `check`                                  |
-| Workflow, Connector, Artifact, Schedule     | `account_tree`, `extension`, `inventory_2`, `event`                            |
-| For You, Mode, Palette, Language            | `volunteer_activism`, `contrast`, `palette`, `translate`                       |
+| Use                                                                            | Symbol                                                                                       |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Filter, Search, Settings, More                                                 | `filter_list`, `search`, `settings`, `more_horiz`                                            |
+| Insert, Photo/video, File, Remove                                              | `add`, `image`, `folder`, `close`                                                            |
+| Back, New chat, Send, Latest, Source chat                                      | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
+| Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                       | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
+| Read and unread actions                                                        | `mark_chat_read`, `mark_chat_unread`                                                         |
+| Inbox, Unread, Archived, Muted filters                                         | `inbox`, `mail`, `archive`, `notifications_off`                                              |
+| Compact draft attachment count, Rename/Edit, Delete, Pager/Disclosure chevrons | `folder_open`, `edit`, `delete`, `chevron_left`, `chevron_right`, `expand_more`              |
+| Draft, New Project, closed/open Project                                        | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
+| Reply actions, Copy, Share                                                     | `more_vert`, `content_copy`, `share`                                                         |
+| Stop, Stopped, Follow-up, Selected choice                                      | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |
+| Queued, Replying, Completed, Rejected send or failed reply                     | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
+| Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |
+| Open externally, Play, Pause, Chat link                                        | `open_in_new`, `play_arrow`, `pause`, `chat`                                                 |
+| Document, Website, Presentation, Video, Audio artifacts                        | `description`, `language`, `slideshow`, `videocam`, `audio_file`                             |
+| Workflow, Connector, Artifact                                                  | `account_tree`, `extension`, `inventory_2`                                                   |
+| Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)       | `event`, `chat_bubble`, `mail`, `bolt`                                                       |
+| For You, Send to existing chat, Acknowledge expiring credits                   | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
+| Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback)      | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
+| Mode, Palette, Language, Time zone                                             | `brightness_6`, `palette`, `translate`, `schedule`                                           |
+| Credits, Model, Accounts, Security, Sign out                                   | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
+| Built-in tools, Proactive, Morning Brief                                       | `build`, `auto_awesome`, `wb_twilight`                                                       |
+| What’s new, Offers, System updates                                            | `newspaper`, `sell`, `notifications`                                                         |
+| Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
+| Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
+| Developer options                                                              | `code`                                                                                       |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
 

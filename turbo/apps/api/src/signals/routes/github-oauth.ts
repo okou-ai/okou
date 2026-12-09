@@ -1,6 +1,6 @@
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { accept } from "@okouai/connectors/accept";
 import { command } from "ccstate";
 import { array, number, object, string } from "zod";
@@ -699,11 +699,7 @@ const connectExistingGithubInstallation$ = command(
     );
     if (connection.ok && connection.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: connection.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, connection.marketingRewardEventId, signal),
       );
     }
     return connection.ok
@@ -1091,11 +1087,7 @@ const completeGithubAppInstallationCallback$ = command(
     );
     if (connection.ok && connection.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: connection.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, connection.marketingRewardEventId, signal),
       );
     }
     return connection.ok

@@ -34,7 +34,6 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         debug_run: false,
         integration_heartbeat: None,
         agent_execution_timeout: None,
-        secret_values: String::new(),
         disallowed_tools: String::new(),
         use_mock_claude: false,
         mock_claude_path: String::new(),
@@ -120,7 +119,6 @@ fn runtime_for_command_test<'a>(
             Duration::from_secs(constants::POST_RESULT_TOTAL_CAP_SECS),
             Duration::from_secs(constants::POST_RESULT_SIGKILL_GRACE_SECS),
         ),
-        agent_log_file: Cow::Borrowed("/tmp/agent.log"),
         session_id_file: Cow::Borrowed("/tmp/session-id"),
         activity_snapshot_file: Cow::Borrowed("/tmp/run-activity-snapshot.json"),
         debug_run: false,
@@ -186,7 +184,7 @@ fn pi_child_env_passes_v2_model_config_with_canonical_run_id() {
     runtime.pi_session_id = Cow::Borrowed("22222222-2222-4222-8222-222222222222");
     runtime.pi_launch_config = Cow::Borrowed(r#"{"schemaVersion":2}"#);
     runtime.pi_model_config = Cow::Borrowed(
-        r#"{"schemaVersion":2,"dialect":"openai-codex-responses","transport":"sse","provider":"openai-codex","baseUrl":"https://chatgpt.com/backend-api/codex","model":"gpt-5.3-codex","credentialBindings":[{"kind":"access-token","environment":"CHATGPT_ACCESS_TOKEN","secretName":"CHATGPT_ACCESS_TOKEN"},{"kind":"account-id","environment":"CHATGPT_ACCOUNT_ID","secretName":"CHATGPT_ACCOUNT_ID"}]}"#,
+        r#"{"schemaVersion":2,"dialect":"openai-responses","transport":"sse","provider":"openrouter","baseUrl":"https://openrouter.ai/api/v1","model":"openai/gpt-6-luna","credentialBindings":[{"kind":"api-key","environment":"OPENAI_API_KEY","secretName":"OPENROUTER_API_KEY"}]}"#,
     );
     let mut values = child_env::values_for_runtime(&runtime);
     values.extend(pi_child_env_values(&runtime));

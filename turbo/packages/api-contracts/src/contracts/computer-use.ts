@@ -19,6 +19,11 @@ import {
 } from "zod";
 
 import {
+  desktopDirectoryKindSchema,
+  desktopDirectoryPayloadSchema,
+  desktopDirectoryResultSchema,
+} from "./desktop-directories-schemas";
+import {
   desktopShellPayloadSchema,
   desktopShellResultSchema,
 } from "./desktop-shell-schemas";
@@ -51,6 +56,8 @@ export const computerUseWriteCommandKindSchema = zEnum([
   "keyboard.press_key",
 ]);
 
+export { desktopDirectoryKindSchema } from "./desktop-directories-schemas";
+
 export const desktopShellKindSchema = zEnum([
   "shell.cmd",
   "shell.list",
@@ -62,6 +69,7 @@ export const computerUseCommandKindSchema = zEnum([
   ...computerUseReadCommandKindSchema.options,
   ...computerUseWriteCommandKindSchema.options,
   ...desktopShellKindSchema.options,
+  ...desktopDirectoryKindSchema.options,
 ]);
 
 export const computerUseCommandStatusSchema = zEnum([
@@ -179,14 +187,7 @@ const computerUseCommandPayloadShape = {
   action: string().trim().min(1).max(256).optional(),
 } as const;
 
-export const appStateRunnerSchema = object({
-  runnerId: uuid(),
-  heartbeatGeneration: number().int().positive(),
-});
-export const DIRECT_APP_STATE_CAPABILITY = "app.state.direct-transfer";
-
 const computerUseCommandCreateBodySchema = object({
-  appStateRunner: appStateRunnerSchema.optional(),
   kind: computerUseReadCommandKindSchema,
   ...computerUseCommandTargetShape,
   ...computerUseCommandPayloadShape,
@@ -353,16 +354,18 @@ const computerUseCommandErrorSchema = object({
   message: string(),
 });
 
-// GUI/helper fields remain open. Declare the shared Shell fields without adding
-// required queue fields or changing the JSON sent by installed 0.54.x builds.
+// GUI/helper fields remain open. Declare the shared Shell and directory fields
+// without adding required queue fields or changing the JSON sent by installed builds.
 const computerUseCommandPayloadSchema = looseObject({
   ...desktopShellPayloadSchema.shape,
+  ...desktopDirectoryPayloadSchema.shape,
   // GUI keyboard.press_key uses the same name with a different key vocabulary.
   key: string().optional(),
 }).meta({ "x-desktop-stable-fields": true });
-const computerUseCommandResultSchema = looseObject(
-  desktopShellResultSchema.shape,
-).meta({ "x-desktop-stable-fields": true });
+const computerUseCommandResultSchema = looseObject({
+  ...desktopShellResultSchema.shape,
+  ...desktopDirectoryResultSchema.shape,
+}).meta({ "x-desktop-stable-fields": true });
 
 /**
  * Screenshot pointer shapes for `computer_use_commands.result.screenshot`.
@@ -476,7 +479,6 @@ export const computerUseAuthorizationRequestApplyResponseSchema = object({
 });
 
 export const computerUseCommandCreateResponseSchema = object({
-  directAppState: literal(true).optional(),
   commandId: string(),
   status: literal("queued"),
   realtime: realtimeSubscriptionSchema.optional(),
@@ -507,11 +509,10 @@ export const computerUseHostCommandNextResponseSchema = discriminatedUnion(
     object({ status: literal("idle") }),
     object({
       status: literal("command"),
-      command: computerUseCommandResponseSchema.extend({
-        appStateUpload: object({
-          url: string(),
-          token: string(),
-        }).optional(),
+      // A claimed command is running, so it never carries a result or error.
+      command: computerUseCommandResponseSchema.omit({
+        result: true,
+        error: true,
       }),
     }),
   ],
@@ -664,25 +665,6 @@ export const computerUseCommandContract = c.router({
   },
 });
 
-export const runnerAppStateContract = c.router({
-  check: {
-    method: "POST",
-    path: "/api/runners/runs/:runId/computer-use/commands/:commandId/check",
-    headers: authHeadersSchema,
-    pathParams: object({ runId: uuid(), commandId: uuid() }),
-    body: appStateRunnerSchema,
-    responses: {
-      200: object({ hostId: uuid(), claimed: boolean() }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary:
-      "Check current Computer Use authority for one direct app state delivery",
-  },
-});
-
 export const computerUseWriteCommandContract = c.router({
   create: {
     method: "POST",
@@ -799,6 +781,22 @@ const sessionHostCompleteConflictSchema = object({
   }),
 });
 export const computerUseSessionHostsContract = c.router({
+  enroll: {
+    method: "POST",
+    path: "/api/computer-use/hosts/enroll",
+    headers: authHeadersSchema,
+    body: computerUseHostStartBodySchema,
+    responses: {
+      200: object({
+        hostId: uuid(),
+        hostCredential: string().min(1),
+      }),
+      426: desktopUpgradeRequiredSchema,
+      ...sessionHostResponses,
+    },
+    summary:
+      "Enroll a gateway host using Clerk OAuth and issue a per-host credential",
+  },
   register: {
     method: "POST",
     path: "/api/computer-use/hosts/register",
@@ -892,6 +890,18 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Stop the current session's computer-use host connection",
+  },
+  revoke: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/revoke",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: object({}),
+    responses: {
+      200: computerUseHostStopResponseSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Revoke a gateway host credential and take the host offline",
   },
   next: {
     method: "POST",

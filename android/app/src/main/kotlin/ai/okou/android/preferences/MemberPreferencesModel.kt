@@ -3,6 +3,7 @@ package ai.okou.android.preferences
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequestColorTheme
 import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
@@ -13,11 +14,9 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.settings.canRetryRejectedSettingWrite
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -43,7 +42,6 @@ internal enum class PreferenceField(val retainsLocalValue: Boolean = false) {
     ColorTheme(retainsLocalValue = true),
     Locale,
     Timezone,
-    CloudBrowser,
 }
 
 internal class PreferenceSaveNotice(
@@ -68,7 +66,6 @@ data class PreferenceChange(
     val theme: UserPreferencesTheme? = null,
     val timezone: String? = null,
     val timezoneToReconcile: String? = null,
-    val cloudBrowser: Boolean? = null,
 ) {
     val timezoneToWrite: String?
         get() = timezone ?: timezoneToReconcile
@@ -79,7 +76,6 @@ data class PreferenceChange(
             colorTheme = colorTheme?.let { UpdatePreferencesRequestColorTheme.valueOf(it.name) },
             locale = locale?.let { UpdatePreferencesRequestLocale.valueOf(it.name) },
             theme = theme?.let { UpdatePreferencesRequestTheme.valueOf(it.name) },
-            cloudBrowserEnabledByDefault = cloudBrowser,
         )
 
     fun after(sent: PreferenceChange): PreferenceChange? {
@@ -90,7 +86,6 @@ data class PreferenceChange(
                 theme = theme.takeUnless { it == sent.theme },
                 timezone = timezone.takeUnless { it == writtenTimezone },
                 timezoneToReconcile = timezoneToReconcile.takeIf { writtenTimezone == null },
-                cloudBrowser = cloudBrowser.takeUnless { it == sent.cloudBrowser },
             )
             .takeUnless { it == PreferenceChange() }
     }
@@ -105,8 +100,7 @@ data class PreferenceChange(
         (sent.theme != null && sent.theme == theme) ||
             (sent.colorTheme != null && sent.colorTheme == colorTheme) ||
             (sent.locale != null && sent.locale == locale) ||
-            (sent.timezoneToWrite != null && sent.timezoneToWrite == timezoneToWrite) ||
-            (sent.cloudBrowser != null && sent.cloudBrowser == cloudBrowser)
+            (sent.timezoneToWrite != null && sent.timezoneToWrite == timezoneToWrite)
 }
 
 private fun UserPreferences.asChoice() =
@@ -115,7 +109,6 @@ private fun UserPreferences.asChoice() =
         locale = locale,
         theme = theme,
         timezone = timezone,
-        cloudBrowser = cloudBrowserEnabledByDefault,
     )
 
 private fun UserPreferences.withSavedFields(sent: PreferenceChange, response: UserPreferences) =
@@ -124,9 +117,6 @@ private fun UserPreferences.withSavedFields(sent: PreferenceChange, response: Us
         locale = if (sent.locale != null) response.locale else locale,
         theme = if (sent.theme != null) response.theme else theme,
         timezone = if (sent.timezoneToWrite != null) response.timezone else timezone,
-        cloudBrowserEnabledByDefault =
-            if (sent.cloudBrowser != null) response.cloudBrowserEnabledByDefault
-            else cloudBrowserEnabledByDefault,
     )
 
 private val PreferenceChange.isScheduleRepairOnly: Boolean
@@ -167,7 +157,6 @@ data class MemberPreferencesState(
                 colorTheme,
                 locale = confirmed.locale?.let(::supportedLocale),
                 timezone = confirmed.timezone,
-                cloudBrowser = confirmed.cloudBrowserEnabledByDefault,
             )
 
     val timezone: String
@@ -177,9 +166,6 @@ data class MemberPreferencesState(
         get() =
             pending?.timezone == null &&
                 pending?.timezoneToReconcile?.let { it == confirmed.timezone } == true
-
-    val cloudBrowser: Boolean
-        get() = pending?.cloudBrowser ?: confirmed.cloudBrowserEnabledByDefault
 
     val supportedLocales: List<UserPreferencesLocale>
         get() = confirmed.supportedLocales.map { UserPreferencesLocale.valueOf(it.name) }
@@ -205,8 +191,6 @@ private fun MemberPreferencesState.afterTimezoneConflict(
                 locale = sent.locale ?: confirmed.locale,
                 theme = sent.theme ?: confirmed.theme,
                 timezone = timezone,
-                cloudBrowserEnabledByDefault =
-                    sent.cloudBrowser ?: confirmed.cloudBrowserEnabledByDefault,
             ),
         pending = (remaining ?: PreferenceChange()).copy(timezoneToReconcile = timezone),
         status = if (remaining == null) PreferenceStatus.SaveFailed else PreferenceStatus.Ready,
@@ -308,16 +292,6 @@ class MemberPreferencesModel(
             select(
                 (state.pending ?: PreferenceChange()).copy(timezone = value),
                 PreferenceField.Timezone,
-            )
-        }
-    }
-
-    fun setCloudBrowser(enabled: Boolean) {
-        val state = mutable.value
-        if (state.cloudBrowser != enabled) {
-            select(
-                (state.pending ?: PreferenceChange()).copy(cloudBrowser = enabled),
-                PreferenceField.CloudBrowser,
             )
         }
     }
@@ -573,7 +547,7 @@ class MemberPreferencesModel(
             if (
                 (!sent.isScheduleRepairOnly || repairRequested) &&
                     state.pending?.includesAnyOf(sent) == true &&
-                    error.canRetryRejectedSettingWrite()
+                    error.canRetryUnexecutedWrite()
             )
                 boundedRetryDelayMillis(saveFailures, error)
             else null
@@ -600,10 +574,7 @@ class MemberPreferencesModel(
             repairRequested = false
             return true
         }
-        val wait =
-            if (error is IOException || error is ApiFailure.IncompatibleResponse)
-                boundedRetryDelayMillis(readFailures, error)
-            else error.boundedApiRetryDelayMillis(readFailures)
+        val wait = error.boundedApiRetryDelayMillis(readFailures)
         readFailures = if (wait == null) 0 else readFailures + 1
         if (!readingRepairTimezone) {
             val now = monotonicMillis()
@@ -639,8 +610,6 @@ class MemberPreferencesModel(
             if (sent.timezone != null && sent.timezone == latest?.timezone)
                 add(PreferenceField.Timezone)
             if (sent.locale != null && sent.locale == latest?.locale) add(PreferenceField.Locale)
-            if (sent.cloudBrowser != null && sent.cloudBrowser == latest?.cloudBrowser)
-                add(PreferenceField.CloudBrowser)
         }
         if (fields.isNotEmpty()) saveNotices.value += PreferenceSaveNotice(fields)
         val remaining =

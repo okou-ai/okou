@@ -4,7 +4,7 @@ import { integrationsSlackContract } from "@okouai/api-contracts/client/integrat
 import type { SlackOrgStatus } from "@okouai/api-contracts/contracts/integrations-slack";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
-import { setAblyLoop$ } from "../realtime.ts";
+import { setAblyInvalidationLoop$, setAblyLoop$ } from "../realtime.ts";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import {
   pathname$,
@@ -94,12 +94,6 @@ function toastSlackStatusChange(
   );
 }
 
-/** True when the org-scoped Slack installation has outdated bot scopes (admin-only). */
-export const slackOrgScopeMismatch$ = computed(async (get) => {
-  const data = await get(slackOrgData$);
-  return data.scopeMismatch === true;
-});
-
 // ---------------------------------------------------------------------------
 // Uninstall dialog visibility — view-local state managed in signals layer
 // ---------------------------------------------------------------------------
@@ -148,6 +142,23 @@ const onSlackChanged$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   return false;
 });
+
+/** Keep Slack workspace status current across surfaces via invalidation only. */
+export const subscribeSlackChanged$ = command(
+  ({ set }, signal: AbortSignal): void => {
+    for (const scope of ["user", "org"] as const) {
+      set(
+        setAblyInvalidationLoop$,
+        {
+          scope,
+          topic: "slack:changed",
+          invalidations: [reloadSlackOrg$],
+        },
+        signal,
+      );
+    }
+  },
+);
 
 /**
  * Subscribe to Slack connection changes for the /works route lifetime.

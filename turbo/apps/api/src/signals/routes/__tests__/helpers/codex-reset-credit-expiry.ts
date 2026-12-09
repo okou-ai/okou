@@ -134,7 +134,10 @@ export function createCodexExpiryFixture(context: TestContext) {
       session,
       list: async (signal?: AbortSignal) => {
         session();
-        const result = await accept(client(signal).list({ headers }), [200]);
+        const result = await accept(
+          client(signal).list({ headers, query: { refresh: "true" } }),
+          [200],
+        );
         return result.body.modelProviders;
       },
       consume: async () => {

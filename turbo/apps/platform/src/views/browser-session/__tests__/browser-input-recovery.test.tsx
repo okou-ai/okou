@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
 import { click } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   arrangeNativePage,
@@ -217,6 +219,64 @@ test("browser-pointer-recovery-008 the rejected hover remains attributed to the 
   click(screen.getByLabelText("Project notes", { selector: '[role="tab"]' }));
   await expectStreamingAt(notes);
   await writeNote(cdp, "Cursor rejected on board");
+});
+
+test("A socket disconnect during a neutral hover reconnects the tab cleanly without replay or unconfirmed cleanup errors", async () => {
+  initSentry();
+  const advance = browserRecoveryClock(context.signal);
+  const telemetry = context.mocks.sentry();
+  const { cdp, image, original } = await openStudio();
+  const hover = cdp.holdNext("Input.dispatchMouseEvent");
+  move(image, 520);
+  await hover.received;
+  expect(cdp.input).toContainEqual({
+    method: "Input.dispatchMouseEvent",
+    sessionId: original,
+    params: expect.objectContaining({
+      type: "mouseMoved",
+      button: "none",
+      buttons: 0,
+      modifiers: 0,
+      x: 520,
+    }),
+  });
+  cdp.disconnect({ code: 1006 });
+  await screen.findByText("Reconnecting…");
+  advance(1001);
+  await expectStreamingAt(board);
+  await act(() => {
+    return hover.release();
+  });
+  const reconnected = cdp.pageSession("board");
+  expect(reconnected).not.toBe(original);
+  const input = screen.getByLabelText("Remote browser input");
+  input.focus();
+  fireEvent.input(input, {
+    target: { value: "Board recovered" },
+    data: "Board recovered",
+    inputType: "insertText",
+  });
+  await waitFor(() => {
+    expect(cdp.input).toContainEqual({
+      sessionId: reconnected,
+      method: "Input.insertText",
+      params: { text: "Board recovered" },
+    });
+  });
+  expect(
+    cdp.input.filter((entry) => {
+      return (
+        entry.sessionId === reconnected &&
+        entry.method === "Input.dispatchMouseEvent" &&
+        entry.params?.type === "mouseMoved"
+      );
+    }),
+  ).toStrictEqual([]);
+  expect(
+    telemetry.reports.filter((report) => {
+      return report.type === "exception";
+    }),
+  ).toStrictEqual([]);
 });
 
 const primary = "https://plan.example/floor";

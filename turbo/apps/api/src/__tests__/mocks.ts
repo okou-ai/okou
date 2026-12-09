@@ -1,4 +1,10 @@
-import type { S3ClientConfig } from "@aws-sdk/client-s3";
+import type {
+  DeleteObjectsCommandInput,
+  GetObjectCommandInput,
+  HeadObjectCommandInput,
+  S3Client as RealS3Client,
+  S3ClientConfig,
+} from "@aws-sdk/client-s3";
 import type {
   BatchPublishFailureResult,
   BatchPublishSpec,
@@ -6,7 +12,6 @@ import type {
   BatchResult,
   ClientOptions,
 } from "ably";
-import { computed } from "ccstate";
 import { ws } from "msw";
 import { Buffer } from "node:buffer";
 import type StripeSDK from "stripe";
@@ -48,9 +53,6 @@ type UnknownMock = Mock<(...args: unknown[]) => unknown>;
 type AxiomSdkConstructor = typeof import("@axiomhq/js").Axiom;
 type AxiomSdkClient = InstanceType<AxiomSdkConstructor>;
 type AxiomSdkConstructorArguments = ConstructorParameters<AxiomSdkConstructor>;
-type AxiomSdkQueryBridge = (
-  ...args: Parameters<AxiomSdkClient["query"]>
-) => Promise<unknown>;
 type ResendConstructorArguments = ConstructorParameters<
   typeof import("resend").Resend
 >;
@@ -80,7 +82,6 @@ interface AxiomSdkClientMock {
   readonly options: AxiomSdkConstructorArguments[0];
   readonly flush: Mock<AxiomSdkClient["flush"]>;
   readonly ingest: Mock<AxiomSdkClient["ingest"]>;
-  readonly query: Mock<AxiomSdkQueryBridge>;
 }
 interface BrowserUseCdpCommand {
   readonly id: number;
@@ -127,13 +128,11 @@ export interface ApiTestMocks {
     readonly timeout: AbortSignalTimeoutMock;
   };
   readonly axiom: {
-    readonly useRealQuery: Mock<() => boolean>;
-    readonly useRealTelemetry: Mock<() => boolean>;
+    readonly useRealTelemetry: Mock<() => false | "sdk-stub" | "http">;
     readonly clientError: Mock<(error: Error) => void>;
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
     readonly ingest: BooleanMock;
-    readonly query: AsyncMock;
     readonly sdkIngest: UnknownMock;
   };
   readonly axiomLogging: {
@@ -188,9 +187,6 @@ export interface ApiTestMocks {
       readonly getOrganizationMembershipList: AsyncMock;
       readonly updateUserMetadata: AsyncMock;
     };
-    readonly m2m: {
-      readonly createToken: AsyncMock;
-    };
     readonly blocklistIdentifiers: {
       readonly getBlocklistIdentifierList: AsyncMock;
     };
@@ -201,6 +197,8 @@ export interface ApiTestMocks {
   };
   readonly s3: {
     readonly send: AsyncMock;
+    readonly useRealGetObject: Mock<() => boolean>;
+    readonly useRealHeadAndDelete: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
     readonly clientConfig: SyncMock;
     readonly requestConfig: SyncMock;
@@ -324,9 +322,6 @@ export interface ApiTestMocks {
         readonly create: AsyncMock;
       };
     };
-    readonly coupons: {
-      readonly retrieve: AsyncMock;
-    };
     readonly prices: {
       readonly retrieve: AsyncMock;
       readonly create: AsyncMock;
@@ -374,13 +369,11 @@ type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
-    useRealQuery: vi.fn<() => boolean>(),
-    useRealTelemetry: vi.fn<() => boolean>(),
+    useRealTelemetry: vi.fn<() => false | "sdk-stub" | "http">(),
     clientError: vi.fn<(error: Error) => void>(),
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     ingest: vi.fn<(...args: unknown[]) => boolean>(),
-    query: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     sdkIngest: vi.fn<(...args: unknown[]) => unknown>(),
   };
 
@@ -436,9 +429,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       getOrganizationMembershipList:
         vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       updateUserMetadata: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-    },
-    m2m: {
-      createToken: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     blocklistIdentifiers: {
       getBlocklistIdentifierList: vi
@@ -560,9 +550,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
         create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       },
     },
-    coupons: {
-      retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-    },
     prices: {
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(
         resolveDefaultStripePrice,
@@ -644,6 +631,8 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     clerk,
     s3: {
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+      useRealGetObject: vi.fn<() => boolean>(),
+      useRealHeadAndDelete: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       clientConfig: vi.fn<(...args: unknown[]) => void>(),
       requestConfig: vi.fn<(...args: unknown[]) => void>(),
@@ -828,7 +817,8 @@ export function browserUseCdpHandler(
   });
 }
 
-vi.mock("@aws-sdk/client-s3", () => {
+vi.mock("@aws-sdk/client-s3", (importOriginal) => {
+  type RequestOptions = { readonly abortSignal?: AbortSignal };
   class AbortMultipartUploadCommand {
     readonly input: unknown;
 
@@ -862,17 +852,17 @@ vi.mock("@aws-sdk/client-s3", () => {
   }
 
   class GetObjectCommand {
-    readonly input: unknown;
+    readonly input: GetObjectCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: GetObjectCommandInput) {
       this.input = input;
     }
   }
 
   class HeadObjectCommand {
-    readonly input: unknown;
+    readonly input: HeadObjectCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: HeadObjectCommandInput) {
       this.input = input;
     }
   }
@@ -902,9 +892,9 @@ vi.mock("@aws-sdk/client-s3", () => {
   }
 
   class DeleteObjectsCommand {
-    readonly input: unknown;
+    readonly input: DeleteObjectsCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: DeleteObjectsCommandInput) {
       this.input = input;
     }
   }
@@ -919,9 +909,14 @@ vi.mock("@aws-sdk/client-s3", () => {
 
   class S3Client {
     readonly config: unknown;
-    readonly destroy = vi.fn<() => void>();
+    readonly #sdkConfig: S3ClientConfig;
+    #httpClient: RealS3Client | undefined;
+    readonly destroy = vi.fn<() => void>(() => {
+      this.#httpClient?.destroy();
+    });
 
     constructor(config: S3ClientConfig) {
+      this.#sdkConfig = config;
       this.config = {
         ...config,
         requestHandler: config.requestHandler ?? {
@@ -933,9 +928,50 @@ vi.mock("@aws-sdk/client-s3", () => {
       apiTestMocks.s3.clientConfig(config);
     }
 
-    send(...args: unknown[]): Promise<unknown> {
+    send(
+      ...args: [command: unknown, options?: RequestOptions]
+    ): Promise<unknown> {
       apiTestMocks.s3.requestConfig(this.config);
+      const [command, options] = args;
+      if (
+        command instanceof GetObjectCommand &&
+        apiTestMocks.s3.useRealGetObject()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
+      if (
+        (command instanceof HeadObjectCommand ||
+          command instanceof DeleteObjectsCommand) &&
+        apiTestMocks.s3.useRealHeadAndDelete()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
       return apiTestMocks.s3.send(...args);
+    }
+
+    async #sendStorageHttp(
+      command: GetObjectCommand | HeadObjectCommand | DeleteObjectsCommand,
+      options?: RequestOptions,
+    ) {
+      const actual =
+        await importOriginal<typeof import("@aws-sdk/client-s3")>();
+      this.#httpClient ??= new actual.S3Client(this.#sdkConfig);
+      if (command instanceof GetObjectCommand) {
+        return await this.#httpClient.send(
+          new actual.GetObjectCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof HeadObjectCommand) {
+        return await this.#httpClient.send(
+          new actual.HeadObjectCommand(command.input),
+          options,
+        );
+      }
+      return await this.#httpClient.send(
+        new actual.DeleteObjectsCommand(command.input),
+        options,
+      );
     }
   }
 
@@ -1286,9 +1322,6 @@ vi.mock("stripe", async (importOriginal) => {
             create: apiTestMocks.stripe.billingPortal.sessions.create,
           },
         },
-        coupons: {
-          retrieve: apiTestMocks.stripe.coupons.retrieve,
-        },
         prices: {
           retrieve: apiTestMocks.stripe.prices.retrieve,
           create: apiTestMocks.stripe.prices.create,
@@ -1383,22 +1416,8 @@ vi.mock("../signals/external/axiom", async () => {
   >("../signals/external/axiom");
   return {
     ...actual,
-    // HTTP contract cases exercise the production wrapper and SDK. Other cases
-    // configure external query responses through the shared mock.
-    queryAxiom: (
-      apl: string,
-      options?: Parameters<typeof actual.queryAxiom>[1],
-    ) => {
-      if (apiTestMocks.axiom.useRealQuery()) {
-        return actual.queryAxiom(apl, options);
-      }
-      return computed(() => {
-        return apiTestMocks.axiom.query(apl, options);
-      });
-    },
     getDatasetName: (name: string) => {
-      return apiTestMocks.axiom.useRealQuery() ||
-        apiTestMocks.axiom.useRealTelemetry()
+      return apiTestMocks.axiom.useRealTelemetry()
         ? actual.getDatasetName(name)
         : name;
     },
@@ -1428,7 +1447,7 @@ async function createAxiomSdkMock() {
       ) => AxiomSdkClientMock | AxiomSdkClient
     >(function (options) {
       if (
-        apiTestMocks.axiom.useRealQuery() ||
+        apiTestMocks.axiom.useRealTelemetry() === "http" ||
         apiTestMocks.axiomLogging.useRealTransport()
       ) {
         return new actual.Axiom(options);
@@ -1443,9 +1462,6 @@ async function createAxiomSdkMock() {
         }),
         ingest: vi.fn<AxiomSdkClient["ingest"]>((...args) => {
           apiTestMocks.axiom.sdkIngest(...args);
-        }),
-        query: vi.fn<AxiomSdkQueryBridge>((...args) => {
-          return apiTestMocks.axiom.query(...args);
         }),
       };
       apiTestMocks.axiom.clients.push(client);
@@ -1538,7 +1554,7 @@ type AxiomSdkTelemetryFailure =
 export function mockAxiomSdkTelemetryFailure(
   failure: AxiomSdkTelemetryFailure,
 ): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue(true);
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
   if (failure.mode === "flush") {
     apiTestMocks.axiom.flush.mockRejectedValue(
       new Error("Axiom SDK flush failed"),
@@ -1573,6 +1589,10 @@ export function mockAxiomSdkTelemetryFailure(
       return undefined;
     },
   );
+}
+
+export function useAxiomTelemetryHttp(): void {
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("http");
 }
 
 export function getApiTestMocks(): ApiTestMocks {
@@ -1616,8 +1636,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.ably.presenceGet.mockReset();
   apiTestMocks.ably.presenceGet.mockResolvedValue({ items: [] });
   apiTestMocks.ably.createTokenRequest.mockReset();
-  apiTestMocks.axiom.useRealQuery.mockReset();
-  apiTestMocks.axiom.useRealQuery.mockReturnValue(false);
   apiTestMocks.axiom.useRealTelemetry.mockReset();
   apiTestMocks.axiom.useRealTelemetry.mockReturnValue(false);
   apiTestMocks.axiom.clientError.mockReset();
@@ -1625,7 +1643,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.axiom.flush.mockReset();
   apiTestMocks.axiom.ingest.mockReset();
   apiTestMocks.axiom.ingest.mockReturnValue(true);
-  apiTestMocks.axiom.query.mockReset();
   apiTestMocks.axiom.sdkIngest.mockReset();
   apiTestMocks.axiomLogging.useRealTransport.mockReset();
   apiTestMocks.axiomLogging.useRealTransport.mockReturnValue(false);
@@ -1660,12 +1677,13 @@ export function resetApiTestMocks(): void {
   apiTestMocks.clerk.users.getUserList.mockResolvedValue({ data: [] });
   apiTestMocks.clerk.users.getOrganizationMembershipList.mockReset();
   apiTestMocks.clerk.users.updateUserMetadata.mockReset();
-  apiTestMocks.clerk.m2m.createToken.mockReset();
   apiTestMocks.clerk.blocklistIdentifiers.getBlocklistIdentifierList.mockReset();
   apiTestMocks.clerk.blocklistIdentifiers.getBlocklistIdentifierList.mockResolvedValue(
     { data: [], totalCount: 0 },
   );
   apiTestMocks.s3.send.mockReset();
+  apiTestMocks.s3.useRealGetObject.mockReset().mockReturnValue(false);
+  apiTestMocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
   apiTestMocks.s3.getSignedUrl.mockReset();
   apiTestMocks.s3.getSignedUrl.mockImplementation(
     (_client: unknown, command: unknown) => {
@@ -1764,7 +1782,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.billingPortal.configurations.create.mockReset();
   apiTestMocks.stripe.billingPortal.configurations.update.mockReset();
   apiTestMocks.stripe.billingPortal.sessions.create.mockReset();
-  apiTestMocks.stripe.coupons.retrieve.mockReset();
   apiTestMocks.stripe.prices.retrieve.mockReset();
   apiTestMocks.stripe.prices.retrieve.mockImplementation(
     resolveDefaultStripePrice,

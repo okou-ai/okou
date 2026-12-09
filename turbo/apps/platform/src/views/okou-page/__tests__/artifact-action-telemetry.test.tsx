@@ -1,8 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { test, expect } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
-import { strToU8, zipSync } from "fflate";
-import { HttpResponse } from "msw";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -63,12 +61,6 @@ test("artifact-action-telemetry-001 catalog archive downloads report their disti
         });
   });
   serveReference(context, zip);
-  const archive = zipSync({ "notes.txt": strToU8("Release notes") }).slice();
-  context.mocks.http.get(zip.url.split("?")[0], () => {
-    return new HttpResponse(archive.buffer, {
-      headers: { "Content-Type": zip.contentType },
-    });
-  });
   context.mocks.api(
     artifactAccessContract.getVisibility,
     ({ params, respond }) => {

@@ -31,7 +31,7 @@ import {
 const L = logger("GcpLlmAuth");
 const STS_URL = "https://sts.us-west1.rep.googleapis.com/v1/token";
 const MTLS_STS_URL = "https://sts.mtls.googleapis.com/v1/token";
-const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
+const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
 const REFRESH_SKEW_MS = 5 * 60_000;
 const CLOCK_SKEW_MS = 5 * 60_000;
@@ -39,33 +39,50 @@ const MAX_TOKEN_ATTEMPTS = 3;
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
-const configurationSchema = object({
+const baseConfigurationSchema = object({
   project: string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/u),
   provider: string().regex(
     /^projects\/\d+\/locations\/global\/workloadIdentityPools\/[a-z0-9-]+\/providers\/[a-z0-9-]+$/u,
   ),
-  serviceAccount: string().regex(
-    /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/u,
-  ),
 });
+const serviceAccountSchema = string().regex(
+  /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/u,
+);
 const certificateChainSchema = array(string().regex(/^[A-Za-z0-9+/]+={0,2}$/u))
   .min(1)
   .max(5);
-type Configuration = zInfer<typeof configurationSchema> &
-  (
+export type GcpWorkloadIdentityConfiguration = zInfer<
+  typeof baseConfigurationSchema
+> & {
+  readonly serviceAccount: string;
+} & (
     | { readonly identity: "oidc" }
     | {
         readonly identity: "mtls";
         readonly certificateChain: readonly string[];
       }
   );
+type Configuration = GcpWorkloadIdentityConfiguration;
 
-const fixedConfiguration = envSingleton(() => {
-  const result = configurationSchema.safeParse({
+const fixedBaseConfiguration = envSingleton(() => {
+  const result = baseConfigurationSchema.safeParse({
     project: optionalEnv("GCP_LLM_PROJECT_ID"),
     provider: optionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER"),
-    serviceAccount: optionalEnv("GCP_LLM_SERVICE_ACCOUNT_EMAIL"),
   });
+  return result.success ? result.data : undefined;
+});
+
+const fixedLlmServiceAccount = envSingleton(() => {
+  const result = serviceAccountSchema.safeParse(
+    optionalEnv("GCP_LLM_SERVICE_ACCOUNT_EMAIL"),
+  );
+  return result.success ? result.data : undefined;
+});
+
+const fixedFcmServiceAccount = envSingleton(() => {
+  const result = serviceAccountSchema.safeParse(
+    optionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL"),
+  );
   return result.success ? result.data : undefined;
 });
 
@@ -77,12 +94,14 @@ const fixedCertificateChain = envSingleton(() => {
   return result.success ? result.data : undefined;
 });
 
-/** Decode fixed env lazily; request identity and bindings retain their owner. */
-export function gcpLlmConfiguration(): Configuration | undefined {
-  const configuration = fixedConfiguration();
-  if (!configuration) {
+function resolveConfiguration(
+  serviceAccount: string | undefined,
+): Configuration | undefined {
+  const base = fixedBaseConfiguration();
+  if (!base || !serviceAccount) {
     return undefined;
   }
+  const configuration = { ...base, serviceAccount };
   const runtime = currentRequestRuntime();
   if (!runtime) {
     return { ...configuration, identity: "oidc" };
@@ -96,6 +115,16 @@ export function gcpLlmConfiguration(): Configuration | undefined {
     identity: "mtls",
     certificateChain: certificates,
   };
+}
+
+/** Decode fixed env lazily; request identity and bindings retain their owner. */
+export function gcpLlmConfiguration(): Configuration | undefined {
+  return resolveConfiguration(fixedLlmServiceAccount());
+}
+
+/** Decode fixed FCM service-account env lazily against the shared WIF pool. */
+export function gcpFcmConfiguration(): Configuration | undefined {
+  return resolveConfiguration(fixedFcmServiceAccount());
 }
 
 export class GcpLlmAuthError extends Error {
@@ -121,11 +150,9 @@ interface Credential {
 }
 
 // Cache completed credentials only; each request owns its token exchange.
-const credentials = envSingleton(
-  (): Partial<Record<Configuration["identity"], Credential>> => {
-    return {};
-  },
-);
+const credentials = envSingleton((): Map<string, Credential> => {
+  return new Map();
+});
 
 const stsResponseSchema = object({
   access_token: string().trim().min(1),
@@ -243,7 +270,7 @@ function stsRequest(
         body: JSON.stringify({
           grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
           audience: `//iam.googleapis.com/${configuration.provider}`,
-          scope: SCOPE,
+          scope: CLOUD_PLATFORM_SCOPE,
           requested_token_type: ACCESS_TOKEN_TYPE,
           subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
           subject_token: JSON.stringify(configuration.certificateChain),
@@ -264,7 +291,7 @@ function stsRequest(
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
         audience: `//iam.googleapis.com/${configuration.provider}`,
-        scope: SCOPE,
+        scope: CLOUD_PLATFORM_SCOPE,
         requested_token_type: ACCESS_TOKEN_TYPE,
         subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
         subject_token: subjectToken.ok,
@@ -276,6 +303,7 @@ function stsRequest(
 
 async function exchange(
   configuration: Configuration,
+  scope: string,
   signal: AbortSignal,
 ): Promise<Credential> {
   signal.throwIfAborted();
@@ -294,7 +322,7 @@ async function exchange(
           Authorization: `Bearer ${sts.data.access_token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ scope: [SCOPE], lifetime: "3600s" }),
+        body: JSON.stringify({ scope: [scope], lifetime: "3600s" }),
         signal,
       },
     );
@@ -325,33 +353,45 @@ async function exchange(
 
 async function refreshCredential(
   configuration: Configuration,
+  scope: string,
   signal: AbortSignal,
 ): Promise<Credential> {
-  return await onRejection(exchange(configuration, signal), (error) => {
+  return await onRejection(exchange(configuration, scope, signal), (error) => {
     signal.throwIfAborted();
     if (error instanceof GcpLlmAuthError) {
-      L.warn("Google Cloud LLM authentication rejected", {
+      L.warn("Google Cloud authentication rejected", {
         stage: error.stage,
         status: error.status,
         reason: error.reason,
+        scope,
       });
     }
   });
 }
 
 /** Reuse completed tokens without sharing request-owned authentication I/O. */
+export async function gcpAccessToken(
+  configuration: Configuration,
+  scope: string,
+  signal: AbortSignal,
+): Promise<string> {
+  signal.throwIfAborted();
+  const cacheKey = `${configuration.identity}\0${configuration.serviceAccount}\0${scope}`;
+  const cache = credentials();
+  const cached = cache.get(cacheKey);
+  if (cached && cached.expiresAt > now() + REFRESH_SKEW_MS) {
+    return cached.accessToken;
+  }
+  const credential = await refreshCredential(configuration, scope, signal);
+  signal.throwIfAborted();
+  cache.set(cacheKey, credential);
+  return credential.accessToken;
+}
+
+/** Reuse completed cloud-platform tokens for Google LLM operations. */
 export async function gcpLlmAccessToken(
   configuration: Configuration,
   signal: AbortSignal,
 ): Promise<string> {
-  signal.throwIfAborted();
-  const cache = credentials();
-  const cached = cache[configuration.identity];
-  if (cached && cached.expiresAt > now() + REFRESH_SKEW_MS) {
-    return cached.accessToken;
-  }
-  const credential = await refreshCredential(configuration, signal);
-  signal.throwIfAborted();
-  cache[configuration.identity] = credential;
-  return credential.accessToken;
+  return await gcpAccessToken(configuration, CLOUD_PLATFORM_SCOPE, signal);
 }

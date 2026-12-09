@@ -114,12 +114,12 @@ final class MessageArtifactStore {
 
   func open(
     _ resource: ChatArtifact, images: [ChatArtifact] = [], group: MessageArtifactGroup? = nil,
-    renewedHTMLSignature: Bool = false, thumbnail: Data? = nil
+    renewedHTMLSignature: Bool = false, thumbnail: Data? = nil, galleryID: UUID = UUID()
   ) {
     guard !closed else { return }
     preview?.close()
     let item = MessageArtifactPreviewRead(
-      artifact: reads.metadata(resource), images: images, group: group,
+      galleryID: galleryID, artifact: reads.metadata(resource), images: images, group: group,
       thumbnail: thumbnail, renewedHTMLSignature: renewedHTMLSignature,
       reads: reads, service: service, markdown: markdown, webURL: webURL, didFail: didFail)
     // One write replaces the open preview, so moving between images never publishes none.
@@ -160,7 +160,8 @@ final class MessageArtifactStore {
       let image = step.content.image(step.direction)
     else { return }
     open(
-      image, images: step.content.images, group: active.group?.resolved, thumbnail: step.thumbnail)
+      image, images: step.content.images, group: active.group?.resolved, thumbnail: step.thumbnail,
+      galleryID: active.galleryID)
   }
 
   func navigateImage(

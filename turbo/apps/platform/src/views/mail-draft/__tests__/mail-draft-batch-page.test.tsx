@@ -5,13 +5,14 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   batchGmailDraft,
   batchMailId,
   batchMailPath,
   batchMailPageFixture,
+  batchMailRefPath,
   batchOutlookDraft,
   batchRow,
   expectMailActionBlocked,
@@ -20,9 +21,11 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
+  installBatchRefApi,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
   mailResponse,
+  scrollBatchList,
 } from "../../okou-page/__tests__/mail-batch-test-helpers.ts";
 
 const context = testContext();
@@ -46,7 +49,7 @@ function renderedIds(panel: HTMLElement): (string | undefined)[] {
     });
 }
 
-test("The literal /mail/drafts/batch route reconstructs an ordered, case-normalized, deduplicated group without writing mail", async () => {
+test("A stored batch link opens its ordered, case-normalized, deduplicated group without writing mail", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
   const mailbox = installBatchMailApi(context, [
@@ -54,7 +57,11 @@ test("The literal /mail/drafts/batch route reconstructs an ordered, case-normali
     [second, batchOutlookDraft(2)],
   ]);
   const title = "Partner & budget <review>";
-  const path = batchMailPath([second.toUpperCase(), first, second], title);
+  const path = batchMailPath(
+    context,
+    [second.toUpperCase(), first, second],
+    title,
+  );
 
   const panel = await openPage(path);
 
@@ -66,7 +73,6 @@ test("The literal /mail/drafts/batch route reconstructs an ordered, case-normali
     within(panel).getAllByRole("checkbox", { name: "Select Proposal 2" }),
   ).toHaveLength(1);
   expect(panel.querySelector("review")).toBeNull();
-  expect(screen.queryByText(UNAVAILABLE)).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
   expect(location.pathname).toBe("/mail/drafts/batch");
   expect(location.search).toBe(new URL(path, location.origin).search);
@@ -86,7 +92,7 @@ test.each([1, 20])(
         return [id, batchGmailDraft(index + 1)] as const;
       }),
     );
-    const panel = await openPage(batchMailPath(ids, "Bounded review"));
+    const panel = await openPage(batchMailPath(context, ids, "Bounded review"));
 
     await within(panel).findByRole("checkbox", {
       name: `Select Proposal ${String(quantity)}`,
@@ -97,11 +103,266 @@ test.each([1, 20])(
   },
 );
 
+async function openScrollableBatch() {
+  const ids = Array.from({ length: 25 }, (_, i) => {
+    return batchMailId(i + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, i) => {
+      return [
+        id,
+        batchGmailDraft(
+          i + 1,
+          i === 0 ? { status: "sent" } : i === 24 ? { to: [] } : {},
+        ),
+      ] as const;
+    }),
+  );
+  const panel = await openPage(batchMailPath(context, [...ids, ids[0]!]));
+  return { ids, mailbox, panel };
+}
+
+test("A scrolling review preserves earlier rows, filters and selections as drafts append", async () => {
+  const { ids, mailbox, panel } = await openScrollableBatch();
+  await findBatchSendButton(panel, "Send 23 emails");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  const firstRow = batchRow(panel, ids[0]!);
+  expect(within(panel).queryByText(/1–20 \/ 25/u)).toBeNull();
+  await expect(findMailButton("All", panel)).resolves.toHaveTextContent("25");
+  await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent(
+    "24",
+  );
+  expect(mailButton("Previous page", panel)).toBeNull();
+  expect(mailButton("Next page", panel)).toBeNull();
+
+  scrollBatchList(panel, false);
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  scrollBatchList(panel);
+  await within(panel).findByText("Proposal 25");
+  expect(renderedIds(panel)).toStrictEqual(ids);
+  expect(batchRow(panel, ids[0]!)).toBe(firstRow);
+  const allReady = await within(panel).findByRole("checkbox", {
+    name: "Select all ready emails",
+  });
+  click(allReady);
+  await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
+  click(allReady);
+  await findBatchSendButton(panel, "Send 23 emails");
+  click(within(batchRow(panel, ids[20]!)).getByRole("checkbox"));
+  await findBatchSendButton(panel, "Send 22 emails");
+
+  click(await findMailButton("Sent", panel));
+  await within(panel).findByText("Proposal 1");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 1));
+  expect(mailButton("Next page", panel)).toBeNull();
+  click(await findMailButton("Drafts", panel));
+  await within(panel).findByText("Proposal 2");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(1, 21));
+  await findBatchSendButton(panel, "Send 22 emails");
+  expect(mailbox.sends).toStrictEqual([]);
+  expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("One confirmation sends more than twenty selected drafts, including unrendered rows, in order", async () => {
+  const { ids, mailbox, panel } = await openScrollableBatch();
+  await findBatchSendButton(panel, "Send 23 emails");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  // Deselect two visible drafts. The final four ready drafts have never been rendered.
+  click(within(batchRow(panel, ids[2]!)).getByRole("checkbox"));
+  click(within(batchRow(panel, ids[1]!)).getByRole("checkbox"));
+  click(await findMailButton("Sent", panel));
+  await within(panel).findByText("Proposal 1");
+  click(await findBatchSendButton(panel, "Send 21 emails"));
+  const dialog = await screen.findByRole("dialog", { name: "Send 21 emails?" });
+  expect(mailbox.sends).toStrictEqual([]);
+  click(await findMailButton("Send", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  // The dialog closes when the queue starts; the sends finish behind it.
+  await waitFor(() => {
+    expect(mailbox.sends).toStrictEqual(
+      ids.filter((_, i) => {
+        return i !== 0 && i !== 1 && i !== 2 && i !== 24;
+      }),
+    );
+  });
+  await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent("3");
+  await expect(findMailButton("Sent", panel)).resolves.toHaveTextContent("22");
+  expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("Sending the last appended draft keeps the remaining rows visible in the Drafts filter", async () => {
+  const ids = Array.from({ length: 21 }, (_, i) => {
+    return batchMailId(i + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, i) => {
+      return [id, batchGmailDraft(i + 1)] as const;
+    }),
+  );
+  const panel = await openPage(batchMailPath(context, ids));
+  await findBatchSendButton(panel, "Send 21 emails");
+  click(await findMailButton("Drafts", panel));
+  await within(panel).findByText("Proposal 20");
+  scrollBatchList(panel);
+  await within(panel).findByText("Proposal 21");
+  click(await findMailButton("Expand all", panel));
+  click(await findMailButton("Send", batchRow(panel, ids[20]!)));
+  const dialog = await screen.findByRole("dialog", { name: "Send 1 email?" });
+  click(await findMailButton("Send", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    expect(mailbox.sends).toStrictEqual(ids.slice(20));
+  });
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  expect(mailButton("Next page", panel)).toBeNull();
+  await findBatchSendButton(panel, "Send 20 emails");
+});
+
+test("The first twenty drafts stay available while a later draft is still loading", async () => {
+  const ids = Array.from({ length: 21 }, (_, i) => {
+    return batchMailId(i + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, i) => {
+      return [id, batchGmailDraft(i + 1)] as const;
+    }),
+  );
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
+    if (params.mailDraftId === ids[20]) {
+      await release.promise;
+    }
+    return respond(
+      200,
+      mailResponse(params.mailDraftId, mailbox.drafts.get(params.mailDraftId)!),
+    );
+  });
+  const page = await startPage({
+    context,
+    path: batchMailPath(context, ids),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  try {
+    await page.content;
+    const panel = await screen.findByTestId("mail-draft-batch-panel");
+    await within(panel).findByText("Proposal 20");
+    expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+    await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
+    expect(mailbox.sends).toStrictEqual([]);
+  } finally {
+    release.resolve();
+  }
+  await page.ready;
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await expect(
+    findBatchSendButton(panel, "Send 21 emails"),
+  ).resolves.toBeEnabled();
+});
+
+test("Leaving a loading batch retires its mailbox reads and Back restores the full review", async () => {
+  const ids = Array.from({ length: 90 }, (_, index) => {
+    return batchMailId(index + 1);
+  });
+  installBatchRefApi(context, []);
+  const release = context.mocks.deferred<void>();
+  const reads: Request[] = [];
+  context.mocks.api(
+    mailContract.getDraft,
+    async ({ params, request, respond }) => {
+      reads.push(request);
+      await release.promise;
+      return respond(200, mailResponse(params.mailDraftId, batchGmailDraft(1)));
+    },
+  );
+  const page = await startPage({
+    context,
+    path: batchMailPath(context, ids),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  try {
+    await page.content;
+    await waitFor(() => {
+      expect(reads).toHaveLength(8);
+    });
+    click(screen.getByAltText("Okou"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+    });
+  } finally {
+    release.resolve();
+  }
+  await page.ready;
+  expect(reads).toHaveLength(8);
+  for (const request of reads) {
+    expect(request.signal.aborted).toBeTruthy();
+  }
+
+  window.history.back();
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await expect(
+    findBatchSendButton(panel, "Send 90 emails"),
+  ).resolves.toBeEnabled();
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+});
+
+test("A short link opens the ordered members and title of its stored batch", async () => {
+  const ids = Array.from({ length: 90 }, (_, i) => {
+    return batchMailId(i + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, i) => {
+      return [id, batchGmailDraft(i + 1)] as const;
+    }),
+  );
+  const batchId = "b0000000-0000-4000-a000-000000000001";
+  const stored = installBatchRefApi(context, [
+    [batchId, { mailDraftIds: ids, title: "Stored outreach" }],
+  ]);
+
+  const panel = await openPage(batchMailRefPath(batchId.toUpperCase()));
+
+  await findBatchSendButton(panel, "Send 90 emails");
+  expect(panel).toHaveAttribute("aria-label", "Stored outreach");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  expect(stored.reads).toStrictEqual([batchId]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("A short link to an unavailable batch exposes no mail actions", async () => {
+  const mailbox = installBatchMailApi(context, [
+    [batchMailId(1), batchGmailDraft(1)],
+  ]);
+  const batchId = "b0000000-0000-4000-a000-000000000002";
+  const stored = installBatchRefApi(context, []);
+
+  await setupPage({
+    context,
+    path: batchMailRefPath(batchId),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+
+  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+  expect(stored.reads).toStrictEqual([batchId]);
+  expect(mailbox.reads).toStrictEqual([]);
+});
+
 test("An absent title uses the Batch email fallback", async () => {
   const id = batchMailId(1);
   installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
-  const panel = await openPage(batchMailPath([id]));
+  const panel = await openPage(batchMailPath(context, [id]));
 
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
   expect(panel).toHaveAttribute("aria-label", "Batch email");
@@ -113,7 +374,7 @@ test("A 120-character title is preserved as escaped text rather than interpreted
   installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
   const title = "<img src=x onerror=alert(1)>".padEnd(120, "x");
 
-  const panel = await openPage(batchMailPath([id], title));
+  const panel = await openPage(batchMailPath(context, [id], title));
 
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
   expect(panel).toHaveAttribute("aria-label", title);
@@ -121,53 +382,41 @@ test("A 120-character title is preserved as escaped text rather than interpreted
   expect(panel.querySelector("img[onerror], script")).toBeNull();
 });
 
+const STORED_BATCH_ID = "b0000000-0000-4000-a000-000000000003";
+const storedPath = batchMailRefPath(STORED_BATCH_ID);
 const invalidPaths = [
-  ["missing membership", "/mail/drafts/batch"],
-  ["empty membership", "/mail/drafts/batch?ids="],
-  ["one invalid member", batchMailPath([batchMailId(1), "not-a-uuid"])],
-  ["trailing empty member", `/mail/drafts/batch?ids=${batchMailId(1)},`],
-  ["leading empty member", `/mail/drafts/batch?ids=,${batchMailId(1)}`],
+  ["no batch", "/mail/drafts/batch"],
+  ["an empty batch ID", "/mail/drafts/batch?batch="],
+  ["a malformed batch ID", "/mail/drafts/batch?batch=not-a-uuid"],
   [
-    "invalid UUID variant",
-    batchMailPath(["a0000000-0000-4000-7000-000000000001"]),
+    "an invalid UUID variant",
+    "/mail/drafts/batch?batch=a0000000-0000-4000-7000-000000000001",
+  ],
+  ["a duplicate batch query", `${storedPath}&batch=${batchMailId(2)}`],
+  ["an extra query", `${storedPath}&title=Second`],
+  ["a fragment", `${storedPath}#not-allowed`],
+  [
+    "a member list instead of a stored batch",
+    `/mail/drafts/batch?ids=${batchMailId(1)},${batchMailId(2)}&title=Review`,
   ],
   [
-    "duplicate membership query",
-    `${batchMailPath([batchMailId(1)])}&ids=${batchMailId(2)}`,
+    "a member fragment instead of a stored batch",
+    `/mail/drafts/batch?title=Review#mailBatchIds=2,${batchMailId(1)},${batchMailId(2)}`,
   ],
-  [
-    "21 distinct members",
-    batchMailPath(
-      Array.from({ length: 21 }, (_, index) => {
-        return batchMailId(index + 1);
-      }),
-    ),
-  ],
-  [
-    "21 repeated members",
-    batchMailPath(
-      Array.from({ length: 21 }, () => {
-        return batchMailId(1);
-      }),
-    ),
-  ],
-  ["empty title", batchMailPath([batchMailId(1)], "")],
-  ["whitespace title", batchMailPath([batchMailId(1)], "   ")],
-  ["overlong title", batchMailPath([batchMailId(1)], "x".repeat(121))],
-  [
-    "duplicate title query",
-    `${batchMailPath([batchMailId(1)], "First")}&title=Second`,
-  ],
-  ["fragment", `${batchMailPath([batchMailId(1)], "Review")}#not-allowed`],
 ] as const;
 
 test.each(invalidPaths)(
-  "A batch with %s is rejected as a whole and exposes no mail actions",
+  "A batch link with %s is rejected as a whole and exposes no mail actions",
   async (_description, path) => {
     const mailbox = installBatchMailApi(context, [
       [batchMailId(1), batchGmailDraft(1)],
       [batchMailId(2), batchOutlookDraft(2)],
     ]);
+    const stored = installBatchRefApi(
+      context,
+      [[STORED_BATCH_ID, { mailDraftIds: [batchMailId(1)], title: "Review" }]],
+      mailbox.drafts,
+    );
 
     await setupPage({
       context,
@@ -182,6 +431,7 @@ test.each(invalidPaths)(
     expect(screen.queryByText("Proposal 2")).toBeNull();
     expect(mailButton("Send")).toBeNull();
     expect(mailButton(/^Send \d+ emails?$/u)).toBeNull();
+    expect(stored.reads).toStrictEqual([]);
     expect(mailbox.sends).toStrictEqual([]);
     expect(mailbox.discards).toStrictEqual([]);
   },
@@ -193,7 +443,7 @@ test("With MailBatchSend disabled a direct batch link cannot expose review or se
 
   await setupPage({
     context,
-    path: batchMailPath([id], "Disabled batch"),
+    path: batchMailPath(context, [id], "Disabled batch"),
     host: "app.okou.ai",
     ...batchMailPageFixture(false),
   });
@@ -206,21 +456,20 @@ test("With MailBatchSend disabled a direct batch link cannot expose review or se
   expect(mailbox.discards).toStrictEqual([]);
 });
 
-test("A customer with a stored true override cannot read a standalone batch URL", async () => {
+test("A customer who opts into batch mail can review a standalone batch URL", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
   await setupPage({
     context,
-    path: batchMailPath([id], "Private review"),
+    path: batchMailPath(context, [id], "Private review"),
     host: "app.okou.ai",
     ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
   });
 
-  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-  expect(screen.queryByText("Proposal 1")).toBeNull();
-  expect(mailbox.reads).toStrictEqual([]);
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  expect(panel).toHaveAccessibleName("Private review");
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
 });
@@ -249,7 +498,7 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
     [ids[7]!, batchGmailDraft(8, { status: "deleted" })],
     [ids[8]!, batchOutlookDraft(9, { status: "sending" })],
   ]);
-  const panel = await openPage(batchMailPath(ids, "Readiness review"));
+  const panel = await openPage(batchMailPath(context, ids, "Readiness review"));
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
   expect(renderedIds(panel)).toStrictEqual(ids);
   await expect(
@@ -343,7 +592,9 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
 test("Per-row Send and Discard both require human confirmation; opening and cancelling do not mutate mail", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-  const panel = await openPage(batchMailPath([id], "Individual review"));
+  const panel = await openPage(
+    batchMailPath(context, [id], "Individual review"),
+  );
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
   const row = batchRow(panel, id);
 
@@ -374,6 +625,36 @@ test("Per-row Send and Discard both require human confirmation; opening and canc
   expect(within(row).getByText("Message contents 1")).toBeInTheDocument();
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("A confirmed per-row Discard keeps naming the email it removed", async () => {
+  const discardedId = batchMailId(1);
+  const keptId = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [discardedId, batchGmailDraft(1, { to: ["ana@example.com"] })],
+    [keptId, batchGmailDraft(2)],
+  ]);
+  const panel = await openPage(
+    batchMailPath(context, [discardedId, keptId], "Discard review"),
+  );
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  const row = batchRow(panel, discardedId);
+  click(await findMailButton("Expand ana@example.com · Proposal 1", row));
+  click(await findMailButton("Discard", row));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Discard this draft?",
+  });
+  expect(mailbox.discards).toStrictEqual([]);
+  click(await findMailButton("Discard", confirmation));
+
+  await findBatchStatus(panel, discardedId, "Discarded");
+  expect(mailbox.discards).toStrictEqual([discardedId]);
+  const discarded = batchRow(panel, discardedId);
+  expect(
+    mailButton("Expand ana@example.com · Proposal 1", discarded),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(within(discarded).queryByText("(No subject)")).not.toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
 });
 
 test("A known 400 failure can be retried only after another human confirmation while a 200 sending result remains blocked", async () => {
@@ -407,7 +688,7 @@ test("A known 400 failure can be retried only after another human confirmation w
     return respond(200, mailResponse(id, draft));
   });
   const panel = await openPage(
-    batchMailPath([sentId, failedId, unknownId], "Partial outcomes"),
+    batchMailPath(context, [sentId, failedId, unknownId], "Partial outcomes"),
   );
   await within(panel).findByRole("checkbox", { name: "Select Proposal 3" });
 

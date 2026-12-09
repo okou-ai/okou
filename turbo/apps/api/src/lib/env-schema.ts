@@ -1,15 +1,5 @@
 import { createEnv } from "@t3-oss/env-core";
-import {
-  array,
-  coerce,
-  email,
-  object,
-  record,
-  string,
-  url,
-  uuid,
-  enum as zEnum,
-} from "zod";
+import { array, coerce, email, string, url, uuid, enum as zEnum } from "zod";
 
 import { singleton } from "./singleton";
 
@@ -51,10 +41,11 @@ function coreEnvSchema() {
     OFFICIAL_RUNNER_SECRET: string().length(64),
     OPENAI_API_KEY: string().min(1),
     FAL_KEY: string().min(1).optional(),
-    // Validated together at the Google LLM operation boundary.
+    // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),
     GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: string().optional(),
     GCP_LLM_SERVICE_ACCOUNT_EMAIL: string().optional(),
+    GCP_FCM_SERVICE_ACCOUNT_EMAIL: string().optional(),
     GCP_MTLS_CERTIFICATE_CHAIN: string().optional(),
     OKOU_DATA_ROUTER_URL: url().optional(),
     OKOU_DATA_TOKEN: string().min(1).optional(),
@@ -109,15 +100,12 @@ function serviceEnvSchema() {
     BILLING_FEEDBACK_WEBHOOK_SECRET: string().min(32).optional(),
     MARKETING_REWARDS_SETTLEMENT_SECRET: string().min(32).optional(),
     MARKETING_REWARDS_PROJECTION_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_CAMPAIGN_SECRET: string().min(32).optional(),
-    MARKETING_REWARDS_EVENTS_SECRET: string().min(32).optional(),
-    ATOM_WORKFLOW_EVENTS_SECRET: string().min(32).optional(),
-    ATOM_WORKFLOW_EVENTS_ORIGIN: httpsOrigin.optional(),
-    MARKETING_REWARDS_EVENTS_ORIGIN: httpsOrigin.optional(),
     // Emergency kill switch for retired Workflow attachment package deletion.
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(
       "true",
     ),
+    // Emergency kill switch for deleting old non-HEAD Memory versions.
+    MEMORY_VERSION_RETENTION_ENABLED: zEnum(["true", "false"]).default("true"),
     R2_ACCESS_KEY_ID: string().min(1),
     R2_ACCOUNT_ID: string().min(1),
     R2_SECRET_ACCESS_KEY: string().min(1),
@@ -193,7 +181,14 @@ function billingAndMessagingEnvSchema() {
     AXIOM_TOKEN_TELEMETRY: string().min(1),
     AXIOM_DATASET_SUFFIX: zEnum(["dev", "prod"]),
     STRIPE_SECRET_KEY: string().min(1),
-    ATOM_URL: url().optional(),
+    OKOU_TASK_INVOICE_OFFERS_ONLY: zEnum([
+      "true",
+      "false",
+      "capped-tasks",
+    ]).optional(),
+    OKOU_PRICE_CREDIT_SINGLE: string().min(1).optional(),
+    OKOU_PRICE_PLAN_GRANT_PRO: string().min(1).optional(),
+    OKOU_PRICE_PLAN_GRANT_TEAM: string().min(1).optional(),
     ATOM_GRANT_PRICE: string().min(1).optional(),
     OKOU_PRICE_PRO: priceIdsSchema,
     OKOU_PRICE_TEAM: priceIdsSchema,
@@ -205,17 +200,6 @@ function billingAndMessagingEnvSchema() {
     OKOU_PRICE_USAGE_PACK_200: priceIdsSchema,
     OKOU_PRICE_CUSTOM_CREDIT_UNIT: string().min(1).optional(),
     OKOU_PRICE_CONCURRENCY: priceIdsSchema,
-    OKOU_ONE_TIME_CAMPAIGN: string()
-      .optional()
-      .transform((val) => {
-        if (!val) {
-          return undefined;
-        }
-        return record(
-          string(),
-          object({ priceId: string(), couponId: string() }),
-        ).parse(JSON.parse(val));
-      }),
     ABLY_API_KEY: string().min(1),
     GOOGLE_OAUTH_CLIENT_ID: string().min(1).optional(),
     GOOGLE_OAUTH_CLIENT_SECRET: string().min(1).optional(),

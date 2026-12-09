@@ -38,11 +38,8 @@ public actor ChatCommands {
         model: modelSelection.model, serviceTier: modelSelection.serviceTier,
         reasoningEffort: reasoningEffort)
     } else {
-      async let preference: ModelPreference = client.request("/api/user-model-preference")
-      async let models: AvailableRunModels = client.request("/api/run-models")
-      async let catalog: ModelCatalog = client.request("/api/model-catalog")
-      selection = try await resolveThreadModelSelection(
-        preference: preference, availableModels: models, catalog: catalog)
+      let userModels: UserModelsResponse = try await client.request("/api/v2/models")
+      selection = resolveThreadModelSelection(userModels: userModels)
     }
     let body = CreateThreadBody(
       clientThreadId: clientThreadID,
@@ -99,7 +96,6 @@ public actor ChatCommands {
     document: ChatDraftDocument? = nil,
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
-    modelSelection: ChatModelSelection? = nil, reasoningEffort: String? = nil,
     computerAccess: ChatComputerAccess? = nil,
     sourceRunID: String? = nil
   )
@@ -108,17 +104,19 @@ public actor ChatCommands {
     try await send(
       threadID: thread.id, text: text, attachments: attachments, document: document,
       clientEventID: clientEventID, chatThreadSortEventID: chatThreadSortEventID,
-      modelSelection: modelSelection, reasoningEffort: reasoningEffort,
       computerAccess: computerAccess,
       sourceRunID: sourceRunID)
   }
 
+  /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
+  /// setting apply, and the member default changes only through `saveDefault`. It carries
+  /// Computer Use or cloud browser access only for an explicit `computerAccess` choice;
+  /// otherwise the chat keeps its saved access.
   public func send(
     threadID: String, text: String, attachments: [ChatAttachment] = [],
     document: ChatDraftDocument? = nil,
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
-    modelSelection: ChatModelSelection? = nil, reasoningEffort: String? = nil,
     computerAccess: ChatComputerAccess? = nil,
     sourceRunID: String? = nil
   )
@@ -137,8 +135,6 @@ public actor ChatCommands {
     }
     defer { sendingThreads.remove(threadID) }
 
-    let metadata = try await loadThreadSettings(
-      threadID: threadID)
     let body = SendBody(
       threadId: threadID,
       prompt: prompt.isEmpty
@@ -159,12 +155,7 @@ public actor ChatCommands {
             }),
       hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
       sourceRunId: sourceRunID,
-      modelSelection: modelSelection,
-      reasoningEffort: reasoningEffort,
-      computerAccess: computerAccess
-        ?? ChatComputerAccess(
-          computerUseHostId: metadata.computerUseHostId,
-          cloudBrowserEnabled: metadata.cloudBrowserEnabled))
+      computerAccess: computerAccess)
     do {
       let result: ChatSendResponse = try await client.request(
         "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
@@ -180,7 +171,7 @@ public actor ChatCommands {
   }
 
   public func stop(thread: ChatThread) async throws {
-    let current = try await sync.history(threadID: thread.id)
+    let current = try await sync.eventHistory(threadID: thread.id)
     // Stop is explicit. Changing saved settings does not revoke an admitted run.
     let revoked = current.queuedEventIDs.map {
       (eventID: $0, clientEventID: UUID().uuidString.lowercased())
@@ -332,17 +323,6 @@ public actor ChatCommands {
     try await client.data("/api/chat-threads/\(threadID)/rename", method: "POST", body: body)
   }
 
-  private func loadThreadSettings(threadID: String) async throws
-    -> ThreadMetadata
-  {
-    let metadata: ThreadMetadata = try await client.request(
-      "/api/chat-threads/\(threadID)/metadata")
-    guard metadata.id.lowercased() == threadID.lowercased() else {
-      throw APIClientError.incompatibleData
-    }
-    return metadata
-  }
-
   private struct CreateThreadBody: Encodable {
     let clientThreadId: String
     let eventId: String
@@ -378,12 +358,10 @@ public actor ChatCommands {
     let userMessage: ChatDraftDocument
     let hasTextContent: Bool
     let sourceRunId: String?
-    let modelSelection: ChatModelSelection?
-    let reasoningEffort: String?
-    let computerAccess: ChatComputerAccess
+    let computerAccess: ChatComputerAccess?
     enum Keys: String, CodingKey {
       case threadId, prompt, clientEventId, chatThreadSortEventId, userMessage
-      case hasTextContent, sourceRunId, computerUseHostId, cloudBrowserEnabled, model, runOptions
+      case hasTextContent, sourceRunId, computerUseHostId, cloudBrowserEnabled
     }
     func encode(to encoder: Encoder) throws {
       var container = encoder.container(keyedBy: Keys.self)
@@ -394,15 +372,11 @@ public actor ChatCommands {
       try container.encode(userMessage, forKey: .userMessage)
       try container.encode(hasTextContent, forKey: .hasTextContent)
       try container.encodeIfPresent(sourceRunId, forKey: .sourceRunId)
-      if let modelSelection {
-        try container.encode(modelSelection.model, forKey: .model)
-        var options: [String: String] = [:]
-        if modelSelection.serviceTier == "priority" { options["codexServiceTier"] = "fast" }
-        if let reasoningEffort { options["reasoningEffort"] = reasoningEffort }
-        if !options.isEmpty { try container.encode(options, forKey: .runOptions) }
+      // An omitted pair keeps the chat's saved access; explicit null clears the host.
+      if let computerAccess {
+        try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
+        try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
       }
-      try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
-      try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
     }
   }
   private struct InterruptBody: Encodable {

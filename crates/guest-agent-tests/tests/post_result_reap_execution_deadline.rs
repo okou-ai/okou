@@ -24,7 +24,6 @@ async fn execution_deadline_preserves_post_result_sigkill_pending()
     }
 
     let runtime = common::guest_runtime_from_process_env()?;
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let execution_timeout = runtime
         .config
         .agent_execution_timeout
@@ -37,9 +36,10 @@ async fn execution_deadline_preserves_post_result_sigkill_pending()
         .post_result_sigkill_grace
         .checked_sub(execution_deadline_after_sigterm)
         .expect("SIGKILL deadline should follow the execution deadline");
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_TERMINATION_READY_EVENT,
             runtime.config.post_result_sigterm_grace,
         ),
@@ -61,7 +61,7 @@ async fn execution_deadline_preserves_post_result_sigkill_pending()
     let result = tokio::time::timeout(
         Duration::from_secs(15),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &checkpoints,
         ),
     )

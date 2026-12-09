@@ -148,7 +148,6 @@ export interface NormalChatInputPublication {
   readonly row?: PreparedChatEventRow;
   readonly conflict: ChatEventAppendConflict;
   readonly relation?: ChatEventRelationSource;
-  readonly context?: SQL;
   readonly threadLock?: SQL;
   readonly threadWrite?: SQL;
   readonly preparation?: SQL;
@@ -230,16 +229,13 @@ export function normalChatInputPublicationSql(
     : undefined;
   ctes.push(
     canonicalChatEventAppendCtes(
-      plan.row ? [plan.row] : [],
+      plan.row ? [{ ...plan.row, userId: plan.userId, orgId: plan.orgId }] : [],
       plan.conflict,
       eligible,
     ),
   );
   if (plan.relation) {
     ctes.push(relationCte(plan.relation));
-  }
-  if (plan.context) {
-    ctes.push(sql`normal_send_context AS (${plan.context})`);
   }
   if (plan.threadLock) {
     ctes.push(sql`normal_send_thread_lock AS (${plan.threadLock})`);

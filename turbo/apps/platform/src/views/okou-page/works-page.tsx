@@ -1049,9 +1049,7 @@ export function WorksPage() {
             {larkEnabled ? <FeishuCard platform="lark" /> : null}
             <TelegramCard key={`telegram:${owner}`} />
             <AgentPhoneCard />
-            {features?.[FeatureSwitchKey.EmailIntegration] ? (
-              <EmailCard />
-            ) : null}
+            <EmailCard />
             {features?.[FeatureSwitchKey.WhatsappIntegration] ? (
               <WhatsappCard />
             ) : null}

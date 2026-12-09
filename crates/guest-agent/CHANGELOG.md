@@ -1,5 +1,174 @@
 # Changelog
 
+## [0.119.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.8...guest-agent-v0.119.9) (2026-12-09)
+
+## [0.119.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.7...guest-agent-v0.119.8) (2026-12-09)
+
+## [0.119.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.6...guest-agent-v0.119.7) (2026-12-08)
+
+## [0.119.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.5...guest-agent-v0.119.6) (2026-12-08)
+
+
+### Refactoring
+
+* **guest-agent:** share the cli stdout failure transition ([#55099](https://github.com/okou-ai/okou/issues/55099)) ([4221481](https://github.com/okou-ai/okou/commit/42214812cc96a7ff67cfb0664ae33e23b18348c8)) [#55095](https://github.com/okou-ai/okou/issues/55095)
+
+## [0.119.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.4...guest-agent-v0.119.5) (2026-12-08)
+
+## [0.119.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.3...guest-agent-v0.119.4) (2026-12-08)
+
+
+### Refactoring
+
+* **guest-agent:** share archive root preparation ([#55025](https://github.com/okou-ai/okou/issues/55025)) ([6e0ff73](https://github.com/okou-ai/okou/commit/6e0ff7323f0d0a340a3520e713bf44a3dc3beea5)) [#55022](https://github.com/okou-ai/okou/issues/55022)
+
+## [0.119.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.2...guest-agent-v0.119.3) (2026-12-07)
+
+## [0.119.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.1...guest-agent-v0.119.2) (2026-12-07)
+
+## [0.119.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.0...guest-agent-v0.119.1) (2026-12-07)
+
+## [0.119.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.2...guest-agent-v0.119.0) (2026-12-07)
+
+
+### Features
+
+* persist antigravity plan_type and align framework telemetry, dns pre-warm, and cli help ([#54828](https://github.com/okou-ai/okou/issues/54828)) ([c3c0d07](https://github.com/okou-ai/okou/commit/c3c0d07a27ba866fec3b5359de2c7e94974bbd58))
+
+## [0.118.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.1...guest-agent-v0.118.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** refresh the image model on codex resume ([#54826](https://github.com/okou-ai/okou/issues/54826)) ([c0288ab](https://github.com/okou-ai/okou/commit/c0288abf3800f2b7aa875f9d06cc6b96e3d302a8))
+
+## [0.118.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.0...guest-agent-v0.118.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** settle orphaned antigravity steered prompts after terminal errors ([#54793](https://github.com/okou-ai/okou/issues/54793)) ([44db4cc](https://github.com/okou-ai/okou/commit/44db4cc00bf5214f4d2ef054cc30d070269f6bc1))
+
+## [0.118.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.9...guest-agent-v0.118.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
+
+### Bug Fixes
+
+* **pi:** classify mid-stream connection drops as response_connection_lost ([#54782](https://github.com/okou-ai/okou/issues/54782)) ([7d6d8c7](https://github.com/okou-ai/okou/commit/7d6d8c79aeb9bb3df2580758443c1ad475f6f3ae)) [#54753](https://github.com/okou-ai/okou/issues/54753)
+
+## [0.117.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.8...guest-agent-v0.117.9) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.117.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.7...guest-agent-v0.117.8) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+## [0.117.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.6...guest-agent-v0.117.7) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** fix antigravity active-input steer settlement ([#54673](https://github.com/okou-ai/okou/issues/54673)) ([9dd0b38](https://github.com/okou-ai/okou/commit/9dd0b389580a6259048bfad8d31eaf3254e13050))
+
+## [0.117.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.5...guest-agent-v0.117.6) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** share native stderr collector ownership ([#54698](https://github.com/okou-ai/okou/issues/54698)) ([bc0c181](https://github.com/okou-ai/okou/commit/bc0c181fb9ce3f3fea6d6ea95df231aa2d6cd6b0)) [#54697](https://github.com/okou-ai/okou/issues/54697)
+
+## [0.117.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.4...guest-agent-v0.117.5) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-contracts:** share required cgroup controller validation ([#54683](https://github.com/okou-ai/okou/issues/54683)) ([5753f4e](https://github.com/okou-ai/okou/commit/5753f4e4a499b9006f82d0660cb010889ce7c61e)) [#54682](https://github.com/okou-ai/okou/issues/54682)
+
+## [0.117.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.3...guest-agent-v0.117.4) (2026-12-06)
+
+
+### Refactoring
+
+* retire api-side memory mount path persistence ([#54628](https://github.com/okou-ai/okou/issues/54628)) ([4017094](https://github.com/okou-ai/okou/commit/40170946bcd7855fda5795eebf95236e07de8ded))
+
+## [0.117.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.2...guest-agent-v0.117.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** handle terminal tool_call events and stabilize behavior tests ([#54568](https://github.com/okou-ai/okou/issues/54568)) ([9c84167](https://github.com/okou-ai/okou/commit/9c84167183c57f85cc9c028ac87881c9497df25e))
+* **guest-agent:** harden antigravity error parsing, env, and cancel flushing ([#54605](https://github.com/okou-ai/okou/issues/54605)) ([d6dc7ea](https://github.com/okou-ai/okou/commit/d6dc7ea17a428f53f387a4d9f81b2200b9091eac))
+
+
+### Refactoring
+
+* **guest-agent:** share scheduled tick lag calculation ([#54588](https://github.com/okou-ai/okou/issues/54588)) ([1fbb88a](https://github.com/okou-ai/okou/commit/1fbb88a074849c6470e61459d7909ac71f886c4f))
+
+## [0.117.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.1...guest-agent-v0.117.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+* **guest-agent:** enable antigravity background-task idle wakeup ([#54516](https://github.com/okou-ai/okou/issues/54516)) ([e6f1da9](https://github.com/okou-ai/okou/commit/e6f1da96fd09331cc5f05808e68765c6e96301c1))
+* **guest-agent:** guard antigravity steered input acceptance and sqlite wal session history ([#54499](https://github.com/okou-ai/okou/issues/54499)) ([03aeb35](https://github.com/okou-ai/okou/commit/03aeb353fe1f1d76f03feab7e6e1d7d895de0ccb))
+* **guest-agent:** harden antigravity terminal error detection and tool policy ([#54466](https://github.com/okou-ai/okou/issues/54466)) ([e56b880](https://github.com/okou-ai/okou/commit/e56b88039ecb3ebe89e8dbca8a802f29d92fa36b))
+* **guest-agent:** widen antigravity session cancel grace window ([#54520](https://github.com/okou-ai/okou/issues/54520)) ([5636877](https://github.com/okou-ai/okou/commit/563687749cc40c060b3cee31230106d60d00fcaa))
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
+## [0.117.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.0...guest-agent-v0.117.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api,guest-agent:** move antigravity runtime overrides into api prompts ([#54415](https://github.com/okou-ai/okou/issues/54415)) ([4c690de](https://github.com/okou-ai/okou/commit/4c690def8f02efa7ffa0b06ec2e4c9e11f46629e))
+
+## [0.117.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.22...guest-agent-v0.117.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
+## [0.116.22](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.21...guest-agent-v0.116.22) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** fail runs on antigravity executor errors ([#54326](https://github.com/okou-ai/okou/issues/54326)) ([7d944b0](https://github.com/okou-ai/okou/commit/7d944b0489633f79cc806cbd6f12793982a0ef78))
+* **guest-agent:** keep antigravity system prompts scoped to the current run ([#54302](https://github.com/okou-ai/okou/issues/54302)) ([315ac91](https://github.com/okou-ai/okou/commit/315ac91c8aefb98278f21ad51ce24c0780a7b31c))
+
+## [0.116.21](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.20...guest-agent-v0.116.21) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** launch Antigravity ACP with custom okou agent and chunked rules ([#54307](https://github.com/okou-ai/okou/issues/54307)) ([2ebb590](https://github.com/okou-ai/okou/commit/2ebb590878d1285bc1fac63576e2af1b8aeb9e5b))
+* **guest-agent:** scrub antigravity login before sandbox reuse ([#54292](https://github.com/okou-ai/okou/issues/54292)) ([c5823bb](https://github.com/okou-ai/okou/commit/c5823bbc2ce29696526cadd19febb25946486888))
+
+## [0.116.20](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.19...guest-agent-v0.116.20) (2026-12-04)
+
+## [0.116.19](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.18...guest-agent-v0.116.19) (2026-12-04)
+
+## [0.116.18](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.17...guest-agent-v0.116.18) (2026-12-04)
+
+
+### Refactoring
+
+* **guest-agent:** share codex app-server execution parameters ([#54174](https://github.com/okou-ai/okou/issues/54174)) ([aaee069](https://github.com/okou-ai/okou/commit/aaee069ec243eb22f9552bf04df05fb069d30b1a))
+
 ## [0.116.17](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.16...guest-agent-v0.116.17) (2026-12-04)
 
 ## [0.116.16](https://github.com/okou-ai/okou/compare/guest-agent-v0.116.15...guest-agent-v0.116.16) (2026-12-03)

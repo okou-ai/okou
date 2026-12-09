@@ -596,7 +596,7 @@ fn pi_provider_failures_log_info_with_observed_request_and_retry_evidence() {
 #[test]
 fn pi_disconnection_keeps_causal_evidence_in_the_existing_log_contract() {
     let message: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-stream-terminated.json"
+            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json"
         )).unwrap();
     let mut diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,
@@ -607,18 +607,18 @@ fn pi_disconnection_keeps_causal_evidence_in_the_existing_log_contract() {
     .with_failure_detail_source(FailureDetailSource::PiResult);
     diagnostic.model_request =
         Some(serde_json::from_value(message["diagnostics"][0]["details"].clone()).unwrap());
-    let failure = executor::ExecutionFailure::new(1, "terminated", Some(diagnostic));
+    let failure = executor::ExecutionFailure::new(
+        1,
+        message["errorMessage"].as_str().unwrap(),
+        Some(diagnostic),
+    );
     let event = capture_job_failure_log(&failure);
     assert_eq!(event.level, Level::INFO);
     assert_field_eq(&event, "model_http_status", "200");
     assert_field_eq(&event, "model_transport_failure_phase", "response_body");
     assert_field_eq(&event, "model_transport_signal_aborted", "false");
     assert_field_eq(&event, "model_transport_error_name", "TypeError");
-    assert_field_eq(
-        &event,
-        "model_transport_cause_code",
-        "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
-    );
+    assert_field_eq(&event, "model_transport_cause_code", "UND_ERR_SOCKET");
     assert!(!event.fields.contains_key("model_transport_error_code"));
 }
 

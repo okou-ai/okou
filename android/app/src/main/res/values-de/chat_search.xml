@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_search_workspace">Arbeitsbereich durchsuchen</string>
+    <string name="chat_search_chats">Chats durchsuchen</string>
+    <string name="chat_search_messages_hint">Nachrichten durchsuchen</string>
     <string name="chat_search_clear">Suche leeren</string>
     <string name="chat_search_recent">Letzte Chats</string>
     <string name="chat_search_empty">Keine passenden Chats</string>
@@ -15,21 +17,29 @@
     <string name="chat_search_all_types">Alle Typen durchsuchen</string>
     <string name="chat_search_no_results">Keine passenden Ergebnisse</string>
     <string name="chat_search_no_messages">Keine passenden Nachrichten</string>
-    <string name="chat_search_no_workflows">Keine passenden Workflows</string>
-    <string name="chat_search_no_artifacts">Keine passenden Artefakte</string>
     <string name="chat_search_unavailable">Einige Ergebnisse konnten nicht geladen werden</string>
     <string name="chat_search_message_unavailable">Diese Nachricht ist nicht mehr verfügbar</string>
-    <string name="chat_search_workflow_add_draft">Zum neuen Chatentwurf hinzufügen</string>
-    <string name="chat_search_workflow_opening_draft">Neuer Chatentwurf wird geöffnet…</string>
-    <string name="chat_search_workflow_details">Workflow-Details anzeigen</string>
-    <string name="chat_search_workflow_shadowed">Ein privater Workflow verwendet diesen Befehl</string>
     <string name="chat_search_preview_scope">Suchergebnisse</string>
     <string name="chat_search_close_artifact_preview">Artefaktvorschau schließen</string>
     <string name="chat_search_short">Suche</string>
     <string name="chat_search_saved_chats">Aktualisierung fehlgeschlagen. Gespeicherte Chats werden angezeigt.</string>
     <string name="chat_search_messages_failed">Nachrichten konnten nicht durchsucht werden</string>
-    <string name="chat_search_workflows_failed">Workflows konnten nicht durchsucht werden</string>
-    <string name="chat_search_artifacts_failed">Artefakte konnten nicht durchsucht werden</string>
     <string name="chat_search_loading">Suche läuft…</string>
     <string name="chat_search_chats_failed">Chats können vorübergehend nicht geladen werden</string>
+    <string name="chat_search_directory_workflows">Eigene &amp; geteilte</string>
+    <string name="chat_search_directory_connectors">Apps &amp; MCP</string>
+    <string name="chat_search_directory_artifacts">Dateien &amp; Sites</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="one">%d Workflow</item>
+        <item quantity="other">%d Workflows</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="one">%d verbunden</item>
+        <item quantity="other">%d verbunden</item>
+    </plurals>
+    <string name="chat_search_top_match">Top-Treffer</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="chat_search_connector_match">Konnektor</string>
+    <string name="chat_search_count">Ergebnisse: %1$s</string>
+    <string name="chat_search_count_at_least">Mindestens %1$s Ergebnisse</string>
 </resources>

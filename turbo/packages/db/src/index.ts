@@ -9,23 +9,25 @@ import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
 import * as projectSnapshotSchema from "./schema/project-snapshot";
 import * as halloweenSchema from "./schema/halloween";
-import * as iosLiveActivitySchema from "./schema/ios-live-activity";
+import * as androidPushRegistrationSchema from "./schema/android-push-registration";
 import * as iosPushRegistrationSchema from "./schema/ios-push-registration";
 import * as dataRouterRequestSchema from "./schema/data-router-request";
 import * as wechatSchema from "./schema/wechat";
 import * as whatsappSchema from "./schema/whatsapp";
 import * as dailyCheckInSchema from "./schema/daily-check-in";
+import * as getStartedTaskSchema from "./schema/get-started-task";
 import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
 import * as mailNotificationSchema from "./schema/mail-notification";
-import * as billingRunAttributionSchema from "./schema/billing-run-attribution";
+import * as billingRunAttributionSchema from "./runtime/billing-run-attribution";
+import { billingAttributionBackfill } from "./schema/billing-run-attribution";
 import * as activeAgentRunSchema from "./schema/active-agent-run";
 import * as proactiveScheduleSchema from "./schema/proactive-schedule";
 import * as agentSuggestionSchema from "./schema/feed-item";
 import * as feedPreferenceSchema from "./schema/feed-preference";
 import * as artifactShareSchema from "./schema/artifact-share";
-import * as userSchema from "./schema/user";
+import * as userSchema from "./runtime/user";
 import * as featureGuideSchema from "./schema/feature-guide";
 import * as deviceCodesSchema from "./schema/device-codes";
 import * as cliTokensSchema from "./schema/cli-tokens";
@@ -37,9 +39,7 @@ import * as registryResourceArchiveSchema from "./schema/registry-resource-archi
 import * as systemStoragePresignedUrlCacheSchema from "./runtime/system-storage-presigned-url-cache";
 import * as blobSchema from "./schema/blob";
 
-import * as sandboxTelemetrySchema from "./schema/sandbox-telemetry";
 import * as runnerStateSchema from "./runtime/runner-state";
-import * as chatAgentRunContextSchema from "./schema/chat-agent-run-context";
 import * as chatRelationSchema from "./schema/chat-relation";
 import * as chatNetworkBodyCaptureSchema from "./schema/chat-network-body-capture";
 import * as chatAgentphoneContextSchema from "./schema/chat-agentphone-context";
@@ -51,7 +51,6 @@ import * as discordGatewayReceiptSchema from "./schema/discord-gateway-receipt";
 import * as chatTeamsContextSchema from "./schema/chat-teams-context";
 import * as chatTelegramContextSchema from "./schema/chat-telegram-context";
 import * as secretSchema from "./schema/secret";
-import * as antigravityMemberProfileSchema from "./schema/antigravity-member-profile";
 import * as modelProviderSchema from "./schema/model-provider";
 import * as modelProviderAccountSchema from "./schema/model-provider-account";
 import * as runModelCatalogSchema from "./schema/run-model-catalog";
@@ -66,6 +65,7 @@ import * as builtinConnectorExternalCodeSessionSchema from "./schema/connector-e
 import * as modelProviderAuthSessionSchema from "./schema/model-provider-auth-session";
 import * as builtinConnectorOauthDeviceAuthorizationSessionSchema from "./schema/connector-oauth-device-authorization-session";
 import * as connectorOauthStateSchema from "./schema/connector-oauth-state";
+import * as mcpElicitationSchema from "./schema/mcp-elicitation";
 import * as usageEventSchema from "./runtime/usage-event";
 import * as xResourceUsageSchema from "./schema/x-resource-usage";
 import * as usageEventHourlyRollupSchema from "./schema/usage-event-hourly-rollup";
@@ -73,7 +73,6 @@ import * as usagePackCreditGrantSchema from "./schema/usage-pack-credit-grant";
 import * as usagePackOverdraftTransferSchema from "./schema/usage-pack-overdraft-transfer";
 import * as usagePackCreditRefundSchema from "./schema/usage-pack-credit-refund";
 import * as usagePackSubscriptionSchema from "./schema/usage-pack-subscription";
-import * as runBuiltInAdmissionSchema from "./schema/run-built-in-admission";
 import * as githubInstallationSchema from "./schema/github-installation";
 import * as githubUserLinkSchema from "./schema/github-user-link";
 import * as telegramOfficialUserLinkSchema from "./schema/telegram-official-user-link";
@@ -144,8 +143,8 @@ import * as chatEventRetentionCursorSchema from "./schema/chat-event-retention-c
 import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
 import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
+import * as lastThreadRunMetaSchema from "./schema/last-thread-run-meta";
 import * as runOutputMaterializationSchema from "./schema/run-output-materialization";
-import * as runOutputLegacyPiEventSchema from "./schema/run-output-legacy-pi-event";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
 import * as orgCustomConnectorCloudflareBindingSchema from "./schema/org-custom-connector-cloudflare-binding";
 import * as orgCustomConnectorOauthConfigSchema from "./schema/org-custom-connector-oauth-config";
@@ -191,7 +190,7 @@ export const schema = {
   ...projectSchema,
   ...projectEventSchema,
   ...projectSnapshotSchema,
-  ...iosLiveActivitySchema,
+  ...androidPushRegistrationSchema,
   ...iosPushRegistrationSchema,
   ...halloweenSchema,
   ...mailNotificationSchema,
@@ -199,6 +198,7 @@ export const schema = {
   ...whatsappSchema,
   ...dailyCheckInSchema,
   ...getStartedClaimSchema,
+  ...getStartedTaskSchema,
   ...friendReferralSchema,
   ...userNotificationSchema,
   ...activeAgentRunSchema,
@@ -218,9 +218,7 @@ export const schema = {
   ...systemStoragePresignedUrlCacheSchema,
   ...blobSchema,
 
-  ...sandboxTelemetrySchema,
   ...runnerStateSchema,
-  ...chatAgentRunContextSchema,
   ...chatRelationSchema,
   ...chatNetworkBodyCaptureSchema,
   ...chatAgentphoneContextSchema,
@@ -232,7 +230,6 @@ export const schema = {
   ...discordGatewayReceiptSchema,
   ...chatTelegramContextSchema,
   ...secretSchema,
-  ...antigravityMemberProfileSchema,
   ...modelProviderSchema,
   ...modelProviderAccountSchema,
   ...runModelCatalogSchema,
@@ -266,7 +263,9 @@ export const schema = {
   ...modelProviderAuthSessionSchema,
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
   ...connectorOauthStateSchema,
+  ...mcpElicitationSchema,
   ...billingRunAttributionSchema,
+  billingAttributionBackfill,
   ...dataRouterRequestSchema,
   ...usageEventSchema,
   ...xResourceUsageSchema,
@@ -275,7 +274,6 @@ export const schema = {
   ...usagePackOverdraftTransferSchema,
   ...usagePackCreditRefundSchema,
   ...usagePackSubscriptionSchema,
-  ...runBuiltInAdmissionSchema,
   ...voiceTranscriptionSchema,
   ...githubInstallationSchema,
   ...githubUserLinkSchema,
@@ -328,8 +326,8 @@ export const schema = {
   ...chatEventSnapshotSchema,
   ...chatThreadEventSchema,
   ...chatThreadSnapshotSchema,
+  ...lastThreadRunMetaSchema,
   ...runOutputMaterializationSchema,
-  ...runOutputLegacyPiEventSchema,
   ...orgCustomConnectorSchema,
   ...orgCustomConnectorOauthConfigSchema,
   ...orgCustomConnectorDcrRegistrationSchema,

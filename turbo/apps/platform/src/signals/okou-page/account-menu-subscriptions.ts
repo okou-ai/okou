@@ -8,7 +8,7 @@ import {
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
-import { refreshThirdPartySubscriptionsIfStale$ } from "../external/third-party-subscriptions.ts";
+import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import {
   accountMenuCodexResetDialog$,
   personalConfiguredProviders$,
@@ -96,7 +96,7 @@ export const reloadAccountMenuSubscriptionUsageRows$ = command(
     set(internalAccountMenuSubscriptionUsageRowsRequestId$, requestId);
 
     const promise = (async () => {
-      set(refreshThirdPartySubscriptionsIfStale$);
+      set(reloadThirdPartySubscriptions$);
       const providers = await get(personalConfiguredProviders$);
       signal.throwIfAborted();
       if (
@@ -144,7 +144,7 @@ export function accountMenuSubscriptionUsageRows(
       ? undefined
       : provider.subscriptionCredits;
     if (
-      provider.type !== "antigravity" &&
+      (provider.type !== "antigravity" || provider.needsReconnect) &&
       subscriptionUsageWindows(usage).length === 0 &&
       credits === undefined
     ) {
@@ -176,6 +176,9 @@ function fallbackSubscriptionUsage(
 ): AccountMenuSubscriptionUsage | null {
   if (subscriptionUsageWindows(provider.subscriptionUsage).length > 0) {
     return provider.subscriptionUsage ?? null;
+  }
+  if (provider.needsReconnect) {
+    return null;
   }
 
   const resetAt = provider.subscriptionNextResetAt?.trim();

@@ -97,10 +97,6 @@
       "schedule": "0 * * * *"
     },
     {
-      "path": "/api/cron/drain-email-outbox",
-      "schedule": "* * * * *"
-    },
-    {
       "path": "/api/cron/sync-skills",
       "schedule": "* * * * *"
     },
@@ -125,12 +121,20 @@
       "schedule": "0 * * * *"
     },
     {
+      "path": "/api/cron/prune-memory-versions",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/reconcile-browsers",
       "schedule": "* * * * *"
     },
     {
       "path": "/api/cron/steer-run-time-budget",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/refresh-codex-tokens",
+      "schedule": "0 * * * *"
     }
   ]
 }

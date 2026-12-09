@@ -505,7 +505,7 @@ describe("okou workflow automation commands", () => {
       ]);
 
       expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-        "Thread model: Auto\n",
+        "Thread model: Okou\n",
       );
     });
 

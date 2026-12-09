@@ -6,12 +6,9 @@ import {
   type WechatSendAccess,
 } from "./wechat-access.service";
 import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
-import { monotonicNow, nowDate } from "../../lib/time";
+import { monotonicNow } from "../../lib/time";
 import { command } from "ccstate";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
-import { object, string, uuid } from "zod";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
-import { settle } from "../utils";
+import { and, eq } from "drizzle-orm";
 import {
   chatWechatContext,
   wechatConnections,
@@ -21,15 +18,12 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { writeDb$ } from "../external/db";
 import {
-  canonicalChatEventContent,
+  canonicalChatEventDeliveryContent,
   canonicalChatEventError,
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
-import {
-  wechatDeliveryTargetSchema,
-  type WechatDeliveryTarget,
-} from "./wechat-chat-callback-payload";
+import type { WechatDeliveryTarget } from "./wechat-chat-callback-payload";
 interface WechatReplyRequest {
   readonly chatEventId: string;
   readonly chatThreadId: string;
@@ -37,7 +31,6 @@ interface WechatReplyRequest {
   readonly userId: string;
   readonly target: WechatDeliveryTarget;
   readonly content?: string;
-  readonly deliveryCallbackId?: string;
 }
 
 const formatWechatReply$ = command(
@@ -75,7 +68,7 @@ export const sendWechatChatReply$ = command(
     const db = set(writeDb$);
     const [reply] = await db
       .select({
-        content: canonicalChatEventContent(),
+        content: canonicalChatEventDeliveryContent(),
         error: canonicalChatEventError(),
         runFailureId: canonicalChatEventRunFailureId(),
         runId: chatEvents.runId,
@@ -145,17 +138,6 @@ export const sendWechatChatReply$ = command(
         signal,
       );
     }
-    if (args.deliveryCallbackId) {
-      const snapshot = await set(
-        snapshotWechatReply$,
-        { callbackId: args.deliveryCallbackId, content },
-        signal,
-      );
-      if (snapshot === null) {
-        return;
-      }
-      content = snapshot;
-    }
 
     recordWechatDeliveryPhase({
       phase: "reply_prepare",
@@ -224,127 +206,5 @@ const sendWechatReplyChunks$ = command(
         throw new Error(result.response.body.error.message);
       }
     }
-  },
-);
-
-const wechatReplyRequestSchema = object({
-  content: string().optional(),
-  chatEventId: uuid(),
-  chatThreadId: uuid(),
-  orgId: string(),
-  userId: string(),
-  target: wechatDeliveryTargetSchema,
-});
-
-const snapshotWechatReply$ = command(
-  async (
-    { set },
-    args: { callbackId: string; content: string },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    // Labels changing during recovery must not change the operation hash/chunks.
-    const [saved] = await set(writeDb$)
-      .update(agentRunCallbacks)
-      .set({
-        payload: sql`jsonb_set(${agentRunCallbacks.payload}, '{content}', coalesce(${agentRunCallbacks.payload}->'content', to_jsonb(${args.content}::text)))`,
-      })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, args.callbackId),
-          eq(agentRunCallbacks.internalKind, "wechat:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-        ),
-      )
-      .returning({ payload: agentRunCallbacks.payload });
-    signal.throwIfAborted();
-    return saved
-      ? object({ content: string() }).parse(saved.payload).content
-      : null;
-  },
-);
-
-/** The source chat callback owns retries until this durable delivery settles. */
-export const dispatchWechatChatDelivery$ = command(
-  async ({ set }, callbackId: string, signal: AbortSignal): Promise<void> => {
-    const db = set(writeDb$);
-    const attemptedAt = nowDate();
-    const [callback] = await db
-      .update(agentRunCallbacks)
-      .set({
-        attempts: sql`${agentRunCallbacks.attempts} + 1`,
-        lastAttemptAt: attemptedAt,
-      })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.internalKind, "wechat:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-          // vite.config.ts limits each API invocation to 300 seconds. Keep the
-          // existing attempt exclusive until its owner must have finished;
-          // one 40-second provider timeout does not bound a multi-chunk reply.
-          or(
-            isNull(agentRunCallbacks.lastAttemptAt),
-            lt(
-              agentRunCallbacks.lastAttemptAt,
-              new Date(attemptedAt.getTime() - 300_000),
-            ),
-          ),
-        ),
-      )
-      .returning({
-        payload: agentRunCallbacks.payload,
-        attempts: agentRunCallbacks.attempts,
-      });
-    signal.throwIfAborted();
-    if (!callback) {
-      const [current] = await db
-        .select({ status: agentRunCallbacks.status })
-        .from(agentRunCallbacks)
-        .where(eq(agentRunCallbacks.id, callbackId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (current?.status === "pending") {
-        throw new Error("WeChat reply delivery is already in progress");
-      }
-      return;
-    }
-
-    // Pre-send failures propagate to the source callback's existing recovery.
-    // Confirmed chunks are read from their receipts; unknown chunks are final.
-    const delivery = await settle(
-      set(
-        sendWechatChatReply$,
-        {
-          ...wechatReplyRequestSchema.parse(callback.payload),
-          deliveryCallbackId: callbackId,
-        },
-        signal,
-      ),
-      signal,
-    );
-    const owned = and(
-      eq(agentRunCallbacks.id, callbackId),
-      eq(agentRunCallbacks.status, "pending"),
-      eq(agentRunCallbacks.attempts, callback.attempts),
-    );
-    if (!delivery.ok) {
-      // Release only this attempt after a known failure. A lost invocation
-      // remains pending until its enforced runtime limit has passed.
-      await db
-        .update(agentRunCallbacks)
-        .set({ lastAttemptAt: null })
-        .where(owned);
-      signal.throwIfAborted();
-      throw delivery.error;
-    }
-    await db
-      .update(agentRunCallbacks)
-      .set(
-        delivery.value === "unknown"
-          ? { status: "failed", lastError: "WECHAT_DELIVERY_UNKNOWN" }
-          : { status: "delivered", deliveredAt: nowDate(), lastError: null },
-      )
-      .where(owned);
-    signal.throwIfAborted();
   },
 );

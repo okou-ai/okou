@@ -39,7 +39,11 @@ export {
   ToggleButton,
   type ToggleButtonProps,
 } from "./components/ui/toggle-button";
-export { Toggle } from "./components/ui/toggle";
+export {
+  Toggle,
+  toggleFilterClassName,
+  toggleFilterRestClassName,
+} from "./components/ui/toggle";
 export { ToggleGroup } from "./components/ui/toggle-group";
 export { CopyButton, type CopyButtonProps } from "./components/ui/copy-button";
 export { Input } from "./components/ui/input";
@@ -98,6 +102,9 @@ export {
   PopoverTrigger,
   PopoverContent,
   PopoverClose,
+  PopoverItem,
+  PopoverLabel,
+  PopoverSeparator,
 } from "./components/ui/popover";
 export {
   Select,
@@ -145,7 +152,7 @@ export {
 } from "./components/ui/lazy-spinner";
 export { Skeleton } from "./components/ui/skeleton";
 export { FullscreenPanel } from "./components/ui/fullscreen-panel";
-export { ScrollBar } from "./components/ui/scroll-area";
+export { ScrollArea, ScrollBar } from "./components/ui/scroll-area";
 export { Slider } from "./components/ui/slider";
 export { Switch } from "./components/ui/switch";
 export {

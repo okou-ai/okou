@@ -5,7 +5,6 @@ import {
   Capability,
 } from "@okouai/api-contracts/contracts/capabilities";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { SKILL_IMPORT_SESSION_TTL_SECONDS } from "@okouai/api-contracts/contracts/skill-import-session";
 import {
   workflowImportSourceSchema,
   type WorkflowImportSource,
@@ -30,12 +29,13 @@ import { safeJsonParse } from "../utils";
 import {
   AgentAuth,
   CliAuth,
-  ComposeJobAuth,
   FirewallAuth,
   SandboxAuth,
   SkillImportAuth,
 } from "../../types/auth";
 import { singleton } from "../../lib/singleton";
+
+const SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 const SANDBOX_TOKEN_PREFIX = "vm0_sandbox_";
 const FIREWALL_TOKEN_PREFIX = "vm0_firewall_";
@@ -51,14 +51,12 @@ const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
 const CONDITIONAL_CAPABILITIES = [
   ["phone-use:read", FeatureSwitchKey.PhoneUse],
   ["phone-use:write", FeatureSwitchKey.PhoneUse],
-  ["computer-use:shell:write", FeatureSwitchKey.DesktopShell],
   ["banking:read", FeatureSwitchKey.Banking],
   ["lark:write", FeatureSwitchKey.LarkIntegration],
   ["lark:read", FeatureSwitchKey.LarkOfficialBot],
   ["wechat:read", FeatureSwitchKey.WechatIntegration],
   ["wechat:write", FeatureSwitchKey.WechatIntegration],
   ["whatsapp:write", FeatureSwitchKey.WhatsappIntegration],
-  ["email:write", FeatureSwitchKey.EmailIntegration],
 ] as const satisfies readonly (readonly [Capability, FeatureSwitchKey])[];
 
 const AGENT_EXCLUDED_CAPABILITIES = [
@@ -69,8 +67,6 @@ interface OkouTokenOptions {
   readonly personalExecution?: boolean;
   readonly phoneUseDeviceId?: string;
   readonly phoneUseGrantId?: string;
-  readonly computerUseHostId?: string;
-  readonly cloudBrowserEnabled?: boolean;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
 }
@@ -144,10 +140,6 @@ const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
   provider: workflowImportSourceSchema,
   sessionId: uuid(),
 });
-
-export type SkillImportTokenPayload = zInfer<
-  typeof skillImportTokenPayloadSchema
->;
 
 type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
@@ -235,10 +227,7 @@ function isCapabilityAvailableToAgent(
     capability === "computer-use:write" ||
     capability === "computer-use:shell:write"
   ) {
-    return (
-      options?.computerUseHostId !== undefined ||
-      featureEnabled(FeatureSwitchKey.RemoteDevices)
-    );
+    return featureEnabled(FeatureSwitchKey.RemoteDevices);
   }
   if (capability === "phone-use:write") {
     return (
@@ -247,7 +236,7 @@ function isCapabilityAvailableToAgent(
     );
   }
   if (capability === "browser:read" || capability === "browser:write") {
-    return options?.cloudBrowserEnabled === true;
+    return true;
   }
   return true;
 }
@@ -384,21 +373,6 @@ export function verifyOkouToken(token: string): AgentAuth | null {
   };
 }
 
-export function verifyComposeJobToken(token: string): ComposeJobAuth | null {
-  const parsed = composeJobTokenPayloadSchema.safeParse(
-    verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
-  );
-
-  if (!parsed.success) {
-    return null;
-  }
-
-  return {
-    userId: parsed.data.userId,
-    jobId: parsed.data.jobId,
-  };
-}
-
 export function verifyCliToken(token: string): CliAuth | null {
   const parsed = cliTokenPayloadSchema.safeParse(
     verifyPrefixedToken(token, PAT_TOKEN_PREFIX),
@@ -487,12 +461,7 @@ function buildOkouTokenClaims(
     orgId,
     capabilities,
     ...phoneUseTokenClaims(capabilities, options),
-    ...(capabilities.includes("computer-use:write") &&
-    options?.computerUseHostId
-      ? { computerUseHostId: options.computerUseHostId }
-      : {}),
-    ...(capabilities.includes("browser:write") &&
-    options?.cloudBrowserEnabled === true
+    ...(capabilities.includes("browser:write")
       ? { cloudBrowserEnabled: true as const }
       : {}),
     ...(options?.customConnectorSourceIds
@@ -571,22 +540,6 @@ export function generateCliToken(
   };
 
   return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signSandboxJwtForTests(payload: JwtPayloadInput): string {
-  return SANDBOX_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signPatJwtForTests(
-  payload: zInfer<typeof cliTokenPayloadSchema>,
-): string {
-  return PAT_TOKEN_PREFIX + signJwt(payload);
-}
-
-export function signSkillImportJwtForTests(
-  payload: SkillImportTokenPayload,
-): string {
-  return SKILL_IMPORT_TOKEN_PREFIX + signJwt(payload);
 }
 
 function phoneUseTokenClaims(

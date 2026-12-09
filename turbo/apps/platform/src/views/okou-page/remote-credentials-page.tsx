@@ -1,5 +1,9 @@
+import type { ReactNode } from "react";
 import { CreateRemoteCredentialDialog } from "./remote-credential-create.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import {
   type LoadableState,
   useGet,
@@ -120,16 +124,16 @@ function CredentialGroup({
   }
   return (
     <section
-      className="grid gap-2"
+      className="grid gap-3"
       aria-label={t(($) => {
         return protocol === "ssh" ? $.ssh.label : $.vnc.label;
       })}
     >
-      <h3 className="flex items-baseline gap-2 text-sm font-medium">
+      <h3 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
         {t(($) => {
           return protocol === "ssh" ? $.ssh.label : $.vnc.label;
         })}
-        <span className="text-xs font-normal tabular-nums text-muted-foreground">
+        <span className="text-xs font-normal tabular-nums text-muted-foreground/70">
           {numberFormat.format(rows.length)}
         </span>
       </h3>
@@ -198,7 +202,7 @@ function UnavailableCredential({
           )}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={onClose} />
+          <RemoteCancelButton onClick={onClose} />
         </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
@@ -254,11 +258,84 @@ function CredentialDirectoryDialogs({
   );
 }
 
+function useFirstAvailableCredential(
+  inventories: readonly CredentialInventory[],
+) {
+  // Existing protocol-specific bookmarks still open their preferred credential editor.
+  const preferred = useGet(searchParams$).get("type");
+  const available = inventories.filter((group) => {
+    return group.available;
+  });
+  return (
+    available.find((group) => {
+      return group.protocol === preferred;
+    }) ?? available[0]
+  );
+}
+
+/**
+ * The saved-login toolbar. It is rendered by the Remote access directory in the
+ * same slot as the other resources' toolbars, so the section tabs beside it keep
+ * one place in the tree while the resource changes.
+ */
+export function RemoteCredentialsToolbar({
+  leading,
+}: {
+  readonly leading?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const search = useGet(connectorsSearch$);
+  const setSearch = useSet(setConnectorsSearch$);
+  const firstAvailable = useFirstAvailableCredential(
+    useCredentialInventories(),
+  );
+  const open = useSet(openDirectoryCredential$);
+  const signal = useGet(pageSignal$);
+  return (
+    <div className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2">
+      {leading}
+      <div className="min-w-0 max-w-64 flex-1">
+        <ConnectorDirectorySearch
+          id="connector-directory-search"
+          value={search}
+          onChange={setSearch}
+          label={t(($) => {
+            return $.remoteAccessDirectory.searchCredentials;
+          })}
+        />
+      </div>
+      <div className="shrink-0">
+        <DirectoryAddButton
+          primary
+          label={t(($) => {
+            return $.ssh.credential.add;
+          })}
+          disabled={!firstAvailable}
+          onClick={() => {
+            if (!firstAvailable) {
+              return;
+            }
+            detach(
+              open(
+                {
+                  kind: "create-credential",
+                  protocol: firstAvailable.protocol,
+                },
+                signal,
+              ),
+              Reason.DomCallback,
+            );
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function RemoteCredentialsPanel() {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteCredentialDirectory$);
   const search = useGet(connectorsSearch$);
-  const setSearch = useSet(setConnectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const inventories = useCredentialInventories();
   const groups = inventories.map((group) => {
@@ -269,15 +346,7 @@ export function RemoteCredentialsPanel() {
       }),
     };
   });
-  // Existing protocol-specific bookmarks still open their preferred credential editor.
-  const preferred = useGet(searchParams$).get("type");
-  const available = inventories.filter((group) => {
-    return group.available;
-  });
-  const firstAvailable =
-    available.find((group) => {
-      return group.protocol === preferred;
-    }) ?? available[0];
+  const firstAvailable = useFirstAvailableCredential(inventories);
   const pending = groups.some((group) => {
     return group.state === "loading";
   });
@@ -286,46 +355,8 @@ export function RemoteCredentialsPanel() {
     groups.every((group) => {
       return group.state === "hasData" && group.records.length === 0;
     });
-  const open = useSet(openDirectoryCredential$);
-  const signal = useGet(pageSignal$);
   return (
     <div ref={mount} className="grid min-w-0 gap-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <ConnectorDirectorySearch
-            id="connector-directory-search"
-            value={search}
-            onChange={setSearch}
-            label={t(($) => {
-              return $.remoteAccessDirectory.searchCredentials;
-            })}
-          />
-        </div>
-        <div className="ml-auto">
-          <DirectoryAddButton
-            primary
-            label={t(($) => {
-              return $.ssh.credential.add;
-            })}
-            disabled={!firstAvailable}
-            onClick={() => {
-              if (!firstAvailable) {
-                return;
-              }
-              detach(
-                open(
-                  {
-                    kind: "create-credential",
-                    protocol: firstAvailable.protocol,
-                  },
-                  signal,
-                ),
-                Reason.DomCallback,
-              );
-            }}
-          />
-        </div>
-      </div>
       {groups.map((group) => {
         return <CredentialGroup key={group.protocol} {...group} />;
       })}

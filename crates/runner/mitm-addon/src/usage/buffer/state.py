@@ -265,18 +265,16 @@ class _UsageBufferState:
         return bool(self._active_enqueue_count)
 
     def has_available_pending_flushes(self, flush_generation: int) -> bool:
-        return any(
-            pending_flush.retry_after_flush_generation != flush_generation
-            for pending_flush in self._pending_flushes
-        )
+        return self._available_pending_flush_index(flush_generation) is not None
+
+    def _available_pending_flush_index(self, flush_generation: int) -> int | None:
+        for index, pending_flush in enumerate(self._pending_flushes):
+            if pending_flush.retry_after_flush_generation != flush_generation:
+                return index
+        return None
 
     def pop_pending_flush(self, flush_generation: int) -> _PendingFlush:
-        selected_index: int | None = None
-        for index, pending_flush in enumerate(self._pending_flushes):
-            if pending_flush.retry_after_flush_generation == flush_generation:
-                continue
-            selected_index = index
-            break
+        selected_index = self._available_pending_flush_index(flush_generation)
         if selected_index is None:
             raise RuntimeError("no pending flush is available for this flush generation")
         pending_flush = self._pending_flushes.pop(selected_index)

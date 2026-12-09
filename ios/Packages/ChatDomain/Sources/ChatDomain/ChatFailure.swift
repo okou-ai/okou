@@ -23,7 +23,7 @@ public struct ChatFailure: Equatable, Sendable {
     case subscription, usage, capacity, unavailable, retryable, settings, newChat, inputTooLarge
     case outputLimit, terms, safety, timeout, autonomy, billing, unknown
   }
-  public enum Framework: String, Sendable { case codex, claude }
+  public enum Framework: String, Sendable { case codex, claude, antigravity }
   public enum Window: Equatable, Sendable { case fiveHour, weekly, model, unknown }
 
   public enum BillingReason: String, Sendable {

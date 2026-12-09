@@ -24,6 +24,16 @@ export function artifactVisibilityUnavailable() {
   );
 }
 
+export function workspaceMemberLimitReached(limit: number | null) {
+  return httpError(
+    403,
+    "INVITATION_LIMIT_REACHED",
+    limit === null
+      ? "This workspace has reached its member limit. Pending invitations also take up places."
+      : `This free workspace has room for ${limit} people, including the owner. Revoke a pending invitation or remove a member to make room.`,
+  );
+}
+
 export function chatThreadNotFound() {
   return httpError(404, "CHAT_THREAD_NOT_FOUND", "Chat thread not found");
 }

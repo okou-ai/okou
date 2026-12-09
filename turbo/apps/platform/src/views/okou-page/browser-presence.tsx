@@ -5,7 +5,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 const PILL_CLASS_NAME =
@@ -22,7 +22,7 @@ export function BrowserPresence({
   const [takeOverOperation, takeOver] = useLoadableSet(presence.takeOver$);
   const [handBackOperation, handBack] = useLoadableSet(presence.handBack$);
   const takeOverSent = useLoadable(presence.takeOverSent$);
-  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
 
   if (controller === "agent") {
     return (
@@ -53,7 +53,7 @@ export function BrowserPresence({
                   t(($) => {
                     return $.browserSession.presence.takeOverMessage;
                   }),
-                  pageSignal,
+                  rootSignal,
                 ),
                 Reason.DomCallback,
                 "take over the cloud browser",
@@ -97,7 +97,7 @@ export function BrowserPresence({
                 t(($) => {
                   return $.browserSession.presence.handBackMessage;
                 }),
-                pageSignal,
+                rootSignal,
               ),
               Reason.DomCallback,
               "hand the cloud browser back",

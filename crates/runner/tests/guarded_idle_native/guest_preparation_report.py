@@ -196,8 +196,9 @@ def validate(directory, contract):
     exact(lost, {"lost_ns":lost_ns,"observer_unwound":"-observer-unwind-" in case,"state":"Uncertain",
                  "commit_refused":True,"repark_refused":True,"incoming_refused":True,"original_metadata_preserved":True,
                  "pool_empty":True,"original_exit_polled_pending":True}|LEASE|control_fields[1],"fixed cancellation reopened original reuse")
-    held = clock(progress.get("pool_held_ns"),events[4]["monotonic_ns"],events[5]["monotonic_ns"])
-    status_held = clock(progress.get("status_held_ns"),held,events[5]["monotonic_ns"])
+    held, status_held = foreground.strict_held_lock_clocks(
+        progress, events[4]["monotonic_ns"], events[5]["monotonic_ns"], clock=clock,
+    )
     status_wait = clock(progress.get("status_wait_polled_ns"),status_held,events[5]["monotonic_ns"])
     waits_before,waits_after = (progress.get(key) for key in ("status_waits_before","status_waits_after"))
     if not pressure.integer(waits_before) or type(waits_after) is not int or waits_after != waits_before+1:

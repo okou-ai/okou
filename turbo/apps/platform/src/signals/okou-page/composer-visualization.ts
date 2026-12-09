@@ -1,4 +1,4 @@
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 
 export const VISUALIZATION_OUTPUTS = [
   "presentation",
@@ -36,25 +36,10 @@ export interface VisualizationPreferences {
   readonly charts: readonly VisualizationChart[];
 }
 
-export interface VisualizationSubmission {
-  readonly revision: number;
-}
-
-interface VisualizationHandoffTarget {
-  readonly revision: number;
-  readonly clearIfUnchanged$: Command<void, [number]>;
-}
-
 export function createComposerVisualizationSignals() {
   const output$ = state<VisualizationOutput | null>(null);
   const charts$ = state<readonly VisualizationChart[]>([]);
   const revision$ = state(0);
-  const pendingSubmissions$ = state<
-    readonly {
-      readonly submission: VisualizationSubmission;
-      readonly handoffs: readonly VisualizationHandoffTarget[];
-    }[]
-  >([]);
   const preferences$ = computed((get): VisualizationPreferences => {
     return {
       output: get(output$),
@@ -87,53 +72,6 @@ export function createComposerVisualizationSignals() {
       set(revision$, get(revision$) + 1);
     },
   );
-  const trackSubmission$ = command(
-    ({ get, set }, submission: VisualizationSubmission) => {
-      set(pendingSubmissions$, [
-        ...get(pendingSubmissions$),
-        { submission, handoffs: [] },
-      ]);
-    },
-  );
-  const registerHandoff$ = command(
-    (
-      { get, set },
-      submission: VisualizationSubmission,
-      target: VisualizationHandoffTarget,
-    ) => {
-      set(
-        pendingSubmissions$,
-        get(pendingSubmissions$).map((pending) => {
-          return pending.submission === submission
-            ? { ...pending, handoffs: [...pending.handoffs, target] }
-            : pending;
-        }),
-      );
-    },
-  );
-  const finishSubmission$ = command(
-    ({ get, set }, submission: VisualizationSubmission, accepted: boolean) => {
-      const pendingSubmissions = get(pendingSubmissions$);
-      set(
-        pendingSubmissions$,
-        pendingSubmissions.filter((pending) => {
-          return pending.submission !== submission;
-        }),
-      );
-      if (!accepted) {
-        return;
-      }
-      set(clearIfUnchanged$, submission.revision);
-      for (const pending of pendingSubmissions) {
-        if (pending.submission !== submission) {
-          continue;
-        }
-        for (const target of pending.handoffs) {
-          set(target.clearIfUnchanged$, target.revision);
-        }
-      }
-    },
-  );
   return {
     output$,
     charts$,
@@ -142,12 +80,5 @@ export function createComposerVisualizationSignals() {
     setOutput$,
     toggleChart$,
     clearIfUnchanged$,
-    trackSubmission$,
-    registerHandoff$,
-    finishSubmission$,
   };
 }
-
-export type ComposerVisualizationSignals = ReturnType<
-  typeof createComposerVisualizationSignals
->;

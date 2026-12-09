@@ -1,21 +1,10 @@
-import { command, computed } from "ccstate";
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { command } from "ccstate";
+import { and, eq, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { db$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
@@ -72,31 +61,6 @@ interface ModelRecoveryIdentity {
   readonly orgId: string;
 }
 
-/** Web model changes must retain the external conversation's continuation route. */
-export function latestThreadModelRecovery(args: {
-  readonly threadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-}) {
-  return computed(async (get) => {
-    const [event] = await get(db$)
-      .select({ eventId: chatEvents.id })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-          inArray(chatEvents.eventType, ["run.failed", "output.error"]),
-        ),
-      )
-      .orderBy(desc(chatEvents.seqId))
-      .limit(1);
-    return event ? { ...args, eventId: event.eventId } : null;
-  });
-}
-
 /** The event is the identity of the recovery, never a client-supplied thread. */
 const loadIntegrationModelRecovery$ = command(
   async ({ get, set }, args: ModelRecoveryIdentity, signal: AbortSignal) => {
@@ -110,12 +74,10 @@ const loadIntegrationModelRecovery$ = command(
         selectedModel: chatThreads.selectedModel,
         updatedAt: sql`${chatThreads.updatedAt}::text`.mapWith(pgTextDecoder),
         failureReason: chatEvents.failureReason,
-        runFailureReason: agentRuns.failureReason,
         payload: chatEvents.payload,
       })
       .from(chatEvents)
       .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .leftJoin(agentRuns, eq(agentRuns.id, chatEvents.runId))
       .where(
         and(
           eq(chatEvents.id, args.eventId),
@@ -123,10 +85,6 @@ const loadIntegrationModelRecovery$ = command(
           eq(chatThreads.orgId, args.orgId),
           inArray(chatEvents.eventType, ["run.failed", "output.error"]),
           // Title/archive changes must not hide recovery; model changes do.
-          or(
-            isNull(agentRuns.id),
-            eq(chatThreads.selectedModel, agentRuns.selectedModel),
-          ),
           notExists(
             get(db$)
               .select({ id: chatThreadEvents.id })
@@ -135,10 +93,7 @@ const loadIntegrationModelRecovery$ = command(
                 and(
                   eq(chatThreadEvents.chatThreadId, chatThreads.id),
                   eq(chatThreadEvents.kind, "model_selection_updated"),
-                  gt(
-                    chatThreadEvents.createdAt,
-                    sql`coalesce(${agentRuns.createdAt}, ${chatEvents.createdAt})`,
-                  ),
+                  gt(chatThreadEvents.createdAt, chatEvents.createdAt),
                 ),
               ),
           ),
@@ -149,7 +104,7 @@ const loadIntegrationModelRecovery$ = command(
     if (!event) {
       return null;
     }
-    const reason = event.runFailureReason ?? event.failureReason;
+    const reason = event.failureReason;
     const admissionModelError =
       event.eventType === "output.error" &&
       reason === null &&
@@ -159,7 +114,7 @@ const loadIntegrationModelRecovery$ = command(
         "CODEX_AUTH_JSON_SHAPE_INVALID",
         "CODEX_FREE_PLAN_REJECTED",
       ].includes(event.payload?.error ?? "") ||
-        /(?:personal subscription|selected subscription account is unavailable|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex))/iu.test(
+        /(?:personal subscription|selected subscription account is unavailable|model.*(?:unavailable|not available|no longer available|replaced|retired)|reconnect (?:Claude|ChatGPT|Codex|Google AI))/iu.test(
           event.payload?.content ?? "",
         ));
     if (
@@ -258,7 +213,7 @@ export const loadIntegrationModelChoices$ = command(
       choices: [
         {
           value: AUTO_SELECTED_MODEL,
-          label: "Auto",
+          label: "Okou",
           description: "Uses workspace credits",
         },
         ...catalog.models.flatMap((model) => {
@@ -276,7 +231,9 @@ export const loadIntegrationModelChoices$ = command(
                 description:
                   subscription.providerType === "codex-oauth-token"
                     ? "Your ChatGPT subscription"
-                    : "Your Claude subscription",
+                    : subscription.providerType === "antigravity"
+                      ? "Your Google AI subscription"
+                      : "Your Claude subscription",
               };
             });
         }),

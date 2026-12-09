@@ -10,6 +10,15 @@ import type { ClientDescriptor } from "./types";
 export const platformRealtimeTokenContract: ClientDescriptor<
   typeof OriginalPlatformRealtimeTokenContract
 > = {
+  get: {
+    method: "GET",
+    path: "/api/realtime/token",
+    statuses: {
+      200: true,
+      401: true,
+      500: true,
+    },
+  },
   create: {
     method: "POST",
     path: "/api/realtime/token",

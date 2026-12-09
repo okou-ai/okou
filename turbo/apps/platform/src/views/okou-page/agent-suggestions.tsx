@@ -27,6 +27,9 @@ import {
   openSuggestionDirection$,
   startAgentSuggestion$,
   suggestionDirectionComposer$,
+  suggestionDirectionExpanded$,
+  suggestionDirectionPanelOnRef$,
+  unfoldSuggestionDirection$,
 } from "../../signals/okou-page/agent-suggestions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -38,27 +41,26 @@ import { ForYouCardBody } from "./for-you-card-body.tsx";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 import { ChatComposer } from "./composer.tsx";
 
-// Option rows and the direction trigger share one shape. The rows and the
-// feedback group hang out of the card's content box by this 16px inset, so
-// their text lines up with the heading. Hover lays the state overlay over the
-// row's own fill, so the row darkens instead of losing it.
+// Option rows and the direction trigger share one shape. Their outer edges sit
+// on the card's content column, the heading's left edge, and their text is
+// inset inside them.
 const SUGGESTION_ROW =
-  "h-auto min-h-14 w-full justify-between gap-3 whitespace-normal px-4 py-3 text-left text-sm font-normal [&:hover]:bg-state-hover-overlay";
+  "h-auto min-h-14 w-full justify-between gap-3 whitespace-normal px-4 py-3 text-left text-sm font-normal";
 
-// Option rows and the direction panel match the composer's 24px corners.
-const SUGGESTION_ROW_RADIUS = "rounded-3xl";
+// Surfaces inside the card take the in-card radius, below the card's own 20px.
+const SUGGESTION_ROW_RADIUS = "rounded-surface-compact";
 
 // An option is a raised button on the card whose text can still be selected;
 // the direction trigger stays a quiet input-like row in the muted fill, the
 // gray ramp's Linen stop that the brand's Off White sits on. The option's
 // outline is a real hairline border on a pointer-transparent layer, so it
 // rounds to device pixels exactly like the feedback buttons' border beside it,
-// yet takes no width: the label keeps the 16px inset the heading aligns to.
+// yet takes no width. Hover lifts the option and firms its outline while it
+// stays white, so it never reads as the filled direction row below it; the
+// pressed overlay is the only fill change. Fill, lift and outline share one
+// timing.
 const SUGGESTION_OPTION =
-  "relative bg-card text-foreground shadow-[0_1px_2px_rgb(37_33_33/0.04)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border hover:bg-card hover:shadow-surface hover:after:border-control-border";
-
-const SUGGESTION_DIRECTION_TRIGGER =
-  "bg-muted text-muted-foreground hover:bg-muted";
+  "relative bg-card text-foreground shadow-[0_1px_2px_rgb(37_33_33/0.04)] transition-[background-color,box-shadow] duration-150 ease-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border after:transition-[border-color] after:duration-150 after:ease-surface hover:bg-card hover:shadow-surface hover:after:border-control-border active:bg-state-pressed-overlay";
 
 /**
  * A pointer click that leaves text selected inside the option ends a drag to
@@ -87,9 +89,9 @@ function SuggestionOptionContent({
 }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-break-word">
-      <span className="leading-6">{option.label}</span>
+      <span className="font-medium leading-6">{option.label}</span>
       {option.description && (
-        <span className="text-[13px] leading-5 text-muted-foreground">
+        <span className="text-[13px] leading-5 text-pretty text-muted-foreground">
           {option.description}
         </span>
       )}
@@ -241,125 +243,128 @@ export function SuggestionSaveErrors() {
   });
 }
 
-function SuggestionDirectionEntry({
-  entry,
+function SuggestionDirectionError({
+  error,
+  onRetry,
 }: {
-  readonly entry: AgentSuggestionEntry;
+  readonly error: unknown;
+  readonly onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openSuggestionDirection$);
-  const signal = useGet(pageSignal$);
   return (
-    <Button
-      type="button"
-      variant="quiet"
-      className={cn(
-        SUGGESTION_ROW,
-        SUGGESTION_ROW_RADIUS,
-        SUGGESTION_DIRECTION_TRIGGER,
-      )}
-      aria-description={t(($) => {
-        return $.chat.agentSuggestions.customDirectionDescription;
-      })}
-      onClick={() => {
-        detach(open(entry, signal), Reason.DomCallback);
-      }}
+    <div
+      role="alert"
+      className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground"
     >
-      <span className="min-w-0 flex-1 leading-6">
-        {t(($) => {
-          return $.chat.agentSuggestions.customPlaceholder;
-        })}
+      <span className="min-w-0 flex-1">
+        {error instanceof Error
+          ? error.message
+          : t(($) => {
+              return $.global.errors.requestFailed;
+            })}
       </span>
-      <SquarePen aria-hidden className="shrink-0 text-muted-foreground" />
-    </Button>
+      <Button type="button" variant="quiet" size="sm" onClick={onRetry}>
+        {t(($) => {
+          return $.chat.errors.recovery.tryAgain;
+        })}
+      </Button>
+    </div>
   );
 }
 
+/** The pen gives way to a spinner only once the wait is noticeable. */
+function SuggestionDirectionMark({
+  preparing,
+}: {
+  readonly preparing: boolean;
+}) {
+  return (
+    <span className="relative size-4 shrink-0">
+      <SquarePen
+        aria-hidden
+        className={cn(
+          "absolute inset-0 size-4 text-muted-foreground",
+          preparing && "animate-suggestion-direction-pen-out",
+        )}
+      />
+      {preparing && (
+        <Loader2
+          aria-hidden
+          className="absolute inset-0 size-4 animate-suggestion-direction-spinner-in text-muted-foreground opacity-0"
+        />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The card's own direction: an input row that unfolds into the composer in
+ * place and folds back when the member presses elsewhere on the page. Folding
+ * keeps the composer and its draft, so opening it again resumes the writing.
+ */
 function SuggestionDirection({
   entry,
 }: {
   readonly entry: AgentSuggestionEntry;
 }) {
-  const itemId = useGet(suggestionDirectionItemId$);
-  return itemId === entry.item.id ? (
-    <SuggestionDirectionComposer entry={entry} />
-  ) : (
-    <SuggestionDirectionEntry entry={entry} />
-  );
-}
-
-function SuggestionDirectionComposer({
-  entry,
-}: {
-  readonly entry: AgentSuggestionEntry;
-}) {
   const { t } = useTranslation();
+  const itemId = useGet(suggestionDirectionItemId$);
+  const expanded = useGet(suggestionDirectionExpanded$);
   const prepared = useLoadable(suggestionDirectionComposer$);
   const open = useSet(openSuggestionDirection$);
+  const unfold = useSet(unfoldSuggestionDirection$);
+  const panelRef = useSet(suggestionDirectionPanelOnRef$);
   const signal = useGet(pageSignal$);
-  const composer =
-    prepared.state === "hasData" && prepared.data ? prepared.data : null;
-  const ready = composer !== null || prepared.state === "hasError";
+  const mine = itemId === entry.item.id;
+  const composer = mine && prepared.state === "hasData" ? prepared.data : null;
+  const failed = mine && prepared.state === "hasError";
+  const unfolded = mine && expanded && (composer !== null || failed);
+  const placeholder = t(($) => {
+    return $.chat.agentSuggestions.customPlaceholder;
+  });
+  const openDirection = () => {
+    if (composer) {
+      unfold(composer, signal);
+      return;
+    }
+    detach(open(entry, signal), Reason.DomCallback);
+  };
   return (
+    // The input row's height is padding the composer reaches back over, so
+    // only the height the composer adds is interpolated: the panel grows from
+    // the first frame and folds all the way. It clips its contents only while
+    // it moves, so the open composer's focus veil and inline menus are never
+    // cut.
     <section
-      aria-label={t(($) => {
-        return $.chat.agentSuggestions.customPlaceholder;
-      })}
-      aria-busy={!ready}
-      className="min-w-0"
-    >
-      {!ready && (
-        <div
-          className={cn(
-            "flex min-h-14 items-center justify-center bg-muted",
-            SUGGESTION_ROW_RADIUS,
-          )}
-        >
-          <Loader2
-            size={16}
-            className="animate-spin text-muted-foreground"
-            aria-hidden
-          />
-        </div>
+      ref={panelRef}
+      aria-label={placeholder}
+      aria-busy={(mine && expanded && !unfolded) || undefined}
+      data-open={unfolded}
+      className={cn(
+        "group/direction relative grid min-w-0 pt-14 duration-[420ms] ease-capability motion-safe:transition-[grid-template-rows,background-color]",
+        SUGGESTION_ROW_RADIUS,
+        unfolded
+          ? "grid-rows-[1fr] bg-transparent"
+          : "grid-rows-[0fr] bg-muted",
       )}
+    >
       <div
-        className={cn(
-          "grid min-w-0",
-          SUGGESTION_ROW_RADIUS,
-          ready
-            ? "grid-rows-[1fr] motion-safe:animate-suggestion-direction-expand"
-            : "grid-rows-[0fr] overflow-clip",
-        )}
+        inert={!unfolded}
+        className="-mt-14 min-h-0 min-w-0 group-data-[open=false]/direction:overflow-clip motion-safe:group-not-data-settled/direction:overflow-clip"
       >
         <div
           className={cn(
-            "min-h-0 min-w-0",
-            ready && "motion-safe:animate-suggestion-direction-content-in",
+            "ease-out motion-safe:transition-[opacity,translate]",
+            unfolded
+              ? "translate-y-0 opacity-100 delay-100 duration-300"
+              : "-translate-y-1 opacity-0 duration-150",
           )}
         >
-          {prepared.state === "hasError" ? (
-            <div
-              role="alert"
-              className="px-3 pb-3 text-sm text-muted-foreground"
-            >
-              {prepared.error instanceof Error
-                ? prepared.error.message
-                : t(($) => {
-                    return $.global.errors.requestFailed;
-                  })}
-              <Button
-                type="button"
-                variant="quiet"
-                size="sm"
-                onClick={() => {
-                  detach(open(entry, signal), Reason.DomCallback);
-                }}
-              >
-                {t(($) => {
-                  return $.chat.errors.recovery.tryAgain;
-                })}
-              </Button>
-            </div>
+          {failed ? (
+            <SuggestionDirectionError
+              error={prepared.error}
+              onRetry={openDirection}
+            />
           ) : composer ? (
             <div className="w-full min-w-0" data-chat-composer>
               <ChatComposer
@@ -371,6 +376,27 @@ function SuggestionDirectionComposer({
           ) : null}
         </div>
       </div>
+      <Button
+        type="button"
+        variant="quiet"
+        inert={unfolded}
+        aria-hidden={unfolded || undefined}
+        className={cn(
+          SUGGESTION_ROW,
+          SUGGESTION_ROW_RADIUS,
+          "absolute inset-x-0 top-0 bg-transparent text-muted-foreground transition-opacity ease-out hover:bg-transparent [&:hover]:bg-state-hover-overlay",
+          unfolded
+            ? "pointer-events-none opacity-0 duration-150"
+            : "opacity-100 delay-150 duration-200",
+        )}
+        aria-description={t(($) => {
+          return $.chat.agentSuggestions.customDirectionDescription;
+        })}
+        onClick={openDirection}
+      >
+        <span className="min-w-0 flex-1 leading-6">{placeholder}</span>
+        <SuggestionDirectionMark preparing={mine && expanded && !unfolded} />
+      </Button>
     </section>
   );
 }
@@ -458,9 +484,14 @@ export function AgentSuggestionCard({
       aria-labelledby={`suggestion-title-${item.id}`}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <ForYouCardBody>
+      <ForYouCardBody className="flex flex-col">
         <SuggestionHeading entry={entry} active={active} />
-        <div className="-mx-4 mt-5 mb-2 flex flex-col gap-3">
+        {/* Spare card height splits between the two section gaps, so the
+            feedback row stays with the card instead of sitting under a gap.
+            The upper gap stops at 48px, so a short card's options stay with
+            their heading rather than floating mid-card. */}
+        <div aria-hidden className="max-h-12 shrink-0 grow basis-5" />
+        <div className="flex shrink-0 flex-col gap-3">
           {item.content.options.map((option, index) => {
             return (
               <Button
@@ -513,6 +544,7 @@ export function AgentSuggestionCard({
           })}
           {active && <SuggestionDirection entry={entry} />}
         </div>
+        <div aria-hidden className="shrink-0 grow basis-2" />
       </ForYouCardBody>
       <SuggestionFeedback entry={entry} />
     </article>
@@ -564,7 +596,7 @@ function SuggestionFeedback({
       aria-label={t(($) => {
         return $.chat.agentSuggestions.feedbackPrompt;
       })}
-      className="-mx-4 grid shrink-0 grid-cols-2 gap-2 pt-2 @min-[42rem]/for-you:grid-cols-4"
+      className="grid shrink-0 grid-cols-2 gap-2 pt-2 @min-[42rem]/for-you:grid-cols-4"
     >
       {feedbackActions.map(({ kind, label, Icon }) => {
         return (

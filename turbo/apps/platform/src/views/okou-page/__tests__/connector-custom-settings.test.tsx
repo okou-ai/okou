@@ -248,7 +248,7 @@ test("connectors-directory-custom-007 Back from the custom catalog returns to th
   await setupPage({ context, path: "/connectors" });
   await findButton("Connect GitHub");
   await selectScope("Remote access");
-  await findButton("Add connection");
+  await findButton("Add device");
   await selectScope("Custom");
   await screen.findByText("Acme Reports");
   expect(window.location.search).toBe("?scope=custom");
@@ -258,7 +258,7 @@ test("connectors-directory-custom-007 Back from the custom catalog returns to th
       "remote-control",
     );
   });
-  await findButton("Add connection");
+  await findButton("Add device");
   expect(screen.queryByText("Acme Reports")).not.toBeInTheDocument();
 });
 
@@ -304,7 +304,7 @@ test("connectors-directory-custom-009 Remote access keeps the custom directory o
   expect(customHeading()).not.toBeInTheDocument();
   expect(queryButton("New custom connector")).toBeNull();
   await selectScope("Remote access");
-  await findButton("Add connection");
+  await findButton("Add device");
   expect(new URL(location.href).searchParams.get("scope")).toBe(
     "remote-control",
   );

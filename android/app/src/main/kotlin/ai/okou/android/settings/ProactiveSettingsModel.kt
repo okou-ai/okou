@@ -1,22 +1,26 @@
 package ai.okou.android.settings
 
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.ForYouSources
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class ProactiveChoice(val enabled: Boolean, val visit: Long)
 
@@ -37,7 +41,17 @@ internal data class ProactiveSettingState(
         get() = confirmed != null
 }
 
-/** Two independently readable settings, owned by the authorized workspace. */
+private val ProactiveSetting.failureNotice: SettingsNotice
+    get() =
+        when (this) {
+            ProactiveSetting.MorningBrief -> SettingsNotice.MorningBriefSaveFailed
+            ProactiveSetting.Suggestions -> SettingsNotice.SuggestionsSaveFailed
+            ProactiveSetting.WhatsNew -> SettingsNotice.WhatsNewSaveFailed
+            ProactiveSetting.Offers -> SettingsNotice.OffersSaveFailed
+            ProactiveSetting.SystemUpdates -> SettingsNotice.SystemUpdatesSaveFailed
+        }
+
+/** Independently writable preferences, owned by the authorized workspace. */
 internal class ProactiveSettingsModel(
     scope: CoroutineScope,
     service: ProactivePreferencesService,
@@ -45,49 +59,120 @@ internal class ProactiveSettingsModel(
     cache: WorkspaceSettingsCache?,
     authorized: () -> Boolean,
     onSessionFailure: (Exception) -> Unit,
+    notice: (SettingsNotice) -> Unit,
+    nowMillis: () -> Long = System::currentTimeMillis,
+    onFeedSourcesChanged: () -> Unit = {},
 ) {
-    private val mutableSaveFailures =
-        MutableStateFlow<List<FeedbackReceipt<ProactiveSetting>>>(emptyList())
-    val saveFailures = mutableSaveFailures.asStateFlow()
-
+    private val feedSources =
+        ProactiveFeedSourcesRead(scope) {
+            readWithBoundedRetry(authorized, service::readFeedSources)
+        }
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
                 setting,
                 scope,
-                service,
+                readPreference = { service.read(setting, authorized, feedSources::read) },
+                writePreference = { enabled ->
+                    try {
+                        service.update(setting, enabled)
+                    } finally {
+                        if (setting.writesFeedSources) feedSources.invalidate()
+                    }
+                },
                 identity,
                 cache,
                 authorized,
                 onSessionFailure,
+                nowMillis,
+                onConfirmedWrite = onFeedSourcesChanged,
             ) {
-                mutableSaveFailures.value += FeedbackReceipt(setting)
+                notice(setting.failureNotice)
             }
         }
     val morningBrief = settings.getValue(ProactiveSetting.MorningBrief)
     val suggestions = settings.getValue(ProactiveSetting.Suggestions)
 
-    fun visible(visible: Boolean) {
-        settings.values.forEach { it.visible(visible) }
-        if (!visible) mutableSaveFailures.value = emptyList()
+    operator fun get(setting: ProactiveSetting) = settings.getValue(setting)
+
+    fun show() {
+        settings.values.forEach { it.show() }
     }
 
-    fun dismissSaveFailure(receipt: FeedbackReceipt<ProactiveSetting>) {
-        mutableSaveFailures.value -= receipt
+    fun hidePage() {
+        settings.values.forEach { it.hidePage() }
+        feedSources.invalidate()
     }
 
-    fun refresh() = settings.values.forEach { it.refresh() }
+    fun leaveSettings() {
+        settings.values.forEach { it.leaveSettings() }
+        feedSources.invalidate()
+    }
+
+    fun refresh() {
+        feedSources.invalidate()
+        settings.values.forEach { it.refresh() }
+    }
+
+    fun synchronizeAfterSessionFailure() {
+        settings.values.forEach { it.synchronizeAfterSessionFailure() }
+    }
 }
 
-/** Serializes one preference without holding the other setting while it reads or writes. */
+/** Shares one bounded snapshot across readers in the same settings refresh. */
+private class ProactiveFeedSourcesRead(
+    private val scope: CoroutineScope,
+    private val load: suspend () -> ForYouSources,
+) {
+    private class Read(val result: Deferred<Result<ForYouSources>>, var readers: Int = 0)
+
+    private var current: Read? = null
+
+    suspend fun read(): ForYouSources {
+        val read =
+            current
+                ?: Read(
+                        scope.async(start = CoroutineStart.LAZY) {
+                            try {
+                                Result.success(load())
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                Result.failure(error)
+                            }
+                        },
+                    )
+                    .also { current = it }
+        read.readers++
+        try {
+            return read.result.await().getOrThrow()
+        } finally {
+            read.readers--
+            if (read.readers == 0 && !read.result.isCompleted) {
+                if (current === read) invalidate()
+                read.result.cancel()
+            }
+        }
+    }
+
+    // A later refresh must start after the write settles. Existing waiters still own their read.
+    fun invalidate() {
+        current = null
+    }
+}
+
+/** Serializes one preference while siblings continue to read and write. */
 internal class ProactiveSettingOwner(
     private val setting: ProactiveSetting,
     private val scope: CoroutineScope,
-    private val service: ProactivePreferencesService,
+    private val readPreference: suspend () -> ProactivePreference?,
+    private val writePreference: suspend (Boolean) -> ProactivePreference,
     private val identity: WorkspaceIdentity,
     private val cache: WorkspaceSettingsCache?,
     private val authorized: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val onConfirmedWrite: () -> Unit,
     private val reportSaveFailure: () -> Unit,
 ) {
     private enum class WriteOutcome {
@@ -105,16 +190,22 @@ internal class ProactiveSettingOwner(
     private var reading: Job? = null
     private var writing: Job? = null
 
-    fun visible(value: Boolean) {
-        if (visible == value) return
-        visible = value
-        if (value) {
-            visit++
-            refresh()
-        } else {
-            readRequested = false
-            cancelRead()
-        }
+    fun show() {
+        if (visible) return
+        visible = true
+        refresh()
+    }
+
+    fun hidePage() {
+        if (!visible) return
+        visible = false
+        readRequested = false
+        cancelRead()
+    }
+
+    fun leaveSettings() {
+        hidePage()
+        visit++
     }
 
     fun refresh() {
@@ -124,33 +215,39 @@ internal class ProactiveSettingOwner(
             return
         }
         readRequested = false
-        reading = scope.launch {
-            var startedAt: TimeMark? = null
-            try {
-                restore()
-                if (mutable.value.confirmed == null) {
-                    startedAt = markContentReadStart()
-                    mutable.value =
-                        mutable.value.copy(
-                            readFailed = false,
-                            initialReadStartedAt = startedAt,
-                        )
-                }
-                publish(readWithBoundedRetry(authorized, ::readOnce))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failedRead(error)
-            } finally {
-                val latest = mutable.value
-                if (startedAt != null && latest.initialReadStartedAt === startedAt)
-                    mutable.value = latest.copy(initialReadStartedAt = null)
-                if (reading == currentCoroutineContext()[Job]) {
-                    reading = null
-                    refreshIfRequested()
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var startedAt: TimeMark? = null
+                try {
+                    restore()
+                    if (mutable.value.confirmed == null) {
+                        startedAt = markContentReadStart()
+                        mutable.value =
+                            mutable.value.copy(
+                                readFailed = false,
+                                initialReadStartedAt = startedAt,
+                            )
+                    }
+                    requireCurrent()
+                    val value = readPreference()
+                    requireCurrent()
+                    publish(value)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failedRead(error)
+                } finally {
+                    val latest = mutable.value
+                    if (startedAt != null && latest.initialReadStartedAt === startedAt)
+                        mutable.value = latest.copy(initialReadStartedAt = null)
+                    if (reading === currentCoroutineContext()[Job]) {
+                        reading = null
+                        refreshIfRequested()
+                    }
                 }
             }
-        }
+        reading = job
+        job.start()
     }
 
     fun choose(enabled: Boolean) {
@@ -192,85 +289,93 @@ internal class ProactiveSettingOwner(
         mutable.value = mutable.value.copy(confirmed = saved?.value)
     }
 
-    private suspend fun readOnce(): ProactivePreference? {
-        requireCurrent()
-        return service.read(setting).also { requireCurrent() }
-    }
-
     private fun submitChanges() {
         if (writing?.isActive == true) return
-        writing = scope.launch {
-            try {
-                var hasUnresolvedWrite = false
-                while (true) {
-                    val current = mutable.value
-                    val sent = current.choice ?: break
-                    requireCurrent()
-                    if (!hasUnresolvedWrite && current.confirmed?.matches(sent.enabled) == true) {
-                        resolve(sent, current.confirmed)
-                        continue
-                    }
-                    hasUnresolvedWrite =
-                        when (write(sent)) {
-                            WriteOutcome.Observed -> false
-                            WriteOutcome.NotApplied -> hasUnresolvedWrite
-                            WriteOutcome.Unresolved -> true
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    var hasUnresolvedWrite = false
+                    while (true) {
+                        val current = mutable.value
+                        val sent = current.choice ?: break
+                        requireCurrent()
+                        if (
+                            !hasUnresolvedWrite && current.confirmed?.matches(sent.enabled) == true
+                        ) {
+                            resolve(sent, current.confirmed)
+                            continue
                         }
+                        hasUnresolvedWrite =
+                            when (write(sent)) {
+                                WriteOutcome.Observed -> false
+                                WriteOutcome.NotApplied -> hasUnresolvedWrite
+                                WriteOutcome.Unresolved -> true
+                            }
+                    }
+                } finally {
+                    if (writing === currentCoroutineContext()[Job]) {
+                        writing = null
+                        refreshIfRequested()
+                    }
                 }
-            } finally {
-                writing = null
-                refreshIfRequested()
             }
-        }
+        writing = job
+        job.start()
     }
 
     private suspend fun write(sent: ProactiveChoice): WriteOutcome {
-        val value =
-            try {
-                send(sent) ?: return WriteOutcome.NotApplied
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                onSessionFailure(error)
-                requireCurrent()
-                val http = error as? ApiFailure.Http
-                // This conflict is emitted when the server's timezone guard skips the upsert.
-                val morningConflict =
-                    setting == ProactiveSetting.MorningBrief &&
-                        http?.status == 409 &&
-                        http.code == "MORNING_BRIEF_STATE_CONFLICT"
-                val rejected =
-                    error.canRetryRejectedSettingWrite() ||
-                        error.definitivelyRejectedWrite() ||
-                        morningConflict
-                if (rejected && http?.status == 403) discardConfirmation()
+        val attempt =
+            attemptCoalescedWrite(
+                canWrite = authorized,
+                isSuperseded = { mutable.value.choice != sent },
+                awaitSuperseded = { state.first { it.choice != sent } },
+                onError = onSessionFailure,
+                isDefinitivelyRejected = {
+                    it.definitivelyRejectedWrite() || isMorningConflict(it)
+                },
+            ) {
+                writePreference(sent.enabled)
+            }
+        if (attempt == null || !authorized()) {
+            clearPendingChoice()
+            throw CancellationException("Proactive preferences owner retired")
+        }
+        return when (attempt) {
+            is CoalescedWriteAttempt.Confirmed -> {
+                publish(attempt.value)
+                resolve(sent, attempt.value)
+                if (setting.writesFeedSources) onConfirmedWrite()
+                WriteOutcome.Observed
+            }
+            CoalescedWriteAttempt.Superseded -> WriteOutcome.NotApplied
+            is CoalescedWriteAttempt.Rejected -> {
+                val http = attempt.error as? ApiFailure.Http
+                if (
+                    http?.status == 403 &&
+                        (setting == ProactiveSetting.MorningBrief ||
+                            setting == ProactiveSetting.Suggestions)
+                ) {
+                    discardConfirmation()
+                }
                 resolve(sent, mutable.value.confirmed, rejected = true)
-                if (rejected && http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
+                if (http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
                     readRequested = true
                 }
-                return if (rejected) WriteOutcome.NotApplied else WriteOutcome.Unresolved
+                WriteOutcome.NotApplied
             }
-        publish(value)
-        resolve(sent, value)
-        return WriteOutcome.Observed
-    }
-
-    private suspend fun send(sent: ProactiveChoice): ProactivePreference? {
-        var retries = 0
-        while (true) {
-            try {
-                return service.update(setting, sent.enabled).also { requireCurrent() }
-            } catch (error: ApiFailure) {
-                if (!error.canRetryRejectedSettingWrite()) throw error
-                requireCurrent()
-                val wait = boundedRetryDelayMillis(retries++, error) ?: throw error
-                val superseded = withTimeoutOrNull(wait) { state.first { it.choice != sent } }
-                requireCurrent()
-                if (superseded != null || mutable.value.choice != sent) return null
+            is CoalescedWriteAttempt.Unresolved -> {
+                resolve(sent, mutable.value.confirmed, rejected = true)
+                WriteOutcome.Unresolved
             }
         }
     }
+
+    // This conflict is emitted when the server's timezone guard skips the upsert.
+    private fun isMorningConflict(error: Exception): Boolean =
+        setting == ProactiveSetting.MorningBrief &&
+            error is ApiFailure.Http &&
+            error.status == 409 &&
+            error.code == "MORNING_BRIEF_STATE_CONFLICT"
 
     private fun publish(value: ProactivePreference?) {
         if (value == null) {
@@ -287,7 +392,7 @@ internal class ProactiveSettingOwner(
                 identity,
                 setting.cacheKey,
                 ProactivePreference.serializer(),
-                ConfirmedSetting(value, System.currentTimeMillis()),
+                ConfirmedSetting(value, nowMillis()),
             )
         }
     }
@@ -316,7 +421,6 @@ internal class ProactiveSettingOwner(
         if (
             remaining == null &&
                 (rejected || current && value?.matches(sent.enabled) != true) &&
-                visible &&
                 sent.visit == visit
         ) {
             reportSaveFailure()
@@ -329,6 +433,21 @@ internal class ProactiveSettingOwner(
         requireCurrent()
         if (error is ApiFailure.Http && error.status == 403) discardConfirmation()
         else mutable.value = mutable.value.copy(readFailed = true, initialReadStartedAt = null)
+    }
+
+    fun synchronizeAfterSessionFailure() {
+        if (authorized()) return
+        readRequested = false
+        cancelRead()
+        val retiringWrite = writing
+        writing = null
+        clearPendingChoice()
+        retiringWrite?.cancel()
+    }
+
+    private fun clearPendingChoice() {
+        val current = mutable.value
+        if (current.choice != null) mutable.value = current.copy(choice = null)
     }
 
     private suspend fun requireCurrent() {

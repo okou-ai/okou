@@ -79,8 +79,6 @@ final class RecommendedFollowupTests: XCTestCase {
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    XCTAssertEqual(input.placeholder.numberOfLines, 1)
-    XCTAssertEqual(input.placeholder.lineBreakMode, .byTruncatingTail)
     XCTAssertTrue(conversation.draft.isEmpty)
     state.editor.acceptFollowup("A different thread's suggestion")
     XCTAssertTrue(conversation.draft.isEmpty)
@@ -146,15 +144,6 @@ final class RecommendedFollowupTests: XCTestCase {
     XCTAssertEqual(
       shown?.followups,
       [.init(prompt: "Turn this into slides", kind: .generate, generationType: .presentation)])
-    // An old recommendation row still arrives in history; the same key keeps its original read.
-    fixture.append(
-      try followupRow(
-        4, type: "output.followups", run: run,
-        content: #"{"version":1,"followups":[{"prompt":"Older","kind":"talk"}]}"#))
-    await conversation.refresh()
-    XCTAssertEqual(conversation.history?.persistedEventIDs.count, 4)
-    let refreshed = try await conversation.graph.get(followup.value).value
-    XCTAssertEqual(refreshed, source)
     XCTAssertEqual(followupRequests(), 1)
 
     let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))

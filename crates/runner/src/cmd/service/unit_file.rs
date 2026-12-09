@@ -41,14 +41,31 @@ impl Drop for UnitStagingCleanup<'_> {
     }
 }
 
-/// Resolve a config path to an absolute path.
-pub(super) fn resolve_config_path(path: &Path) -> RunnerResult<PathBuf> {
-    std::fs::canonicalize(path).map_err(|e| {
-        RunnerError::Config(format!(
-            "cannot resolve config path {}: {e}",
-            path.display()
-        ))
-    })
+/// Validated paths shared by transient and persistent service activation.
+pub(super) struct ServiceLaunchPaths {
+    pub(super) config_path: PathBuf,
+    pub(super) exe_path: PathBuf,
+}
+
+impl ServiceLaunchPaths {
+    pub(super) fn resolve(config: &Path) -> RunnerResult<Self> {
+        let config_path = std::fs::canonicalize(config).map_err(|e| {
+            RunnerError::Config(format!(
+                "cannot resolve config path {}: {e}",
+                config.display()
+            ))
+        })?;
+        let exe_path = validate_current_exe_path(
+            std::env::current_exe()
+                .map_err(|e| RunnerError::Internal(format!("current_exe: {e}")))?,
+        )?;
+        validate_systemd_path("current executable path", &exe_path)?;
+        validate_systemd_path("config path", &config_path)?;
+        Ok(Self {
+            config_path,
+            exe_path,
+        })
+    }
 }
 
 /// Escape a string for use inside a double-quoted systemd value.
@@ -175,7 +192,7 @@ pub(super) fn validate_systemd_path(label: &str, path: &Path) -> RunnerResult<()
     Ok(())
 }
 
-pub(super) fn validate_current_exe_path(path: PathBuf) -> RunnerResult<PathBuf> {
+fn validate_current_exe_path(path: PathBuf) -> RunnerResult<PathBuf> {
     let meta = std::fs::metadata(&path).map_err(|e| {
         RunnerError::Internal(format!("stat current executable {}: {e}", path.display()))
     })?;

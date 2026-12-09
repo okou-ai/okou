@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
 import { tailscaleContract } from "@okouai/api-contracts/contracts/tailscale";
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -108,6 +109,7 @@ test.each([
       await setupPage({
         context,
         path: privatePage + "&remoteResource=" + provider + ":" + row.id,
+        featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
       });
       click(await findFastControl("button", "Edit network"));
       const name = await screen.findByLabelText("Network name");
@@ -152,6 +154,7 @@ test.each([
       await setupPage({
         context,
         path: privatePage + "&network=" + provider + "&networkEdit=" + row.id,
+        featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
       });
       const name = await screen.findByLabelText("Network name");
       await fill(name, "Retained after sharing failure");
@@ -182,6 +185,7 @@ test("remote-control-guided-setup-048 The deletion explanation identifies the li
   await setupPage({
     context,
     path: privatePage + "&remoteResource=tailscale:" + row.id,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   const details = await screen.findByRole("dialog", {
     name: "Private network settings",
@@ -272,25 +276,33 @@ async function mac() {
   await setupPage({
     context,
     path: remote + "&remoteResource=vnc:" + device.id,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   return { changed, device, net };
 }
 test("remote-control-guided-setup-090 Opening identity and permissions shows one endpoint and network and enables this desktop for chats by default", async () => {
   const { device, net, changed } = await mac();
   const details = within(
-    await screen.findByRole("dialog", { name: "Connection details" }),
+    await screen.findByRole("dialog", { name: device.displayName }),
   );
-  await details.findByText(device.displayName);
+  click(
+    await screen.findByText("Connection settings", { selector: "summary" }),
+  );
+  expect(details.getAllByText(net.name)).toHaveLength(1);
+  expect(details.getByLabelText("Device address")).toHaveValue(device.host);
+  expect(details.getByLabelText("Port")).toHaveValue(device.port);
   const section = await screen.findByText(
     "Server identity and chat permissions",
     { selector: "summary" },
   );
   click(section);
-  expect(details.getAllByText(net.name)).toHaveLength(1);
-  expect(details.getAllByText(device.host + ":" + device.port)).toHaveLength(1);
-  expect(screen.getByText("Mac operator")).toBeVisible();
+  const securityDetails = section.closest("details");
+  if (!securityDetails) {
+    throw new Error("Expected security details section");
+  }
+  expect(within(securityDetails).getByText("Mac operator")).toBeVisible();
   await expect(
-    screen.findByText(/Mac VNC \(Apple DH\)/),
+    within(securityDetails).findByText(/Mac VNC \(Apple DH\)/),
   ).resolves.toBeVisible();
   expect(document.body).toHaveTextContent(/Authentication method.*Apple DH/s);
   expect(screen.queryByText(/RFB destination/i)).toBeNull();
@@ -309,10 +321,9 @@ test("remote-control-guided-setup-090 Opening identity and permissions shows one
 });
 test("remote-control-guided-setup-095 On-demand login and protocol explanations preserve the Mac editor's optional password", async () => {
   await mac();
-  await press("Edit connection");
   await screen.findByLabelText("Username");
   expect(
-    screen.getAllByText("Login information", { exact: true }),
+    screen.getAllByRole("heading", { name: "Login information" }),
   ).toHaveLength(1);
   expect(field("Username")).toHaveValue("operator");
   const secret = field("Password");
@@ -373,7 +384,11 @@ test("remote-control-guided-setup-079 The open network's connections retain the 
     });
   });
   try {
-    await setupPage({ context, path: privateNetworks });
+    await setupPage({
+      context,
+      path: privateNetworks,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+    });
     const row = await screen.findByText(edge.name);
     await press(/connections?|hosts?/i, row.closest("article") ?? undefined);
     const dialog = await screen.findByRole("dialog");

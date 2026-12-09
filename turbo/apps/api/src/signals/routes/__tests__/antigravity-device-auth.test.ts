@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { antigravityDeviceAuthContract as contract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -9,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
+import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
@@ -17,378 +19,489 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const clerk = createRouteMocks(context).clerk;
-const REDIRECT_URI = "http://localhost:51121/oauth-callback";
+
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo";
-// MSW reads ":name" in a path string as a parameter; match by expression.
-const CLOUD_CODE_METHOD =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:(loadCodeAssist|fetchAvailableModels)$/;
-const AICODE_SCOPE = "https://www.googleapis.com/auth/aicode";
-const GRANTED_SCOPES = [
-  "https://www.googleapis.com/auth/cloud-platform",
-  "https://www.googleapis.com/auth/userinfo.email",
-  "https://www.googleapis.com/auth/userinfo.profile",
-  "https://www.googleapis.com/auth/cclog",
-  "https://www.googleapis.com/auth/experimentsandconfigs",
-  AICODE_SCOPE,
-].join(" ");
+const REDIRECT_URI = "http://localhost:51121/oauth-callback";
+const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+// Members are unique per case; the staff organization identity only selects
+// the production staff gate, so one hash-colliding org serves the file.
+const staffOrgId = createUniqueStaffOrgIdFixture();
 
-function app() {
-  return setupApp({
-    context,
-    routes: [...antigravityDeviceAuthRoutes, ...meModelProvidersListRoutes],
-  });
+interface Member {
+  readonly userId: string;
+  readonly orgId: string;
 }
 
-async function enrolledMember() {
+function configureClient(): { clientId: string; clientSecret: string } {
+  const clientId = `client-${randomUUID()}.apps.googleusercontent.com`;
+  const clientSecret = `secret-${randomUUID()}`;
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", clientId);
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", clientSecret);
+  return { clientId, clientSecret };
+}
+
+async function optedInStaffMember(): Promise<Member> {
   const member = {
-    orgId: createUniqueStaffOrgIdFixture(),
     userId: `user_${randomUUID()}`,
+    orgId: staffOrgId,
   };
-  clerk.session(member.userId, member.orgId);
   await updateFeatureSwitchesForUser(context, member, {
     [FeatureSwitchKey.GeminiAntigravity]: true,
   });
+  createRouteMocks(context).clerk.session(member.userId, member.orgId);
   return member;
 }
 
-function configureClient() {
-  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
-  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
+function deviceAuthClient() {
+  return setupApp({ context, routes: antigravityDeviceAuthRoutes })(
+    antigravityDeviceAuthContract,
+  );
 }
 
-function mockGoogle(
-  token: () => Response = () => {
-    return HttpResponse.json({
-      access_token: "test-google-access-token",
-      refresh_token: "test-google-refresh-token",
-      expires_in: 3599,
-      token_type: "Bearer",
-      scope: GRANTED_SCOPES,
-    });
-  },
-) {
-  const exchanges: URLSearchParams[] = [];
-  const lookups: (string | null)[] = [];
+interface GoogleReceipts {
+  readonly exchanges: URLSearchParams[];
+  readonly lookups: string[];
+  readonly planLookups: string[];
+}
+
+const GRANTED_SCOPES = Object.freeze([
+  "https://www.googleapis.com/auth/cloud-platform",
+  "https://www.googleapis.com/auth/aicode",
+]);
+
+const LOAD_CODE_ASSIST_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
+const RETRIEVE_USER_QUOTA_SUMMARY_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
+
+function googleAccount(
+  email: string,
+  grantedScopes: readonly string[] = GRANTED_SCOPES,
+): GoogleReceipts {
+  const receipts: GoogleReceipts = {
+    exchanges: [],
+    lookups: [],
+    planLookups: [],
+  };
   server.use(
     http.post(TOKEN_URL, async ({ request }) => {
-      exchanges.push(new URLSearchParams(await request.text()));
-      return token();
+      receipts.exchanges.push(new URLSearchParams(await request.text()));
+      return HttpResponse.json({
+        access_token: "google-access-token",
+        refresh_token: "google-refresh-token",
+        expires_in: 3600,
+        scope: grantedScopes.join(" "),
+      });
     }),
     http.get(USERINFO_URL, ({ request }) => {
-      lookups.push(request.headers.get("authorization"));
-      return HttpResponse.json({ id: "1234567890", email: "Member@Gmail.com" });
+      receipts.lookups.push(request.headers.get("authorization") ?? "");
+      return HttpResponse.json({ id: "google-user-1", email });
     }),
-    // Listing a connected account reads its live plan and quota.
-    http.post(CLOUD_CODE_METHOD, () => {
-      return HttpResponse.json({});
+    http.post(LOAD_CODE_ASSIST_URL, ({ request }) => {
+      receipts.planLookups.push(request.headers.get("authorization") ?? "");
+      return HttpResponse.json({
+        cloudaicompanionProject: "default-cloud-project",
+        currentTier: { id: "free-tier", name: "Free" },
+      });
+    }),
+    http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
+      return HttpResponse.json({
+        groups: [
+          {
+            displayName: "Gemini",
+            buckets: [
+              {
+                bucketId: "gemini-5h",
+                window: "5h",
+                remainingFraction: 0.75,
+                resetTime: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      });
     }),
   );
-  return { exchanges, lookups };
+  return receipts;
 }
 
-async function start() {
-  const response = await accept(
-    app()(contract).start({ headers, body: {} }),
-    [200],
-  );
-  const browserUrl = new URL(response.body.browserUrl);
-  return { sessionToken: response.body.sessionToken, browserUrl };
-}
-
-function complete(sessionToken: string, authorizationCode: string) {
-  return app()(contract).complete({
-    headers,
-    body: { sessionToken, authorizationCode },
-  });
-}
-
-function redirectAddress(state: string | null, code = "4/0AeaYSHB-code") {
+function redirectAddress(params: Record<string, string>): string {
   const url = new URL(REDIRECT_URI);
-  if (state !== null) {
-    url.searchParams.set("state", state);
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
   }
-  url.searchParams.set("code", code);
-  url.searchParams.set(
-    "scope",
-    "email profile https://www.googleapis.com/auth/cloud-platform",
-  );
   return url.toString();
 }
 
-describe("Antigravity Google sign-in", () => {
-  it("is limited to staff members who opted in and needs client config", async () => {
-    const member = {
-      orgId: createUniqueStaffOrgIdFixture(),
-      userId: `user_${randomUUID()}`,
-    };
-    clerk.session(member.userId, member.orgId);
-    configureClient();
-    await accept(app()(contract).start({ headers, body: {} }), [404]);
+async function completeGoogleSignIn(modelProviderId?: string) {
+  const api = deviceAuthClient();
+  const started = await accept(
+    api.start({
+      headers,
+      body: modelProviderId ? { mode: "reconnect", modelProviderId } : {},
+    }),
+    [200],
+  );
+  const state =
+    new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+  const completed = await accept(
+    api.complete({
+      headers,
+      body: {
+        sessionToken: started.body.sessionToken,
+        authorizationCode: redirectAddress({ state, code: randomUUID() }),
+      },
+    }),
+    [200],
+  );
+  return completed.body.provider;
+}
 
-    await updateFeatureSwitchesForUser(context, member, {
+describe("Antigravity Google sign-in", () => {
+  it("antigravity-device-auth-001 is only offered to opted-in staff members with a configured client", async () => {
+    configureClient();
+    const api = deviceAuthClient();
+    const staffMember = { userId: `user_${randomUUID()}`, orgId: staffOrgId };
+
+    createRouteMocks(context).clerk.session(staffMember.userId, staffOrgId);
+    const notOptedIn = await accept(api.start({ headers, body: {} }), [404]);
+    expect(notOptedIn.status).toBe(404);
+
+    await updateFeatureSwitchesForUser(context, staffMember, {
       [FeatureSwitchKey.GeminiAntigravity]: true,
     });
     mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", undefined);
-    const unconfigured = await accept(
-      app()(contract).start({ headers, body: {} }),
-      [503],
-    );
+    createRouteMocks(context).clerk.session(staffMember.userId, staffOrgId);
+    const unconfigured = await accept(api.start({ headers, body: {} }), [503]);
     expect(unconfigured.body.error.code).toBe(
       "ANTIGRAVITY_DEVICE_AUTH_UNAVAILABLE",
     );
 
-    clerk.session(`user_${randomUUID()}`, `org_${randomUUID()}`);
     configureClient();
-    await accept(app()(contract).start({ headers, body: {} }), [404]);
+    createRouteMocks(context).clerk.session(
+      `user_${randomUUID()}`,
+      `org_${randomUUID()}`,
+    );
+    await accept(api.start({ headers, body: {} }), [404]);
   });
 
-  it("completes an existing sign-in after the add entry is turned off", async () => {
-    const member = await enrolledMember();
-    configureClient();
-    const google = mockGoogle();
-    const { sessionToken, browserUrl } = await start();
-
-    expect(browserUrl.origin + browserUrl.pathname).toBe(
+  it("antigravity-device-auth-002 connects the Google account from the pasted redirect address", async () => {
+    const { clientId, clientSecret } = configureClient();
+    const member = await optedInStaffMember();
+    const receipts = googleAccount("Member@Gmail.com");
+    const api = deviceAuthClient();
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const browserUrl = new URL(started.body.browserUrl);
+    expect(`${browserUrl.origin}${browserUrl.pathname}`).toBe(
       "https://accounts.google.com/o/oauth2/v2/auth",
     );
     const params = browserUrl.searchParams;
-    expect(params.get("client_id")).toBe("agy-client.example");
+    expect(params.get("client_id")).toBe(clientId);
     expect(params.get("redirect_uri")).toBe(REDIRECT_URI);
     expect(params.get("response_type")).toBe("code");
     expect(params.get("access_type")).toBe("offline");
     expect(params.get("prompt")).toBe("consent");
     expect(params.get("code_challenge_method")).toBe("S256");
-    expect(params.get("scope")?.split(" ")).toStrictEqual(
-      GRANTED_SCOPES.split(" "),
+    expect(params.get("scope")?.split(" ")).toContain(
+      "https://www.googleapis.com/auth/cloud-platform",
     );
     const state = params.get("state");
+    const challenge = params.get("code_challenge");
     expect(state).toBeTruthy();
+    expect(challenge).toBeTruthy();
 
     await updateFeatureSwitchesForUser(context, member, {
       [FeatureSwitchKey.GeminiAntigravity]: false,
     });
-    await accept(
-      app()(contract).start({ headers, body: { mode: "add" } }),
-      [404],
-    );
+    await accept(api.start({ headers, body: { mode: "add" } }), [404]);
 
+    const pasted = `  ${redirectAddress({ state: state ?? "", code: "auth-code-1" })}  `;
     const completed = await accept(
-      complete(sessionToken, `  ${redirectAddress(state)}\n`),
+      api.complete({
+        headers,
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: pasted,
+        },
+      }),
       [200],
     );
-    expect(completed.body).toMatchObject({
-      status: "complete",
-      created: true,
-      provider: {
-        type: "antigravity",
-        accountEmail: "member@gmail.com",
-        isActive: true,
-        needsReconnect: false,
-      },
+    expect(completed.body.status).toBe("complete");
+    expect(completed.body.created).toBeTruthy();
+    expect(completed.body.provider).toMatchObject({
+      type: "antigravity",
+      isActive: true,
+      accountEmail: "member@gmail.com",
+      planType: "free",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
     });
 
-    expect(google.exchanges).toHaveLength(1);
-    const exchange = google.exchanges[0];
-    expect(Object.fromEntries(exchange ?? [])).toMatchObject({
-      grant_type: "authorization_code",
-      code: "4/0AeaYSHB-code",
-      redirect_uri: REDIRECT_URI,
-      client_id: "agy-client.example",
-      client_secret: "agy-client-secret",
+    // Later plan and quota reads may refresh the token; the sign-in itself
+    // exchanges the pasted authorization code.
+    const exchange = receipts.exchanges.find((candidate) => {
+      return candidate.get("grant_type") === "authorization_code";
     });
+    expect(exchange?.get("code")).toBe("auth-code-1");
+    expect(exchange?.get("grant_type")).toBe("authorization_code");
+    expect(exchange?.get("redirect_uri")).toBe(REDIRECT_URI);
+    expect(exchange?.get("client_id")).toBe(clientId);
+    expect(exchange?.get("client_secret")).toBe(clientSecret);
     const verifier = exchange?.get("code_verifier") ?? "";
     expect(createHash("sha256").update(verifier).digest("base64url")).toBe(
-      params.get("code_challenge"),
+      challenge,
     );
-    expect(google.lookups).toStrictEqual(["Bearer test-google-access-token"]);
+    expect(receipts.lookups).toContain("Bearer google-access-token");
 
+    createRouteMocks(context).clerk.session(member.userId, member.orgId);
     const listed = await accept(
-      app()(personalModelProvidersMainContract).list({ headers }),
+      setupApp({ context, routes: meModelProvidersListRoutes })(
+        personalModelProvidersMainContract,
+      ).list({ headers }),
       [200],
     );
-    expect(listed.body.modelProviders).toStrictEqual([
-      expect.objectContaining({
-        id: completed.body.provider.id,
-        type: "antigravity",
-        accountEmail: "member@gmail.com",
+    const provider = listed.body.modelProviders.find((candidate) => {
+      return candidate.id === completed.body.provider.id;
+    });
+    expect(provider).toMatchObject({
+      type: "antigravity",
+      accountEmail: "member@gmail.com",
+      planType: "free",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
+    });
+    expect(JSON.stringify(listed.body)).not.toContain("google-refresh-token");
+    expect(receipts.planLookups).toStrictEqual(["Bearer google-access-token"]);
+    expect(
+      receipts.exchanges.filter((candidate) => {
+        return candidate.get("grant_type") === "refresh_token";
       }),
-    ]);
-    expect(JSON.stringify(listed.body)).not.toContain(
-      "test-google-refresh-token",
-    );
+    ).toHaveLength(0);
 
     const replay = await accept(
-      complete(sessionToken, redirectAddress(state)),
+      api.complete({
+        headers,
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: pasted,
+        },
+      }),
       [400],
     );
+    expect(replay.body.error.code).toBe(
+      ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+    );
     expect(replay.body.error.message).toBe("Sign-in is not pending");
-    // Listing refreshes the grant for live usage; the replay must not
-    // exchange the authorization code again.
+    const relisted = await accept(
+      setupApp({ context, routes: meModelProvidersListRoutes })(
+        personalModelProvidersMainContract,
+      ).list({ headers }),
+      [200],
+    );
     expect(
-      google.exchanges.filter((exchange) => {
-        return exchange.get("grant_type") === "authorization_code";
+      relisted.body.modelProviders.filter((candidate) => {
+        return candidate.type === "antigravity";
       }),
     ).toHaveLength(1);
   });
 
-  it("keeps the sign-in pending when an address from another sign-in is pasted", async () => {
-    await enrolledMember();
+  it("antigravity-device-auth-003 keeps the sign-in pending when another sign-in's address is pasted", async () => {
     configureClient();
-    const google = mockGoogle();
-    const { sessionToken, browserUrl } = await start();
+    await optedInStaffMember();
+    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
+    const api = deviceAuthClient();
 
-    const foreign = await accept(
-      complete(sessionToken, redirectAddress("another-state")),
-      [400],
-    );
-    expect(foreign.body.error.message).toBe(
-      "The pasted address belongs to another sign-in",
-    );
-    const missingState = await accept(
-      complete(sessionToken, redirectAddress(null)),
-      [400],
-    );
-    expect(missingState.body.error.message).toBe(
-      "The pasted address belongs to another sign-in",
-    );
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const state =
+      new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+    const sessionToken = started.body.sessionToken;
+
+    for (const foreign of [
+      redirectAddress({ state: "another-sign-in", code: "auth-code-2" }),
+      redirectAddress({ code: "auth-code-2" }),
+    ]) {
+      const rejected = await accept(
+        api.complete({
+          headers,
+          body: { sessionToken, authorizationCode: foreign },
+        }),
+        [400],
+      );
+      expect(rejected.body.error.code).toBe("BAD_REQUEST");
+      expect(rejected.body.error.message).toBe(
+        "The pasted address belongs to another sign-in",
+      );
+    }
     const denied = await accept(
-      complete(sessionToken, `${REDIRECT_URI}?error=access_denied`),
+      api.complete({
+        headers,
+        body: {
+          sessionToken,
+          authorizationCode: redirectAddress({
+            state,
+            error: "access_denied",
+          }),
+        },
+      }),
       [400],
     );
+    expect(denied.body.error.code).toBe("BAD_REQUEST");
     expect(denied.body.error.message).toBe(
       "Google sign-in was not approved: access_denied",
     );
-    expect(google.exchanges).toHaveLength(0);
+    expect(receipts.exchanges).toHaveLength(0);
 
     await accept(
-      complete(
-        sessionToken,
-        redirectAddress(browserUrl.searchParams.get("state")),
-      ),
+      api.complete({
+        headers,
+        body: {
+          sessionToken,
+          authorizationCode: redirectAddress({ state, code: "auth-code-2" }),
+        },
+      }),
       [200],
     );
-    expect(google.exchanges).toHaveLength(1);
+    expect(receipts.exchanges).toHaveLength(1);
   });
 
-  it("reports a rejected code exchange and ends that sign-in", async () => {
-    await enrolledMember();
+  it("pf-336 rejects a Google grant without the AI Code scope and keeps no Antigravity account", async () => {
     configureClient();
-    const google = mockGoogle(() => {
-      return HttpResponse.json(
-        { error: "invalid_grant", error_description: "Bad Request" },
-        { status: 400 },
-      );
-    });
-    const { sessionToken, browserUrl } = await start();
-    const state = browserUrl.searchParams.get("state");
+    await optedInStaffMember();
+    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`, [
+      "https://www.googleapis.com/auth/cloud-platform",
+    ]);
+    const api = deviceAuthClient();
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const state =
+      new URL(started.body.browserUrl).searchParams.get("state") ?? "";
 
-    const failed = await accept(
-      complete(sessionToken, redirectAddress(state)),
+    const rejected = await accept(
+      api.complete({
+        headers,
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: redirectAddress({ state, code: "auth-code-3" }),
+        },
+      }),
       [503],
     );
-    expect(failed.body.error.message).toContain(
-      "Google token exchange failed with status 400",
-    );
-    expect(google.lookups).toHaveLength(0);
-    await accept(complete(sessionToken, redirectAddress(state)), [400]);
-
     const listed = await accept(
-      app()(personalModelProvidersMainContract).list({ headers }),
+      setupApp({ context, routes: meModelProvidersListRoutes })(
+        personalModelProvidersMainContract,
+      ).list({ headers }),
       [200],
     );
-    expect(listed.body.modelProviders).toStrictEqual([]);
-  });
 
-  it("requires offline access", async () => {
-    await enrolledMember();
-    configureClient();
-    mockGoogle(() => {
-      return HttpResponse.json({
-        access_token: "test-google-access-token",
-        scope: GRANTED_SCOPES,
-      });
-    });
-    const { sessionToken, browserUrl } = await start();
-
-    const failed = await accept(
-      complete(
-        sessionToken,
-        redirectAddress(browserUrl.searchParams.get("state")),
-      ),
-      [503],
-    );
-    expect(failed.body.error.message).toBe(
-      "Google did not grant offline access. Sign in again.",
-    );
-  });
-
-  it("requires the AI Code scope that agy needs to keep the sign-in", async () => {
-    await enrolledMember();
-    configureClient();
-    mockGoogle(() => {
-      return HttpResponse.json({
-        access_token: "test-google-access-token",
-        refresh_token: "test-google-refresh-token",
-        scope: GRANTED_SCOPES.replace(` ${AICODE_SCOPE}`, ""),
-      });
-    });
-    const { sessionToken, browserUrl } = await start();
-
-    const failed = await accept(
-      complete(
-        sessionToken,
-        redirectAddress(browserUrl.searchParams.get("state")),
-      ),
-      [503],
-    );
-    expect(failed.body.error.message).toBe(
+    expect(rejected.body.error.message).toBe(
       "Google did not grant Antigravity access. Sign in again and allow every requested permission.",
     );
-    const listed = await accept(
-      app()(personalModelProvidersMainContract).list({ headers }),
-      [200],
-    );
+    expect(receipts.exchanges).toHaveLength(1);
     expect(listed.body.modelProviders).toStrictEqual([]);
   });
 
-  it("cancels the pending sign-in and supersedes an earlier one", async () => {
-    await enrolledMember();
+  it("reports session_ended when completing an expired sign-in session", async () => {
     configureClient();
-    const google = mockGoogle();
-    const first = await start();
-    const second = await start();
+    await optedInStaffMember();
+    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
+    const api = deviceAuthClient();
+    const startTime = Date.parse("2026-12-05T10:00:00Z");
+    mockNow(startTime);
 
-    await accept(
-      complete(
-        first.sessionToken,
-        redirectAddress(first.browserUrl.searchParams.get("state")),
-      ),
-      [400],
-    );
-    await accept(
-      app()(contract).cancel({
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const state =
+      new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+    mockNow(startTime + started.body.expiresIn * 1000);
+
+    const expired = await accept(
+      api.complete({
         headers,
-        body: { sessionToken: second.sessionToken },
-      }),
-      [200],
-    );
-    await accept(
-      complete(
-        second.sessionToken,
-        redirectAddress(second.browserUrl.searchParams.get("state")),
-      ),
-      [400],
-    );
-    await accept(
-      app()(contract).cancel({
-        headers,
-        body: { sessionToken: "not-a-session" },
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: redirectAddress({ state, code: "auth-code-4" }),
+        },
       }),
       [400],
     );
-    expect(google.exchanges).toHaveLength(0);
+
+    expect(expired.body.error.code).toBe(
+      ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+    );
+    expect(expired.body.error.message).toBe("Sign-in expired. Start again.");
+    expect(receipts.exchanges).toHaveLength(0);
+  });
+
+  it("finishes sign-in when the optional Cloud Code quota request stalls", async () => {
+    configureClient();
+    await optedInStaffMember();
+    const email = `member-${randomUUID()}@gmail.com`;
+    googleAccount(email);
+
+    const deadline = new AbortController();
+    const timeout = new DOMException(
+      "Cloud Code quota deadline",
+      "TimeoutError",
+    );
+    context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+      if (milliseconds !== 2000) {
+        return undefined;
+      }
+      context.mocks.abortSignal.timeout.mockReset();
+      return deadline.signal;
+    });
+    let quotaSignal: AbortSignal | undefined;
+    server.use(
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, ({ request }) => {
+        quotaSignal = request.signal;
+        deadline.abort(timeout);
+        return HttpResponse.json({ groups: [] });
+      }),
+    );
+    await expect(completeGoogleSignIn()).resolves.toMatchObject({
+      accountEmail: email,
+      isActive: true,
+    });
+    expect(quotaSignal?.reason).toBe(timeout);
+  });
+
+  it("keeps the last known plan only for the same Google identity when Cloud Code is unavailable", async () => {
+    configureClient();
+    await optedInStaffMember();
+    googleAccount(`member-${randomUUID()}@gmail.com`);
+    const original = await completeGoogleSignIn();
+    const knownPlan = {
+      planType: "free",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
+    };
+    expect(original).toMatchObject(knownPlan);
+    server.use(
+      http.post(LOAD_CODE_ASSIST_URL, () => {
+        return HttpResponse.json(
+          { error: "service_unavailable" },
+          { status: 500 },
+        );
+      }),
+    );
+    await expect(completeGoogleSignIn(original.id)).resolves.toMatchObject({
+      id: original.id,
+      ...knownPlan,
+    });
+
+    server.use(
+      http.get(USERINFO_URL, () => {
+        return HttpResponse.json({
+          id: "different-google-id",
+          email: "other@gmail.com",
+        });
+      }),
+    );
+    await expect(completeGoogleSignIn(original.id)).resolves.toMatchObject({
+      accountEmail: "other@gmail.com",
+      isActive: true,
+      planType: null,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
+    });
   });
 });

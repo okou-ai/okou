@@ -38,16 +38,18 @@ final class MentionNavigationFixture: Sendable {
     let paths = MentionRequestLog()
     self.paths = paths
     http = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       let path = request.url!.path
       paths.value.withLock { $0.append(path) }
       switch path {
       case "/api/workflows/for-composer":
+        guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
         guard let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
       case "/api/workflows/recent":
         return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
-      case "/api/feature-switches":
-        return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+      case "/api/feature-switches/enabled":
+        return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case "/api/chat-threads/snapshot":
         var threads: [[String: Any]] = (1...30).map {
           Self.row(
@@ -234,15 +236,6 @@ func waitForVisibleMentionCandidate(
 ) async throws {
   let timeout = Duration.seconds(3)
   let timing = MentionCandidateTiming(budget: timeout)
-  // Observe main run-loop turns independently of XCTest's predicate evaluations.
-  let observer = CFRunLoopObserverCreateWithHandler(
-    kCFAllocatorDefault, CFRunLoopActivity.beforeSources.rawValue, true, 0
-  ) { _, _ in
-    MainActor.assumeIsolated { timing.observeRunLoopTurn() }
-  }
-  CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-  defer { CFRunLoopObserverInvalidate(observer) }
-
   try await eventually(
     timeout: timeout, file: file, line: line,
     message: "Mention candidate readiness. " + timing.summary + " After wait. "
@@ -266,8 +259,6 @@ private final class MentionCandidateTiming {
   private var pollCount = 0
   private var lastPoll: Duration?
   private var lastPollWithinBudget: Poll?
-  private var lastMainTurnWithinBudget: Duration?
-  private var firstMainTurnAfterBudget: Duration?
 
   init(budget: Duration) { self.budget = budget }
 
@@ -292,24 +283,13 @@ private final class MentionCandidateTiming {
     }
   }
 
-  func observeRunLoopTurn() {
-    let elapsed = start.duration(to: .now)
-    if elapsed <= budget {
-      lastMainTurnWithinBudget = elapsed
-    } else if firstMainTurnAfterBudget == nil {
-      firstMainTurnAfterBudget = elapsed
-    }
-  }
-
   var summary: String {
     "budget=\(budget), elapsed=\(start.duration(to: .now)), polls=\(pollCount), "
       + "firstQuery=\(String(describing: firstQuery)), firstTable=\(String(describing: firstTable)), "
       + "firstAttachedTable=\(String(describing: firstAttachedTable)), "
       + "firstVisibleRow=\(String(describing: firstVisibleRow)), "
       + "lastPoll=\(String(describing: lastPoll)), "
-      + "lastPollWithinBudget=[\(lastPollWithinBudget?.summary ?? "none")], "
-      + "lastMainTurnWithinBudget=\(String(describing: lastMainTurnWithinBudget)), "
-      + "firstMainTurnAfterBudget=\(String(describing: firstMainTurnAfterBudget))."
+      + "lastPollWithinBudget=[\(lastPollWithinBudget?.summary ?? "none")]."
   }
 
   private struct Poll {

@@ -1,11 +1,10 @@
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  getFeatureSwitchMetadata,
-  type FeatureSwitchMetadata,
-  type FeatureSwitchRolloutStage,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type {
+  FeatureSwitchRolloutStageContract,
+  LabFeatureSwitchItem,
+} from "@okouai/api-contracts/contracts/feature-switches";
+import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Toggle,
   ToggleGroup,
@@ -15,10 +14,7 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import {
-  featureSwitches$,
-  availableFeatureSwitchKeys$,
-} from "../../signals/external/feature-switch.ts";
-import {
+  labFeatureSwitches$,
   resetLabFeatureSwitches$,
   setLabFeatureSwitch$,
 } from "../../signals/lab-page/lab-feature-switches.ts";
@@ -32,12 +28,6 @@ import {
 } from "../../signals/lab-page/lab-page-ui.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
-type FeatureSwitchStates = Record<FeatureSwitchKey, boolean> | undefined;
-type FeatureSwitchMetadataByKey = Record<
-  FeatureSwitchKey,
-  FeatureSwitchMetadata
->;
-
 interface MaintainerFilterOption {
   readonly value: LabMaintainerFilter;
   readonly label: string;
@@ -48,16 +38,14 @@ function maintainerLabel(email: string): string {
   return email.replace(/@.*$/u, "");
 }
 
-function maintainerFilterOptions(params: {
-  readonly keys: readonly FeatureSwitchKey[];
-  readonly metadata: FeatureSwitchMetadataByKey;
-}): readonly MaintainerFilterOption[] {
+function maintainerFilterOptions(
+  items: readonly LabFeatureSwitchItem[],
+): readonly MaintainerFilterOption[] {
   const countsByMaintainer = new Map<string, number>();
-  for (const key of params.keys) {
-    const maintainer = params.metadata[key].maintainer;
+  for (const item of items) {
     countsByMaintainer.set(
-      maintainer,
-      (countsByMaintainer.get(maintainer) ?? 0) + 1,
+      item.maintainer,
+      (countsByMaintainer.get(item.maintainer) ?? 0) + 1,
     );
   }
   return [...countsByMaintainer.entries()]
@@ -75,16 +63,15 @@ function maintainerFilterOptions(params: {
     });
 }
 
-function filterFeatureSwitchKeys(params: {
-  readonly keys: readonly FeatureSwitchKey[];
-  readonly maintainerFilter: LabMaintainerFilter;
-  readonly metadata: FeatureSwitchMetadataByKey;
-}): FeatureSwitchKey[] {
-  if (params.maintainerFilter === LAB_ALL_MAINTAINERS) {
-    return [...params.keys];
+function filterFeatureSwitchItems(
+  items: readonly LabFeatureSwitchItem[],
+  maintainerFilter: LabMaintainerFilter,
+): readonly LabFeatureSwitchItem[] {
+  if (maintainerFilter === LAB_ALL_MAINTAINERS) {
+    return items;
   }
-  return params.keys.filter((key) => {
-    return params.metadata[key].maintainer === params.maintainerFilter;
+  return items.filter((item) => {
+    return item.maintainer === maintainerFilter;
   });
 }
 
@@ -111,9 +98,7 @@ function LabHeader() {
 
 function LabFeatureGroup(props: {
   readonly title: string;
-  readonly keys: readonly FeatureSwitchKey[];
-  readonly features: FeatureSwitchStates;
-  readonly metadata: FeatureSwitchMetadataByKey;
+  readonly items: readonly LabFeatureSwitchItem[];
   readonly busy: boolean;
   readonly onToggle: (key: FeatureSwitchKey, checked: boolean) => void;
 }) {
@@ -127,34 +112,32 @@ function LabFeatureGroup(props: {
           className: "divide-y divide-border overflow-hidden",
         })}
       >
-        {props.keys.map((key) => {
-          const enabled = props.features?.[key] ?? false;
-          const featureMetadata = props.metadata[key];
+        {props.items.map((item) => {
           return (
-            <li key={key}>
+            <li key={item.key}>
               <label className="flex cursor-default items-center justify-between px-4 py-3 transition-colors hover:bg-state-hover">
                 <div className="flex min-w-0 flex-col gap-1 pr-4">
                   <span
-                    id={`lab-slug-${key}`}
+                    id={`lab-slug-${item.key}`}
                     className="text-sm text-foreground"
                   >
-                    {key}
+                    {item.key}
                   </span>
                   <span
-                    id={`lab-description-${key}`}
+                    id={`lab-description-${item.key}`}
                     className="text-xs text-muted-foreground"
                   >
-                    {featureMetadata.description}
+                    {item.description}
                   </span>
                 </div>
                 <Switch
                   className="shrink-0"
-                  aria-labelledby={`lab-slug-${key}`}
-                  aria-describedby={`lab-description-${key}`}
-                  checked={enabled}
+                  aria-labelledby={`lab-slug-${item.key}`}
+                  aria-describedby={`lab-description-${item.key}`}
+                  checked={item.enabled}
                   disabled={props.busy}
                   onCheckedChange={(checked) => {
-                    props.onToggle(key, checked);
+                    props.onToggle(item.key as FeatureSwitchKey, checked);
                   }}
                 />
               </label>
@@ -247,8 +230,7 @@ function LabControls(props: {
 
 export function LabPage() {
   const { t } = useTranslation();
-  const features = useLastResolved(featureSwitches$);
-  const availableKeys = useLoadable(availableFeatureSwitchKeys$);
+  const items = useLastResolved(labFeatureSwitches$) ?? [];
   const [toggleLoadable, setFeature] = useLoadableSet(setLabFeatureSwitch$);
   const [resetLoadable, reset] = useLoadableSet(resetLabFeatureSwitches$);
   const maintainerFilter = useGet(labMaintainerFilter$);
@@ -257,27 +239,10 @@ export function LabPage() {
   const toggling = toggleLoadable.state === "loading";
   const busy = resetting || toggling;
   const pageSignal = useGet(pageSignal$);
-  const metadata = getFeatureSwitchMetadata();
-  const sorted = Object.values(FeatureSwitchKey)
-    .sort((a, b) => {
-      return a.localeCompare(b, undefined, { sensitivity: "base" });
-    })
-    .filter((key) => {
-      return (
-        availableKeys.state === "hasData" && availableKeys.data.includes(key)
-      );
-    });
-  const maintainerOptions = maintainerFilterOptions({
-    keys: sorted,
-    metadata,
-  });
-  const filtered = filterFeatureSwitchKeys({
-    keys: sorted,
-    maintainerFilter,
-    metadata,
-  });
+  const maintainerOptions = maintainerFilterOptions(items);
+  const filtered = filterFeatureSwitchItems(items, maintainerFilter);
   const groups: readonly {
-    readonly stage: FeatureSwitchRolloutStage;
+    readonly stage: FeatureSwitchRolloutStageContract;
     readonly title: string;
   }[] = [
     {
@@ -327,7 +292,7 @@ export function LabPage() {
           <LabControls
             maintainerFilter={maintainerFilter}
             maintainerOptions={maintainerOptions}
-            totalCount={sorted.length}
+            totalCount={items.length}
             busy={busy}
             resetting={resetting}
             onMaintainerFilterChange={setMaintainerFilter}
@@ -335,19 +300,17 @@ export function LabPage() {
           />
           <div className="space-y-6">
             {groups.map((group) => {
-              const keys = filtered.filter((key) => {
-                return metadata[key].rolloutStage === group.stage;
+              const groupItems = filtered.filter((item) => {
+                return item.rolloutStage === group.stage;
               });
-              if (keys.length === 0) {
+              if (groupItems.length === 0) {
                 return null;
               }
               return (
                 <LabFeatureGroup
                   key={group.stage}
                   title={group.title}
-                  keys={keys}
-                  features={features}
-                  metadata={metadata}
+                  items={groupItems}
                   busy={busy}
                   onToggle={handleToggle}
                 />

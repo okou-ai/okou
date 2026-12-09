@@ -371,8 +371,16 @@ class NativeUpdateTest {
                 By.pkg(app.packageName)
                     .descStartsWith(app.getString(R.string.auth_switch_workspace))
             val filterAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_filter))
+            val settingsAction = By.pkg(app.packageName).desc(app.getString(R.string.settings))
+            val moreAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions))
             assertGap(8, searchBounds.left - button(avatar).visibleBounds.right)
             assertGap(8, button(filterAction).visibleBounds.left - searchBounds.right)
+            assertGap(
+                4,
+                button(settingsAction).visibleBounds.left -
+                    button(filterAction).visibleBounds.right,
+            )
+            assertFalse(device.hasObject(moreAction))
             captureState("toolbar-current")
             val updateTarget = app.getString(R.string.updates_version, "99.0.0")
             val installedVersion =
@@ -558,32 +566,30 @@ class NativeUpdateTest {
             assertTrue(
                 device.wait(Until.gone(By.desc(app.getString(R.string.chat_filter))), 10_000),
             )
-            val more =
-                button(By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions)))
+            val more = button(moreAction)
             assertGap(4, more.visibleBounds.left - updateBounds.right)
             assertEquals(1, device.findObjects(By.pkg(app.packageName).desc(updateAction)).size)
-            assertFalse(
-                device.hasObject(By.pkg(app.packageName).desc(app.getString(R.string.settings))),
-            )
+            assertFalse(device.hasObject(settingsAction))
             more.click()
             val filter = app.getString(R.string.chat_filter)
+            val newProject = app.getString(R.string.chat_project_create)
             val inbox = app.getString(R.string.chat_inbox)
-            val muted = app.getString(R.string.chat_muted)
             fun awaitMenuFocus(label: String) =
                 device.awaitKeyboardFocus(By.pkg(app.packageName).text(label))
             assertNotNull(text(filter))
-            assertNotNull(text(app.getString(R.string.chat_project_create)))
+            assertFalse(device.hasObject(By.pkg(app.packageName).text(newProject)))
             assertNotNull(text(app.getString(R.string.settings)))
             instrumentation.setInTouchMode(false)
             awaitMenuFocus(filter)
             assertTrue(device.pressDPadCenter())
             awaitMenuFocus(inbox)
+            captureState("toolbar-project-filter")
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
-            awaitMenuFocus(muted)
+            awaitMenuFocus(newProject)
             assertTrue(device.pressDPadDown())
             awaitMenuFocus(inbox)
             assertTrue(device.pressDPadUp())
-            awaitMenuFocus(muted)
+            awaitMenuFocus(newProject)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_HOME))
             awaitMenuFocus(inbox)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
@@ -714,25 +720,53 @@ class NativeUpdateTest {
             withShortWindowAndLargeText(width = 1000, height = 620) {
                 val retry =
                     By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
-                val footer = button(close).visibleBounds to button(retry).visibleBounds
+                val heading = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
+                val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+                val installed = By.pkg(app.packageName).text(installedVersion)
+                val dialog = awaitFocusedWindowShowing(installed)
+                checkNotNull(dialog.findObject(back))
+                val headerBounds = checkNotNull(dialog.findObject(heading)).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
-                assertTrue(footer.first.height() >= minimumHeight)
-                assertTrue(footer.second.height() >= minimumHeight)
-                focusReadingRegion(retry)
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
-                exists(R.string.updates_title)
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
-                captureState("details-extreme-short")
-                assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
-                // A page shows only about one line here. Read down to the error from the title.
-                repeat(6) {
-                    if (!device.hasObject(downloadError)) {
+
+                fun pageDownTo(description: String, visible: () -> Boolean) {
+                    val target =
+                        Condition<UiDevice, Boolean> {
+                            try {
+                                check(automation.clearCache())
+                                visible()
+                            } catch (_: StaleObjectException) {
+                                false
+                            }
+                        }
+                    repeat(6) {
+                        if (target.apply(device)) return
                         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
-                        device.wait(Until.hasObject(downloadError), 1_000)
+                        if (device.wait(target, 1_000)) return
+                    }
+                    assertTrue("Page Down did not reveal $description", target.apply(device))
+                }
+
+                focusReadingRegion(installed)
+                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
+                assertNotNull(text(installedVersion))
+                captureState("details-extreme-short")
+                pageDownTo("the download error") { device.hasObject(downloadError) }
+                // Insets and large text leave too little space for a body line and a pinned footer.
+                pageDownTo("both actions with a usable touch target") {
+                    listOf(close, retry).all { label ->
+                        generateSequence(device.findObject(label)) { it.parent }
+                            .any {
+                                it.isClickable &&
+                                    it.isEnabled &&
+                                    it.visibleBounds.height() >= minimumHeight
+                            }
                     }
                 }
-                exists(R.string.updates_error_download)
-                assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
+                assertEquals(
+                    headerBounds,
+                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(heading))
+                        .visibleBounds,
+                )
                 captureState("details-extreme-short-recovery")
             }
             click(R.string.updates_retry_download)

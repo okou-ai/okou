@@ -1,4 +1,4 @@
-import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorCatalogConnectItem } from "../../../mocks/handlers/api-connectors.ts";
 import { expect, test } from "vitest";
@@ -9,9 +9,9 @@ import {
   onboardingCompleteContract,
   onboardingDraftContract,
 } from "@okouai/api-contracts/contracts/onboarding";
-import { billingRedeemCodeContract } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -108,10 +108,10 @@ test("onboarding-sources-first-flow-001 the industry choice survives visiting th
     screen.findByRole("radio", { name: /Marketing & content/ }),
   ).resolves.toBeChecked();
 });
-test("onboarding-sources-first-flow-006 canceling and confirming Skip preserves the redeem code through Back", async () => {
+test("onboarding-sources-first-flow-006 a member can cancel Skip, confirm it, and return to sources", async () => {
   newcomer();
   unconnectedGmail();
-  await setupPage({ context, path: "/onboarding/sources?redeemCode=LAUNCH50" });
+  await setupPage({ context, path: "/onboarding/sources" });
   click(await findAction("button", "Skip"));
   const confirm = await screen.findByRole("dialog");
   click(getAction("button", "Connect a tool", confirm));
@@ -121,9 +121,6 @@ test("onboarding-sources-first-flow-006 canceling and confirming Skip preserves 
   await screen.findByRole("heading", {
     name: "How would you like to start with Okou?",
   });
-  expect(new URL(location.href).searchParams.get("redeemCode")).toBe(
-    "LAUNCH50",
-  );
   click(getAction("button", "Back"));
   await expect(findAction("button", "Connect Gmail")).resolves.toBeEnabled();
   expect(getAction("button", "Continue")).toBeDisabled();
@@ -184,7 +181,7 @@ test.each([
       });
       return respond(200, { needsOnboarding: false, onboardingComplete: true });
     });
-    context.mocks.api(userModelPreferenceContract.get, async ({ respond }) => {
+    context.mocks.api(modelsV2Contract.list, async ({ respond }) => {
       if (completed) {
         if (!held.settled()) {
           held.resolve();
@@ -192,11 +189,14 @@ test.each([
         await release.promise;
       }
       return respond(200, {
-        selectedModel: null,
-        serviceTier: null,
-        modelSettings: {},
-        selectedImageModel: null,
-        updatedAt: null,
+        ...buildMockV2ModelsResponse(),
+        preference: {
+          selectedModel: null,
+          serviceTier: null,
+          modelSettings: {},
+          selectedImageModel: null,
+          updatedAt: null,
+        },
       });
     });
     const sent = receiveFirstChat(context);
@@ -243,9 +243,6 @@ test("onboarding-sources-first-flow-017 a launch-plan link opens the guided sing
   ).toBeVisible();
   expect(screen.getByRole("region", { name: /compliance/i })).toBeVisible();
   expect(getAction("button", "Next")).toBeEnabled();
-  expect(
-    screen.queryByText("What kind of work do you do?"),
-  ).not.toBeInTheDocument();
 });
 test("onboarding-sources-first-flow-020 the submitted document keeps its showcase destination", async () => {
   newcomer();
@@ -320,30 +317,18 @@ test.each([
     await expect(
       screen.findByRole("heading", { name: "What kind of work do you do?" }),
     ).resolves.toBeVisible();
-    expect(
-      screen.queryByLabelText("Onboarding prompt"),
-    ).not.toBeInTheDocument();
   },
 );
-test("onboarding-sources-first-flow-034 an onboarded owner redeems PRO-CAMPAIGN and reaches Home", async () => {
+test("onboarding-sources-first-flow-034 an onboarded owner opening onboarding reaches Home", async () => {
   context.mocks.data.onboardingStatus({
     needsOnboarding: false,
     onboardingComplete: true,
   });
-  const code = createDeferredPromise<string>(context.signal);
-  context.mocks.api(billingRedeemCodeContract.create, ({ body, respond }) => {
-    if (!code.settled()) {
-      code.resolve(body.code);
-    }
-    return respond(200, { redeemed: true });
-  });
-  await setupPage({ context, path: "/onboarding?redeemCode=PRO-CAMPAIGN" });
+  await setupPage({ context, path: "/onboarding" });
   await expect(
     screen.findByRole("textbox", { name: "Message" }),
   ).resolves.toBeVisible();
-  await expect(code.promise).resolves.toBe("PRO-CAMPAIGN");
   expect(location.pathname).toBe("/");
-  expect(new URL(location.href).searchParams.has("redeemCode")).toBeFalsy();
 });
 test("onboarding-sources-first-flow-019 saving an Ahrefs API token preserves the keyword task", async () => {
   newcomer();

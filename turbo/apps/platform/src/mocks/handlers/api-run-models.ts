@@ -26,7 +26,7 @@ type MockRunModelAvailability =
 export function mockAutoRunModel(): AvailableRunModel {
   return {
     model: null,
-    modelLabel: "Auto",
+    modelLabel: "Okou",
     modelProviderId: null,
     memberEffective: {
       providerType: "built-in",
@@ -125,6 +125,10 @@ function response(): AvailableRunModelsResponse {
       ),
     ],
   };
+}
+
+export function getMockAvailableRunModelsResponse(): AvailableRunModelsResponse {
+  return response();
 }
 
 export const apiAvailableRunModelsHandlers = [

@@ -15,19 +15,24 @@ final class MessageArtifactResourceTests: XCTestCase {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let first = fixture.artifact()
     let second = fixture.artifact("image00002.png")
-    let cover = try await fixture.viewer.card(second, thumbnail: true)
-    let thumbnail = try XCTUnwrap(cover.thumbnail)
     fixture.viewer.open(first, images: [first, second])
     let original = try XCTUnwrap(fixture.viewer.preview)
     let firstContent = try await original.store.get(original.value).value
+    let firstFile = try XCTUnwrap(firstContent.file)
+    fixture.state.value.withLock { $0.name = "Second.png" }
+    let cover = try await fixture.viewer.card(second, thumbnail: true)
+    let thumbnail = try XCTUnwrap(cover.thumbnail)
 
     fixture.viewer.navigateImage(
       1, content: firstContent, previewID: original.id, thumbnail: thumbnail)
     let selected = try XCTUnwrap(fixture.viewer.preview)
+    XCTAssertEqual(selected.thumbnail, thumbnail)
     let secondContent = try await selected.store.get(selected.value).value
     XCTAssertEqual(secondContent.artifact.id, second.id)
-    XCTAssertNotNil(secondContent.file)
-    XCTAssertEqual(selected.thumbnail, thumbnail)
+    XCTAssertNil(fixture.share(firstFile, from: original.id))
+    let shared = try XCTUnwrap(fixture.share(try XCTUnwrap(secondContent.file), from: selected.id))
+    XCTAssertEqual(shared.url.lastPathComponent, "Second.png")
+    XCTAssertNotNil(UIImage(contentsOfFile: shared.url.path))
 
     fixture.viewer.navigateImage(-1, content: secondContent, previewID: original.id)
     XCTAssertEqual(fixture.viewer.preview?.artifact.id, second.id)
@@ -37,7 +42,7 @@ final class MessageArtifactResourceTests: XCTestCase {
     fixture.viewer.navigateImage(-1, content: secondContent, previewID: selected.id)
     let returned = try await artifactPreviewTask(fixture.viewer).value
     XCTAssertEqual(returned.artifact.id, first.id)
-    XCTAssertNotNil(returned.file)
+    XCTAssertEqual(returned.file?.url, firstFile.url)
   }
 
   func testOrdinaryMixedResultsWaitForImageResolution() async throws {
@@ -544,6 +549,13 @@ private struct ArtifactReadFixture {
   let state: ArtifactReadState
   let contentType: String
 
+  func share(_ file: ChatAttachmentFile, from previewID: UUID) -> ChatAttachmentFile? {
+    viewer.share(file, previewID: previewID)
+    let shared = viewer.sharing?.file
+    viewer.dismissSharing()
+    return shared
+  }
+
   func artifact(_ id: String = "image00001.png") -> ChatArtifact {
     ChatArtifact(
       source: .reference(id, fragment: ""), filename: "Message.png", contentType: contentType)
@@ -568,10 +580,15 @@ private struct ArtifactReadFixture {
     }
     owner.addTeardownBlock { await server.stop() }
     let origin = try await server.start()
+    let references: Set<String> = [
+      "image00001.png", "image00002.png", "image00003.png", "image00003"
+    ]
     let http = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url?.path == "/api/artifacts/by-url",
         let link = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) })?
-          .queryItems?.first(where: { $0.name == "url" })?.value
+          .queryItems?.first(where: { $0.name == "url" })?.value,
+        references.contains(where: { link == "/artifacts/" + $0 })
       {
         let (status, name) = state.value.withLock { value in
           value.detailLinks.append(link)
@@ -584,8 +601,8 @@ private struct ArtifactReadFixture {
             {"filename":"\(name)","contentType":"\(contentType)","size":100,"preview":{"kind":"\(ChatArtifact(source: .reference("id", fragment: ""), filename: name, contentType: contentType).kind.rawValue)"}}
             """)
       }
-      guard request.url?.path.hasPrefix("/api/artifact-references/") == true,
-        let id = request.url?.lastPathComponent
+      guard let id = request.url?.lastPathComponent, references.contains(id),
+        request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
       let (status, name) = state.value.withLock { value in
         value.references.append(id)

@@ -1,8 +1,9 @@
 {
   "name": "@okouai/api-contracts",
-  "version": "2.164.0",
+  "version": "3.4.1",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "import": "./src/contracts/index.ts",

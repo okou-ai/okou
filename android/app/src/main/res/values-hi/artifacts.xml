@@ -5,7 +5,7 @@
     <string name="chat_resources_back">चैट के संसाधनों पर वापस जाएँ</string>
     <string name="artifact_title">आर्टिफ़ैक्ट</string>
     <string name="artifact_search">आर्टिफ़ैक्ट खोजें</string>
-    <string name="artifact_return_workspace">वर्कस्पेस पर वापस जाएँ</string>
+    <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
     <string name="artifact_return_list">आर्टिफ़ैक्ट सूची पर वापस जाएँ</string>
     <string name="artifact_return_preview">आर्टिफ़ैक्ट के पूर्वावलोकन पर वापस जाएँ</string>
     <string name="artifact_all">सभी</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">डाउनलोड उपलब्ध नहीं है</string>
     <string name="artifact_save_failed">फ़ाइल सेव नहीं हो सकी</string>
     <string name="artifact_open_website">ब्राउज़र में खोलें</string>
-    <string name="artifact_browser_unavailable">ब्राउज़र नहीं खुल सका</string>
     <string name="artifact_play_media">मीडिया प्लेबैक</string>
     <string name="artifact_play">चलाएँ</string>
     <string name="artifact_catalog_access_denied">आपके पास इस आर्टिफ़ैक्ट कैटलॉग का ऐक्सेस नहीं है</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">ऐक्सेस की जाँच हो रही है…</string>
     <string name="artifact_link_unavailable">लिंक का ऐक्सेस उपलब्ध नहीं है</string>
     <string name="artifact_link_load_failed">लिंक के ऐक्सेस की जाँच नहीं हो सकी</string>
-    <string name="artifact_link_save_failed">ऐक्सेस सेव नहीं हो सका। फिर से कोशिश करें।</string>
-    <string name="artifact_link_verifying">मौजूदा ऐक्सेस की जाँच हो रही है…</string>
-    <string name="artifact_link_verify_failed">सेव करने की पुष्टि नहीं हो सकी। फिर से सेव करने से पहले नतीजा देखें।</string>
+    <string name="artifact_link_save_failed">ऐक्सेस सहेजा नहीं जा सका। आपके बदलाव बरकरार हैं।</string>
     <string name="artifact_link_handoff_failed">Android शेयर पैनल नहीं खुल सका</string>
     <string name="artifact_link_who_can_view">कौन देख सकता है</string>
     <string name="artifact_workspace_link_hint">%1$s के सदस्य यह लिंक खोल सकते हैं।</string>

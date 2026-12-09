@@ -7,6 +7,7 @@ import { parseArtifactReference } from "@okouai/api-contracts/validators/artifac
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { accept } from "../lib/accept.ts";
 import { writeHostedPublicationZip } from "../lib/hosted-publication-zip.ts";
+import { authenticatedWebFile } from "../lib/message-url.ts";
 import {
   downloadAttachmentUrl,
   triggerBlobDownload,
@@ -226,7 +227,10 @@ export const downloadAttachment$ = command(
     attachment: AttachmentDownload,
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!(await set(passArtifactPaywall$, "artifact_download", signal))) {
+    if (
+      !authenticatedWebFile(attachment.url) &&
+      !(await set(passArtifactPaywall$, "artifact_download", signal))
+    ) {
       return;
     }
     const source = await set(
@@ -235,6 +239,15 @@ export const downloadAttachment$ = command(
       "app",
       signal,
     );
+    if (source.kind === "unavailable") {
+      signal.throwIfAborted();
+      toast.info(
+        i18n.t(($) => {
+          return $.artifacts.toasts.attachmentUnavailable;
+        }),
+      );
+      return;
+    }
     if (source.kind === "paywalled") {
       await set(openSettingsBillingPlansDialog$, "artifact_download", signal);
       return;

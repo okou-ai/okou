@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.5.40](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.39...nbd-cow-v0.5.40) (2026-12-08)
+
+
+### Refactoring
+
+* **nbd-cow:** share create disconnect result handling ([#54962](https://github.com/okou-ai/okou/issues/54962)) ([bafe0b1](https://github.com/okou-ai/okou/commit/bafe0b18ca69a19708f7cbc00d3ddd09f59b856f)) [#54951](https://github.com/okou-ai/okou/issues/54951)
+
+## [0.5.39](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.38...nbd-cow-v0.5.39) (2026-12-07)
+
+## [0.5.38](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.37...nbd-cow-v0.5.38) (2026-12-05)
+
+
+### Refactoring
+
+* **nbd-cow:** share cow block size validation ([#54402](https://github.com/okou-ai/okou/issues/54402)) ([e139abb](https://github.com/okou-ai/okou/commit/e139abb5e9b784239f033bcc5f269cfd3b733a9d))
+
+## [0.5.37](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.36...nbd-cow-v0.5.37) (2026-12-04)
+
+
+### Refactoring
+
+* **nbd-cow:** share connection-owned disconnect policy ([#54200](https://github.com/okou-ai/okou/issues/54200)) ([63b287e](https://github.com/okou-ai/okou/commit/63b287ef6992206b06da13767883bb73f74410f5))
+
+## [0.5.36](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.35...nbd-cow-v0.5.36) (2026-12-04)
+
+
+### Refactoring
+
+* **nbd-cow:** use the lease owner for abandoned returns ([#54138](https://github.com/okou-ai/okou/issues/54138)) ([92b3262](https://github.com/okou-ai/okou/commit/92b3262f99346d0fd9b31c9b739f3cf039609220))
+
 ## [0.5.35](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.34...nbd-cow-v0.5.35) (2026-12-02)
 
 

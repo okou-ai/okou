@@ -1,20 +1,15 @@
 import type { UsageRecordKindBreakdown } from "@okouai/api-contracts/contracts/usage-record";
+import {
+  isAutoRunPreset,
+  isAutoSelectedModel,
+} from "@okouai/core/auto-run-model";
 import { getModelDisplayName } from "@okouai/core/model-display-name";
 import { i18n } from "../i18n/index.ts";
-import type { ModelCatalog } from "../signals/external/model-catalog.ts";
-
-/**
- * Run model names come only from the server catalog (`GET /api/model-catalog`).
- * Undefined while the catalog loads; model rows then show a localized kind label.
- */
-type UsageModelCatalog = Pick<
-  ModelCatalog,
-  "displayName" | "modelForIdentifier"
->;
 
 interface CreditUsageEntry {
   readonly kind: string;
   readonly provider: string;
+  readonly displayName?: string;
   readonly credits: number;
 }
 
@@ -118,26 +113,26 @@ function stripUsageProviderPrefix(value: string): string {
 }
 
 /**
- * A run model row names the model the run actually used: the catalog's own
- * display name of that model, retired or not, never its replacement's. A
- * provider-prefixed upstream ID maps to its catalog model through the routes;
- * an unknown ID is shown as recorded.
+ * A run model row names the model the run actually used: server-resolved
+ * displayName when present (including retired models), localized Auto for
+ * Auto/preset providers, otherwise the recorded raw ID.
  */
 function runModelDisplayName(
   model: string,
-  catalog: UsageModelCatalog | undefined,
+  displayName: string | undefined,
 ): string {
   const usageDisplayName = MODEL_DISPLAY_NAMES[model];
   if (usageDisplayName) {
     return usageDisplayName();
   }
-  if (!catalog) {
+  const autoIdentity: boolean =
+    isAutoSelectedModel(model) || isAutoRunPreset(model);
+  if (autoIdentity) {
     return i18n.t(($) => {
-      return $.usage.kinds.model;
+      return $.settings.models.picker.auto;
     });
   }
-  const catalogModel = catalog.modelForIdentifier(model);
-  return catalogModel ? catalog.displayName(catalogModel) : model;
+  return displayName ?? model;
 }
 
 /**
@@ -187,7 +182,7 @@ function managedUsageRowKey(kind: string): string | null {
 function getCreditUsageDisplayName(
   kind: string,
   provider: string,
-  catalog: UsageModelCatalog | undefined,
+  displayName: string | undefined,
 ): string {
   const baseKind = usageKindBase(kind);
   const managedKindDisplayName =
@@ -202,7 +197,7 @@ function getCreditUsageDisplayName(
 
   const normalizedProvider = provider.trim();
   if (baseKind === "model") {
-    return runModelDisplayName(normalizedProvider, catalog);
+    return runModelDisplayName(normalizedProvider, displayName);
   }
   if (baseKind === "image" || baseKind === "video") {
     return generationModelDisplayName(normalizedProvider);
@@ -239,9 +234,21 @@ function parseUsageKind(kind: string): {
   return { kind };
 }
 
+function modelUsageRowIdentity(
+  provider: string,
+  displayName: string | undefined,
+): string {
+  const normalized = provider.trim();
+  const autoIdentity: boolean =
+    isAutoSelectedModel(normalized) || isAutoRunPreset(normalized);
+  if (autoIdentity) {
+    return "auto";
+  }
+  return displayName ?? normalized;
+}
+
 export function buildCreditUsageDisplayRows(
   entries: readonly CreditUsageEntry[],
-  catalog: UsageModelCatalog | undefined,
 ): readonly CreditUsageDisplayRow[] {
   const rows = new Map<string, CreditUsageDisplayRow>();
   for (const entry of entries) {
@@ -250,7 +257,7 @@ export function buildCreditUsageDisplayRows(
     const managedKey = managedUsageRowKey(parsed.kind);
     const identity =
       parsed.kind === "model"
-        ? (catalog?.modelForIdentifier(provider.trim()) ?? provider)
+        ? modelUsageRowIdentity(provider, entry.displayName)
         : provider;
     const key = managedKey
       ? `kind:${managedKey}`
@@ -258,7 +265,11 @@ export function buildCreditUsageDisplayRows(
     const existing = rows.get(key);
     rows.set(key, {
       key,
-      label: getCreditUsageDisplayName(parsed.kind, provider, catalog),
+      label: getCreditUsageDisplayName(
+        parsed.kind,
+        provider,
+        entry.displayName,
+      ),
       credits: (existing?.credits ?? 0) + entry.credits,
     });
   }
@@ -267,7 +278,6 @@ export function buildCreditUsageDisplayRows(
 
 export function buildCreditUsageDisplaySegments(
   breakdown: readonly UsageRecordKindBreakdown[],
-  catalog: UsageModelCatalog | undefined,
 ) {
   const segments = new Map<
     UsageRecordKindBreakdown["kind"],
@@ -296,7 +306,13 @@ export function buildCreditUsageDisplaySegments(
           ? provider.usageKinds
           : [{ kind: source.kind, credits: provider.credits }];
       for (const usageKind of usageKinds) {
-        const entry = { ...usageKind, provider: provider.provider };
+        const entry: CreditUsageEntry = {
+          ...usageKind,
+          provider: provider.provider,
+          ...(provider.displayName !== undefined
+            ? { displayName: provider.displayName }
+            : {}),
+        };
         // Move each data entry exactly once, subtracting the same amount from
         // Other that is added to Connectors; already-classified entries stay put.
         const baseKind = usageKindBase(usageKind.kind);
@@ -321,7 +337,7 @@ export function buildCreditUsageDisplaySegments(
       return {
         kind: segment.kind,
         credits: segment.credits,
-        rows: buildCreditUsageDisplayRows(segment.entries, catalog),
+        rows: buildCreditUsageDisplayRows(segment.entries),
       };
     });
 }

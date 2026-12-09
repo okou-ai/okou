@@ -1,21 +1,11 @@
 import { command } from "ccstate";
-import {
-  and,
-  count,
-  eq,
-  getTableColumns,
-  gte,
-  inArray,
-  isNotNull,
-  sql,
-} from "drizzle-orm";
+import { and, count, eq, gte, like } from "drizzle-orm";
 import { createHmac } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { disposableEmailBlocklistSet } from "disposable-email-domains-js";
 import { emailChannelMessages } from "@okouai/db/schema/email-integration";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import { env } from "../../lib/env";
-import { now } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import {
   clerk$,
   createClerkReadContext,
@@ -26,10 +16,7 @@ import {
 } from "../external/clerk";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
-import {
-  EMAIL_SIGNUP_REQUEST_HEADER,
-  enqueueEmailText$,
-} from "./email-channel-delivery.service";
+import { sendEmailText$ } from "./email-channel-delivery.service";
 import { fetchUserProfileMap$ } from "./user-profile-directory.service";
 
 type EmailMessage = typeof emailChannelMessages.$inferSelect;
@@ -37,8 +24,8 @@ const NAMESPACE = "105a832b-9db8-47a7-8d40-a3ff48a7bf7a";
 const SIGNUP_TTL_MS = 24 * 60 * 60 * 1000;
 const SIGNUP_REPLY_PATTERN = /^[ \t\r\n]*CONFIRM[ \t]*(?:\r?\n|$)/iu;
 const SIGNUP_REPLY_ADDRESS_PATTERN = /^okou\+confirm-[a-f0-9]{32}@okou\.io$/u;
+const SIGNUP_CONFIRMATION_PROVIDER_PREFIX = "signup-confirmation:";
 const disposable = disposableEmailBlocklistSet();
-const signupRequestId = sql`${emailOutbox.headers}->>${EMAIL_SIGNUP_REQUEST_HEADER}`;
 
 function signupReplyAddress(message: EmailMessage): string {
   const token = createHmac("sha256", env("SECRETS_ENCRYPTION_KEY"))
@@ -121,7 +108,7 @@ const signupAddressAllowed$ = command(
 );
 
 const signupReply$ = command(
-  async (
+  (
     { set },
     args: {
       readonly message: EmailMessage;
@@ -134,8 +121,8 @@ const signupReply$ = command(
   ) => {
     const { message, kind, text, signupRequestId, replyTo } = args;
     const id = uuidv5(`${kind}:${message.id}`, NAMESPACE);
-    await set(
-      enqueueEmailText$,
+    set(
+      sendEmailText$,
       {
         id,
         to: message.sender,
@@ -155,8 +142,8 @@ const signupReply$ = command(
 );
 
 const rejectSignupAddress$ = command(
-  async ({ set }, message: EmailMessage, signal: AbortSignal) => {
-    await set(
+  ({ set }, message: EmailMessage, signal: AbortSignal) => {
+    set(
       signupReply$,
       {
         message,
@@ -173,14 +160,14 @@ export const rejectUnsafeEmailSignup$ = command(
     if (await set(signupAddressAllowed$, message.sender, signal)) {
       return false;
     }
-    await set(rejectSignupAddress$, message, signal);
+    set(rejectSignupAddress$, message, signal);
     return true;
   },
 );
 
 export const sendEmailSignupConnectionConflict$ = command(
-  async ({ set }, message: EmailMessage, signal: AbortSignal) => {
-    await set(
+  ({ set }, message: EmailMessage, signal: AbortSignal) => {
+    set(
       signupReply$,
       {
         message,
@@ -200,22 +187,28 @@ export const sendEmailSignupConfirmation$ = command(
     const db = set(writeDb$);
     const [senderCount] = await db
       .select({ value: count() })
-      .from(emailOutbox)
+      .from(emailChannelMessages)
       .where(
         and(
-          eq(emailOutbox.toAddresses, message.sender),
-          isNotNull(signupRequestId),
-          gte(emailOutbox.createdAt, new Date(now() - SIGNUP_TTL_MS)),
+          eq(emailChannelMessages.sender, message.sender),
+          like(
+            emailChannelMessages.providerEmailId,
+            `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}%`,
+          ),
+          gte(emailChannelMessages.createdAt, new Date(now() - SIGNUP_TTL_MS)),
         ),
       );
     signal.throwIfAborted();
     const [globalCount] = await db
       .select({ value: count() })
-      .from(emailOutbox)
+      .from(emailChannelMessages)
       .where(
         and(
-          isNotNull(signupRequestId),
-          gte(emailOutbox.createdAt, new Date(now() - 60 * 60 * 1000)),
+          like(
+            emailChannelMessages.providerEmailId,
+            `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}%`,
+          ),
+          gte(emailChannelMessages.createdAt, new Date(now() - 60 * 60 * 1000)),
         ),
       );
     signal.throwIfAborted();
@@ -225,13 +218,38 @@ export const sendEmailSignupConfirmation$ = command(
     if (senderCount.value >= 3 || globalCount.value >= 100) {
       return;
     }
-    await set(
+    const replyTo = signupReplyAddress(message);
+    const id = uuidv5(`signup-confirmation:${message.id}`, NAMESPACE);
+    const [receipt] = await db
+      .insert(emailChannelMessages)
+      .values({
+        id,
+        providerEmailId: `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}${message.id}`,
+        sender: message.sender,
+        messageId: `<${id}@okou.io>`,
+        subject: /^re:/iu.test(message.subject)
+          ? message.subject
+          : `Re: ${message.subject}`,
+        text: "",
+        inReplyTo: replyTo,
+        references: [message.id],
+        authenticated: true,
+        routeId: null,
+        createdAt: nowDate(),
+      })
+      .onConflictDoNothing()
+      .returning({ id: emailChannelMessages.id });
+    signal.throwIfAborted();
+    if (!receipt) {
+      return;
+    }
+    set(
       signupReply$,
       {
         message,
         kind: "signup-confirmation",
         signupRequestId: message.id,
-        replyTo: signupReplyAddress(message),
+        replyTo,
         text: `Hi, I'm Okou. To create your account and workspace and continue your original request, reply to this email with this word on the first line (uppercase or lowercase):\n\nCONFIRM\n\nBy replying CONFIRM, you agree to the [Terms of Use](https://www.okou.ai/en/terms-of-use) and acknowledge the [Privacy Policy](https://www.okou.ai/en/privacy-policy). This confirmation expires in 24 hours and works only from this email address. Once confirmed, I'll continue your original request automatically.\n\nThis integration does not support HIPAA-regulated use. If you didn't request an account, ignore this email.`,
       },
       signal,
@@ -371,30 +389,45 @@ const resolveEmailSignupConfirmation$ = command(
   ) => {
     const { confirmation, replyTo } = args;
     const db = set(writeDb$);
-    const [selected] = await db
+    const [receipt] = await db
       .select({
-        message: getTableColumns(emailChannelMessages),
-        issuedAt: emailOutbox.createdAt,
+        originalId: emailChannelMessages.references,
+        issuedAt: emailChannelMessages.createdAt,
       })
-      .from(emailOutbox)
-      .innerJoin(
-        emailChannelMessages,
-        eq(signupRequestId, sql`${emailChannelMessages.id}::text`),
-      )
+      .from(emailChannelMessages)
       .where(
         and(
+          like(
+            emailChannelMessages.providerEmailId,
+            `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}%`,
+          ),
           eq(emailChannelMessages.sender, confirmation.sender),
-          eq(emailChannelMessages.authenticated, true),
-          eq(emailOutbox.toAddresses, confirmation.sender),
-          eq(emailOutbox.replyTo, replyTo),
-          inArray(emailOutbox.status, ["sent", "sending"]),
-          gte(emailOutbox.createdAt, new Date(now() - SIGNUP_TTL_MS)),
+          eq(emailChannelMessages.inReplyTo, replyTo),
+          gte(emailChannelMessages.createdAt, new Date(now() - SIGNUP_TTL_MS)),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!selected || selected.issuedAt.getTime() + SIGNUP_TTL_MS < now()) {
-      await set(
+    const originalMessageId = receipt?.originalId[0];
+    const [original] =
+      receipt &&
+      originalMessageId &&
+      receipt.issuedAt.getTime() + SIGNUP_TTL_MS >= now()
+        ? await db
+            .select()
+            .from(emailChannelMessages)
+            .where(
+              and(
+                eq(emailChannelMessages.id, originalMessageId),
+                eq(emailChannelMessages.sender, confirmation.sender),
+                eq(emailChannelMessages.authenticated, true),
+              ),
+            )
+            .limit(1)
+        : [];
+    signal.throwIfAborted();
+    if (!original) {
+      set(
         signupReply$,
         {
           message: confirmation,
@@ -405,7 +438,6 @@ const resolveEmailSignupConfirmation$ = command(
       );
       return null;
     }
-    const original = selected.message;
     // A consumed canonical input is the one-time-use receipt, including retries.
     if (
       original.routeId &&
@@ -434,7 +466,7 @@ export const confirmEmailSignup$ = command(
       return null;
     }
     if (!(await set(signupAddressAllowed$, confirmation.sender, signal))) {
-      await set(rejectSignupAddress$, confirmation, signal);
+      set(rejectSignupAddress$, confirmation, signal);
       return null;
     }
     const user = await set(
@@ -443,7 +475,7 @@ export const confirmEmailSignup$ = command(
       signal,
     );
     if (!user) {
-      await set(rejectSignupAddress$, confirmation, signal);
+      set(rejectSignupAddress$, confirmation, signal);
       return null;
     }
     // First-email execution may precede Clerk webhooks. Publish its authoritative

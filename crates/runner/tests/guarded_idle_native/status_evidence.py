@@ -7,17 +7,21 @@ import pressure_report as pressure
 import report
 
 
-def claim_status_path(value, paths, reason):
-    """Record one private status destination without resolving or rewriting it."""
+def claim_parked_status(evidence, sandbox, paths, *, path_error):
+    """Claim the private status path and validate the original parked publication."""
+    path = evidence.get("status_path")
     if not (
-        isinstance(value, str)
-        and pathlib.PurePosixPath(value).is_absolute()
-        and str(pathlib.PurePosixPath(value)) == value
-        and ".." not in pathlib.PurePosixPath(value).parts
-        and pathlib.PurePosixPath(value).name == "status.json"
-    ) or value in paths:
-        raise ValueError(reason)
-    paths.add(value)
+        isinstance(path, str)
+        and pathlib.PurePosixPath(path).is_absolute()
+        and str(pathlib.PurePosixPath(path)) == path
+        and ".." not in pathlib.PurePosixPath(path).parts
+        and pathlib.PurePosixPath(path).name == "status.json"
+    ) or path in paths:
+        raise ValueError(path_error)
+    paths.add(path)
+    baseline = evidence.get("published_status")
+    original_status(baseline, sandbox=sandbox)
+    return path, baseline
 
 
 def status_wait_advanced(before, after):
@@ -76,10 +80,7 @@ def original_status(value, sandbox=None, previous=None):
 
 def validate_initial_status_receipt(initial, policy, sandbox, paths, *, path_error, receipt_error):
     """Claim the receipt's path and return its validated original parked publication."""
-    path = initial.get("status_path")
-    claim_status_path(path, paths, path_error)
-    baseline = initial.get("published_status")
-    original_status(baseline, sandbox=sandbox)
+    path, baseline = claim_parked_status(initial, sandbox, paths, path_error=path_error)
     report.exact(
         initial,
         {"policy": policy, "status_path": path, "published_status": baseline, "regular_file": True},

@@ -180,9 +180,11 @@ test("connectors-auth-methods-018 Notion launches the catalog OAuth method for t
   Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
   const launch = context.mocks.browser.open(popup);
   const url = "https://notion.example.test/grant";
+  const startUrls: string[] = [];
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
-    ({ params, body, respond }) => {
+    ({ request, params, body, respond }) => {
+      startUrls.push(request.url);
       return respond(200, {
         authorizationUrl:
           params.connectorSlug === "notion" && body.callbackTarget === "app"
@@ -192,11 +194,14 @@ test("connectors-auth-methods-018 Notion launches the catalog OAuth method for t
       });
     },
   );
-  await setupPage({ context, path: "/connectors" });
+  await setupPage({ context, host: "app.okou.ai", path: "/connectors" });
   click(await findButton("Connect Notion"));
   await waitFor(() => {
     return expect(popup.location.href).toBe(url);
   });
+  expect(startUrls).toStrictEqual([
+    "https://api.okou.ai/api/connectors/notion/oauth/start",
+  ]);
   expect(launch.calls).toHaveLength(1);
   expect(
     screen.queryByRole("dialog", { name: "Notion" }),

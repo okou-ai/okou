@@ -41,6 +41,7 @@ export async function purchaseUsagePacks(
   options: {
     readonly amountPaid?: number;
     readonly deliveries?: number;
+    readonly customerId?: string;
     readonly tier?: "pro" | "team";
     readonly completeCheckout?: boolean;
     readonly paidOutOfBand?: boolean;
@@ -74,6 +75,7 @@ export async function purchaseUsagePacks(
     slug: `pack-${randomUUID()}`,
     createdBy: actor.userId,
     createdAt: now(),
+    maxAllowedMemberships: 3,
   });
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
     {
@@ -89,7 +91,7 @@ export async function purchaseUsagePacks(
   context.mocks.clerk.organizations.getOrganizationInvitationList.mockResolvedValue(
     { data: [] },
   );
-  const customerId = `cus_${randomUUID()}`;
+  const customerId = options.customerId ?? `cus_${randomUUID()}`;
   const sessionId = `cs_${randomUUID()}`;
   const subscriptionId = `sub_${randomUUID()}`;
   context.mocks.stripe.customers.create.mockResolvedValueOnce({

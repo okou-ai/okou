@@ -46,38 +46,47 @@
     },
     "context": {
       "access": "Acesso",
+      "cleanupPaths": "Caminhos de limpeza",
       "environmentMapping": "Mapeamento de ambiente",
       "featureFlags": "Flags de recurso",
+      "filterSkills": "Filtrar skills por nome ou caminho",
       "firewalls": "Firewalls",
-      "modelProvider": "Provedor do modelo",
-      "modelRoute": "Rota do modelo",
+      "mountKind": {
+        "instructions": "Instruções",
+        "memory": "Memória",
+        "skill": "Skill",
+        "template": "Modelo"
+      },
+      "mountOutcome": {
+        "applied": "Aplicado",
+        "empty": "Vazio",
+        "failed": "Falhou",
+        "reused": "Reutilizado",
+        "skipped": "Ignorado"
+      },
       "mountPath": "Caminho de montagem",
       "name": "Nome",
       "networkPolicies": "Políticas de rede",
+      "noMatchingSkills": "Nenhuma skill correspondente",
       "none": "Nenhum",
       "prompt": "Prompt",
       "readOnly": "Somente leitura",
       "readWrite": "Leitura/gravação",
       "runId": "ID da execução",
-      "runtimeModel": "Modelo de runtime",
-      "runtimeProvider": "Provedor de runtime",
       "secrets": "Segredos",
-      "selectedModel": "Modelo selecionado",
       "session": "Sessão",
+      "skillsCount": "Skills ({{total}})",
+      "status": "Status",
       "storageMounts": "Montagens de armazenamento",
       "storageName": "Nome do armazenamento",
       "systemPrompt": "Prompt do sistema",
+      "type": "Tipo",
       "value": "Valor",
       "variables": "Variáveis",
       "version": "Versão"
     },
     "detail": {
       "activity": "Atividade",
-      "contextUnavailable": {
-        "description": "O contexto de execução não está disponível para esta execução. Talvez seja uma execução antiga, criada antes da ativação dos snapshots de contexto.",
-        "title": "Contexto indisponível"
-      },
-      "downloadRawData": "Baixar dados brutos",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Aguarde a conclusão da execução atual antes de iniciar outra.",
@@ -98,38 +107,7 @@
         "status": "Status",
         "time": "Horário"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} fornecido por {{provider}}",
-      "networkEmpty": {
-        "description": "Nenhum tráfego de rede foi registrado para esta execução.",
-        "title": "Nenhum log de rede"
-      },
-      "notFound": {
-        "back": "Voltar para os chats",
-        "description": "Este log não existe ou você não tem permissão para visualizá-lo no espaço de trabalho atual.",
-        "title": "Log não encontrado"
-      },
-      "runner": {
-        "environment": "Ambiente",
-        "framework": "Framework",
-        "generation": "Geração",
-        "hostname": "Nome do host",
-        "provisioning": "Provisionando",
-        "runnerId": "ID do runner",
-        "startup": "Inicialização",
-        "startupBlank": "Inicialização com sandbox vazio",
-        "startupBlankDescription": "Um sandbox preparado iniciou com um novo diretório pessoal.",
-        "startupCold": "Inicialização a frio",
-        "startupColdDescription": "Um novo sandbox e workspace foram preparados.",
-        "startupHome": "Reutilização do diretório pessoal",
-        "startupHomeDescription": "Um novo sandbox restaurou um diretório pessoal em cache.",
-        "startupSandbox": "Reutilização da sandbox",
-        "startupSandboxDescription": "O sandbox e seu workspace foram reutilizados.",
-        "startupUnknown": "Desconhecido",
-        "startupUnknownDescription": "Os detalhes de reutilização na inicialização não estão disponíveis.",
-        "unavailable": "Indisponível",
-        "version": "Versão"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} correspondentes)",
         "noEvents": "Nenhum evento disponível",
@@ -142,11 +120,9 @@
       "tabs": {
         "context": "Contexto",
         "network": "Rede",
-        "runner": "Runner",
         "steps": "Etapas"
       }
     },
-    "documentTitle": "Atividade",
     "events": {
       "agents_one": "agente",
       "agents_many": "agentes",
@@ -588,7 +564,6 @@
     "favorites": {
       "add": "Adicionar aos favoritos",
       "added": "Adicionado aos favoritos",
-      "collections": "Coleções de artefatos",
       "continueBrowsing": "Carregue mais para continuar navegando pelos seus favoritos.",
       "emptyDescription": "Salve artefatos nos favoritos pelo menu de mais opções para encontrá-los aqui.",
       "emptyTitle": "Ainda não há favoritos",
@@ -597,8 +572,7 @@
       "removed": "Removido dos favoritos",
       "title": "Favoritos",
       "unavailable": "Artefato indisponível",
-      "view": "Ver favoritos",
-      "yourArtifacts": "Seus artefatos"
+      "view": "Ver favoritos"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -842,213 +816,11 @@
       "visibility": {
         "changeLabel": "Alterar a visibilidade do modelo"
       },
-      "website": "Site",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Crie um fluxo que roda quando um marcador do Gmail é aplicado e cuida da mensagem marcada.",
-          "shortDescription": "Roda um fluxo quando você aplica um marcador do Gmail.",
-          "title": "Marcador automático da caixa de entrada"
-        },
-        "auto-merge-github-prs": {
-          "description": "Revise PRs rotulados como prontos para mesclar, aguarde o CI, depois mescle e publique no Slack.",
-          "shortDescription": "Mescla os PRs prontos quando a CI passa.",
-          "title": "Mesclar PRs do GitHub automaticamente"
-        },
-        "catch-calendar-conflicts": {
-          "description": "Verifique seu calendário em busca de reservas duplas e alerte você com antecedência.",
-          "shortDescription": "Descobre cedo as reservas duplicadas na agenda.",
-          "title": "Identificar conflitos no Google Calendar"
-        },
-        "catch-leads-gmail": {
-          "description": "Identifique sinais de compra em novos e-mails e registre os leads qualificados.",
-          "shortDescription": "Percebe sinais de compra e registra os leads.",
-          "title": "Capturar leads do Gmail"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "Encontre tarefas do Asana em atraso e lembre seus responsáveis no Slack.",
-          "shortDescription": "Cobra os responsáveis por tarefas atrasadas no Asana.",
-          "title": "Cobrar tarefas do Asana em atraso"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "Acompanhe o funil de inscrição e envie a maior queda para o Slack.",
-          "shortDescription": "Publica onde o funil de cadastro mais perde gente.",
-          "title": "Verificar o funil de inscrição do PostHog"
-        },
-        "compare-google-ads-last-month": {
-          "description": "Compare investimento e ROAS com o mês passado e aponte as anomalias no Slack.",
-          "shortDescription": "Compara investimento e ROAS com o mês passado.",
-          "title": "Comparar Google Ads com o mês passado"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "Avalie os creators que você está considerando por alcance e engajamento, ordenados em uma planilha.",
-          "shortDescription": "Classifica creators por alcance e engajamento.",
-          "title": "Montar uma lista de creators no Google Sheets"
-        },
-        "daily-standup-report": {
-          "description": "Reúna todas as manhãs os sinais de produto e engenharia, monte um relatório curto e publique no Slack.",
-          "shortDescription": "Publica de manhã um resumo de produto e engenharia.",
-          "title": "Relatório diário de standup"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "Transforme os PRs mesclados desde o último lançamento em notas limpas no Notion.",
-          "shortDescription": "Transforma PRs mesclados em notas de versão no Notion.",
-          "title": "Rascunhar notas de lançamento do GitHub no Notion"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "Reúna as novidades recentes em um rascunho de newsletter no Mailchimp.",
-          "shortDescription": "Reúne as novidades recentes em uma newsletter.",
-          "title": "Rascunhar a newsletter no Mailchimp"
-        },
-        "feedback-router": {
-          "description": "Acompanhe um canal do Slack e leve o feedback de produto para o Notion com marcadores e responsáveis.",
-          "shortDescription": "Leva o feedback de produto do Slack para o Notion.",
-          "title": "Roteador de feedback"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "Arquive e-mails de faturas no Drive e registre cada um em uma planilha.",
-          "shortDescription": "Arquiva e-mails de fatura no Drive e registra cada um.",
-          "title": "Arquivar faturas do Gmail no Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "Classifique novos erros do Sentry por impacto no usuário e registre os piores como problemas do GitHub.",
-          "shortDescription": "Abre issues no GitHub para os piores erros do Sentry.",
-          "title": "Registrar falhas do Sentry como problemas do GitHub"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "Transforme os e-mails que você sinaliza em tarefas do Todoist automaticamente.",
-          "shortDescription": "Transforma e-mails sinalizados em tarefas no Todoist.",
-          "title": "Transformar e-mails sinalizados do Gmail em tarefas do Todoist"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "Expanda um problema rotulado do GitHub em uma especificação de produto estruturada no Notion.",
-          "shortDescription": "Expande uma issue do GitHub em uma spec no Notion.",
-          "title": "Transformar uma ideia do GitHub em uma especificação do Notion"
-        },
-        "github-pr-summarizer": {
-          "description": "Reúna os pull requests mesclados, salve um relatório estruturado no Notion e, se quiser, publique no Slack.",
-          "shortDescription": "Reúne os pull requests mesclados em um relatório.",
-          "title": "Resumo de PRs do GitHub"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "Destaque contatos importantes com quem você não enviou e-mail há um tempo.",
-          "shortDescription": "Mostra contatos com quem você não fala há tempo.",
-          "title": "Receber lembretes de reconexão do Gmail"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "Destaque os poucos e-mails que realmente precisam da sua atenção.",
-          "shortDescription": "Destaca os e-mails que precisam de você.",
-          "title": "Destacar e-mails importantes no Gmail"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "Veja em que posição suas páginas aparecem nas palavras-chave que importam e registre as mudanças.",
-          "shortDescription": "Registra a variação de posição toda semana.",
-          "title": "Acompanhar posições de palavras-chave no Google Sheets"
-        },
-        "morning-brief": {
-          "description": "Transforme as novidades do Gmail, Agenda e Notion em um plano diário curto no Slack.",
-          "shortDescription": "Transforma e-mails e reuniões em um plano do dia.",
-          "title": "Resumo da manhã"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "Adicione e enriqueça remetentes de e-mail desconhecidos como contatos do HubSpot.",
-          "shortDescription": "Adiciona ao HubSpot remetentes desconhecidos.",
-          "title": "Adicionar novos contatos do Gmail ao HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "Resuma a atividade do GitHub, Gmail e Agenda em uma atualização semanal no Slack.",
-          "shortDescription": "Resume sua semana no GitHub e no Gmail.",
-          "title": "Resumo semanal pessoal"
-        },
-        "post-release-notes-slack": {
-          "description": "Rascunhe um changelog do trabalho recentemente enviado e publique no Slack.",
-          "shortDescription": "Escreve um changelog e publica no Slack.",
-          "title": "Publicar notas de lançamento no Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "Pesquise participantes externos e envie um resumo antes das reuniões.",
-          "shortDescription": "Envia um resumo antes das reuniões externas.",
-          "title": "Preparar reuniões do Google Calendar"
-        },
-        "research-calendar-meetings": {
-          "description": "Pesquise as pessoas que você vai encontrar antes de cada evento no calendário.",
-          "shortDescription": "Pesquisa quem você vai encontrar antes de cada evento.",
-          "title": "Pesquise suas reuniões no calendário"
-        },
-        "send-bugs-github-slack": {
-          "description": "Registre relatórios marcados como bugs como problemas no GitHub e avise a equipe no Slack.",
-          "shortDescription": "Registra relatos de bug como issues no GitHub.",
-          "title": "Enviar bugs para GitHub e Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "Envie ao Slack um resumo diário dos problemas críticos e graves do Sentry.",
-          "shortDescription": "Envia diariamente os problemas críticos do Sentry.",
-          "title": "Resumo de problemas do Sentry"
-        },
-        "social-posts-to-sheets": {
-          "description": "Reúna os posts públicos e o engajamento das contas que você acompanha em uma planilha.",
-          "shortDescription": "Reúne posts públicos em uma única planilha.",
-          "title": "Reunir posts de redes sociais no Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "Classifique sua caixa de entrada e rascunhe respostas para os e-mails que precisam delas.",
-          "shortDescription": "Organiza a caixa de entrada e rascunha as respostas.",
-          "title": "Classificar Gmail e rascunhar respostas"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "Resuma as newsletters na sua caixa de entrada em um breve resumo.",
-          "shortDescription": "Condensa suas newsletters em um só resumo.",
-          "title": "Resumir newsletters do Gmail"
-        },
-        "support-ticket-router": {
-          "description": "Classifique os e-mails de suporte, crie registros no Notion e avise no Slack sobre tickets críticos.",
-          "shortDescription": "Classifica e-mails de suporte e marca os críticos.",
-          "title": "Roteador de tickets de suporte"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Consolide o status dos projetos do Asana em um único quadro no Notion.",
-          "shortDescription": "Consolida o status dos projetos do Asana no Notion.",
-          "title": "Sincronizar projetos do Asana com o Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Mantenha um roadmap no Notion em sincronia com o status dos seus problemas do Linear.",
-          "shortDescription": "Mantém o roadmap do Notion em dia com o Linear.",
-          "title": "Sincronizar o roadmap do Linear com o Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "Identifique as maiores mudanças semanais no uso de recursos a partir do PostHog.",
-          "shortDescription": "Mostra as maiores mudanças de uso da semana.",
-          "title": "Rastrear uso de recursos com PostHog"
-        },
-        "vercel-deploy-digest": {
-          "description": "Acompanhe os deploys da Vercel, ligue-os aos commits do GitHub e avise no Slack quando falharem.",
-          "shortDescription": "Avisa no Slack quando um deploy da Vercel falha.",
-          "title": "Resumo de deploys da Vercel"
-        },
-        "web-data-to-sheets": {
-          "description": "Extraia os mesmos campos de uma lista de páginas com frequência e mantenha o histórico em uma planilha.",
-          "shortDescription": "Extrai campos de uma lista de páginas para a planilha.",
-          "title": "Reunir dados de páginas da web em uma planilha"
-        },
-        "x-brand-monitor": {
-          "description": "Acompanhe menções à marca no X, salve os posts relevantes no Notion e avise no Slack sobre os mais fortes.",
-          "shortDescription": "Avisa no Slack sobre menções fortes à marca no X.",
-          "title": "Monitor de marca no X"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "Dados",
-        "Engineering": "Engenharia",
-        "Everyone": "Todos",
-        "Marketing": "Marketing",
-        "Operations": "Operações",
-        "Product": "Produto",
-        "Sales": "Vendas",
-        "Support": "Suporte"
-      }
+      "website": "Site"
     },
     "title": "Artefatos",
     "toasts": {
+      "attachmentUnavailable": "Este anexo não está disponível no momento.",
       "copyLinkFailed": "Falha ao copiar o link",
       "downloadFailed": "Falha no download",
       "linkCopied": "Link copiado"
@@ -1322,9 +1094,9 @@
         "advancedTools": "Dezenas de ferramentas avançadas integradas",
         "appPermissions": "Acesso a apps específico e temporário",
         "browserAndComputer": "Uso do navegador e computador",
-        "concurrentAgents": "{{slots}} tarefas ao mesmo tempo",
+        "cloudComputers": "{{slots}} computadores na nuvem para você",
         "connectedAutomations": "Automações de apps e agendadas",
-        "create": "Apresentações, documentos, imagens, sites e gráficos",
+        "create": "Slides, documentos, imagens, sites e gráficos · Download e exportação",
         "everythingInBuiltForTeams": "Tudo do {{plan}}, pensado para o trabalho em equipe",
         "exports": "PDF, Excel, Google Docs e Sheets",
         "memberManagement": "Funções e pacotes de uso",
@@ -1333,6 +1105,7 @@
         "research": "Busca de pessoas e pesquisa",
         "sharedWorkflows": "Workflows de equipe reutilizáveis",
         "supportPriority": "Suporte prioritário",
+        "teamCloudComputers": "{{slots}} computadores na nuvem",
         "teamCompliance": "SOC 2 Type II em andamento · Em conformidade com GDPR e CCPA/CPRA",
         "templates": "Modelos prontos ou próprios",
         "voiceInput": "Voz: {{requests}} solicitações, {{minutes}} min/dia",
@@ -1388,6 +1161,7 @@
           "today": "Hoje"
         },
         "memberExclusive": "Os pacotes dos membros são opcionais. O uso excedente utiliza créditos pré-pagos.",
+        "memberPackageRange": "Pacotes por membro de {{lowest}} a {{highest}}",
         "memberPackages": "Pacotes dos membros",
         "memberUsage": "Uso do membro",
         "migration": {
@@ -1415,13 +1189,14 @@
         "packOption": "{{price}} · {{credits}} créditos · {{discount}}% de desconto",
         "paidPackageRequired": "Selecione um pacote pago para pelo menos um membro para continuar.",
         "planChangeError": "Não foi possível preparar a alteração da assinatura.",
-        "planPlusPackages": "Plano {{plan}} · pacotes por membro de {{lowest}} a {{highest}}",
         "planStep": "Plano",
         "priceFrom": "a partir de",
         "purchasedCredits": "Créditos comprados",
         "selectPlan": "Começar com {{plan}}",
         "selectUsage": "Uso de {{name}}",
         "stepOfTotal": "Etapa {{current}} de {{total}}",
+        "taskEstimate": "≈ {{everyday}} tarefas diárias ou ≈ {{research}} tarefas de pesquisa",
+        "teamCapacitySummary": "Tudo do {{plan}}, com mais computadores na nuvem para tarefas em paralelo.",
         "totalCreditsWithBonus": "{{credits}} créditos · {{bonus}} de bônus"
       }
     },
@@ -1497,6 +1272,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "Digite um endereço ou pesquisa",
     "authorizationRequired": "O navegador na nuvem não está ativado para esta conversa",
     "blankPage": {
       "description": "{{assistantName}} abre páginas aqui enquanto trabalha. Digite uma URL acima para navegar por conta própria.",
@@ -1541,7 +1317,6 @@
     "address": "Endereço",
     "addressOpening": "Uma página ainda está sendo aberta. Tente novamente em instantes.",
     "addressPreparing": "O navegador ainda não está pronto. Tente novamente em instantes.",
-    "addressSearchPlaceholder": "Digite um endereço ou pesquisa",
     "allTabs": "Todas as abas",
     "automatic": "Automática",
     "back": "Voltar",
@@ -1566,7 +1341,6 @@
     "liveView": "Visualização ao vivo do navegador",
     "newTab": "Nova aba",
     "noTabs": "Nenhuma aba aberta",
-    "openAddress": "Abrir endereço",
     "operationFailed": "Não foi possível concluir a ação do navegador. Verifique o navegador antes de tentar novamente.",
     "paused": "Visualização pausada",
     "quality": "Qualidade da imagem",
@@ -1581,7 +1355,6 @@
     "remoteInput": "Entrada do navegador remoto",
     "resolution": "Resolução",
     "retryImage": "Tentar imagem ao vivo novamente",
-    "searchGoogle": "Pesquisar no Google",
     "settings": "Configurações do navegador",
     "sharedTransport": "Conexão compartilhada",
     "sizeInitial": "Ao conectar",
@@ -1686,7 +1459,9 @@
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
       "googleDrivePicker": {
         "action": "Fazer upload do Google Drive",
-        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
+        "authorizationError": "Não foi possível abrir o Google Drive. Verifique se os pop-ups estão permitidos e tente novamente.",
+        "chooseAccount": "Escolher uma conta do Google",
+        "downloadFailed": "Não foi possível obter {{filename}} do Google Drive.",
         "otherAccount": "Usar outra conta do Google",
         "switchAccount": "Trocar de conta"
       },
@@ -1850,6 +1625,17 @@
       "customAmountError": "Insira um valor entre US$ 1 e US$ 10.000",
       "customDollarAmount": "Valor personalizado em dólares",
       "outOfCredits": "Seus créditos acabaram",
+      "payAsYouGo": {
+        "continue": "Continuar com {{amount}}",
+        "description": "Uma compra única de créditos para continuar. Sem plano para assinar.",
+        "flexibleTitle": "Recarregue quando quiser",
+        "neverExpireTitle": "Os créditos nunca expiram",
+        "noSubscriptionTitle": "Sem assinatura",
+        "oneTime": "Pagamento único",
+        "proHint": "Descontos por volume em pacotes mensais de créditos e recursos exclusivos do Pro.",
+        "proTitle": "Economize com o Pro",
+        "title": "Pagamento conforme o uso"
+      },
       "upgradeToContinue": "Faça upgrade para o Pro para continuar conversando com o {{assistantName}}.",
       "upgradeToPro": "Fazer upgrade para o Pro",
       "upgradeToRun": "Faça upgrade para o Pro para executar o {{assistantName}}",
@@ -1912,7 +1698,752 @@
       "explore": "Explorar",
       "exploreWhatsNew": "Veja as novidades",
       "quickActions": {
-        "title": "Ações rápidas"
+        "automate": "Automatizar",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "Verifique os gastos com publicidade diariamente e me alerte se os gastos da campanha aumentarem ou as conversões caírem drasticamente. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Alertas de gastos com publicidade"
+            },
+            "ad-auto-weekly": {
+              "prompt": "Todas as segundas-feiras de manhã, resuma os gastos, conversões, alterações de custos e anomalias do Google Ads da semana passada. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal do Google Ads"
+            },
+            "ad-best": {
+              "prompt": "Encontre minhas melhores campanhas e palavras-chave do Google Ads nos últimos 30 dias e explique o que funcionou.",
+              "title": "Encontre os principais anúncios"
+            },
+            "ad-budget": {
+              "prompt": "Use 30 dias de custo por conversão da campanha para recomendar alterações no orçamento. Explique seu raciocínio e aguarde a aprovação antes de aplicá-los.",
+              "title": "Reequilibrar orçamentos de publicidade"
+            },
+            "ad-copy": {
+              "prompt": "Use meus anúncios de melhor desempenho para escrever cinco conjuntos de títulos e descrições para [produto ou campanha]. Siga os limites de caracteres do Google Ads.",
+              "title": "Escreva o texto do anúncio"
+            },
+            "ad-perf": {
+              "prompt": "Compare meu desempenho no Google Ads nos últimos sete dias com o da semana anterior. Cubra gastos, cliques, conversões e custo por conversão.",
+              "title": "Verifique o desempenho do anúncio"
+            },
+            "ad-terms": {
+              "prompt": "Revise os termos de pesquisa que acionaram meus anúncios nos últimos 30 dias. Sinalize aqueles que foram convertidos e aqueles que foram irrelevantes.",
+              "title": "Revise os termos de pesquisa"
+            },
+            "ad-waste": {
+              "prompt": "Encontre palavras-chave, termos de pesquisa e grupos de anúncios do Google Ads que gastaram muito sem conversão nos últimos 30 dias. Estime a economia mensal e sugira palavras-chave negativas e alterações no orçamento para aprovação.",
+              "title": "Detectar desperdício em anúncios"
+            },
+            "an-auto": {
+              "prompt": "Toda segunda-feira, atualize o mesmo link do painel com tráfego, fontes, conversões e anomalias do site. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Painel de tráfego semanal"
+            },
+            "an-optimize": {
+              "prompt": "Encontre páginas de alto tráfego com baixas taxas de conversão ou altas taxas de rejeição. Dê sugestões específicas para melhorá-los.",
+              "title": "Encontre páginas para melhorar"
+            },
+            "an-overview": {
+              "prompt": "Compare os últimos 7 dias do meu site com a semana anterior. Inclua visitas, usuários, taxa de rejeição e conversões.",
+              "title": "Revise o tráfego do site"
+            },
+            "an-pages": {
+              "prompt": "Liste as páginas mais visitadas nos últimos 30 dias. Mostre também quais páginas lideram em termos de tempo gasto e conversões.",
+              "title": "Encontre as páginas principais"
+            },
+            "an-source": {
+              "prompt": "Mostre minhas principais fontes de tráfego e quais canais atraem usuários com maior probabilidade de conversão.",
+              "title": "Encontre fontes de tráfego"
+            },
+            "an-why": {
+              "prompt": "Explique o que impulsionou as mudanças recentes no tráfego do site. Divida a mudança por canal, página e região.",
+              "title": "Explique as mudanças no trânsito"
+            },
+            "ca-add": {
+              "prompt": "Adicione um evento de calendário para [o quê, quando e quem]. Mostre-me o evento antes de enviar convites.",
+              "title": "Adicionar um evento de calendário"
+            },
+            "ca-auto-brief": {
+              "prompt": "Quando uma nova reunião externa chegar à minha agenda, dê-me um resumo com um dia de antecedência com o histórico dos participantes, e-mails relevantes e perguntas a serem feitas. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Preparar reuniões automaticamente"
+            },
+            "ca-brief": {
+              "prompt": "Crie um resumo de uma página para minha [próxima] reunião externa. Use fontes públicas para obter informações sobre os participantes, recapitule nossos e-mails, vincule documentos relevantes e inclua o objetivo e três perguntas a serem feitas.",
+              "title": "Prepare um resumo da reunião"
+            },
+            "ca-conflict": {
+              "prompt": "Encontre conflitos e dias sobrecarregados em minha agenda esta semana. Sugira alterações e rascunhe mensagens de reagendamento. Aguarde a aprovação antes de editar eventos.",
+              "title": "Resolver conflitos"
+            },
+            "ca-focus": {
+              "prompt": "Encontre duas horas de foco por dia esta semana em minhas reuniões existentes. Mostre-me o plano antes de adicionar os blocos.",
+              "title": "Bloquear tempo de foco"
+            },
+            "ca-free": {
+              "prompt": "Encontre três vagas de 45 minutos [na próxima semana], evitando a hora do almoço. Inclua datas e fusos horários.",
+              "title": "Encontre horários"
+            },
+            "ca-review": {
+              "prompt": "Revise as últimas duas semanas do meu calendário. Divida o tempo das reuniões e os intervalos curtos, sugira reuniões recorrentes para encurtar ou cancelar e recomende alterações para a próxima semana.",
+              "title": "Revise meu tempo"
+            },
+            "ca-schedule": {
+              "prompt": "Leia [e-mail] para entender a solicitação de reunião. Verifique meu calendário e redija uma resposta com três opções. Pedirei que você envie o convite assim que eles escolherem um horário.",
+              "title": "Encontre um horário de reunião"
+            },
+            "ca-today": {
+              "prompt": "Liste as reuniões de hoje em ordem com seus participantes. Sinalize conflitos e reuniões que precisam de preparação.",
+              "title": "Veja a programação de hoje"
+            },
+            "ct-build": {
+              "prompt": "Encontre pessoas para quem enviei e-mails nos últimos três meses e que não estão em meus contatos. Agrupe-os e pergunte antes de adicioná-los.",
+              "title": "Encontre contatos no e-mail"
+            },
+            "ct-dedupe": {
+              "prompt": "Encontre contatos duplicados ou incompletos. Proponha fusões e aguarde a aprovação antes de aplicá-las.",
+              "title": "Mesclar contatos duplicados"
+            },
+            "ct-fill": {
+              "prompt": "Use assinaturas de e-mail para preencher lacunas na empresa, cargo e número de telefone dos meus contatos. Mostre-me as alterações propostas primeiro.",
+              "title": "Preencha os dados de contato"
+            },
+            "ct-find": {
+              "prompt": "Encontre os detalhes de contato de [pessoa] e resuma nossas interações recentes.",
+              "title": "Encontre um contato"
+            },
+            "ct-group": {
+              "prompt": "Agrupar meus contatos por [clientes, colegas de trabalho, fornecedores]. Mostre-me os grupos propostos primeiro.",
+              "title": "Contatos do grupo"
+            },
+            "dc-auto-weekly": {
+              "prompt": "Todas as sextas-feiras, às 17h, escreva um relatório de status do Google Docs com base nos e-mails enviados, reuniões e documentos editados naquela semana. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório de status semanal"
+            },
+            "dc-diff": {
+              "prompt": "Compare [doc A] e [doc B]. Liste alterações materiais em valores, escopo, datas ou responsabilidades e sinalize qualquer coisa desfavorável para nós.",
+              "title": "Compare dois rascunhos"
+            },
+            "dc-format": {
+              "prompt": "Limpe os níveis de título e estilos de lista em [link do documento] e adicione um índice analítico. Diga-me o que vai mudar antes de editar.",
+              "title": "Formatar um documento"
+            },
+            "dc-polish": {
+              "prompt": "Reescreva [link do documento] para maior clareza e brevidade, preservando o significado. Salve a revisão como um novo documento.",
+              "title": "Polir um documento"
+            },
+            "dc-ppt": {
+              "prompt": "Faça uma apresentação de 8 a 10 slides em [link do documento]. Mantenha os números-chave e adicione notas do orador a cada slide.",
+              "title": "Transforme um documento em slides"
+            },
+            "dc-review": {
+              "prompt": "Revise o [link do documento] em busca de lacunas na lógica, passagens pouco claras e dados ausentes. Deixe seu feedback como comentários no documento.",
+              "title": "Revise um documento"
+            },
+            "dc-sum": {
+              "prompt": "Resumir [link do documento]. Comece com a conclusão em uma frase e, em seguida, liste os pontos-chave e as próximas etapas.",
+              "title": "Resuma um documento"
+            },
+            "dc-translate": {
+              "prompt": "Traduzir [link do documento] para [idioma de destino]. Mantenha os títulos, listas e formatação da tabela e salve-os como um novo documento.",
+              "title": "Traduzir um documento"
+            },
+            "dc-write": {
+              "prompt": "Use [colar notas] para escrever uma [proposta, explicador ou resumo] no Google Docs.",
+              "title": "Escreva a partir de notas"
+            },
+            "dr-ask": {
+              "prompt": "Use meus arquivos do Drive para responder [sua pergunta]. Cite os arquivos que você usou.",
+              "title": "Encontre respostas em arquivos"
+            },
+            "dr-auto-tidy": {
+              "prompt": "Todas as sextas-feiras, arquive os novos itens do Drive daquela semana nas pastas corretas usando as regras de arquivamento e me diga o que mudou. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Arquive novos documentos semanalmente"
+            },
+            "dr-find": {
+              "prompt": "Encontre [descreva o arquivo, por ex. cotação do último trimestre para um cliente] no Drive. Liste as correspondências mais próximas com links e datas da última modificação.",
+              "title": "Encontre um arquivo"
+            },
+            "dr-organize": {
+              "prompt": "Revise [pasta] e proponha uma estrutura de pastas e uma convenção de nomenclatura. Mostre-me o plano antes de mover ou renomear arquivos.",
+              "title": "Organize uma pasta"
+            },
+            "dr-ppt": {
+              "prompt": "Faça uma apresentação de aproximadamente 10 slides a partir de [links de pastas ou arquivos]. Comece com a conclusão e cite fontes para números-chave.",
+              "title": "Transforme arquivos em slides"
+            },
+            "dr-recent": {
+              "prompt": "Liste os arquivos atualizados no Drive ou compartilhados recentemente comigo na última semana. Diga quem alterou cada arquivo e resuma as alterações.",
+              "title": "Veja alterações recentes no arquivo"
+            },
+            "dr-report": {
+              "prompt": "Combine [links de arquivo] em um relatório. Remova repetições, sinalize detalhes conflitantes e termine com decisões ainda a serem tomadas.",
+              "title": "Faça um relatório a partir de arquivos"
+            },
+            "dr-share": {
+              "prompt": "Encontre arquivos do Drive compartilhados com qualquer pessoa que tenha o link ou com pessoas fora da minha empresa. Liste-os e recomende quais permissões revogar.",
+              "title": "Revise o acesso aos arquivos"
+            },
+            "dr-space": {
+              "prompt": "Encontre arquivos grandes, duplicados e arquivos grandes que raramente abro. Estime a economia de armazenamento e mostre-me a lista antes de excluir qualquer coisa.",
+              "title": "Libere espaço no Drive"
+            },
+            "dr-sum": {
+              "prompt": "Resuma [link do Drive]. Comece com a conclusão em uma frase e, em seguida, dê de 3 a 5 pontos-chave.",
+              "title": "Resumir um arquivo"
+            },
+            "fm-auto": {
+              "prompt": "Quando [formulário] receber uma nova resposta, envie-me um breve resumo e rascunhe uma resposta se for necessário acompanhamento. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Rever automaticamente novas respostas"
+            },
+            "fm-follow": {
+              "prompt": "Elabore um e-mail personalizado para cada respondente do [formulário]. Salve os rascunhos para revisão.",
+              "title": "Rascunho de e-mails de acompanhamento"
+            },
+            "fm-make": {
+              "prompt": "Crie um formulário [de inscrição, pesquisa ou feedback] que colete [campos]. Dê-me um link para revisá-lo.",
+              "title": "Crie um formulário"
+            },
+            "fm-sheet": {
+              "prompt": "Coloque as respostas de [formulário] no Planilhas Google e resuma-as por [pergunta].",
+              "title": "Exportar para planilhas"
+            },
+            "fm-sum": {
+              "prompt": "Resuma as respostas para [link do formulário]. Inclua as principais conclusões, percentagens de resposta e citações representativas.",
+              "title": "Resuma as respostas do formulário"
+            },
+            "gh-auto-ci": {
+              "prompt": "Quando o CI falhar em [repo], leia os logs, identifique o problema de código ou teste instável, se possível, e sugira uma correção. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Diagnosticar automaticamente falhas de CI"
+            },
+            "gh-auto-review": {
+              "prompt": "Revise novos PRs em [repo] automaticamente e envie-me as descobertas. Pergunte antes de postar comentários. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Revisar automaticamente novos PRs"
+            },
+            "gh-auto-weekly": {
+              "prompt": "Toda sexta-feira, escreva um relatório sobre os PRs mesclados e questões encerradas desta semana em [repo]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal de engenharia"
+            },
+            "gh-ci": {
+              "prompt": "Leia os registros de CI com falha mais recentes para [repo ou PR]. Verifique se a falha veio do código ou de um teste instável e sugira uma correção.",
+              "title": "Diagnosticar uma falha de IC"
+            },
+            "gh-issues": {
+              "prompt": "Revise os problemas abertos em [repo]. Sinalize duplicatas, itens obsoletos e problemas urgentes. Sugira rótulos e prioridades para aprovação.",
+              "title": "Problemas de triagem"
+            },
+            "gh-pr-sum": {
+              "prompt": "Resuma [link PR], incluindo o que mudou, por que e quais riscos verificar.",
+              "title": "Resuma um PR"
+            },
+            "gh-release": {
+              "prompt": "Escreva notas de lançamento voltadas para o cliente a partir de PRs mesclados em [repo] desde o último lançamento. Inclui recursos, melhorias, correções e notas de atualização.",
+              "title": "Escreva notas de lançamento"
+            },
+            "gh-review": {
+              "prompt": "Revise o [link PR] em busca de bugs, problemas de segurança e testes ausentes. Liste as descobertas por gravidade e pergunte antes de postar comentários.",
+              "title": "Revise um PR"
+            },
+            "gh-review-q": {
+              "prompt": "Liste os PRs aguardando minha revisão, os mais antigos primeiro. Resuma cada mudança em uma linha.",
+              "title": "Veja PRs aguardando revisão"
+            },
+            "gh-week": {
+              "prompt": "Resuma os PRs mesclados em [repo] esta semana. Agrupe-os em recursos, melhorias e correções.",
+              "title": "Veja as mesclagens desta semana"
+            },
+            "gm-auto-alert": {
+              "prompt": "Configure um alerta para e-mails de [remetentes] ou que contenham [palavras-chave]. Inclua um resumo de uma linha em cada alerta. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Alertas importantes por e-mail"
+            },
+            "gm-auto-draft": {
+              "prompt": "Configure um fluxo de trabalho que rascunhe respostas no meu tom quando um novo e-mail precisar de uma resposta. Salve cada resposta como um rascunho para revisão. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Rascunho automático de respostas"
+            },
+            "gm-auto-invoice": {
+              "prompt": "Quando uma fatura ou recibo chegar por e-mail, salve o anexo em [pasta do Drive] e adicione uma linha em [planilha]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Arquivar faturas automaticamente"
+            },
+            "gm-auto-morning": {
+              "prompt": "Organize um resumo diário às 8h30 com as reuniões de hoje, e-mails importantes, respostas que devo e qualquer coisa que deva ser entregue hoje. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo de trabalho diário"
+            },
+            "gm-batch": {
+              "prompt": "Encontre todos os e-mails aguardando minha resposta. Elabore cada resposta no meu tom e agrupe os rascunhos para revisão antes de enviar.",
+              "title": "Rascunhos de respostas em massa"
+            },
+            "gm-client": {
+              "prompt": "Crie um resumo de uma página sobre [cliente] usando e-mails, reuniões e documentos. Inclua um cronograma, nossos compromissos, questões em aberto e próximas etapas. Salve um e-mail de acompanhamento como rascunho.",
+              "title": "Crie um briefing do cliente"
+            },
+            "gm-find": {
+              "prompt": "Encontre [descreva o e-mail, por ex. fatura Stripe do mês passado]. Faça um link para ele e resuma os pontos principais.",
+              "title": "Encontre um e-mail"
+            },
+            "gm-followup": {
+              "prompt": "Encontre e-mails que enviei nas últimas duas semanas e ainda não obtive resposta. Escolha aqueles que valem a pena acompanhar e guarde rascunhos educados de acompanhamento.",
+              "title": "Rascunhos de acompanhamentos"
+            },
+            "gm-invoice": {
+              "prompt": "Encontre faturas e recibos em meu e-mail do mês anterior. Registre a data, o fornecedor, o valor e a moeda no Planilhas Google. Salve os anexos em [pasta Drive].",
+              "title": "Registrar faturas e recibos"
+            },
+            "gm-promo": {
+              "prompt": "Encontre meus principais remetentes de e-mails promocionais e notificações nos últimos 30 dias. Inclua links de cancelamento de assinatura e sugira e-mails mais antigos para arquivar. Aguarde a aprovação antes de arquivar.",
+              "title": "E-mails promocionais organizados"
+            },
+            "gm-reply": {
+              "prompt": "Resuma o que o remetente deseja [neste e-mail ou no e-mail mais recente de alguém]. Elabore uma resposta no meu tom e salve-a para revisão.",
+              "title": "Rascunhe uma resposta"
+            },
+            "gm-space": {
+              "prompt": "Descubra o que está usando o armazenamento da minha caixa de entrada, incluindo anexos grandes e pilhas de e-mails promocionais ou notificações. Estime o espaço que posso liberar. Faça backup de anexos importantes no Drive e pergunte antes de excluir qualquer coisa.",
+              "title": "Libere espaço na caixa de entrada"
+            },
+            "gm-thread": {
+              "prompt": "Revise meu histórico de e-mail com [pessoa ou empresa]. Liste os principais eventos, compromissos de ambos os lados e questões em aberto em ordem.",
+              "title": "Revise o histórico de e-mail"
+            },
+            "gm-toreply": {
+              "prompt": "Encontre e-mails dos últimos 7 dias que ainda precisam da minha resposta. Classifique-os por urgência e diga o que cada remetente está esperando.",
+              "title": "Encontre e-mails para responder"
+            },
+            "gm-unread": {
+              "prompt": "Resuma meus e-mails não lidos das últimas 24 horas. Classifique-os por importância, use uma linha por e-mail e sinalize tudo que precisa da minha atenção.",
+              "title": "Resumir mensagens não lidas"
+            },
+            "gm-write": {
+              "prompt": "Escreva um e-mail amigável e profissional para [destinatário] sobre [pontos-chave]. Salve-o como rascunho para revisão.",
+              "title": "Escreva um e-mail"
+            },
+            "ma-auto": {
+              "prompt": "Toda segunda-feira, faça um relatório semanal para meus anúncios no Facebook e Instagram. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal de meta-anúncios"
+            },
+            "ma-copy": {
+              "prompt": "Use meus anúncios de melhor desempenho como inspiração para cinco novas opções de texto para [produto ou campanha].",
+              "title": "Escreva o texto do anúncio"
+            },
+            "ma-creative": {
+              "prompt": "Encontre os melhores e os piores criativos de anúncios dos últimos 30 dias. Explique o que os diferencia.",
+              "title": "Encontrar os melhores criativos"
+            },
+            "ma-cut": {
+              "prompt": "Encontre anúncios de alto gasto e públicos com desempenho inferior. Estime possíveis economias e sugira alterações para aprovação.",
+              "title": "Encontre anúncios para pausar"
+            },
+            "ma-perf": {
+              "prompt": "Compare os últimos 7 dias dos meus anúncios Meta com a semana anterior. Inclua gastos, alcance, cliques, conversões e custo.",
+              "title": "Verifique o desempenho do anúncio"
+            },
+            "ma-vs": {
+              "prompt": "Compare 30 dias de gastos e custo por conversão em meus anúncios Google e Meta. Identifique qual canal oferece melhor valor.",
+              "title": "Compare anúncios Google e Meta"
+            },
+            "mp-compare": {
+              "prompt": "Compare [endereços] por comodidades próximas, transporte e tempo de deslocamento até [destino]. Recomendo a melhor opção.",
+              "title": "Comparar locais"
+            },
+            "mp-day": {
+              "prompt": "Planeje um dia em [cidade] cobrindo [locais para visitar]. Organize as paradas e horários em torno da rota mais eficiente.",
+              "title": "Planeje uma viagem de um dia"
+            },
+            "mp-meet": {
+              "prompt": "Vou me encontrar com [pessoa] em [área] [amanhã]. Sugira três bons lugares para conversar e inclua o tempo de viagem na programação.",
+              "title": "Escolha um local de encontro"
+            },
+            "mp-near": {
+              "prompt": "Encontre [cafés, restaurantes ou espaços de coworking] perto de [local]. Classifique por classificação e inclua horas e distância.",
+              "title": "Encontre lugares próximos"
+            },
+            "mp-time": {
+              "prompt": "Compare os tempos de condução, transporte público e caminhada de [início] até [destino]. Verifique o trânsito para [horário de partida].",
+              "title": "Verifique os tempos de viagem"
+            },
+            "mt-auto": {
+              "prompt": "Quando a transcrição da reunião estiver pronta, resuma as notas e itens de ação e envie-os para mim. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Enviar notas de reunião automaticamente"
+            },
+            "mt-common": {
+              "prompt": "Revise [reuniões recentes com clientes]. Classifique as necessidades e preocupações recorrentes por frequência e inclua citações representativas.",
+              "title": "Encontre temas comuns"
+            },
+            "mt-pack": {
+              "prompt": "Use [transcrição da reunião] para fazer um Documento Google com notas, decisões e itens de ação. Salve um e-mail de acompanhamento como rascunho.",
+              "title": "Acompanhamento da reunião preparatória"
+            },
+            "mt-quote": {
+              "prompt": "Pesquise transcrições recentes para saber o que [pessoa] disse sobre [tópico]. Inclua a cotação exata.",
+              "title": "Encontre um orçamento de reunião"
+            },
+            "mt-sum": {
+              "prompt": "Resuma [nome ou horário da reunião], incluindo conclusões, decisões e o que ainda está em aberto.",
+              "title": "Resuma uma reunião"
+            },
+            "mt-todo": {
+              "prompt": "Extraia itens de ação de [transcrição da reunião]. Inclua proprietários e datas de vencimento e sinalize qualquer coisa que precise de confirmação.",
+              "title": "Listar itens de ação da reunião"
+            },
+            "no-ask": {
+              "prompt": "Pesquise minha noção por [sua pergunta]. Inclua links para as páginas que você usou.",
+              "title": "Encontre respostas no Notion"
+            },
+            "no-auto-enrich": {
+              "prompt": "Quando uma nova entrada, como uma empresa ou candidato, é adicionada ao [banco de dados Notion], use informações públicas para preencher os campos ausentes. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Preencher automaticamente novas entradas"
+            },
+            "no-auto-meet": {
+              "prompt": "Quando a transcrição da reunião estiver pronta, resuma-a e salve as notas em [página Noção]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Arquivar notas de reunião automaticamente"
+            },
+            "no-db": {
+              "prompt": "Transforme [materiais] em um banco de dados do Notion. Escolha campos úteis e preencha-os a partir da fonte.",
+              "title": "Construa um banco de dados Notion"
+            },
+            "no-notes": {
+              "prompt": "Organize [colar notas] em uma página de noção em [página principal] com um resumo, pontos-chave e itens de ação.",
+              "title": "Transforme notas em uma página"
+            },
+            "no-stale": {
+              "prompt": "Revise o conteúdo em [espaço ou página]. Sinalize páginas desatualizadas, duplicadas ou conflitantes e sugira atualizações ou mesclagens.",
+              "title": "Encontre páginas desatualizadas"
+            },
+            "no-sum": {
+              "prompt": "Resuma [link da página de noções], incluindo pontos-chave e itens de ação.",
+              "title": "Resumir uma página"
+            },
+            "oc-brief": {
+              "prompt": "Faça um resumo de uma página para minha [próxima] reunião externa com o histórico dos participantes, uma recapitulação dos e-mails anteriores, o objetivo e três perguntas a serem feitas.",
+              "title": "Prepare um resumo da reunião"
+            },
+            "oc-focus": {
+              "prompt": "Encontre duas horas de foco por dia em minhas reuniões do Outlook esta semana. Mostre-me o plano antes de adicionar os blocos.",
+              "title": "Bloquear tempo de foco"
+            },
+            "oc-free": {
+              "prompt": "Encontre três vagas de 45 minutos em meu calendário do Outlook [na próxima semana]. Inclua datas e fusos horários.",
+              "title": "Encontre horários"
+            },
+            "oc-today": {
+              "prompt": "Revise o calendário atual do Outlook e sinalize conflitos e reuniões que precisam de preparação.",
+              "title": "Veja a programação de hoje"
+            },
+            "ol-auto": {
+              "prompt": "Configure um resumo diário às 8h30 com as reuniões de hoje, e-mails importantes do Outlook e respostas que devo. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo de trabalho diário"
+            },
+            "ol-batch": {
+              "prompt": "Encontre todos os e-mails do Outlook aguardando minha resposta. Elabore uma resposta para cada um e agrupe os rascunhos para revisão antes de enviar.",
+              "title": "Rascunhos de respostas em massa"
+            },
+            "ol-followup": {
+              "prompt": "Encontre e-mails do Outlook que enviei nas últimas duas semanas e ainda não obtive resposta. Salve rascunhos educados de acompanhamento.",
+              "title": "Rascunhos de acompanhamentos"
+            },
+            "ol-reply": {
+              "prompt": "Resuma o que o remetente deseja em [e-mail do Outlook]. Elabore uma resposta no meu tom e salve-a para revisão.",
+              "title": "Rascunhe uma resposta"
+            },
+            "ol-toreply": {
+              "prompt": "Encontre e-mails do Outlook dos últimos 7 dias que ainda precisam da minha resposta. Classifique-os por urgência e diga o que cada remetente está esperando.",
+              "title": "Encontre e-mails para responder"
+            },
+            "ol-unread": {
+              "prompt": "Resuma meus e-mails não lidos do Outlook nas últimas 24 horas. Classifique-os por importância, use uma linha por e-mail e sinalize o que precisa da minha atenção.",
+              "title": "Resumir mensagens não lidas"
+            },
+            "sc-auto": {
+              "prompt": "Toda segunda-feira, resuma as mudanças no desempenho de pesquisa do meu site e sinalize novos problemas. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal de SEO"
+            },
+            "sc-grow": {
+              "prompt": "Encontre páginas classificadas de 5 a 20 com muitas impressões e poucos cliques. Sugira alterações de título, descrição e conteúdo para cada página.",
+              "title": "Encontre oportunidades de SEO"
+            },
+            "sc-index": {
+              "prompt": "Encontre páginas que o Google não indexou ou que apresentam erros de indexação. Explique o que aconteceu e como consertar.",
+              "title": "Verifique problemas de indexação"
+            },
+            "sc-perf": {
+              "prompt": "Analise o desempenho do meu site na Pesquisa Google nos últimos 28 dias. Compare impressões, cliques, taxa de cliques e posição média com o período anterior.",
+              "title": "Revise o desempenho da pesquisa"
+            },
+            "sc-queries": {
+              "prompt": "Liste as consultas que geraram mais cliques e aquelas com muitas impressões, mas poucos cliques.",
+              "title": "Encontrar as principais buscas"
+            },
+            "sh-auto-enrich": {
+              "prompt": "Verifique [link da planilha] diariamente se há novas linhas e use informações públicas para preencher os campos ausentes. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Preencher automaticamente novas linhas"
+            },
+            "sh-auto-report": {
+              "prompt": "Todas as segundas-feiras de manhã, use os dados mais recentes do [link da planilha] para fazer um relatório semanal. Compare com a semana anterior e envie para mim. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório de planilha semanal"
+            },
+            "sh-chart": {
+              "prompt": "Escolha um gráfico que melhor explique os dados em [link da planilha]. Adicione uma conclusão de uma linha.",
+              "title": "Crie um gráfico"
+            },
+            "sh-clean": {
+              "prompt": "Encontre linhas duplicadas, valores ausentes e datas ou formatos de moeda inconsistentes em [link da planilha]. Liste as alterações para aprovação antes de editar.",
+              "title": "Limpar uma folha"
+            },
+            "sh-dash": {
+              "prompt": "Transforme o [link da planilha] em um painel da web compartilhável com 4 a 6 gráficos, três conclusões e sinalizadores de anomalias.",
+              "title": "Crie um painel"
+            },
+            "sh-enrich": {
+              "prompt": "Use fontes públicas para preencher o site, setor, tamanho e notícias recentes de [empresa ou coluna de nome] em [link da planilha]. Comece com as primeiras 20 linhas para revisão.",
+              "title": "Preencha os dados faltantes"
+            },
+            "sh-formula": {
+              "prompt": "Escreva uma fórmula em [link da planilha] para calcular [o que calcular]. Explique como usá-lo.",
+              "title": "Escreva uma fórmula"
+            },
+            "sh-insight": {
+              "prompt": "Analisar [link da planilha]. Dê-me as três principais descobertas, quaisquer valores discrepantes e quais dados estão faltando.",
+              "title": "Encontre insights em uma planilha"
+            },
+            "sh-mailmerge": {
+              "prompt": "Use os nomes e detalhes em [link da planilha] para personalizar um e-mail por pessoa. Salve todos os e-mails como rascunhos para revisão antes de enviar.",
+              "title": "Rascunho de e-mails de uma planilha"
+            },
+            "sh-reconcile": {
+              "prompt": "Reconcilie [folha A] com [folha B], como pedidos e pagamentos. Liste registros ausentes, duplicatas e incompatibilidades de valores. Destaque-os nas planilhas de origem.",
+              "title": "Reconciliar duas folhas"
+            },
+            "sh-sum": {
+              "prompt": "Em [link da planilha], agrupe [valores] por [coluna]. Faça uma tabela de resumo com totais, médias e parcelas do total.",
+              "title": "Resumir por grupo"
+            },
+            "sl-announce": {
+              "prompt": "Escreva um anúncio curto e amigável no Slack para [canal] sobre [pontos-chave]. Mostre-me antes de postar.",
+              "title": "Elabore um anúncio"
+            },
+            "sl-auto-mail": {
+              "prompt": "Envie-me um DM do Slack com um resumo de uma linha quando um e-mail chegar de [remetentes] ou contiver [palavras-chave]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Alertas por e-mail no Slack"
+            },
+            "sl-auto-weekly": {
+              "prompt": "Todas as sextas-feiras à tarde, resuma o progresso da semana por meio de e-mails, reuniões e documentos e publique a atualização no [canal do Slack]. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Atualização semanal do Slack"
+            },
+            "sl-dm": {
+              "prompt": "Escreva um DM do Slack para [colega de equipe] sobre [pontos-chave]. Mostre-me antes de enviar.",
+              "title": "Rascunhe uma mensagem do Slack"
+            },
+            "sl-later": {
+              "prompt": "Agende [mensagem] para [canal ou colega de equipe] às [horário]. Mostre-me os detalhes antes de agendar.",
+              "title": "Agende uma mensagem"
+            },
+            "sl-share": {
+              "prompt": "Formate [resumo ou resultados] para o Slack e mostre-me o rascunho antes de postar no [canal].",
+              "title": "Compartilhe resultados no Slack"
+            },
+            "tt-auto": {
+              "prompt": "Toda segunda-feira, resuma as métricas do TikTok e os principais vídeos da semana passada. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Relatório semanal do TikTok"
+            },
+            "tt-next": {
+              "prompt": "Use meu desempenho recente para sugerir cinco ideias do TikTok para a próxima semana. Inclua um script para os primeiros três segundos de cada um.",
+              "title": "Brainstorm de ideias de vídeos"
+            },
+            "tt-perf": {
+              "prompt": "Revise visualizações, curtidas, comentários e compartilhamentos em meus 20 vídeos mais recentes do TikTok. Identifique os melhores desempenhos.",
+              "title": "Analise o desempenho do vídeo"
+            },
+            "tt-why": {
+              "prompt": "Compare meus principais vídeos do TikTok para tópicos comuns, ganchos, durações e horários de postagem.",
+              "title": "Analise os principais vídeos"
+            },
+            "x-auto": {
+              "prompt": "Verifique X todos os dias se há postagens mencionando [marca] e alerte-me sobre aquelas que precisam de resposta. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo de menções diárias"
+            },
+            "x-buzz": {
+              "prompt": "Revise o que as pessoas no X disseram sobre [marca ou produto] na semana passada. Resuma o sentimento e sinalize postagens às quais vale a pena responder.",
+              "title": "Rastreie menções à marca"
+            },
+            "x-perf": {
+              "prompt": "Revise visualizações, curtidas e republicações em minhas 20 postagens X mais recentes. Explique qual foi o melhor e por quê.",
+              "title": "Analise o desempenho da postagem"
+            },
+            "x-thread": {
+              "prompt": "Transforme o [link do artigo] em um tópico de 5 a 8 postagens. Mostre-me o rascunho antes de postar.",
+              "title": "Rascunhar uma thread"
+            },
+            "x-write": {
+              "prompt": "Escreva três postagens X baseadas em [tópico ou link] em um tom [casual ou profissional]. Mostre-me os rascunhos antes de postar.",
+              "title": "Rascunho X postagens"
+            },
+            "yt-auto": {
+              "prompt": "Resuma os novos comentários do canal todos os dias, sinalize aqueles que precisam de resposta e rascunhe as respostas. Mostre-me a configuração para aprovação antes de ativá-la.",
+              "title": "Resumo diário de comentários"
+            },
+            "yt-comments": {
+              "prompt": "Resuma os comentários em [link do vídeo ou meu vídeo mais recente]. Inclua o que os espectadores gostaram, as perguntas que fizeram e as críticas comuns.",
+              "title": "Resuma os comentários do vídeo"
+            },
+            "yt-next": {
+              "prompt": "Use as métricas do meu canal e as perguntas dos comentários para sugerir cinco tópicos para meu próximo vídeo.",
+              "title": "Brainstorm de ideias de vídeos"
+            },
+            "yt-perf": {
+              "prompt": "Revise minhas visualizações no YouTube, alterações de inscritos e vídeos principais dos últimos 30 dias.",
+              "title": "Revise as estatísticas do canal"
+            },
+            "yt-reply": {
+              "prompt": "Rascunhos de respostas a comentários não respondidos em [vídeo]. Mostre-me os rascunhos antes de postar.",
+              "title": "Rascunhos de respostas a comentários"
+            },
+            "yt-title": {
+              "prompt": "Use meus vídeos de melhor desempenho para escrever três opções de título e descrição para [vídeo]. Sugira tags também.",
+              "title": "Editar título e descrição"
+            }
+          },
+          "aliases": {
+            "github": "pr, código, repositório",
+            "gmail": "google mail, e-mail, correio, caixa de entrada",
+            "google-ads": "adwords, anúncios, publicidade",
+            "google-analytics": "Google Analytics, GA4, tráfego",
+            "google-calendar": "Google Agenda, Agenda, Agenda",
+            "google-contacts": "contatos do Google, catálogo de endereços",
+            "google-docs": "Google Docs, documento, documento",
+            "google-drive": "Google Drive, armazenamento em nuvem, arquivos, pastas",
+            "google-forms": "formulários do Google, pesquisa, questionário",
+            "google-maps": "google mapas, mapas, rota",
+            "google-meet": "google meet, reunião, transcrição",
+            "google-search-console": "SEO, indexação",
+            "google-sheets": "planilhas google, planilha, excel",
+            "meta-ads": "Facebook, Instagram, anúncios, publicidade",
+            "notion": "notas, wiki",
+            "outlook-calendar": "calendário, agenda, agenda",
+            "outlook-mail": "e-mail, correio, caixa de entrada",
+            "x": "Twitter"
+          },
+          "tools": {
+            "github": {
+              "intro": "Revise PRs, faça triagem de problemas e depure IC. Aprove os comentários antes de postar.",
+              "name": "GitHub",
+              "pitch": "Conecte o GitHub para revisar PRs, depurar CI e escrever notas de lançamento."
+            },
+            "gmail": {
+              "intro": "Leia, rascunhe e organize e-mails. Você aprova cada envio.",
+              "name": "Gmail",
+              "pitch": "Conecte o Gmail para acompanhar e-mails e rascunhos de respostas."
+            },
+            "google-ads": {
+              "intro": "Veja o que funciona e identifique gastos desperdiçados. Você aprova alterações de orçamento e lance.",
+              "name": "Google Ads",
+              "pitch": "Conecte o Google Ads para avaliar o desempenho e identificar gastos desperdiçados."
+            },
+            "google-analytics": {
+              "intro": "Veja o que gera mudanças no tráfego e nas conversões.",
+              "name": "Analytics",
+              "pitch": "Conecte o Analytics para revisar tráfego, canais e conversões."
+            },
+            "google-calendar": {
+              "intro": "Verifique sua agenda e prepare-se para reuniões. Você aprova alterações no calendário.",
+              "name": "Calendar",
+              "pitch": "Conecte o Agenda para encontrar tempo e se preparar para reuniões."
+            },
+            "google-contacts": {
+              "intro": "Organize os contatos e preencha os detalhes que faltam. Você revisa as alterações primeiro.",
+              "name": "Contacts",
+              "pitch": "Conecte Contatos para organizar e atualizar seus contatos."
+            },
+            "google-docs": {
+              "intro": "Leia, escreva e edite documentos. Revise as alterações antes de editar o original.",
+              "name": "Docs",
+              "pitch": "Conecte o Documentos para resumir, reescrever ou traduzir documentos."
+            },
+            "google-drive": {
+              "intro": "Encontre e organize arquivos ou transforme-os em relatórios e slides.",
+              "name": "Drive",
+              "pitch": "Conecte o Drive para encontrar arquivos e transformá-los em relatórios ou slides."
+            },
+            "google-forms": {
+              "intro": "Crie formulários, revise respostas e rascunhe acompanhamentos.",
+              "name": "Forms",
+              "pitch": "Conecte Formulários para criar formulários e resumir respostas."
+            },
+            "google-maps": {
+              "intro": "Encontre lugares, compare tempos de viagem e planeje rotas.",
+              "name": "Maps",
+              "pitch": "Conecte o Maps para encontrar lugares e planejar viagens."
+            },
+            "google-meet": {
+              "intro": "Transforme transcrições de reuniões em notas e itens de ação.",
+              "name": "Meet",
+              "pitch": "Conecte o Meet para resumir reuniões com transcrições."
+            },
+            "google-search-console": {
+              "intro": "Acompanhe o desempenho da pesquisa e identifique problemas de indexação.",
+              "name": "Search Console",
+              "pitch": "Conecte o Search Console para encontrar maneiras de aumentar o tráfego de pesquisa."
+            },
+            "google-sheets": {
+              "intro": "Analise dados e crie gráficos ou painéis compartilháveis.",
+              "name": "Sheets",
+              "pitch": "Conecte o Planilhas para limpar e visualizar seus dados."
+            },
+            "meta-ads": {
+              "intro": "Revise os resultados dos anúncios do Facebook e Instagram. Você aprova as alterações.",
+              "name": "Meta Ads",
+              "pitch": "Conecte Meta Ads para comparar o desempenho dos anúncios do Facebook e Instagram."
+            },
+            "notion": {
+              "intro": "Encontre respostas, escreva páginas e mantenha os bancos de dados atualizados.",
+              "name": "Notion",
+              "pitch": "Conecte o Notion para encontrar respostas, escrever páginas e gerenciar bancos de dados."
+            },
+            "outlook-calendar": {
+              "intro": "Revise sua programação, encontre tempo e prepare-se para reuniões.",
+              "name": "Outlook Calendar",
+              "pitch": "Conecte o Calendário do Outlook para verificar sua programação e encontrar tempo."
+            },
+            "outlook-mail": {
+              "intro": "Leia e-mails e rascunhos de respostas. Você aprova cada envio.",
+              "name": "Outlook",
+              "pitch": "Conecte o Outlook para acompanhar e-mails e rascunhos de respostas."
+            },
+            "slack": {
+              "intro": "Compartilhe atualizações em canais ou DMs. Revise as mensagens antes de enviar.",
+              "name": "Slack",
+              "pitch": "Conecte o Slack para compartilhar seu trabalho em canais ou mensagens diretas."
+            },
+            "tiktok": {
+              "intro": "Veja quais vídeos apresentam melhor desempenho e o que eles têm em comum.",
+              "name": "TikTok",
+              "pitch": "Conecte o TikTok para revisar vídeos e obter ideias para sua próxima postagem."
+            },
+            "x": {
+              "intro": "Acompanhe o desempenho e rascunhe postagens. Revise os rascunhos antes de postar.",
+              "name": "X",
+              "pitch": "Conecte X para avaliar o desempenho das postagens e redigir novas postagens."
+            },
+            "youtube": {
+              "intro": "Revise seu canal e rascunhe as respostas. Você aprova cada resposta.",
+              "name": "YouTube",
+              "pitch": "Conecte o YouTube para analisar o desempenho e os comentários do canal."
+            }
+          },
+          "topics": {
+            "billing": "faturamento",
+            "budget": "orçamento",
+            "expense": "despesa",
+            "minutes": "minutos",
+            "morning": "manhã",
+            "report": "relatório",
+            "retrospective": "retrospectiva",
+            "topics": "tópicos"
+          }
+        },
+        "connect": "Conectar",
+        "do": "Fazer",
+        "explore": "Explorar",
+        "scrollLeft": "Rolar ferramentas para a esquerda",
+        "scrollRight": "Rolar ferramentas para a direita",
+        "title": "Ações rápidas",
+        "tools": "Ferramentas",
+        "viewActions": "Ver ações"
       },
       "research": {
         "description": "Tráfego, anúncios, produtos, temas",
@@ -2014,28 +2545,25 @@
       "add": "Adicionar",
       "configureModel": "Configurar modelo",
       "create": {
-        "documentPlaceholder": "O que você gostaria de incluir no seu documento?",
-        "imagePlaceholder": "Descreva a imagem que você quer criar…",
-        "presentationPlaceholder": "Qual é o tema da sua apresentação?",
+        "reportPrompt": "Descreva o tema, o público e as fontes do seu relatório.",
         "slideCount": "Número de slides",
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} slides"
       },
+      "emptyPrompt": "Dê uma tarefa ao Okou. Use / para ações e @ para adicionar contexto.",
+      "emptyPromptCompact": "Como posso ajudar?",
       "followupAcceptLabel": "Aceitar",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Pesquise conversas ou projetos…",
+      "mentionArtifactHint": "Buscar conversas, projetos e artefatos…",
+      "mentionHint": "Buscar conversas e projetos…",
       "message": "Mensagem",
       "modelForThisChat": "Modelo para este chat",
-      "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Slides web",
-        "openSettings": "Abrir configurações",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Formato padrão de apresentação salvo.",
-        "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente.",
-        "saving": "Salvando…",
-        "title": "Escolha seu formato padrão de apresentação"
+      "presentationFormat": {
+        "html": "Slides web",
+        "htmlDescription": "Crie slides com rapidez e flexibilidade.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar."
       },
       "selectedModelUnavailable": "O modelo selecionado não está disponível. Configure-o antes de enviar.",
       "selectedModelUnavailableToast": "O modelo selecionado não está disponível",
@@ -2066,11 +2594,10 @@
         "unpin": "Desafixar conversa"
       },
       "slashPanel": {
-        "hint": "Escolha uma ação",
+        "hint": "Buscar ações e fluxos…",
         "useTemplate": "Usar o modelo {{title}}"
       },
       "temporarilySwitchTo": "Mudar temporariamente para",
-      "threadSuggestions": "Conversas",
       "useForFutureChats": "Usar este modelo em chats futuros",
       "useSuggestion": "Usar esta sugestão",
       "workflows": {
@@ -2084,12 +2611,9 @@
     "computerUse": {
       "authorization": "Autorização do Computer Use",
       "checkingCompatibility": "Verificando compatibilidade",
-      "cloudBrowser": "Navegador na nuvem",
       "connectMyComputer": "Conectar meu computador",
       "downloadMacos": "Baixar para macOS",
-      "hosts": "Hosts do Computer Use",
       "macosRequirement": "Requer macOS 14 ou posterior em Apple silicon.",
-      "noOnlineComputers": "Nenhum computador online",
       "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Abra Conectores na caixa de mensagem e ative seu dispositivo em Seu computador.",
@@ -2159,6 +2683,36 @@
       "title": "Conectores"
     },
     "documentTitle": "Conversa",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Recusar",
+      "defaultTitle": "Ação necessária",
+      "loadFailed": "Não foi possível carregar esta solicitação.",
+      "openConversation": "Abrir conversa",
+      "selectPlaceholder": "Selecione uma opção",
+      "submit": "Enviar",
+      "submitFailed": "Não foi possível enviar sua resposta. Tente novamente.",
+      "submitted": "Resposta enviada",
+      "submitting": "Enviando…",
+      "validation": {
+        "invalidDate": "Deve ser uma data válida",
+        "invalidDateTime": "Deve ser uma data e hora válidas",
+        "invalidEmail": "Deve ser um endereço de e-mail válido",
+        "invalidInteger": "Deve ser um número inteiro",
+        "invalidNumber": "Deve ser um número válido",
+        "invalidOption": "Selecione uma opção válida",
+        "invalidUrl": "Deve ser uma URL válida",
+        "invalidValue": "Insira um valor válido",
+        "maxItems": "Selecione no máximo {{max}}",
+        "maxLength": "Deve ter no máximo {{max}} caracteres",
+        "maxNumber": "Deve ser no máximo {{max}}",
+        "minItems": "Selecione pelo menos {{min}}",
+        "minLength": "Deve ter pelo menos {{min}} caracteres",
+        "minNumber": "Deve ser pelo menos {{min}}",
+        "required": "Este campo é obrigatório",
+        "selectAtLeastOne": "Selecione pelo menos uma opção"
+      }
+    },
     "errors": {
       "genericTitle": "Não foi possível concluir esta execução",
       "noModelProviderAction": "Gerenciar assinaturas",
@@ -2278,6 +2832,7 @@
             "amount": "+{{amount}} créditos",
             "confirm": "Voltar ao trabalho",
             "description": "Os créditos pagam o trabalho em si: cada execução, cada artefato, cada fluxo que roda no horário.",
+            "pendingDescription": "Seu check-in foi registrado. Os créditos elegíveis costumam ser adicionados em até 10 minutos.",
             "title": "O de hoje está feito"
           },
           "connector": {
@@ -2314,7 +2869,7 @@
           "unit": "por membro"
         },
         "pendingState": "{{amount}} pendentes",
-        "rewardsNote": "As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
+        "rewardsNote": "Os créditos costumam cair em até 10 minutos após a conclusão de uma tarefa elegível. As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
         "slack": {
           "action": "Adicionar",
           "description": "Onde seu time já trabalha",
@@ -2329,14 +2884,6 @@
           "description": "Transforme uma tarefa repetida em uma habilidade reutilizável",
           "name": "Criar um workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Adicionar {{assistantName}} no Slack",
-        "connect": "Conectar",
-        "credits": "Créditos",
-        "inSlack": "{{assistantName}} está no Slack",
-        "inviteMember": "Convidar humanos 🤝",
-        "otherChannels": "Telegram e telefone"
       },
       "taglines": {
         "anonymous": {
@@ -2373,7 +2920,9 @@
         "discard": "Descartar",
         "discarded": "Descartado",
         "discarding": "Descartando…",
-        "discardTitle": "Descartar {{quantity}} rascunhos?",
+        "discardTitle_one": "Descartar este rascunho?",
+        "discardTitle_many": "Descartar {{count}} rascunhos?",
+        "discardTitle_other": "Descartar {{count}} rascunhos?",
         "draftCount_one": "{{count}} rascunho",
         "draftCount_many": "{{count}} rascunhos",
         "draftCount_other": "{{count}} rascunhos",
@@ -2384,6 +2933,9 @@
         "expandEmail": "Expandir {{subject}}",
         "failed": "Falhou",
         "fromSender": "De: {{sender}}",
+        "moreEmails_one": "+{{count}} a mais",
+        "moreEmails_many": "+{{count}} a mais",
+        "moreEmails_other": "+{{count}} a mais",
         "noDrafts": "Não há mais rascunhos",
         "review": "Revisar lote de e-mails",
         "selectEmail": "Selecionar {{subject}}",
@@ -2391,6 +2943,7 @@
         "sendEmails_one": "Enviar {{count}} e-mail",
         "sendEmails_many": "Enviar {{count}} e-mails",
         "sendEmails_other": "Enviar {{count}} e-mails",
+        "sendProgress": "Enviando {{done}} de {{total}}…",
         "sendTitle_one": "Enviar {{count}} e-mail?",
         "sendTitle_many": "Enviar {{count}} e-mails?",
         "sendTitle_other": "Enviar {{count}} e-mails?",
@@ -2429,6 +2982,9 @@
         "openEmail": "Abrir e-mail: {{subject}}",
         "result": "{{succeeded}} concluídos · {{failed}} com falha",
         "resultAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio",
+        "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
+        "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
+        "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
         "search": "Buscar por assunto ou remetente",
         "selectAll": "Selecionar tudo",
         "selected": "{{quantity}} selecionados",
@@ -2545,7 +3101,6 @@
       "aboutQueuedMessage": "Sobre esta mensagem na fila",
       "automationEvent": "Evento de automação",
       "automationEventDescription": "Aguarda na fila e é executado automaticamente quando puder começar.",
-      "cancellationRecoveryPending": "Finalizando a execução cancelada antes de continuar o trabalho na fila.",
       "event_one": "{{count}} evento",
       "event_many": "{{count}} eventos",
       "event_other": "{{count}} eventos",
@@ -2688,7 +3243,6 @@
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Ver logs de atividade",
       "viewLogs": "Ver logs da execução",
       "waitingIn": "Aguardando na",
       "workedFor": "Trabalhou por {{duration}}",
@@ -2803,6 +3357,7 @@
         "document": "Documento",
         "image": "Imagem",
         "presentation": "Slides",
+        "report": "Relatório",
         "visualization": "Visualização",
         "website": "Site",
         "workflow": "Fluxo de trabalho"
@@ -2939,16 +3494,19 @@
           "inbox": {
             "description": "Classifique sua caixa de entrada e rascunhe respostas para os e-mails que precisam delas.",
             "prompt": "Ajude-me a configurar este workflow: Classificar Gmail e rascunhar respostas. Ler mensagens no escopo de entrada escolhido. Organizar por urgência e pelas regras combinadas. Salvar sugestões de resposta como rascunhos do Gmail. Prepare primeiro um rascunho. Confirme as fontes, o escopo, o horário e o destino antes de ativar. As respostas a emails devem ficar como rascunhos para eu revisar e enviar.",
+            "templateTitle": "Classificar Gmail e rascunhar respostas",
             "title": "Dê andamento aos emails importantes"
           },
           "invoices": {
             "description": "Arquive e-mails de faturas no Drive e registre cada um em uma planilha.",
             "prompt": "Ajude-me a configurar este workflow: Arquivar faturas do Gmail no Google Drive. Identificar a fatura pelo marcador do Gmail escolhido. Arquivar o anexo na pasta do Drive combinada. Registrar detalhes no Google Sheets se desejar. Prepare primeiro um rascunho. Confirme as fontes, o escopo, o horário e o destino antes de ativar.",
+            "templateTitle": "Arquivar faturas do Gmail no Google Drive",
             "title": "Mantenha suas faturas organizadas"
           },
           "meetings": {
             "description": "Pesquise as pessoas que você vai encontrar antes de cada evento no calendário.",
             "prompt": "Ajude-me a configurar este workflow: Pesquise suas reuniões no calendário. Ler participantes e detalhes de um novo evento. Pesquisar o contexto profissional e das empresas. Preparar um resumo com fontes e pontos de discussão. Prepare primeiro um rascunho. Confirme as fontes, o escopo, o horário e o destino antes de ativar.",
+            "templateTitle": "Pesquise suas reuniões no calendário",
             "title": "Chegue preparado às reuniões"
           },
           "metrics": {
@@ -2959,6 +3517,7 @@
           "morning": {
             "description": "Transforme as novidades do Gmail, Agenda e Notion em um plano diário curto no Slack.",
             "prompt": "Ajude-me a configurar este workflow: Resumo da manhã. Ler emails importantes e as reuniões de hoje. Priorizar decisões, acompanhamentos e tempo de foco. Entregar um breve plano da manhã no Slack. Prepare primeiro um rascunho. Confirme as fontes, o escopo, o horário e o destino antes de ativar.",
+            "templateTitle": "Resumo da manhã",
             "title": "Comece o dia com um plano claro"
           },
           "recap": {
@@ -2974,6 +3533,7 @@
           "weekly": {
             "description": "Resuma a atividade do GitHub, Gmail e Agenda em uma atualização semanal no Slack.",
             "prompt": "Ajude-me a configurar este workflow: Resumo semanal pessoal. Reunir atividades das fontes escolhidas. Agrupar conquistas, decisões pendentes e acompanhamentos. Compartilhar um resumo semanal no destino Slack escolhido. Prepare primeiro um rascunho. Confirme as fontes, o escopo, o horário e o destino antes de ativar.",
+            "templateTitle": "Resumo semanal pessoal",
             "title": "Feche a semana com clareza"
           }
         }
@@ -3033,12 +3593,12 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "checkingLimit": "Verificando limite da entrada de voz",
       "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
       "confirmRecording": "Concluído",
       "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
       "detectionFailed": "A detecção de fala está indisponível. Sua gravação foi preservada.",
       "discarding": "Removendo rascunho de voz...",
+      "discardRecording": "Descartar gravação",
       "discardRecordingFailed": "Não foi possível descartar o rascunho de voz.",
       "finishRecordingFailed": "Não foi possível finalizar a gravação.",
       "input": "Entrada de voz",
@@ -3047,7 +3607,7 @@
       "inputLimitReachedPro": "Limite de entrada de voz atingido. Faça upgrade para Team para aumentar os limites.",
       "inputLimitReachedProMember": "Limite de entrada de voz atingido. Peça a um administrador do workspace para fazer upgrade para Team e aumentar os limites.",
       "inputLimitReachedReset": "Limite de entrada de voz atingido. Aguarde até que seu limite seja redefinido.",
-      "insertVoiceRecording": "Inserir gravação de voz",
+      "insertVoiceRecording": "Anexar à sua mensagem como áudio",
       "microphoneAccessDenied": "O acesso ao microfone foi negado. Permita o acesso e tente novamente.",
       "noSpeechDetected": "Nenhuma fala detectada. Grave novamente.",
       "openingMicrophone": "Abrindo microfone...",
@@ -3058,13 +3618,13 @@
       "startRecordingFailed": "Não foi possível iniciar a gravação.",
       "stopRecording": "Parar gravação",
       "storageFailed": "Não foi possível salvar o áudio. Somente o áudio já salvo neste dispositivo está disponível.",
-      "textOption": "Texto",
-      "textTakingShape": "O texto está tomando forma",
-      "transcribeToText": "Transcrever para texto",
+      "textOption": "Transcrever",
+      "timeLeft": "Faltam {{time}}",
+      "transcribeToText": "Converter em texto editável",
       "transcribing": "Transcrevendo",
       "uploadingRecording": "Enviando a gravação…",
       "useRecording": "Usar gravação",
-      "voiceOption": "Voz"
+      "voiceOption": "Anexar áudio"
     },
     "walletAction": {
       "approvalApproved": "Aprovado; aguardando para continuar",
@@ -3090,6 +3650,40 @@
     "workflows": {
       "named": "Fluxo de trabalho {{title}}",
       "open": "Abrir fluxo de trabalho {{title}}"
+    },
+    "workspace": {
+      "allowAccessPrompt": "Permita o acesso por 1 hora para navegar pelas pastas.",
+      "allowForOneHour": "Permitir por 1 hora",
+      "allowingAccess": "Permitindo…",
+      "back": "Voltar",
+      "browseFailed": "Não foi possível carregar as pastas.",
+      "browseTimeout": "Tempo esgotado ao ler as pastas.",
+      "changeFolder": "Alterar pasta…",
+      "chooseComputer": "Escolher computador",
+      "computerOffline": "O computador está offline.",
+      "confirm": "Concluir",
+      "connectComputer": "Conectar computador",
+      "enterPath": "Informar caminho",
+      "folderNotFound": "Pasta não encontrada.",
+      "folders": "Pastas",
+      "goHome": "Início",
+      "label": "Espaço de trabalho",
+      "loadingFolders": "Carregando pastas…",
+      "needsAccess": "Requer acesso ao dispositivo",
+      "noComputers": "Nenhum computador desktop conectado",
+      "noSubfolders": "Nenhuma subpasta",
+      "pathLabel": "Caminho da pasta",
+      "pathPlaceholder": "~/Downloads/project",
+      "permissionDenied": "Permissão negada para esta pasta.",
+      "recent": "Recentes",
+      "remove": "Remover espaço de trabalho",
+      "retry": "Tentar novamente",
+      "selectedLabel": "Espaço de trabalho: {{name}}",
+      "switchComputer": "Trocar computador…",
+      "truncatedFolders": "Mostrando as primeiras {{limit}} pastas.",
+      "updateDesktopToBrowse": "Atualize o Okou Desktop para navegar pelas pastas.",
+      "upOneLevel": "Pasta anterior",
+      "useThisFolder": "Usar esta pasta"
     }
   },
   "cloudflareAccess": {
@@ -3731,14 +4325,14 @@
       "errors": {
         "githubAuthorizationWindow": "Falha ao abrir a janela de autorização"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "Adicionar bot",
-        "addDialogDescription": "Crie um app empresarial do tipo Agent e conclua estas etapas no console de desenvolvedor do Feishu.",
-        "addDialogTitle": "Adicionar um bot do Feishu",
+        "addDialogDescription": "Crie um app empresarial do tipo Agent e conclua estas etapas no console de desenvolvedor do {{provider}}.",
+        "addDialogTitle": "Adicionar um bot do {{provider}}",
         "backToIntegrations": "Voltar para integrações",
-        "botFallback": "Bot do Feishu",
+        "botFallback": "Bot do {{provider}}",
         "botIconAlt": "Ícone do bot {{bot}}",
-        "bots": "Bots do Feishu",
+        "bots": "Bots do {{provider}}",
         "callbackStatusVerified": "Callback verificado",
         "callbackStatusWaiting": "Aguardando callback",
         "configured": "Configurado",
@@ -3751,7 +4345,7 @@
           "iconAlt": "Ícone opcional do app {{brandName}}",
           "iconHint": " ou use qualquer ícone de sua preferência.",
           "iconTitle": "Ícone opcional do app {{brandName}}",
-          "imageAlt": "Formulário de criação de app do Feishu com o nome, o ícone e o botão Criar destacados",
+          "imageAlt": "Formulário de criação de app do {{provider}} com o nome, o ícone e o botão Criar destacados",
           "title": "Criar um app do tipo Agent"
         },
         "credentials": {
@@ -3761,15 +4355,14 @@
           "imageAlt": "Resultado da criação do app do Feishu mostrando onde encontrar o App ID e o App Secret",
           "title": "Adicionar as credenciais do app"
         },
-        "developerConsole": "console de desenvolvedor do Feishu",
-        "dialogAdminRequired": "Um administrador da organização deve configurar o app. Você poderá conectar sua própria conta pela lista de bots do Feishu após a conclusão da configuração.",
-        "documentTitle": "Feishu",
-        "emptyMember": "Peça a um administrador da organização para adicionar um bot do Feishu.",
-        "emptyTitle": "Ainda não há bots do Feishu",
+        "developerConsole": "console de desenvolvedor do {{provider}}",
+        "dialogAdminRequired": "Um administrador da organização deve configurar o app. Você poderá conectar sua própria conta pela lista de bots do {{provider}} após a conclusão da configuração.",
+        "emptyMember": "Peça a um administrador da organização para adicionar um bot do {{provider}}.",
+        "emptyTitle": "Ainda não há bots do {{provider}}",
         "events": {
           "callbackLabel": "URL de callback",
-          "continue": "Continue depois que o Feishu verificar a URL de callback e o evento de mensagem estiver inscrito.",
-          "description": "Abra Event Configuration. Em Subscription mode, selecione “Send notifications to developer's server”. Depois, abra Callback Configuration e cole a URL de callback. Após a verificação do Feishu, adicione o evento “Receive message v1”.",
+          "continue": "Continue depois que o {{provider}} verificar a URL de callback e o evento de mensagem estiver inscrito.",
+          "description": "Abra Event Configuration. Em Subscription mode, selecione “Send notifications to developer's server”. Depois, abra Callback Configuration e cole a URL de callback. Após a verificação do {{provider}}, adicione o evento “Receive message v1”.",
           "requestAlt": "Tela Event Configuration do Feishu com o campo Request URL destacado",
           "requestLabel": "Adicionar a URL de solicitação de callback",
           "subscriptionAlt": "Tela Event Configuration do Feishu com o controle de edição do modo de inscrição destacado",
@@ -3777,23 +4370,23 @@
           "title": "Configurar a entrega de eventos"
         },
         "faq": {
-          "approvalAnswer": "Se a disponibilidade estiver definida como All members, um administrador do Feishu deverá aprovar a versão. O Feishu envia a solicitação de aprovação a um administrador por mensagem direta, e o app permanece pendente até a conclusão da revisão.",
+          "approvalAnswer": "Se a disponibilidade estiver definida como All members, um administrador do {{provider}} deverá aprovar a versão. O {{provider}} envia a solicitação de aprovação a um administrador por mensagem direta, e o app permanece pendente até a conclusão da revisão.",
           "approvalQuestion": "Por que a publicação do app está aguardando aprovação?",
-          "botFeatureAnswer": "Abra Features → Add Features no console de desenvolvedor do Feishu. Em By Feature, adicione o recurso Bot, depois continue este guia e publique o app. Apps do tipo Agent incluem o recurso Bot por padrão.",
+          "botFeatureAnswer": "Abra Features → Add Features no console de desenvolvedor do {{provider}}. Em By Feature, adicione o recurso Bot, depois continue este guia e publique o app. Apps do tipo Agent incluem o recurso Bot por padrão.",
           "botFeatureImageAlt": "Console de desenvolvedor do Lark mostrando o recurso Bot em Add Features",
           "botFeatureQuestion": "E se eu escolhi Custom App em vez de Agent?",
           "challengeAnswer": "Isso geralmente significa que o Encrypt Key ou o Verification Token salvo na etapa Tokens está incorreto. Volte à etapa Tokens, insira novamente os dois valores de Event Configuration → Encryption Strategy, salve-os e tente a Request URL outra vez.",
-          "challengeQuestion": "Por que o Feishu mostra \"Challenge code didn't get a response\"?",
+          "challengeQuestion": "Por que o {{provider}} mostra \"Challenge code didn't get a response\"?",
           "title": "Perguntas frequentes sobre a configuração"
         },
-        "loadError": "Não foi possível carregar as configurações do Feishu.",
+        "loadError": "Não foi possível carregar as configurações do {{provider}}.",
         "manage": "Gerenciar",
-        "manageDialogTitle": "Gerenciar bot do Feishu",
+        "manageDialogTitle": "Gerenciar bot do {{provider}}",
         "moreOptions": "Mais opções para {{bot}}",
         "pageDescription": "Gerencie o encaminhamento dos bots neste workspace",
         "permissions": {
-          "description": "No console de desenvolvedor do Feishu, abra Permissions & Scopes, escolha Batch Import/Export > Import e cole o JSON abaixo. Ele inclui permissões de identidade do app para o bot e de identidade do usuário para sua conta conectada.",
-          "hint": "Mantenha todas as permissões importadas das duas identidades e crie e publique uma nova versão do app. A aprovação de um administrador do Feishu pode ser necessária.",
+          "description": "No console de desenvolvedor do {{provider}}, abra Permissions & Scopes, escolha Batch Import/Export > Import e cole o JSON abaixo. Ele inclui permissões de identidade do app para o bot e de identidade do usuário para sua conta conectada.",
+          "hint": "Mantenha todas as permissões importadas das duas identidades e crie e publique uma nova versão do app. A aprovação de um administrador do {{provider}} pode ser necessária.",
           "label": "JSON de escopos do app e do usuário",
           "menuAlt": "Página Permissões e escopos do Feishu com o menu de importação/exportação em lote de escopos destacado",
           "menuLabel": "Abrir importação/exportação em lote de escopos",
@@ -3812,15 +4405,15 @@
           "title": "Publicar o app"
         },
         "redirect": {
-          "descriptionAfter": ", abra Development Configuration → Security Settings. Adicione a URL abaixo em Redirect URLs para que os membros do workspace conectem suas contas do Feishu ao {{brandName}}.",
+          "descriptionAfter": ", abra Development Configuration → Security Settings. Adicione a URL abaixo em Redirect URLs para que os membros do workspace conectem suas contas do {{provider}} ao {{brandName}}.",
           "descriptionBefore": "No ",
           "imageAlt": "Página Security Settings do Feishu mostrando onde adicionar uma URL de redirecionamento OAuth",
           "label": "URL de redirecionamento OAuth",
           "title": "Configurar a URL de redirecionamento OAuth"
         },
         "reviewGuide": "Revisar guia",
-        "reviewGuideDescription": "Revise as etapas concluídas da configuração deste bot do Feishu.",
-        "reviewGuideTitle": "Guia de revisão do Feishu",
+        "reviewGuideDescription": "Revise as etapas concluídas da configuração deste bot do {{provider}}.",
+        "reviewGuideTitle": "Guia de revisão do {{provider}}",
         "setupIncomplete": "Configuração incompleta",
         "steps": {
           "back": "Voltar",
@@ -3840,10 +4433,10 @@
           "waiting": "Aguardando callback"
         },
         "toasts": {
-          "botInstalled": "Bot do Feishu instalado com sucesso",
-          "botUninstalled": "Bot do Feishu desinstalado",
-          "connected": "Feishu conectado com sucesso",
-          "disconnected": "Desconectado do Feishu"
+          "botInstalled": "Bot do {{provider}} instalado com sucesso",
+          "botUninstalled": "Bot do {{provider}} desinstalado",
+          "connected": "{{provider}} conectado com sucesso",
+          "disconnected": "Desconectado do {{provider}}"
         },
         "tokens": {
           "descriptionAfter": ", selecione o app que você acabou de criar e abra sua página de configuração. Acesse Event Configuration → Encryption Strategy e copie o Encrypt Key e o Verification Token.",
@@ -3855,138 +4448,14 @@
         },
         "uninstallDescription": "Isso desinstala {{bot}} do workspace e desconecta todas as contas do {{brandName}} que o utilizam. Esta ação não pode ser desfeita.",
         "uninstallTargetFallback": "este bot",
-        "uninstallTitle": "Desinstalar o bot do Feishu?"
+        "uninstallTitle": "Desinstalar o bot do {{provider}}?"
       },
       "lark": {
-        "addBot": "Adicionar bot",
-        "addDialogDescription": "Crie um app empresarial do tipo Agent e conclua estas etapas no console de desenvolvedor do Lark.",
-        "addDialogTitle": "Adicionar um bot do Lark",
-        "backToIntegrations": "Voltar para integrações",
-        "botFallback": "Bot do Lark",
-        "botIconAlt": "Ícone do bot {{bot}}",
-        "bots": "Bots do Lark",
-        "callbackStatusVerified": "Callback verificado",
-        "callbackStatusWaiting": "Aguardando callback",
-        "configured": "Configurado",
-        "copied": "Copiado: {{label}}",
-        "copy": "Copiar",
-        "create": {
-          "descriptionAfter": ", crie um app empresarial e selecione o tipo Agent. Escolha o nome e o ícone que preferir; o modelo Agent inclui o recurso Bot.",
-          "descriptionBefore": "No ",
-          "downloadIcon": "Baixar o ícone opcional do {{brandName}}",
-          "iconAlt": "Ícone opcional do app {{brandName}}",
-          "iconHint": " ou use qualquer ícone de sua preferência.",
-          "iconTitle": "Ícone opcional do app {{brandName}}",
-          "imageAlt": "Formulário de criação de app do Lark com o nome, o ícone e o botão Criar destacados",
-          "title": "Criar um app do tipo Agent"
-        },
-        "credentials": {
-          "appId": "ID do app",
-          "appSecret": "Segredo do app",
-          "description": "Copie o ID e o segredo do app em Credentials & Basic Information.",
-          "imageAlt": "Resultado da criação do app do Feishu mostrando onde encontrar o App ID e o App Secret",
-          "title": "Adicionar as credenciais do app"
-        },
-        "developerConsole": "console de desenvolvedor do Lark",
-        "dialogAdminRequired": "Um administrador da organização deve configurar o app. Você poderá conectar sua própria conta pela lista de bots do Lark após a conclusão da configuração.",
-        "documentTitle": "Lark",
-        "emptyMember": "Peça a um administrador da organização para adicionar um bot do Lark.",
-        "emptyTitle": "Ainda não há bots do Lark",
-        "events": {
-          "callbackLabel": "URL de callback",
-          "continue": "Continue depois que o Lark verificar a URL de callback e o evento de mensagem estiver inscrito.",
-          "description": "Abra Event Configuration. Em Subscription mode, selecione “Send notifications to developer's server”. Depois, abra Callback Configuration e cole a URL de callback. Após a verificação do Lark, adicione o evento “Receive message v1”.",
-          "requestAlt": "Tela Event Configuration do Feishu com o campo Request URL destacado",
-          "requestLabel": "Adicionar a URL de solicitação de callback",
-          "subscriptionAlt": "Tela Event Configuration do Feishu com o controle de edição do modo de inscrição destacado",
-          "subscriptionLabel": "Selecionar o modo de inscrição de eventos",
-          "title": "Configurar a entrega de eventos"
-        },
-        "faq": {
-          "approvalAnswer": "Se a disponibilidade estiver definida como All members, um administrador do Lark deverá aprovar a versão. O Lark envia a solicitação de aprovação a um administrador por mensagem direta, e o app permanece pendente até a conclusão da revisão.",
-          "approvalQuestion": "Por que a publicação do app está aguardando aprovação?",
-          "botFeatureAnswer": "Abra Features → Add Features no console de desenvolvedor do Lark. Em By Feature, adicione o recurso Bot, depois continue este guia e publique o app. Apps do tipo Agent incluem o recurso Bot por padrão.",
-          "botFeatureImageAlt": "Console de desenvolvedor do Lark mostrando o recurso Bot em Add Features",
-          "botFeatureQuestion": "E se eu escolhi Custom App em vez de Agent?",
-          "challengeAnswer": "Isso geralmente significa que o Encrypt Key ou o Verification Token salvo na etapa Tokens está incorreto. Volte à etapa Tokens, insira novamente os dois valores de Event Configuration → Encryption Strategy, salve-os e tente a Request URL outra vez.",
-          "challengeQuestion": "Por que o Lark mostra \"Challenge code didn't get a response\"?",
-          "title": "Perguntas frequentes sobre a configuração"
-        },
         "guideReference": "As capturas mostram o console do Feishu como referência. Siga estas etapas no console de desenvolvedores do Lark.",
-        "loadError": "Não foi possível carregar as configurações do Lark.",
-        "manage": "Gerenciar",
-        "manageDialogTitle": "Gerenciar bot do Lark",
-        "moreOptions": "Mais opções para {{bot}}",
         "official": {
           "name": "Okou",
           "popupBlocked": "Permita pop-ups para conectar sua conta Lark."
-        },
-        "pageDescription": "Gerencie o encaminhamento dos bots neste workspace",
-        "permissions": {
-          "description": "No console de desenvolvedor do Lark, abra Permissions & Scopes, escolha Batch Import/Export > Import e cole o JSON abaixo. Ele inclui permissões de identidade do app para o bot e de identidade do usuário para sua conta conectada.",
-          "hint": "Mantenha todas as permissões importadas das duas identidades e crie e publique uma nova versão do app. A aprovação de um administrador do Lark pode ser necessária.",
-          "label": "JSON de escopos do app e do usuário",
-          "menuAlt": "Página Permissões e escopos do Feishu com o menu de importação/exportação em lote de escopos destacado",
-          "menuLabel": "Abrir importação/exportação em lote de escopos",
-          "reviewAlt": "Caixa de diálogo de importação/exportação em lote de escopos do Feishu com o JSON importado e o botão de revisão destacado",
-          "reviewLabel": "Colar o JSON e revisar os novos escopos",
-          "title": "Importar escopos do app e do usuário"
-        },
-        "publish": {
-          "allMembersAlt": "Configurações de disponibilidade do Feishu com All members selecionado",
-          "allMembersLabel": "Disponibilizar o app para todos os membros",
-          "createVersionAlt": "Página Version Management do Feishu com o botão Create a version destacado",
-          "createVersionLabel": "Criar uma versão do app",
-          "description": "Crie e publique uma versão do app, edite as configurações de disponibilidade e selecione All members. Outros membros da organização só poderão usar o app depois que você conceder acesso.",
-          "editAvailabilityAlt": "Página de detalhes da versão do Feishu com a ação de editar as configurações de disponibilidade destacada",
-          "editAvailabilityLabel": "Editar as configurações de disponibilidade",
-          "title": "Publicar o app"
-        },
-        "redirect": {
-          "descriptionAfter": ", abra Development Configuration → Security Settings. Adicione a URL abaixo em Redirect URLs para que os membros do workspace conectem suas contas do Lark ao {{brandName}}.",
-          "descriptionBefore": "No ",
-          "imageAlt": "Página Security Settings do Feishu mostrando onde adicionar uma URL de redirecionamento OAuth",
-          "label": "URL de redirecionamento OAuth",
-          "title": "Configurar a URL de redirecionamento OAuth"
-        },
-        "reviewGuide": "Revisar guia",
-        "reviewGuideDescription": "Revise as etapas concluídas da configuração deste bot do Lark.",
-        "reviewGuideTitle": "Guia de revisão do Lark",
-        "setupIncomplete": "Configuração incompleta",
-        "steps": {
-          "back": "Voltar",
-          "checking": "Verificando…",
-          "close": "Fechar",
-          "create": "Criar",
-          "credentials": "Credenciais",
-          "done": "Concluído",
-          "events": "Eventos",
-          "next": "Avançar",
-          "permissions": "Escopos",
-          "publish": "Publicar",
-          "redirect": "Redirecionar",
-          "tokens": "Tokens",
-          "verify": "Verificar e continuar",
-          "verifying": "Verificando…",
-          "waiting": "Aguardando callback"
-        },
-        "toasts": {
-          "botInstalled": "Bot do Lark instalado com sucesso",
-          "botUninstalled": "Bot do Lark desinstalado",
-          "connected": "Lark conectado com sucesso",
-          "disconnected": "Desconectado do Lark"
-        },
-        "tokens": {
-          "descriptionAfter": ", selecione o app que você acabou de criar e abra sua página de configuração. Acesse Event Configuration → Encryption Strategy e copie o Encrypt Key e o Verification Token.",
-          "descriptionBefore": "Abra o ",
-          "encryptKey": "Chave de criptografia",
-          "imageAlt": "Tela Encryption Strategy do Feishu mostrando o Encrypt Key e o Verification Token",
-          "title": "Adicionar os tokens de verificação de eventos",
-          "verificationToken": "Token de verificação"
-        },
-        "uninstallDescription": "Isso desinstala {{bot}} do workspace e desconecta todas as contas do {{brandName}} que o utilizam. Esta ação não pode ser desfeita.",
-        "uninstallTargetFallback": "este bot",
-        "uninstallTitle": "Desinstalar o bot do Lark?"
+        }
       },
       "telegram": {
         "loadError": "Não foi possível carregar as configurações do Telegram.",
@@ -4045,10 +4514,7 @@
     "allowedTitle": "Acesso ao Shell permitido",
     "approved": "Permitido",
     "blocked": {
-      "chatBusy": "Aguarde o Run atual deste chat terminar antes de aprovar.",
-      "computerChanged": "Selecione {{computer}} novamente antes de aprovar.",
-      "runActive": "Aguarde o Run que fez a solicitação terminar antes de aprovar.",
-      "runUnavailable": "O Run que fez a solicitação não está disponível. Peça uma nova solicitação neste chat."
+      "computerChanged": "Selecione {{computer}} novamente antes de aprovar."
     },
     "checkFailed": "Não foi possível verificar o acesso. Tente novamente mais tarde.",
     "denied": "Solicitação negada",
@@ -4127,7 +4593,6 @@
     "navigation": "Recursos desta atualização",
     "next": "Próximo",
     "nextFeature": "Próximo recurso",
-    "preview": "Prévia",
     "previous": "Anterior",
     "previousFeature": "Recurso anterior",
     "tryPrompt": "Experimentar esta tarefa"
@@ -4186,6 +4651,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Falha na solicitação"
     }
+  },
+  "hostAuthorization": {
+    "allow": "Permitir neste chat",
+    "blocked": {
+      "chat_busy": "Aguarde o Run atual deste chat terminar antes de aprovar.",
+      "host_changed": "A configuração do host mudou. Solicite uma nova aprovação.",
+      "permissions_required": "Aprove primeiro as permissões do conector associadas.",
+      "run_active": "Aguarde o Run que fez a solicitação terminar antes de aprovar.",
+      "run_unavailable": "O Run que fez a solicitação não está disponível. Peça uma nova solicitação neste chat.",
+      "ssh_access_required": "Aprove primeiro os hosts SSH necessários."
+    },
+    "continue": "Continuar tarefa",
+    "dependencies": "Hosts SSH necessários (aprovação separada)",
+    "details": "Detalhes do acesso",
+    "effect": {
+      "ssh": "Permite comandos e transferências de arquivos como este usuário remoto até que o acesso seja desativado.",
+      "vnc": "Permite visualizar e controlar esta área de trabalho até que o acesso seja desativado. Os hosts SSH precisam de aprovação separada."
+    },
+    "failed": "Não foi possível concluir a ação. Tente novamente para verificar o acesso e continuar.",
+    "retry": "Tentar novamente",
+    "scope": "Este host · Somente este chat",
+    "status": {
+      "approved": "Acesso {{protocol}} permitido",
+      "denied": "Acesso {{protocol}} negado",
+      "expired": "Solicitação {{protocol}} expirada",
+      "pending": "Acesso {{protocol}}",
+      "revoked": "Acesso {{protocol}} revogado",
+      "stale": "Solicitação {{protocol}} alterada"
+    },
+    "unavailable": "Esta solicitação está indisponível. Solicite uma nova."
   },
   "ideation": {
     "all": "Todos",
@@ -4578,48 +5073,6 @@
       "stepThree": "Confirme que o nome é {{assistantName}} e toque em Adicionar.",
       "stepTwo": "Escolha Adicionar à Tela Inicial.",
       "title": "Instalar {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Voltar para {{brandName}}",
-        "redeem": "Resgatar créditos"
-      },
-      "documentTitle": "Resgatar seus créditos",
-      "organizationFallback": "sua organização",
-      "states": {
-        "adminRequired": {
-          "body": "Apenas administradores da organização podem resgatar créditos de campanha para {{orgName}}. Peça a um administrador em sua organização para abrir o link em vez disso.",
-          "title": "Acesso de administrador necessário"
-        },
-        "alreadyGranted": {
-          "body": "Seus créditos já estão na conta de {{orgName}}. Volte para o aplicativo para começar a usá-los.",
-          "title": "Você já resgatou esta oferta"
-        },
-        "billingUnavailable": {
-          "body": "Nosso sistema de pagamento não está disponível no momento.",
-          "title": "Cobrança temporariamente indisponível"
-        },
-        "broken": {
-          "body": "Não conseguimos completar seu resgate. Entre em contato com o suporte.",
-          "title": "Algo deu errado"
-        },
-        "campaignUnavailable": {
-          "body": "O código promocional pode ter expirado, atingido seu limite de resgate ou sido removido. Se você acredita que isso é um erro, entre em contato com o suporte.",
-          "title": "Esta oferta não está disponível"
-        },
-        "paymentSuccessful": {
-          "body": "Seus créditos estão a caminho de {{orgName}}. Abra o painel para ver seu novo saldo.",
-          "title": "Pagamento bem-sucedido"
-        },
-        "processing": {
-          "body": "Estamos aplicando seus créditos a {{orgName}}. Isso normalmente leva alguns segundos.",
-          "title": "Pagamento recebido"
-        },
-        "ready": {
-          "body": "Complete a finalização da compra para adicionar esses créditos ao saldo de {{orgName}}.",
-          "title": "Resgatar seus créditos"
-        }
-      }
     }
   },
   "markdown": {
@@ -5410,6 +5863,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Adicionar dispositivo",
+    "description": "Salve uma rede para usar ao conectar seus dispositivos.",
+    "discard": "Descartar alterações",
+    "discardHelp": "Suas credenciais e alterações não salvas serão apagadas.",
+    "discardTitle": "Descartar esta configuração?",
+    "done": "Concluído",
+    "getCredentials": "Obter credenciais",
+    "hideGuide": "Ocultar guia",
+    "notTested": "A conexão do dispositivo ainda não foi testada.",
+    "oauthCredentials": "Credenciais OAuth",
+    "pasteHelp": "Você pode colar os dois cabeçalhos CF-Access em qualquer um dos campos.",
+    "saved": "Rede salva",
+    "savedHelp": "Use esta rede ao adicionar um dispositivo."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancelar substituição",
+    "discard": "Descartar alterações",
+    "discardDescription": "Suas alterações não foram salvas.",
+    "discardTitle": "Descartar alterações?",
+    "noConnections": "Nenhuma conexão ainda",
+    "replace": "Substituir",
+    "saveChanges": "Salvar alterações"
+  },
   "projects": {
     "archiveProject": "Arquivar",
     "back": "Back",
@@ -5510,39 +5987,12 @@
   },
   "remoteAccessDirectory": {
     "devices": "Dispositivos",
-    "devicesDescription": "Gerencie seus dispositivos e as conexões deles.",
-    "networksDescription": "Gerencie redes privadas para conexões de dispositivos e conectores personalizados.",
     "noCredentials": "Ainda não há credenciais salvas.",
     "noMatchingCredentials": "Nenhuma credencial correspondente",
     "searchCredentials": "Buscar credenciais"
   },
   "remoteAccessGuide": {
-    "accessHelp": "A configuração se aplica a todas as conexões do dispositivo. Escolha “{{always}}” para permitir acesso contínuo. Com “{{off}}”, você pode aprovar no chat uma solicitação de acesso por uma hora.",
-    "addDevice": "Adicione seu dispositivo",
-    "addDeviceHelp": "Em “{{devices}}”, escolha “{{add}}” e dê ao dispositivo um nome fácil de reconhecer no chat.",
-    "askInChat": "Peça ao Okou no chat",
-    "bannerTitle": "Como usar o acesso remoto",
-    "chatHelp": "Configure o acesso ao dispositivo e mencione o nome dele no pedido. Se o Okou solicitar acesso, escolha “{{allow}}”.",
-    "chooseConnection": "Escolha uma conexão",
-    "connectionHelp": "Abra o dispositivo e escolha “{{add}}”. Use SSH para executar comandos ou VNC para controlar a tela.",
-    "connectionTypes": "Tipos de conexão",
-    "credentialHelp": "Insira as credenciais de SSH ou VNC no formulário de configuração. Você pode reutilizá-las ao adicionar uma conexão compatível. As alterações se aplicam a todas as conexões que usam essas credenciais.",
-    "deviceAccess": "Acesso ao dispositivo",
-    "done": "Concluído",
-    "draftSaveFailed": "Seu rascunho está aberto, mas não foi possível salvá-lo.",
-    "example": "Verifique o espaço livre em disco de {{device}}.",
-    "exampleDevice": "meu computador",
-    "exampleLabel": "Experimente pedir",
-    "intro": "Diga ao Okou o que você quer conectar. Ele pode ajudar a configurar o dispositivo, as conexões e as redes privadas ou credenciais necessárias.",
-    "networkHelp": "Para um dispositivo que usa Tailscale ou Cloudflare Access, escolha “{{add}}” em “{{networks}}” e selecione a rede salva nas configurações de conexão. Para um host acessível diretamente, escolha “{{direct}}”.",
-    "openChatFailed": "Não foi possível abrir um novo chat. Tente novamente.",
-    "openInNewChat": "Abrir em um novo chat",
-    "quickStart": "Primeiros passos",
-    "reference": "Referência",
-    "seeConnections": "Ver todos os tipos de conexão",
-    "setupPrompt": "Ajude a conectar meu computador de trabalho por SSH. Ele está em uma rede privada.",
-    "setupPromptLabel": "Peça ajuda para configurar",
-    "title": "Guia de acesso remoto"
+    "bannerTitle": "Como usar o acesso remoto"
   },
   "remoteComputerSetup": {
     "addNetwork": "Configurar Tailscale",
@@ -5639,11 +6089,9 @@
     "connectionDetails": "Detalhes da conexão",
     "connectionMethod": "Método de conexão",
     "connectionSettings": "Configurações da conexão",
-    "credentialsDescription": "Gerencie informações de login reutilizáveis para suas conexões remotas.",
     "deleteConnection": "Excluir conexão",
     "deleteNetwork": "Excluir rede",
     "deviceAddress": "Endereço do dispositivo",
-    "deviceHeading": "Dispositivo",
     "direct": "Conexão direta",
     "directDescription": "Informe o endereço do dispositivo e os dados de login.",
     "directHelp": "Use o endereço de Internet fornecido pelo provedor do servidor ou administrador.",
@@ -5730,6 +6178,8 @@
     "usedBy": "Conexões que usam esta credencial"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Aplica-se imediatamente a todas as conexões neste dispositivo.",
+    "accessUntil": "até {{time}}",
     "add": "Adicionar dispositivo",
     "addConnection": "Adicionar conexão",
     "addConnectionTo": "Adicionar uma conexão a {{device}}",
@@ -5738,10 +6188,10 @@
     "approval": "Acesso a dispositivo remoto",
     "approvalTitle": "Permitir acesso a {{device}}?",
     "approved": "Acesso ao dispositivo concedido",
-    "attachPairedHelp": "A conexão selecionada será movida para {{device}} e usará as configurações de acesso desse dispositivo.",
     "authorizedCount": "{{value}} com acesso",
     "cancel": "Cancelar",
-    "choosePaired": "Escolha uma conexão pareada",
+    "connectionAddedAccessNudge": "{{connection}} salvo. Altere o acesso acima quando quiser que o Okou use este dispositivo.",
+    "connectionAddedBadge": "Adicionado",
     "connectionCount_one": "{{count}} conexão",
     "connectionCount_many": "{{count}} conexões",
     "connectionCount_other": "{{count}} conexões",
@@ -5751,7 +6201,6 @@
     "deleteDescription": "O dispositivo e todas as suas conexões serão excluídos permanentemente.",
     "deleteDevice": "Excluir dispositivo",
     "deleteTitle": "Excluir {{device}}?",
-    "destination": "Dispositivo de destino",
     "empty": "Ainda não há dispositivos remotos.",
     "find": "Pesquisar dispositivos",
     "findConnections": "Buscar conexões",
@@ -5760,16 +6209,12 @@
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",
     "manage": "Gerenciar dispositivos",
     "moreOptions": "Mais opções para {{name}}",
-    "move": "Mover conexão",
-    "moveConnection": "Mover {{connection}} para outro dispositivo",
-    "moveHelp": "Esta conexão pertence a {{device}}. Após a mudança, serão aplicadas as configurações de acesso do dispositivo de destino.",
-    "moveToDevice": "Mover para outro dispositivo",
     "name": "Nome do dispositivo",
     "noConnections": "Sem conexões",
+    "noConnectionsHelp": "Adicione uma conexão para acessar este dispositivo.",
     "noMatches": "Nenhum dispositivo correspondente",
     "noMatchingConnections": "Nenhuma conexão correspondente",
     "off": "Desativado",
-    "pairDesktopHelp": "Entre no Okou Desktop no seu Mac. As conexões de uso do computador que você pode adicionar a este dispositivo aparecerão aqui.",
     "policy": "Acesso a {{device}}, {{status}}",
     "rename": "Renomear",
     "renameDevice": "Renomear dispositivo",
@@ -5798,15 +6243,14 @@
     "cfBlocker": "Peça ao administrador do dispositivo para criar um aplicativo para o hostname do dispositivo e continue a configuração.",
     "cfBlockerTitle": "Não encontrou o aplicativo?",
     "clientId": "Client ID",
+    "clientIdHelp": "Copie o ID do cliente da sua credencial do {{provider}}.",
     "clientSecret": "Client Secret",
-    "cloudflareCredentialSource": "Insira o Client ID e o Client Secret do seu Service Token do Cloudflare.",
+    "clientSecretHelp": "Copie o segredo do cliente da mesma credencial do {{provider}}.",
     "cloudflareTitle": "Configuração de conexão do Cloudflare",
     "createdToken": "O token Okou que você acabou de criar",
-    "credentialsTitle": "Credenciais de conexão",
     "downloadTailscale": "Baixar Tailscale",
     "existingCredentials": "Informar credenciais existentes",
     "fieldName": "Name",
-    "helpLink": "Como obtê-las?",
     "installedContinue": "Instalado, continuar",
     "installTailscaleHelp": "Instale o Tailscale no computador que deseja conectar, entre na conta e mantenha a conexão ativa.",
     "missingTags": "Informe Tags permitidas no formulário e selecione-as aqui em Tags.",
@@ -5821,7 +6265,6 @@
     "serviceAuth": "Service Auth",
     "serviceToken": "Service Token",
     "tags": "Tags",
-    "tailscaleCredentialSource": "Insira o Client ID e o Client secret criados no Tailscale.",
     "tailscaleTitle": "Configuração de conexão do Tailscale",
     "ts2a": "Na página Trust credentials, clique em “+ Credential” e selecione “OAuth”.",
     "ts2Title": "Criar uma credencial OAuth",
@@ -5877,7 +6320,8 @@
     "actions": {
       "addCredits": "Adicionar créditos",
       "openModelSettings": "Abrir configurações de modelos",
-      "reconnectClaude": "Reconectar o Claude Code"
+      "reconnectClaude": "Reconectar o Claude Code",
+      "reconnectGoogleAi": "Reconectar o Google AI"
     },
     "askAdmin": "Peça a um administrador do espaço de trabalho para adicionar créditos ou fazer upgrade do plano.",
     "claudeReconnect": "A autenticação da assinatura do Claude Code falhou. Reconecte o Claude Code em Configurações > Modelos e tente novamente.",
@@ -5887,6 +6331,7 @@
     "contentPolicyRejected": "O provedor do modelo rejeitou esta solicitação devido à sua política de segurança de conteúdo. Tentar novamente com a mesma entrada falhará. Reformule a solicitação, inicie uma nova conversa ou mude de modelo.",
     "executionTimeout": "Esta execução atingiu o limite de tempo.",
     "failed": "Falha na execução",
+    "googleAiReconnect": "A sessão do Google AI precisa ser reconectada. Reconecte o Google AI em Configurações > Modelos e tente novamente.",
     "modelRoutesUnavailable": "Todas as rotas integradas deste modelo estão temporariamente indisponíveis.",
     "modelTemporarilyUnavailable": "Modelo temporariamente indisponível",
     "modelUnavailable": "O modelo atual não está disponível.",
@@ -6164,7 +6609,7 @@
         "useAccount": "Usar"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "Modelos de chat",
         "effort": "Esforço",
         "effortScale": {
@@ -6185,7 +6630,7 @@
           "lowest": "Menor custo por geração",
           "typical": "Custo típico por geração"
         },
-        "inheritDefault": "Padrão (Auto)",
+        "inheritDefault": "Padrão (Okou)",
         "loadError": "Não foi possível carregar os modelos.",
         "loading": "Carregando modelos...",
         "models": "Modelos",
@@ -6236,6 +6681,18 @@
       "imageModel": {
         "description": "A geração de imagens integrada usa este modelo nas suas tarefas.",
         "label": "Modelo",
+        "modelDescriptions": {
+          "flux31Image": "Fotos de produto realistas em 4K",
+          "gptImage2": "Layouts com texto e imagem",
+          "gptImage25Flare": "Imagens rápidas para o dia a dia",
+          "gptImage25Sunburst": "Edições precisas em partes da imagem",
+          "gptImage26Sunburst": "Composições complexas e detalhadas",
+          "nanoBanana21": "Mantenha o mesmo elemento entre cenas",
+          "nanoBanana2Lite": "Rascunhos com menos créditos",
+          "qwenImage3": "Texto em chinês e outros idiomas",
+          "recraft41Vector": "Gráficos vetoriais editáveis",
+          "seedream55": "Imagens com fundo transparente"
+        },
         "saveError": "Seu modelo de imagem não foi salvo."
       },
       "loadError": "Não foi possível carregar suas configurações.",
@@ -6288,25 +6745,11 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "Ative o navegador na nuvem por padrão em novos chats. Você pode alterar isso em qualquer chat.",
-          "title": "Navegador na nuvem"
-        },
         "defaultModel": {
           "description": "Usado a menos que um chat ou uma execução escolha outro modelo.",
           "title": "Modelo padrão"
         },
         "description": "Escolha os padrões para novos chats e como as mensagens são enviadas.",
-        "presentationFormat": {
-          "html": "Slides web",
-          "htmlDescription": "Usar slides web, a menos que você solicite outro formato.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Usar PowerPoint, a menos que você solicite outro formato.",
-          "saveFailed": "Não foi possível salvar o formato padrão. Tente novamente.",
-          "title": "Formato padrão de apresentação",
-          "unavailable": "Sua preferência de formato de apresentação está indisponível.",
-          "unsetDescription": "Escolha um formato padrão para suas apresentações neste espaço de trabalho."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6784,33 +7227,6 @@
     "unavailable": "O acesso SSH não está disponível para esta conta.",
     "username": "Nome de usuário SSH"
   },
-  "sshAuthorization": {
-    "allow": "Permitir neste chat",
-    "blocked": {
-      "chat_busy": "Aguarde o Run atual deste chat terminar antes de aprovar.",
-      "host_changed": "A configuração do host mudou. Solicite uma nova aprovação.",
-      "permissions_required": "Aprove primeiro as permissões do conector associadas.",
-      "run_active": "Aguarde o Run que fez a solicitação terminar antes de aprovar.",
-      "run_unavailable": "O Run que fez a solicitação não está disponível. Peça uma nova solicitação neste chat.",
-      "ssh_access_required": "Aprove primeiro os hosts SSH necessários."
-    },
-    "continue": "Continuar tarefa",
-    "details": "Detalhes do acesso",
-    "effect": "Permite comandos e transferências de arquivos como este usuário remoto até que o acesso seja desativado.",
-    "failed": "Não foi possível concluir a ação. Tente novamente para verificar o acesso e continuar.",
-    "retry": "Tentar novamente",
-    "scope": "Este host · Somente este chat",
-    "status": {
-      "approved": "Acesso SSH permitido",
-      "denied": "Acesso SSH negado",
-      "expired": "Solicitação SSH expirada",
-      "pending": "Acesso SSH",
-      "revoked": "Acesso SSH revogado",
-      "stale": "Solicitação SSH alterada"
-    },
-    "title": "Acesso SSH",
-    "unavailable": "Esta solicitação está indisponível. Solicite uma nova."
-  },
   "status": {
     "unread": "Não lido"
   },
@@ -7099,34 +7515,6 @@
       "via": "Host SSH:"
     },
     "unavailable": "VNC não está disponível neste espaço de trabalho."
-  },
-  "vncAuthorization": {
-    "allow": "Permitir neste chat",
-    "blocked": {
-      "chat_busy": "Aguarde o Run atual deste chat terminar antes de aprovar.",
-      "host_changed": "A configuração do host mudou. Solicite uma nova aprovação.",
-      "permissions_required": "Aprove primeiro as permissões do conector associadas.",
-      "run_active": "Aguarde o Run que fez a solicitação terminar antes de aprovar.",
-      "run_unavailable": "O Run que fez a solicitação não está disponível. Peça uma nova solicitação neste chat.",
-      "ssh_access_required": "Aprove primeiro os hosts SSH necessários."
-    },
-    "continue": "Continuar tarefa",
-    "dependencies": "Hosts SSH necessários (aprovação separada)",
-    "details": "Detalhes do acesso",
-    "effect": "Permite visualizar e controlar esta área de trabalho até que o acesso seja desativado. Os hosts SSH precisam de aprovação separada.",
-    "failed": "Não foi possível concluir a ação. Tente novamente para verificar o acesso e continuar.",
-    "retry": "Tentar novamente",
-    "scope": "Este host · Somente este chat",
-    "status": {
-      "approved": "Acesso VNC permitido",
-      "denied": "Acesso VNC negado",
-      "expired": "Solicitação VNC expirada",
-      "pending": "Acesso VNC",
-      "revoked": "Acesso VNC revogado",
-      "stale": "Solicitação VNC alterada"
-    },
-    "title": "Acesso VNC",
-    "unavailable": "Esta solicitação está indisponível. Solicite uma nova."
   },
   "workflows": {
     "automations": {
@@ -7581,10 +7969,6 @@
       "settings": "Configurações",
       "workflow": "Fluxo de trabalho",
       "workflows": "Fluxos de trabalho"
-    },
-    "composer": {
-      "nextMessage": "Digite sua próxima mensagem…",
-      "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas..."
     },
     "createDialog": {
       "addAutomation": "Adicionar automação",

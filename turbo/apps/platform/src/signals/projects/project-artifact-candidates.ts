@@ -210,15 +210,7 @@ export const retainProjectArtifactCandidates$ = command(
 );
 
 export const invalidateProjectArtifactCandidates$ = command(
-  ({ get, set }, threadId?: string) => {
-    const projectId = threadId
-      ? get(canonicalProjectChatThreads$).find((thread) => {
-          return thread.id === threadId;
-        })?.projectId
-      : undefined;
-    if (threadId && !projectId) {
-      return;
-    }
+  ({ get, set }, projectId?: string) => {
     for (const entry of get(get(candidateIndex$))) {
       if (projectId === undefined || entry.projectId === projectId) {
         set(entry.invalidate$);

@@ -245,14 +245,7 @@ pub(super) async fn start(
         .await
         {
             Ok(ingress) => {
-                if let Some(receiver) = ctx
-                    .exec_config
-                    .guest_rpc
-                    .as_ref()
-                    .and_then(|rpc| rpc.app_state.clone())
-                {
-                    ingress.enable_app_state(receiver);
-                }
+                ingress.enable_memory_warm(ctx.exec_config);
                 ingress.enable_run_wss(
                     ctx.shared.active_runs.clone(),
                     ctx.provider.cancel_tokens.clone(),

@@ -379,7 +379,7 @@ await test("production build isolates the configured lazy dependency", async () 
   );
 });
 
-await test("workers and Pandoc stay on the app origin and PDF fonts use the default asset URL", async () => {
+await test("workers, Pandoc, and locale bundles stay on the app origin", async () => {
   const loaded = await productionConfigPromise;
 
   assert.ok(loaded);
@@ -403,6 +403,15 @@ await test("workers and Pandoc stay on the app origin and PDF fonts use the defa
     runtime: 'location.origin + "/okou-app/assets/pandoc-AbCd1234.wasm"',
   });
   for (const filename of [
+    "assets/common-DOGDn_mI.json",
+    "assets/zh-Hans-DV_y0A-g.json",
+  ]) {
+    assert.deepEqual(renderBuiltUrl(filename, context), {
+      runtime: `location.origin + "/okou-app/${filename}"`,
+    });
+  }
+  for (const filename of [
+    "assets/other-data-AbCd1234.json",
     "assets/NotoSansCJKsc-Regular-AbCd1234.otf",
     "assets/index-AbCd1234.js",
     "assets/other-worker-AbCd1234.js",
@@ -678,7 +687,7 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
   );
 
   const unrelatedWorkspaceModule =
-    "/repo/packages/core/src/presentation-template-items.ts";
+    "/repo/packages/core/src/r2-image-transform.ts";
   assert.deepEqual(
     applicationBundleViolations([
       applicationChunk(),
@@ -718,6 +727,28 @@ await test("allows Prism common and rejects non-common entries", () => {
     ]),
     [
       `${VENDOR_FILE}: forbidden non-common Prism modules reached the bundle: rehype-prism-plus (root entry), rehype-prism-plus/all, rehype-prism-plus/generator, refractor/all`,
+    ],
+  );
+});
+
+await test("rejects server-served template catalog modules from the eager platform graph", () => {
+  assert.deepEqual(
+    applicationBundleViolations([
+      {
+        ...applicationChunk(),
+        moduleIds: [
+          ...applicationChunk().moduleIds,
+          "/repo/packages/core/src/presentation-template-items.ts",
+          "/repo/packages/core/src/workflow-template-items.ts",
+        ],
+      },
+      vendorChunk(),
+      lazyChunk(),
+      runtimeChunk(),
+      pdfWorkerAsset(),
+    ]),
+    [
+      `${APP_FILE}: server-served template catalog modules reached the eager platform graph: /packages/core/src/presentation-template-items.ts, /packages/core/src/workflow-template-items.ts`,
     ],
   );
 });

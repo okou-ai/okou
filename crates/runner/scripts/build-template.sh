@@ -113,19 +113,19 @@ CACHE_TMP_TAR=""
 
 # Pinned versions (changes here invalidate the template cache via script hash)
 NODE_VERSION="26.14.0"
-GO_VERSION="1.27.4"
+GO_VERSION="1.27.5"
 RUST_VERSION="1.100.1"
-CLAUDE_CODE_VERSION="2.1.335"
-CODEX_CLI_VERSION="0.173.0"
-AGY_VERSION="1.5.22"
-AGY_BUILD="5241614164164608"
-GWS_CLI_VERSION="0.22.5"
+CLAUDE_CODE_VERSION="2.1.340"
+CODEX_CLI_VERSION="0.175.0"
+AGY_VERSION="1.5.27"
+AGY_BUILD="6126849739325440"
+GWSCLI_VERSION="1.0.6.1026726559"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
-PNPM_VERSION="12.25.1"
-UV_VERSION="0.13.12"
-CHROMIUM_VERSION="156.0.8078.114-1~deb12u1"
-CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261128T112414Z"
+PNPM_VERSION="12.28.0"
+UV_VERSION="0.13.13"
+CHROMIUM_VERSION="156.0.8078.129-1~deb12u1"
+CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261205T035324Z"
 
 # ---------------------------------------------------------------------------
 # Dependency checks
@@ -354,7 +354,7 @@ install_packages() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y \
-    procps wget git ripgrep jq file iproute2 sudo ffmpeg \
+    procps wget git ripgrep rsync jq file iproute2 sudo ffmpeg \
     libreoffice-impress poppler-utils \
     fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     libharfbuzz0b libharfbuzz-subset0 \
@@ -530,11 +530,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35
+        digest=10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=c42f8dbf045f4041634155bcc42ad8297cbe34bf6c3e08da87cb31d9b857556496dc6bb06c57ada81e6010457c750008bacd7a4d6d599b3c951870681a857f2b
+        digest=a3fd0c0844122e9c49471dca97064a34767291243466465be87ade0a258c2f3f36b206b3d0b3c4d281464a8541f56f8675c179952bb258b75d018b95e4d2bf23
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
@@ -569,10 +569,31 @@ install_runtimes() {
     test \"\$(/usr/local/bin/agent-browser --version)\" = \"agent-browser ${AGENT_BROWSER_VERSION}\"
   "
 
+  # Google distributes the official Workspace CLI through rolling downloads.
+  sudo chroot "$ROOTFS_DIR" env GWSCLI_VERSION="$GWSCLI_VERSION" bash -c '
+    set -euo pipefail
+    case "$(dpkg --print-architecture)" in
+      amd64) platform=linux ;;
+      arm64) platform=linux_arm64 ;;
+      *) echo "Unsupported Google Workspace CLI architecture" >&2; exit 1 ;;
+    esac
+    base_url=https://dl.google.com/workspace-cli
+    doc_dir=/usr/local/share/doc/gwscli
+    install -d "$doc_dir"
+    curl -fsSL "$base_url/$platform/gwscli" -o /usr/local/bin/gwscli
+    curl -fsSL "$base_url/README.md" -o "$doc_dir/README.md"
+    curl -fsSL "$base_url/NOTICES.txt" -o "$doc_dir/NOTICES.txt"
+    chmod 0755 /usr/local/bin/gwscli
+    actual_version=$(/usr/local/bin/gwscli version)
+    if [[ "$actual_version" != "gwscli version $GWSCLI_VERSION" ]]; then
+      echo "Expected gwscli version $GWSCLI_VERSION, got: $actual_version" >&2
+      exit 1
+    fi
+  '
+
   # npm global packages (combined into one install)
   sudo chroot "$ROOTFS_DIR" bash -c "
     npm install -g \
-      @googleworkspace/cli@${GWS_CLI_VERSION} \
       @xdevplatform/xurl@${XURL_VERSION} \
       @openai/codex@${CODEX_CLI_VERSION} \
       pnpm@${PNPM_VERSION}

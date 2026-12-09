@@ -63,11 +63,10 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
 }
 
 struct ImagePreviewPan: UIGestureRecognizerRepresentable {
-  var axis: Axis = .vertical
   let handle: (UIPanGestureRecognizer) -> Void
 
   func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-    Coordinator(axis: axis)
+    Coordinator()
   }
 
   func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
@@ -88,10 +87,6 @@ struct ImagePreviewPan: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    let axis: Axis
-
-    init(axis: Axis = .vertical) { self.axis = axis }
-
     func configure(_ pan: UIPanGestureRecognizer) {
       pan.maximumNumberOfTouches = 1
       pan.cancelsTouchesInView = false
@@ -101,8 +96,7 @@ struct ImagePreviewPan: UIGestureRecognizerRepresentable {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
       let direction = pan.velocity(in: pan.view)
-      return axis == .vertical
-        ? abs(direction.y) > abs(direction.x) : abs(direction.x) > abs(direction.y)
+      return abs(direction.y) > abs(direction.x)
     }
 
     func gestureRecognizer(
@@ -119,8 +113,7 @@ struct ImagePreviewPan: UIGestureRecognizerRepresentable {
       var ancestor = touch.view
       while let view = ancestor {
         if view is UIControl { return false }
-        if axis == .horizontal, view is MessageImagePagingView { return false }
-        if axis == .vertical, view is MessageImageWebView,
+        if view is MessageImageWebView,
           gestureRecognizer.view?.isDescendant(of: view) != true
         {
           return false

@@ -495,7 +495,7 @@ private final class MailDraftHTTPFixture: Sendable {
           value.readStatus = value.readStatusAfterDelete
           return ChatHTTPResponse(status: 204, body: "")
         }
-        if request.url?.path == "/api/run-models" { return runModelsResponse() }
+        if request.url?.path == "/api/v2/models" { return userModelsResponse() }
         throw URLError(.unsupportedURL)
       }
       await beforeResponse(request, response)

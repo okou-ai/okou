@@ -3,7 +3,6 @@
 use api_contracts::generated::constants::model_provider_env::placeholders::CHATGPT_ACCOUNT_ID;
 use api_contracts::generated::types::runners::runs::CodexRuntimeConfig;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
-use guest_agent::masker::SecretMasker;
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
@@ -62,7 +61,7 @@ async fn oauth_setup_requires_workspace_id_before_creating_runtime_files() -> Te
     for account_id in [None, Some(""), Some(" \t\n")] {
         let tmp = tempfile::tempdir()?;
         let config = oauth_config(tmp.path(), account_id)?;
-        let error = guest_agent::cli::setup_codex_for_config(&SecretMasker::from_raw(""), &config)
+        let error = guest_agent::cli::setup_codex_for_config(&config)
             .await
             .expect_err("OAuth setup requires a selected workspace ID");
         assert!(
@@ -88,7 +87,7 @@ async fn oauth_setup_requires_workspace_id_before_replacing_runtime_files() -> T
         std::fs::write(&auth_path, "AUTH_FROM_PREVIOUS_RUN")?;
         std::fs::write(&catalog_path, "CATALOG_FROM_PREVIOUS_RUN")?;
 
-        guest_agent::cli::setup_codex_for_config(&SecretMasker::from_raw(""), &config)
+        guest_agent::cli::setup_codex_for_config(&config)
             .await
             .expect_err("OAuth setup requires a selected workspace ID");
 

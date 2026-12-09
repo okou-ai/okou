@@ -127,7 +127,7 @@ const handleInboundRoute$ = command(
       await set(
         recordSentEmailMessageId$,
         {
-          outboxId: event.data?.tags?.okou_email_message,
+          emailMessageId: event.data?.tags?.okou_email_message,
           messageId: event.data?.message_id,
         },
         signal,

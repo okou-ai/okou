@@ -10,6 +10,7 @@ export interface UpsertOrgPlanEntitlementArgs {
   readonly source:
     | "stripe_subscription"
     | "stripe_atom_grant"
+    | "stripe_invoice_grant"
     | "org_metadata_bootstrap"
     | "org_metadata_migration";
   readonly status?: string;

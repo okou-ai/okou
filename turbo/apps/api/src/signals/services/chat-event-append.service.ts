@@ -17,10 +17,12 @@ export interface ChatEventRelationSource {
 }
 export type PreparedChatEventRow = Omit<
   typeof chatEvents.$inferInsert,
-  "seqId" | "contextType" | "id" | "createdAt"
+  "seqId" | "contextType" | "id" | "createdAt" | "userId" | "orgId"
 > & {
   readonly id: string;
   readonly createdAt: Date;
+  readonly userId?: string | null;
+  readonly orgId?: string | null;
   readonly contextType?: string | null;
 };
 
@@ -72,7 +74,8 @@ export function canonicalChatEventInputCtes(
   return sql`
     input AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "runId" uuid, "revokesEventId" uuid,
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+        "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
         "runEventSequenceNumber" integer, "runEventId" text,
@@ -110,11 +113,16 @@ export function canonicalChatEventInsertSql(
   const threadIdentity = source?.threadIdentity ?? sql`input."chatThreadId"`;
   return sql`
       INSERT INTO chat_events (
-        id, chat_thread_id, run_id, revokes_event_id, event_type, payload, model_selection,
+        id, chat_thread_id, user_id, org_id, autonomy_budget,
+        run_id, revokes_event_id, event_type, payload, model_selection,
         failure_reason, required_official_workflow_ids, context_type, context_id,
         run_event_sequence_number, run_event_id, seq_id, created_at
       )
-      SELECT input.id, ${threadIdentity}, input."runId", input."revokesEventId",
+      SELECT input.id, ${threadIdentity},
+        COALESCE(input."userId", thread_owner.user_id),
+        COALESCE(input."orgId", thread_owner.org_id),
+        input."autonomyBudget",
+        input."runId", input."revokesEventId",
         input."eventType", input.payload, input."modelSelection", input."failureReason",
         input."requiredOfficialWorkflowIds", input."contextType", input."contextId",
         input."runEventSequenceNumber", input."runEventId",
@@ -122,6 +130,9 @@ export function canonicalChatEventInsertSql(
       FROM input
       JOIN counts ON counts.chat_thread_id = input."chatThreadId"
       LEFT JOIN reserved ON reserved.chat_thread_id = input."chatThreadId"
+      LEFT JOIN chat_threads AS thread_owner
+        ON thread_owner.id = input."chatThreadId"
+        AND (input."userId" IS NULL OR input."orgId" IS NULL)
       ${source?.eligibility ? sql`WHERE ${source.eligibility}` : sql.empty()}
       ORDER BY input.ordinal
       ${conflictClause(conflict)}

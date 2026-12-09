@@ -1,383 +1,16 @@
-import {
-  logsByIdContract,
-  type LogDetail,
-} from "@okouai/api-contracts/contracts/logs";
-import {
-  runTelemetryEventsContract,
-  runContextContract,
-  runNetworkLogsContract,
-  runRunnerContract,
-} from "@okouai/api-contracts/contracts/run-routes";
 import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import type { SandboxStartupPath } from "@okouai/api-contracts/contracts/runner-primitives";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 
 const context = testContext();
-
-const RUN_ID = "d0000000-0000-4000-a000-000000000f61";
-
-/** The activity lookup; an unknown run answers with the API's not-found error. */
-function serveActivity(
-  activity: (Partial<LogDetail> & Pick<LogDetail, "id">) | null,
-): void {
-  context.mocks.api(logsByIdContract.getById, ({ params, respond }) => {
-    if (activity?.id !== params.id) {
-      return respond(404, {
-        error: { code: "NOT_FOUND", message: `Run ${params.id} not found` },
-      });
-    }
-    return respond(200, {
-      sessionId: null,
-      framework: "claude-code",
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "web",
-      status: "completed",
-      prompt: "",
-      appendSystemPrompt: null,
-      createdAt: "2025-12-02T09:00:00.000Z",
-      startedAt: null,
-      completedAt: null,
-      ...activity,
-    });
-  });
-}
-
-test("An unavailable activity shows a clear not-found page", async () => {
-  serveActivity(null);
-
-  await setupPage({ context, path: `/activities/${RUN_ID}` });
-
-  await expect(
-    screen.findByRole("heading", { name: "Log not found" }),
-  ).resolves.toBeInTheDocument();
-});
-
-test("A user can download all retained diagnostics for an older activity", async () => {
-  const event = {
-    sequenceNumber: 1,
-    eventType: "assistant",
-    eventData: {
-      type: "assistant",
-      message: { content: [{ type: "text", text: "Archived the invoices." }] },
-    },
-    createdAt: "2025-12-02T09:00:05.000Z",
-  };
-  const runContext = {
-    prompt: "Archive last year's invoices",
-    appendSystemPrompt: null,
-    runId: RUN_ID,
-    sessionId: "session-f61",
-    secretNames: ["ARCHIVE_TOKEN"],
-    vars: { ARCHIVE_YEAR: "2025" },
-    environment: { TZ: "UTC" },
-    firewalls: [],
-    networkPolicies: null,
-    storageMounts: [
-      {
-        name: "invoice-archive",
-        version: "v12",
-        mountPath: "/workspace/archive",
-        writeback: true,
-      },
-    ],
-    featureFlags: null,
-  };
-  const networkLog = {
-    timestamp: "2025-12-02T09:00:03.000Z",
-    type: "http",
-    method: "GET",
-    url: "https://billing.example.test/v1/invoices?year=2025",
-    host: "billing.example.test",
-    status: 200,
-    latency_ms: 210,
-  };
-  serveActivity({
-    id: RUN_ID,
-    sessionId: "session-f61",
-    triggerSource: "automation-schedule",
-    prompt: "Archive last year's invoices",
-    startedAt: "2025-12-02T09:00:01.000Z",
-    completedAt: "2025-12-02T09:00:30.000Z",
-  });
-  context.mocks.api(
-    runTelemetryEventsContract.getTelemetryEvents,
-    ({ respond }) => {
-      return respond(200, {
-        events: [event],
-        hasMore: false,
-        status: "completed",
-        lastEventSequence: 1,
-      });
-    },
-  );
-  context.mocks.api(runContextContract.getContext, ({ respond }) => {
-    return respond(200, runContext);
-  });
-  context.mocks.api(runNetworkLogsContract.getNetworkLogs, ({ respond }) => {
-    return respond(200, { networkLogs: [networkLog], hasMore: false });
-  });
-  const browser = context.mocks.browser.blobDownload();
-  await setupPage({ context, path: `/activities/${RUN_ID}` });
-  await expect(
-    screen.findByText("Archived the invoices."),
-  ).resolves.toBeInTheDocument();
-  const download = queryAllByRoleFast("button").find((button) => {
-    return button.getAttribute("aria-label") === "Download raw data";
-  });
-
-  click(download as HTMLElement);
-
-  await waitFor(() => {
-    expect(
-      browser.downloads.map((file) => {
-        return file.filename;
-      }),
-    ).toStrictEqual([`${RUN_ID}-logs.json`]);
-  });
-  const blob = browser.downloads[0]?.blob;
-  expect(blob?.type).toContain("application/json");
-  const exported: unknown = JSON.parse((await blob?.text()) ?? "");
-  expect(exported).toMatchObject({
-    meta: {
-      id: RUN_ID,
-      status: "completed",
-      triggerSource: "automation-schedule",
-      framework: "claude-code",
-      prompt: "Archive last year's invoices",
-      createdAt: "2025-12-02T09:00:00.000Z",
-    },
-    events: [event],
-    context: runContext,
-    networkLogs: [networkLog],
-  });
-});
-
-interface RunnerFixture {
-  readonly framework: string;
-  readonly sandboxStartupPath: SandboxStartupPath | null;
-  readonly runnerHostname: string;
-  readonly runnerVersion?: string;
-  readonly runnerId?: string;
-  readonly runnerHeartbeatGeneration?: number;
-}
-
-/** Serves completed activities whose runner details the API persisted. */
-function mockActivities(runs: Readonly<Record<string, RunnerFixture>>): void {
-  context.mocks.api(logsByIdContract.getById, ({ params, respond }) => {
-    const run = runs[params.id];
-    if (!run) {
-      return respond(404, {
-        error: { message: "Log not found", code: "NOT_FOUND" },
-      });
-    }
-    return respond(200, {
-      id: params.id,
-      sessionId: null,
-      framework: run.framework,
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "web",
-      status: "completed",
-      prompt: "Check the runner",
-      appendSystemPrompt: null,
-      createdAt: "2026-11-20T10:00:00.000Z",
-      startedAt: "2026-11-20T10:00:01.000Z",
-      completedAt: "2026-11-20T10:00:40.000Z",
-    });
-  });
-  context.mocks.api(runRunnerContract.getRunner, ({ params, respond }) => {
-    const run = runs[params.id];
-    if (!run) {
-      return respond(404, {
-        error: { message: "Run not found", code: "NOT_FOUND" },
-      });
-    }
-    return respond(200, {
-      sandboxStartupPath: run.sandboxStartupPath,
-      runnerHostname: run.runnerHostname,
-      runnerVersion: run.runnerVersion ?? null,
-      runnerId: run.runnerId ?? null,
-      runnerHeartbeatGeneration: run.runnerHeartbeatGeneration ?? null,
-    });
-  });
-}
-
-function runnerPath(runId: string): string {
-  return `/activities/${runId}?tab=runner`;
-}
-
-async function openRunner(runId: string): Promise<void> {
-  await setupPage({
-    context,
-    path: runnerPath(runId),
-    featureSwitches: { [FeatureSwitchKey.OkouDebug]: true },
-  });
-}
-
-/** The browser moves to another activity's runner diagnostics. */
-function visitRunner(runId: string): void {
-  window.history.pushState({}, "", runnerPath(runId));
-  window.dispatchEvent(new PopStateEvent("popstate"));
-}
-
-/** The value listed under a runner attribution label. */
-function runnerField(label: string): string | undefined {
-  const term = [...document.querySelectorAll("dt")].find((candidate) => {
-    return candidate.textContent?.trim() === label;
-  });
-  return term?.nextElementSibling?.textContent?.trim();
-}
-
-async function findHostname(hostname: string): Promise<void> {
-  await waitFor(() => {
-    expect(runnerField("Hostname")).toBe(hostname);
-  });
-}
-
-function startupCard(): { label: string; description: string } {
-  const heading = [...document.querySelectorAll("h4")].find((candidate) => {
-    return candidate.textContent?.trim() === "Startup";
-  });
-  const card = heading?.closest("article");
-  if (!heading || !card) {
-    throw new Error("Expected the Startup card");
-  }
-  return {
-    label: heading.nextElementSibling?.textContent?.trim() ?? "",
-    description: card.querySelector("p")?.textContent?.trim() ?? "",
-  };
-}
-
-const CLAUDE_RUN = "d0000000-0000-4000-a000-000000000f71";
-const CODEX_RUN = "d0000000-0000-4000-a000-000000000f72";
-const PI_RUN = "d0000000-0000-4000-a000-000000000f73";
-
-test("Runner diagnostics identify the exact environment used for an activity", async () => {
-  mockActivities({
-    [CLAUDE_RUN]: {
-      framework: "claude-code",
-      sandboxStartupPath: null,
-      runnerHostname: "prod-1.aws.vm3.ai",
-      runnerVersion: "0.168.14",
-      runnerId: "b0000000-0000-4000-a000-000000000001",
-      runnerHeartbeatGeneration: 7,
-    },
-    [CODEX_RUN]: {
-      framework: "codex",
-      sandboxStartupPath: null,
-      runnerHostname: "prod-2.aws.vm3.ai",
-      runnerVersion: "0.168.14",
-      runnerId: "b0000000-0000-4000-a000-000000000002",
-      runnerHeartbeatGeneration: 8,
-    },
-    [PI_RUN]: {
-      framework: "pi",
-      sandboxStartupPath: null,
-      runnerHostname: "prod-3.aws.vm3.ai",
-    },
-  });
-  await openRunner(CLAUDE_RUN);
-  await findHostname("prod-1.aws.vm3.ai");
-  expect(runnerField("Framework")).toBe("Claude Code");
-  expect(runnerField("Version")).toBe("0.168.14");
-  expect(runnerField("Runner ID")).toBe("b0000000-0000-4000-a000-000000000001");
-  expect(runnerField("Generation")).toBe("7");
-
-  visitRunner(CODEX_RUN);
-
-  await findHostname("prod-2.aws.vm3.ai");
-  expect(runnerField("Framework")).toBe("Codex");
-  expect(runnerField("Version")).toBe("0.168.14");
-  expect(runnerField("Runner ID")).toBe("b0000000-0000-4000-a000-000000000002");
-  expect(runnerField("Generation")).toBe("8");
-  expect(screen.queryByText("prod-1.aws.vm3.ai")).not.toBeInTheDocument();
-
-  visitRunner(PI_RUN);
-
-  await findHostname("prod-3.aws.vm3.ai");
-  expect(runnerField("Framework")).toBe("pi");
-  expect(screen.queryByText("prod-2.aws.vm3.ai")).not.toBeInTheDocument();
-});
-
-test("Runner diagnostics display each persisted startup path", async () => {
-  const runs = [
-    {
-      runId: "d0000000-0000-4000-a000-000000000f81",
-      path: "sandbox",
-      label: "Sandbox reuse",
-      description: "The sandbox and its workspace were reused.",
-    },
-    {
-      runId: "d0000000-0000-4000-a000-000000000f82",
-      path: "home",
-      label: "Home reuse",
-      description: "A fresh sandbox restored a cached home directory.",
-    },
-    {
-      runId: "d0000000-0000-4000-a000-000000000f83",
-      path: "cold",
-      label: "Cold start",
-      description: "A fresh sandbox and workspace were prepared.",
-    },
-    {
-      runId: "d0000000-0000-4000-a000-000000000f84",
-      path: "blank",
-      label: "Blank start",
-      description: "A prepared sandbox started with a fresh home directory.",
-    },
-  ] as const;
-  mockActivities(
-    Object.fromEntries(
-      runs.map(({ runId, path }) => {
-        return [
-          runId,
-          {
-            framework: "claude-code",
-            sandboxStartupPath: path,
-            runnerHostname: `${path}-runner`,
-          },
-        ];
-      }),
-    ),
-  );
-  await openRunner(runs[0].runId);
-
-  for (const [index, run] of runs.entries()) {
-    if (index > 0) {
-      visitRunner(run.runId);
-    }
-    await findHostname(`${run.path}-runner`);
-    expect(startupCard()).toStrictEqual({
-      label: run.label,
-      description: run.description,
-    });
-  }
-});
-
-test("Runner metadata remains visible when the startup path is unreported", async () => {
-  const runId = "d0000000-0000-4000-a000-000000000f91";
-  mockActivities({
-    [runId]: {
-      framework: "claude-code",
-      sandboxStartupPath: null,
-      runnerHostname: "available-runner",
-    },
-  });
-
-  await openRunner(runId);
-
-  await findHostname("available-runner");
-  expect(startupCard().label).toBe("Unknown");
-});
 
 const SECRET_NAME = "STRIPE_SECRET_KEY";
 
@@ -406,18 +39,47 @@ function runContext() {
     networkPolicies: null,
     storageMounts: [
       {
-        name: "release-notes",
-        version: "v3",
-        mountPath: "/workspace/notes",
-        writeback: false,
+        kind: "memory" as const,
+        name: "memory",
+        version: "mem-v7",
+        mountPath: "/home/user/.gemini/memory",
+        writeback: true,
+        outcome: "applied" as const,
       },
       {
-        name: "release-artifacts",
-        version: "v7",
-        mountPath: "/workspace/artifacts",
-        writeback: true,
+        kind: "instructions" as const,
+        name: "instructions",
+        version: "instr-v1",
+        mountPath: "/home/user/.gemini/GEMINI.md",
+        writeback: false,
+        outcome: "applied" as const,
+      },
+      {
+        kind: "template" as const,
+        name: "presentation-template/tpl-1",
+        version: "tpl-v3",
+        mountPath: "/home/user/workspace/generated/presentation-template/tpl-1",
+        writeback: false,
+        outcome: "applied" as const,
+      },
+      {
+        kind: "skill" as const,
+        name: "github",
+        version: "skill-v1",
+        mountPath: "/home/user/.gemini/skills/github",
+        writeback: false,
+        outcome: "reused" as const,
+      },
+      {
+        kind: "skill" as const,
+        name: "slack",
+        version: "skill-v2",
+        mountPath: "/home/user/.gemini/skills/slack",
+        writeback: false,
+        outcome: "applied" as const,
       },
     ],
+    cleanupPaths: ["/home/user/.gemini/skills/old-skill"],
     featureFlags: null,
   };
 }
@@ -578,10 +240,64 @@ test("A user can inspect steps, context, and network details from an exported lo
   });
   expect(root).toHaveTextContent("REGIONeu-west-1");
   expect(root).toHaveTextContent("NODE_ENVproduction");
-  expect(root).toHaveTextContent("release-notes/workspace/notesv3Read only");
   expect(root).toHaveTextContent(
-    "release-artifacts/workspace/artifactsv7Read/write",
+    "Memorymemory/home/user/.gemini/memorymem-v7Read/writeApplied",
   );
+  expect(root).toHaveTextContent(
+    "Instructionsinstructions/home/user/.gemini/GEMINI.mdinstr-v1Read onlyApplied",
+  );
+  expect(root).toHaveTextContent(
+    "Templatepresentation-template/tpl-1/home/user/workspace/generated/presentation-template/tpl-1tpl-v3Read onlyApplied",
+  );
+  expect(root).toHaveTextContent("/home/user/.gemini/skills/old-skill");
+
+  // Skills stay collapsed until opened and can be filtered by name or path.
+  const skillsToggle = queryAllByRoleFast("button").find((button) => {
+    return button.textContent?.includes("Skills (2)");
+  });
+  expect(skillsToggle).toBeDefined();
+  if (!skillsToggle) {
+    throw new Error("Expected the Skills (2) disclosure button");
+  }
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "false");
+  expect(skillsToggle).not.toHaveAttribute("aria-controls");
+  expect(skillsToggle).toHaveTextContent("Applied: 1");
+  expect(skillsToggle).toHaveTextContent("Reused: 1");
+  expect(
+    screen.queryByText("/home/user/.gemini/skills/github"),
+  ).not.toBeInTheDocument();
+
+  await user.click(skillsToggle);
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "true");
+  expect(skillsToggle).toHaveAttribute(
+    "aria-controls",
+    "storage-skills-panel-d0000000-0000-4000-a000-000000000f51",
+  );
+  expect(
+    screen.getByText("/home/user/.gemini/skills/github"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("/home/user/.gemini/skills/slack"),
+  ).toBeInTheDocument();
+
+  const skillFilter = screen.getByPlaceholderText(
+    "Filter skills by name or path",
+  );
+  await user.type(skillFilter, "github");
+  expect(
+    screen.getByText("/home/user/.gemini/skills/github"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("/home/user/.gemini/skills/slack"),
+  ).not.toBeInTheDocument();
+
+  await fill(skillFilter, "does-not-exist");
+  expect(screen.getByText("No matching skills")).toBeInTheDocument();
+
+  skillsToggle.focus();
+  await user.keyboard("{Enter}");
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "false");
+  expect(skillsToggle).not.toHaveAttribute("aria-controls");
 
   await openNetworkTab();
   const tokenRow = requestRow(TOKEN_URL);
@@ -663,6 +379,37 @@ test("Selecting and copying a network URL preserves its request details", async 
   await waitFor(() => {
     expect(disclosure(TOKEN_URL)).toHaveAttribute("aria-expanded", "false");
   });
+});
+
+test("An imported log without storageMounts renders the empty state", async () => {
+  await uploadLog(
+    exportedLog({
+      context: {
+        ...runContext(),
+        storageMounts: [{ malformed: true }],
+        cleanupPaths: undefined,
+      },
+    }),
+    true,
+  );
+  await screen.findByText("Checked the release checklist.");
+  const user = userEvent.setup({ delay: null });
+  await user.click(tab("Context"));
+  await waitFor(() => {
+    expect(document.body).toHaveTextContent(SECRET_NAME);
+  });
+  const storageHeading = screen.getByRole("heading", {
+    name: "Storage Mounts",
+  });
+  const storageSection = storageHeading.closest("section");
+  expect(storageSection).not.toBeNull();
+  if (!storageSection) {
+    throw new Error("Expected Storage Mounts section");
+  }
+  expect(within(storageSection).getByText("None")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Cleanup Paths" }),
+  ).not.toBeInTheDocument();
 });
 
 test("An imported log does not expose debug diagnostics when debug access is disabled", async () => {

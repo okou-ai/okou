@@ -43,11 +43,12 @@ function createHostAuthorizationPageSetup(protocol: "ssh" | "vnc") {
     );
     set(
       updateDocumentTitle$,
-      i18n.t(($) => {
-        return protocol === "ssh"
-          ? $.sshAuthorization.title
-          : $.vncAuthorization.title;
-      }),
+      i18n.t(
+        ($) => {
+          return $.hostAuthorization.status.pending;
+        },
+        { protocol: protocol.toUpperCase() },
+      ),
     );
     await set(hideAppSkeleton$, signal);
   });

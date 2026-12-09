@@ -25,6 +25,7 @@ export async function publicChatActor(
     readonly runner?: Parameters<
       ReturnType<typeof createRunsApi>["registerDirectRunner"]
     >[1];
+    readonly skipPersonalModel?: boolean;
   } = {},
 ) {
   const fixture = createChatEventsFixture(context);
@@ -111,26 +112,30 @@ export async function publicChatActor(
   fixture.api.acceptTelemetryIngest();
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
   fixture.chatCallbacks.disableVapid();
-  const runnerGroup = await fixture.api.configureRunnerGroup(options.runner);
-  const { customerId } = await run(() => {
-    return fixture.api.grantProEntitlement(actor, {
-      tier: options.tier,
-      stripeTransport: options.stripeTransport,
-      onExternalStateReady: (restoreWebhook) => {
-        restoreSetupWebhook = restoreWebhook;
-      },
-    });
-  });
+  const [runnerGroup, { customerId }] = await Promise.all([
+    fixture.api.configureRunnerGroup(options.runner),
+    run(() => {
+      return fixture.api.grantProEntitlement(actor, {
+        tier: options.tier,
+        stripeTransport: options.stripeTransport,
+        onExternalStateReady: (restoreWebhook) => {
+          restoreSetupWebhook = restoreWebhook;
+        },
+      });
+    }),
+  ]);
   restoreSetupWebhook = undefined;
-  const { providerId, model } = await run(() => {
-    return fixture.api.ensurePersonalSubscriptionModel(actor);
-  });
+  const personal = options.skipPersonalModel
+    ? { providerId: "", model: "" }
+    : await run(() => {
+        return fixture.api.ensurePersonalSubscriptionModel(actor);
+      });
   const entitled = {
     actor,
     customerId,
     runnerGroup,
-    providerId,
-    model,
+    providerId: personal.providerId,
+    model: personal.model,
   };
   ready = true;
   return {

@@ -152,6 +152,13 @@ commit remove-script
 selection=scripts-needed expect true EVENT_NAME=pull_request HEAD_REF=release-please--branches--main PULL_REQUEST_BASE_SHA="$script_head"
 selection=scripts-needed expect true EVENT_NAME=workflow_dispatch
 
+# The installer regression suite exercises the builder even when no shell script changes.
+builder_base=$(git rev-parse HEAD)
+mkdir -p ios/Tools/SwiftLint
+touch ios/Tools/SwiftLint/build.py
+commit change-swiftlint-builder
+selection=scripts-needed expect true EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$builder_base"
+
 export SCRIPTS_NEEDED=true
 gate() {
   local lint_result=success

@@ -7,7 +7,6 @@ import {
   modelSettingsSchema,
   withModelReasoningEffort,
   resolveRouteReasoningEffort,
-  piThinkingLevelForEffort,
 } from "../model-reasoning-effort";
 
 const CODEX_EFFORTS = [
@@ -154,9 +153,5 @@ describe("route effort preferences", () => {
         defaultEffort: "high",
       }),
     ).toBe("high");
-  });
-
-  it("maps Claude's product effort to Pi's level", () => {
-    expect(piThinkingLevelForEffort("extra")).toBe("xhigh");
   });
 });

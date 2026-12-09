@@ -198,3 +198,95 @@ fn rejects_history_source_that_does_not_match_the_session_id_hash() {
         SessionHistoryIdentityVerifyError::FrameworkMismatch
     ));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn verifies_antigravity_wal_session_history_and_rejects_sidecar_tampering() {
+    use crate::session_history::{test_sqlite_db_bytes, test_sqlite_wal_bytes};
+    use std::os::unix::fs::symlink;
+
+    let dir = home_fixture();
+    let conversations = dir.path().join("conversations");
+    std::fs::create_dir_all(&conversations).unwrap();
+    let session_id = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a";
+    let db_path = conversations.join(format!("{session_id}.db"));
+    let wal_path = conversations.join(format!("{session_id}.db-wal"));
+    let journal_path = conversations.join(format!("{session_id}.db-journal"));
+    let shm_path = conversations.join(format!("{session_id}.db-shm"));
+    let source = SessionHistorySourceRef::Antigravity {
+        conversations_dir: conversations.to_string_lossy().into_owned(),
+        session_id: session_id.into(),
+    };
+
+    // Clean .db proof matches plain Sha256(.db) and rejects newly appended -wal or -journal.
+    let db_bytes = test_sqlite_db_bytes(32_768, 512);
+    std::fs::write(&db_path, &db_bytes).unwrap();
+    let clean_identity = build_final_session_history_identity(
+        env::Framework::Antigravity,
+        session_id,
+        &hex::encode(Sha256::digest(&db_bytes)),
+        db_bytes.len() as u64,
+        &source,
+    )
+    .unwrap();
+    verify_retained_home_identity(&clean_identity).unwrap();
+
+    let wal_bytes = test_sqlite_wal_bytes(32_768, true, b"uncheckpointed-turn");
+    std::fs::write(&wal_path, &wal_bytes).unwrap();
+    assert!(matches!(
+        verify_retained_home_identity(&clean_identity),
+        Err(SessionHistoryIdentityVerifyError::HistoryMismatch)
+    ));
+    std::fs::remove_file(&wal_path).unwrap();
+
+    std::fs::write(&journal_path, b"rollback-journal").unwrap();
+    assert!(matches!(
+        verify_retained_home_identity(&clean_identity),
+        Err(SessionHistoryIdentityVerifyError::HistoryMismatch)
+    ));
+    std::fs::remove_file(&journal_path).unwrap();
+
+    // Unclean .db + -wal + -shm proof verifies via composite digest and tolerates -shm churn.
+    std::fs::write(&wal_path, &wal_bytes).unwrap();
+    std::fs::write(&shm_path, vec![0u8; 4096]).unwrap();
+    let digest = session_history::resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(RESUME_SESSION_HISTORY_MAX_BYTES)
+        .unwrap();
+    let wal_identity = build_final_session_history_identity(
+        env::Framework::Antigravity,
+        session_id,
+        &digest.sha256_hex,
+        digest.size_bytes,
+        &source,
+    )
+    .unwrap();
+    verify_retained_home_identity(&wal_identity).unwrap();
+
+    std::fs::remove_file(&shm_path).unwrap();
+    verify_retained_home_identity(&wal_identity).unwrap();
+
+    // Mutating, deleting, or corrupting -wal invalidates the composite proof.
+    let wal_tampered = test_sqlite_wal_bytes(32_768, true, b"uncheckpointed-TAMP");
+    std::fs::write(&wal_path, &wal_tampered).unwrap();
+    assert!(matches!(
+        verify_retained_home_identity(&wal_identity),
+        Err(SessionHistoryIdentityVerifyError::HistoryMismatch)
+    ));
+
+    std::fs::remove_file(&wal_path).unwrap();
+    assert!(matches!(
+        verify_retained_home_identity(&wal_identity),
+        Err(SessionHistoryIdentityVerifyError::HistoryMismatch)
+    ));
+
+    // Symlinked -shm fails closed even when .db and -wal match.
+    std::fs::write(&wal_path, &wal_bytes).unwrap();
+    let outside = dir.path().join("outside-shm");
+    std::fs::write(&outside, vec![0u8; 64]).unwrap();
+    symlink(&outside, &shm_path).unwrap();
+    assert!(matches!(
+        verify_retained_home_identity(&wal_identity),
+        Err(SessionHistoryIdentityVerifyError::HistoryRead(_))
+    ));
+}

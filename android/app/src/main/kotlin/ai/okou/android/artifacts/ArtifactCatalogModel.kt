@@ -4,19 +4,25 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.finiteReadRetryDelays
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.markContentReadStart
+import ai.okou.android.nextPaneFeedbackOrder
 import android.graphics.Bitmap
 import android.util.Log
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.memory.MemoryCache
+import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
 import kotlin.time.TimeMark
@@ -36,6 +42,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 
 internal enum class ArtifactProblem {
     Denied,
@@ -58,8 +65,16 @@ internal data class ArtifactPreviewState(
     val linkSource: ArtifactLinkSource?
         get() = access?.linkSource ?: info?.linkSource
 
+    val isVideo: Boolean
+        get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(id)
+
     val isImage: Boolean
-        get() = item?.kind == ArtifactKind.Image || id.startsWith(ExternalImagePreviewPrefix)
+        get() =
+            item?.kind == ArtifactKind.Image ||
+                (id.startsWith(ExternalImagePreviewPrefix) && !isVideo)
+
+    val isFullScreenMedia: Boolean
+        get() = isImage || isVideo
 
     val isHosted: Boolean
         get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
@@ -71,7 +86,7 @@ internal data class ArtifactPreviewState(
         get() =
             content is ArtifactContent.Text ||
                 content is ArtifactContent.Image ||
-                content is ArtifactContent.EncodedImage ||
+                content is ArtifactContent.OriginalImage ||
                 content is ArtifactContent.WebsiteCover
 }
 
@@ -99,7 +114,7 @@ internal enum class ArtifactCatalogFailure {
 
 internal data class ConfirmedArtifactCatalog(val page: ArtifactPage, val confirmedAt: Long)
 
-internal class ArtifactRefreshFailure
+internal class ArtifactRefreshFailure(val order: Long = nextPaneFeedbackOrder())
 
 internal class ArtifactCatalogReadRound(val startedAt: TimeMark)
 
@@ -126,7 +141,7 @@ internal data class ArtifactCatalogState(
         get() = saveResult?.second == ArtifactSaveResult.Saving
 }
 
-/** One authorized workspace owns the catalog requests and a small in-memory preview cache. */
+/** One authorized workspace owns catalog reads, recent document content and image cache keys. */
 class ArtifactCatalogModel
 internal constructor(
     private val service: ArtifactService,
@@ -143,16 +158,40 @@ internal constructor(
     internal var previewVisit by mutableStateOf<ArtifactPreviewVisit?>(null)
         private set
 
+    private var sourceReturnVisit: ArtifactPreviewVisit? = null
+
     internal var documentImages by mutableStateOf<ArtifactDocumentImages?>(null)
         private set
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
+    private val replacedPreviewImages = mutableStateSetOf<String>()
     private val catalogs = LinkedHashMap<ArtifactQuery, ConfirmedArtifactCatalog>(8, 0.75f, true)
-    private val previews = LinkedHashMap<String, ArtifactPreviewState>(3, 0.75f, true)
-    private val thumbnails = LruCache<String, Bitmap>(40)
+
+    private data class RecentPreview(
+        val state: ArtifactPreviewState,
+        val imageKey: MemoryCache.Key?,
+        val isFittedImage: Boolean = false,
+    )
+
+    private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
+
+    private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
+
+    private data class Thumbnail(
+        val originalVersion: String?,
+        val key: MemoryCache.Key,
+        val checkedAt: Long,
+    )
+
+    // Reference-resolution metadata only; Coil owns the actual bitmap and byte budgets.
+    private val thumbnails = LruCache<ThumbnailKey, Thumbnail>(40)
+    private val activeThumbnailVersions = mutableMapOf<String, MutableSet<String>>()
+    internal var thumbnailRevision by mutableStateOf(0L)
+        private set
+
     internal val inlineImages =
         sharedInlineImages
-            ?: InlineArtifactImages(service, viewModelScope, cache?.inlineThumbnails) { error ->
+            ?: InlineArtifactImages(service, viewModelScope) { error ->
                 val failure = problem(error)
                 if (error is ApiFailure.Unauthenticated) ArtifactProblem.Denied else failure
             }
@@ -176,7 +215,7 @@ internal constructor(
             catalogChanges.collect { changes ->
                 if (changes.artifactThreads.isNotEmpty())
                     inlineImages.invalidate(changes.artifactThreads)
-                if (changes.resync) inlineImages.revalidate()
+                if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 val threadId = mutable.value.query.chatThreadId ?: return@collect
                 if (catalogVisible && (changes.resync || threadId in changes.artifactThreads)) {
                     readCatalog()
@@ -201,23 +240,61 @@ internal constructor(
         }
     }
 
+    private fun startCatalogReads(currentQuery: ArtifactQuery) {
+        thumbnailRevision++
+        if (currentQuery != mutable.value.query) {
+            query(currentQuery, debounce = false)
+        } else {
+            readCatalog(append = mutable.value.failedRead == ArtifactCatalogFailure.More)
+            refreshRelatedChats()
+            refreshWorkflows()
+        }
+    }
+
+    private fun stopCatalogReads() {
+        catalogJob?.cancel()
+        relatedRefresh.cancel()
+        workflowRefresh.cancel()
+        mutable.update {
+            it.copy(
+                reading = null,
+                initialReadRound = null,
+                refreshFailure = null,
+                relatedChats =
+                    it.relatedChats.copy(
+                        checking = false,
+                        syncingStale = false,
+                        readStart = null,
+                        refreshFailure = null,
+                    ),
+                workflows =
+                    it.workflows.copy(
+                        checking = false,
+                        syncingStale = false,
+                        readStart = null,
+                        refreshFailure = null,
+                    ),
+            )
+        }
+    }
+
     internal fun setActive(
         visible: Boolean,
         currentQuery: ArtifactQuery = mutable.value.query,
         showCatalog: Boolean = true,
     ) {
-        if (active == visible) return
-        active = visible
-        catalogVisible = visible && showCatalog
-        if (visible) {
-            if (catalogVisible) {
-                if (currentQuery != mutable.value.query) query(currentQuery, debounce = false)
-                else {
-                    readCatalog(append = mutable.value.failedRead == ArtifactCatalogFailure.More)
-                    refreshRelatedChats()
-                    refreshWorkflows()
-                }
+        val nextCatalogVisible = visible && showCatalog
+        if (active == visible) {
+            if (visible && catalogVisible != nextCatalogVisible) {
+                catalogVisible = nextCatalogVisible
+                if (catalogVisible) startCatalogReads(currentQuery) else stopCatalogReads()
             }
+            return
+        }
+        active = visible
+        catalogVisible = nextCatalogVisible
+        if (visible) {
+            if (catalogVisible) startCatalogReads(currentQuery)
             mutable.value.preview?.let { readPreview(it.id, refresh = true) }
             previewVisit?.let { visit ->
                 visit.clearEdgeFailure()
@@ -228,25 +305,8 @@ internal constructor(
                 prepareNeighbors(visit, index, ready)
             }
         } else {
-            catalogJob?.cancel()
             cancelPreviewReads()
-            relatedRefresh.cancel()
-            workflowRefresh.cancel()
-            mutable.update {
-                it.copy(
-                    reading = null,
-                    initialReadRound = null,
-                    refreshFailure = null,
-                    relatedChats =
-                        it.relatedChats.copy(
-                            checking = false,
-                            syncingStale = false,
-                            readStart = null,
-                        ),
-                    workflows =
-                        it.workflows.copy(checking = false, syncingStale = false, readStart = null),
-                )
-            }
+            stopCatalogReads()
         }
     }
 
@@ -332,17 +392,33 @@ internal constructor(
         if (id != null) readPreview(id)
     }
 
+    internal fun retainSourcePreview() {
+        sourceReturnVisit = previewVisit
+    }
+
+    internal fun finishSourceDetour(restore: Boolean) {
+        val retained = sourceReturnVisit
+        sourceReturnVisit = null
+        if (restore) showArtifactVisit(retained)
+    }
+
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
         if (previewVisit === visit) return
         clearSaveConfirmation()
         cancelPreviewReads()
         revokedPreviews.clear()
+        replacedPreviewImages.clear()
         documentImages = null
         previewVisit = visit
         mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
     }
 
     internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
+
+    internal fun canUseOpeningThumbnail(id: String): Boolean = id !in replacedPreviewImages
+
+    internal fun independentThumbnailUrl(preview: ArtifactPreviewState): String? =
+        service.independentThumbnailUrl(preview.info, preview.access?.url)
 
     internal fun documentImageModel(visit: ArtifactPreviewVisit) =
         ArtifactCatalogModel(
@@ -354,7 +430,7 @@ internal constructor(
                 showArtifactVisit(visit)
             }
 
-    internal fun openDocumentImages(id: String, focus: String): Boolean {
+    internal fun openDocumentImages(id: String, focus: String, autoPlay: Boolean = false): Boolean {
         val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
         val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
         val scope = artifactDocumentImageScope(id)
@@ -362,11 +438,20 @@ internal constructor(
         val entries = document.images.filterNot { it.second.source in unavailable }
         val start = entries.indexOfFirst { it.first == focus }
         if (start < 0) return false
+        val names = inlineImages.authorizedNames(scope)
+        val pages = entries.map { (_, entry) ->
+            val description = entry.description.ifBlank { names[entry.source].orEmpty() }
+            val item =
+                if (entry.item == null && inlineImages.isKnownVideo(scope, entry.source)) {
+                    ArtifactItem(entry.source, description, ArtifactKind.Video, null)
+                } else entry.item
+            entry.copy(description = description, item = item)
+        }
         documentImages =
             ArtifactDocumentImages(
                 id,
                 focus,
-                ArtifactPreviewVisit(scope, entries.map { it.second }, start),
+                ArtifactPreviewVisit(scope, pages, start, autoPlayInitial = autoPlay),
             )
         return true
     }
@@ -386,7 +471,18 @@ internal constructor(
     }
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
-        previews[id]
+        previews[id]?.let { recent ->
+            val bitmap = recent.imageKey?.let(service.images::cachedBitmap)
+            if (bitmap == null) recent.state
+            else {
+                val image = ArtifactContent.Image(bitmap, recent.imageKey)
+                val content =
+                    if (recent.state.content is ArtifactContent.WebsiteCover)
+                        ArtifactContent.WebsiteCover(image)
+                    else image
+                recent.state.copy(content = content)
+            }
+        }
             ?: run {
                 val info = if (item == null) knownMessageSiteInfo(id) else null
                 ArtifactPreviewState(id, item ?: info?.item, info = info)
@@ -446,36 +542,169 @@ internal constructor(
         previewJobs.values.forEach { it.cancel() }
         previewJobs.clear()
         previewPageJob?.cancel()
+        fun release(preview: ArtifactPreviewState): ArtifactPreviewState {
+            val original = preview.content as? ArtifactContent.OriginalImage ?: return preview
+            return preview.copy(content = ArtifactContent.PreparedImage(original.fallback))
+        }
+        mutable.update { state ->
+            state.copy(
+                preview = state.preview?.let(::release),
+                adjacentPreviews = state.adjacentPreviews.mapValues { release(it.value) },
+            )
+        }
     }
 
     internal fun retainDecodedImage(
         id: String,
-        source: ArtifactContent.EncodedImage,
+        source: ArtifactContent.OriginalImage,
         bitmap: Bitmap,
+        key: MemoryCache.Key?,
     ) {
         val preview = mutable.value.preview ?: return
         if (preview.id == id && preview.content === source && preview.access != null) {
-            previews.remember(id, preview.copy(content = ArtifactContent.Image(bitmap)), 3)
+            val decoded =
+                if (source.fallback === bitmap) preview
+                else preview.copy(content = source.copy(fallback = bitmap))
+            if (decoded !== preview) mutable.update { it.copy(preview = decoded) }
+            if (key != null) rememberPreview(decoded.copy(content = null), key)
         }
+    }
+
+    internal suspend fun discardUnreadableImage(id: String, file: ArtifactImageFile) {
+        val preview = mutable.value.preview(id) ?: return
+        if ((preview.content as? ArtifactContent.OriginalImage)?.source === file)
+            file.discardUnreadable()
+    }
+
+    private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
+        previews[preview.id] =
+            when (val content = preview.content) {
+                is ArtifactContent.Image ->
+                    RecentPreview(preview.copy(content = null), content.memoryKey)
+                is ArtifactContent.WebsiteCover ->
+                    RecentPreview(
+                        preview.copy(content = ArtifactContent.WebsiteCover(null)),
+                        content.image?.memoryKey,
+                    )
+                else -> RecentPreview(preview, fitted, isFittedImage = fitted != null)
+            }
+        if (fitted == null) {
+            val documents = previews.values.filterNot { it.isFittedImage }
+            if (documents.size > 3) previews.remove(documents.first().state.id)
+        }
+        if (previews.size > 64) previews.remove(previews.keys.first())
     }
 
     internal fun retainedExternalImageId(): String? =
         (previewVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
-            it.startsWith(ExternalImagePreviewPrefix)
+            it.isInMemoryOnlyArtifactLink()
         }
 
-    internal suspend fun thumbnail(url: String, cacheOnly: Boolean = false): Bitmap? {
-        thumbnails.get(url)?.let {
+    internal fun parseArtifactLink(value: String): String? =
+        service.parseArtifact(value)?.previewLink
+
+    internal fun parseArtifactKind(value: String): ArtifactKind? =
+        service.parseArtifact(value)?.kind
+
+    internal fun knownArtifactKind(value: String, threadId: String? = null): ArtifactKind? {
+        mutable.value.preview(value)?.info?.item?.kind?.let {
             return it
         }
-        if (cacheOnly) return null
+        previews[value]?.state?.info?.item?.kind?.let {
+            return it
+        }
+        inlineImages.knownVisualKind(value, threadId)?.let {
+            return it
+        }
+        return parseArtifactKind(value)
+    }
+
+    internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
+        thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
+            service.images.cachedBitmap(it.key)
+        }
+
+    internal suspend fun thumbnail(
+        url: String,
+        cacheOnly: Boolean = false,
+        item: ArtifactItem? = null,
+    ): Bitmap? {
+        val key = ThumbnailKey(url, item?.id, item?.catalogImageIdentity)
+        val previous = thumbnails.get(key)
+        val cached = cachedThumbnail(url, item)
+        if (cacheOnly || cached != null && previous?.checkedAt == thumbnailRevision) return cached
+        val revision = thumbnailRevision
+        val itemId = item?.id
+        var confirmedOriginalVersion = previous?.originalVersion
+        var trackedVersion: String? = null
+        fun trackVersion(version: String?) {
+            confirmedOriginalVersion = version
+            if (itemId != null && version != trackedVersion) {
+                synchronized(activeThumbnailVersions) {
+                    trackedVersion?.let { previousVersion ->
+                        activeThumbnailVersions[itemId]?.let { active ->
+                            active.remove(previousVersion)
+                            if (active.isEmpty()) activeThumbnailVersions.remove(itemId)
+                        }
+                    }
+                    if (version != null) {
+                        activeThumbnailVersions.getOrPut(itemId) { mutableSetOf() }.add(version)
+                    }
+                }
+                trackedVersion = version
+            }
+        }
         return try {
-            retryArtifactOperation { service.thumbnail(url) }?.also { thumbnails.put(url, it) }
+            val confirmed = retryArtifactOperation {
+                service.thumbnail(url, item = item, onOriginalVersion = ::trackVersion)
+            }
+            if (revision != thumbnailRevision) return null
+            if (confirmed?.image?.memoryKey != null) {
+                thumbnails.put(
+                    key,
+                    Thumbnail(
+                        confirmed.originalVersion,
+                        confirmed.image.memoryKey,
+                        revision,
+                    ),
+                )
+            } else thumbnails.remove(key)
+            confirmed?.image?.bitmap
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (revision != thumbnailRevision) return null
+            // A thumbnail read can fail after its replacement original has been confirmed.
+            if (
+                artifactProblem(error) == ArtifactProblem.Temporary &&
+                    confirmedOriginalVersion == previous?.originalVersion
+            )
+                return cachedThumbnail(url, item)
+            if (thumbnails.get(key) === previous) thumbnails.remove(key)
             null
+        } finally {
+            val recorded = trackedVersion
+            if (itemId != null && recorded != null) {
+                synchronized(activeThumbnailVersions) {
+                    activeThumbnailVersions[itemId]?.let { active ->
+                        active.remove(recorded)
+                        if (active.isEmpty()) activeThumbnailVersions.remove(itemId)
+                    }
+                }
+            }
         }
+    }
+
+    private fun forgetImage(previous: ArtifactPreviewState) {
+        previews.remove(previous.id)
+        previous.access?.version?.let { version ->
+            inlineImages.forgetVersion(version)
+        }
+        for (key in thumbnails.snapshot().keys.filter { it.item == previous.id }) {
+            thumbnails.remove(key)
+        }
+        thumbnailRevision++
+        replacedPreviewImages.add(previous.id)
     }
 
     internal fun expectSaveConfirmation(id: String) {
@@ -503,7 +732,8 @@ internal constructor(
                             cached
                                 ?: service.info(id).let { info ->
                                     (info.resource as? ArtifactResource.File)?.let {
-                                        (info.resolvedAccess ?: service.fileAccess(it)).save
+                                        (info.resolvedAccess ?: service.fileAccess(it, info.item))
+                                            .save
                                     }
                                 }
                         if (file == null) ArtifactSaveResult.Denied
@@ -524,7 +754,7 @@ internal constructor(
                     return@launch
                 } catch (error: Exception) {
                     handleSessionFailure(error)
-                    if (error is ApiFailure.Http && error.status in 401..404) {
+                    if (error.artifactHttpStatus?.let { it in 401..404 } == true) {
                         ArtifactSaveResult.Denied
                     } else ArtifactSaveResult.Failed
                 }
@@ -565,7 +795,7 @@ internal constructor(
             ArtifactSaveResult.Denied
         } catch (error: Exception) {
             handleSessionFailure(error)
-            if (error is ApiFailure.Http && error.status in 401..404) {
+            if (error.artifactHttpStatus?.let { it in 401..404 } == true) {
                 withdrawExport(id)
                 ArtifactSaveResult.Denied
             } else if (isCurrent()) ArtifactSaveResult.Failed else ArtifactSaveResult.Denied
@@ -580,7 +810,7 @@ internal constructor(
         if (lostAccess != null) {
             revokeChatImage(id, lostAccess)
             previewJobs.remove(id)?.cancel()
-        } else previews[id]?.let { previews[id] = it.withoutSave() }
+        } else previews[id]?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
         mutable.update { current ->
             val withoutExport =
                 current.preview(id)?.let { preview ->
@@ -600,17 +830,25 @@ internal constructor(
     }
 
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
-        previews.remove(id)
-        inlineImages.revoke(id)
+        mutable.value.preview(id)?.let(::forgetImage)
+        inlineImages.revoke(inlineImageRevokeSource(id) ?: id)
         if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
     }
+
+    private fun isUploadedVisual(id: String): Boolean =
+        isChatAttachmentVisual(id) ||
+            (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.let { file ->
+                val kind = knownArtifactKind(id) ?: file.kind
+                kind == ArtifactKind.Image || kind == ArtifactKind.Video
+            } == true
 
     private fun refreshRelatedChats() {
         val threadId = mutable.value.query.chatThreadId ?: return
         if (!catalogVisible || threadId == missingThread) return
         relatedRefresh.request {
             val startedAt = wallMillis()
-            val base = mutable.value.relatedChats.confirmed ?: restoreRelatedChats(threadId)
+            val previous = mutable.value.relatedChats
+            val base = previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
             val confirmedAt = base?.oldestConfirmation
             val state =
@@ -619,7 +857,8 @@ internal constructor(
                     checking = true,
                     syncingStale =
                         confirmedAt != null && contentReadCacheIsStale(confirmedAt, startedAt),
-                    readStart = MemorySnapshotClock.markNow(),
+                    readStart = markContentReadStart(MemorySnapshotClock),
+                    refreshFailure = previous.refreshFailure,
                 )
             mutable.update { it.copy(relatedChats = state) }
             try {
@@ -643,6 +882,9 @@ internal constructor(
                         storeCatalog { lease.saveRelatedResources(threadId, updated) }
                     }
                 }
+                val failed = createdResult.isFailure || communicatingResult.isFailure
+                val refreshFailure =
+                    if (failed && updated != null) ArtifactRefreshFailure() else null
                 mutable.update {
                     it.copy(
                         relatedChats =
@@ -650,8 +892,9 @@ internal constructor(
                                 confirmed = updated,
                                 failure =
                                     RelatedChatReadFailure.Temporary.takeIf {
-                                        createdResult.isFailure || communicatingResult.isFailure
+                                        failed && updated == null
                                     },
+                                refreshFailure = refreshFailure,
                             ),
                     )
                 }
@@ -725,8 +968,9 @@ internal constructor(
                 checking = true,
                 syncingStale =
                     baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
-                readStart = MemorySnapshotClock.markNow(),
+                readStart = markContentReadStart(MemorySnapshotClock),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
+                refreshFailure = previous.refreshFailure,
             )
         mutable.update { it.copy(workflows = state) }
         val result =
@@ -740,17 +984,23 @@ internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 val status = (error as? ApiFailure.Http)?.status
-                if (status == 401) sessionFailure(error) else handleSessionFailure(error)
+                handleSessionFailure(error)
                 if (status == 403)
                     WorkflowResourcesState(
                         ConfirmedWorkflowResources(emptyList(), wallMillis()),
                         confirmedIds = ids,
                     )
-                else WorkflowResourcesState(confirmed = baseline, failed = true)
+                else
+                    WorkflowResourcesState(
+                        confirmed = baseline,
+                        failed = baseline == null,
+                        confirmedIds = state.confirmedIds,
+                        refreshFailure = baseline?.let { ArtifactRefreshFailure() },
+                    )
             }
         currentCoroutineContext().ensureActive()
         val confirmed = result.confirmed
-        if (confirmed != null && !result.failed) {
+        if (confirmed != null && result.refreshFailure == null) {
             cache?.let { lease ->
                 storeCatalog { lease.saveWorkflowResources(threadId, confirmed) }
             }
@@ -784,7 +1034,8 @@ internal constructor(
         catalogJob?.cancel()
         val startedAt = wallMillis()
         val initialReadRound =
-            if (current.catalog == null) ArtifactCatalogReadRound(MemorySnapshotClock.markNow())
+            if (current.catalog == null)
+                ArtifactCatalogReadRound(markContentReadStart(MemorySnapshotClock))
             else null
         mutable.update {
             it.copy(
@@ -877,20 +1128,20 @@ internal constructor(
             }
             catalogs.remove(query)
         }
+        val failure =
+            when {
+                removed -> ArtifactCatalogFailure.Missing
+                append -> ArtifactCatalogFailure.More
+                mutable.value.catalog == null -> ArtifactCatalogFailure.Initial
+                else -> ArtifactCatalogFailure.Refresh
+            }
+        val refreshFailure =
+            if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure() else null
         mutable.update {
-            val failure =
-                when {
-                    removed -> ArtifactCatalogFailure.Missing
-                    append -> ArtifactCatalogFailure.More
-                    it.catalog == null -> ArtifactCatalogFailure.Initial
-                    else -> ArtifactCatalogFailure.Refresh
-                }
             it.copy(
                 catalog = it.catalog.takeUnless { removed },
                 failedRead = failure,
-                refreshFailure =
-                    if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure()
-                    else null,
+                refreshFailure = refreshFailure,
                 reading = null,
                 initialReadRound = null,
             )
@@ -903,6 +1154,12 @@ internal constructor(
     ) {
         val query = ArtifactQuery(chatThreadId = threadId)
         catalogs.remove(query)
+        (previews.values.map { it.state } +
+                listOfNotNull(mutable.value.preview) +
+                mutable.value.adjacentPreviews.values)
+            .filter { it.isFullScreenMedia && it.info?.sourceChatId == threadId }
+            .distinctBy { it.id }
+            .forEach(::forgetImage)
         previews.clear()
         cache?.let {
             storeCatalog {
@@ -948,10 +1205,12 @@ internal constructor(
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewVisit?.denyAccess()
+        sourceReturnVisit?.denyAccess()
         cancelPreviewReads()
         catalogs.clear()
         previews.clear()
         thumbnails.evictAll()
+        thumbnailRevision++
         inlineImages.invalidate()
         documentImages = null
         cache?.let {
@@ -1020,19 +1279,70 @@ internal constructor(
         return ArtifactPage(items.values.toList(), next)
     }
 
+    internal suspend fun renewMediaAccess(id: String): HttpUrl? {
+        mutable.value.preview(id) ?: return null
+        if (id.startsWith(ExternalImagePreviewPrefix)) return null
+        return try {
+            val details = service.info(id)
+            val resource = details.resource as? ArtifactResource.File ?: return null
+            val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
+            val freshUrl = access.url ?: return null
+            val mediaContent =
+                service.fileContent(resource, access) as? ArtifactContent.Media ?: return freshUrl
+            updatePreview(id) {
+                revokedPreviews.remove(id)
+                copy(
+                    item = details.item,
+                    info = details,
+                    access = access,
+                    content = mediaContent,
+                    problem = null,
+                )
+            }
+            freshUrl
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val errorType = problem(error)
+            val revoked =
+                errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
+            if (revoked) {
+                previewJobs.remove(id)?.cancel()
+                updatePreview(id) {
+                    if (previewVisit?.entries?.any { it.source == id } == true) {
+                        revokedPreviews[id] = errorType
+                    }
+                    when {
+                        isUploadedVisual(id) -> revokeChatImage(id, errorType)
+                        chatAttachment(id) != null -> {
+                            previews.remove(id)
+                            inlineImages.revoke(id)
+                        }
+                        else -> {
+                            if (isFullScreenMedia) forgetImage(this) else previews.remove(id)
+                            inlineImageRevokeSource(id)?.let(inlineImages::revoke)
+                        }
+                    }
+                    copy(content = null, access = null, problem = errorType)
+                }
+            }
+            null
+        }
+    }
+
     private fun readPreview(id: String, refresh: Boolean = false) {
         if (!active || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
         val before = mutable.value.preview(id) ?: return
         val selected = mutable.value.preview?.id == id
         val preparedImage = before.content as? ArtifactContent.PreparedImage
+        val promote =
+            selected &&
+                (preparedImage != null ||
+                    (before.content as? ArtifactContent.OriginalImage)?.prepared == true)
         if (!refresh) {
             val previous = previewJobs[id]
-            if (previous?.isActive == true) return
-            if (
-                previous != null &&
-                    (before.problem != null ||
-                        before.content != null && !(selected && preparedImage != null))
-            )
+            if (previous?.isActive == true && !promote) return
+            if (previous != null && (before.problem != null || before.content != null && !promote))
                 return
         }
         if (
@@ -1049,217 +1359,306 @@ internal constructor(
             return
         }
         previewJobs.remove(id)?.cancel()
+        val handoffPins =
+            synchronized(activeThumbnailVersions) { activeThumbnailVersions[id]?.toList() }
+                ?.mapNotNull(service.images::pinActiveRead)
+                .orEmpty()
+        fun releaseHandoffPins() {
+            handoffPins.forEach(Closeable::close)
+        }
         val startedAt =
             before.readStartedAt.takeIf { !refresh && preparedImage != null }
-                ?: MemorySnapshotClock.markNow()
-        previewJobs[id] = viewModelScope.launch {
-            // External image metadata describes the URL. Only reading it establishes access.
-            val externalImage = id.startsWith(ExternalImagePreviewPrefix)
-            var detailAuthorized = false
-            var fileAccessAuthorized = false
-            try {
-                updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
-                retryArtifactOperation { remainingRetries ->
-                    detailAuthorized = false
-                    fileAccessAuthorized = false
-                    val details = service.info(id)
-                    val site = details.resource as? ArtifactResource.Site
-                    val info =
-                        if (
-                            site != null &&
-                                details.item.kind == ArtifactKind.Website &&
-                                details.browserUrl == null
-                        ) {
-                            // Check the message link before replacing an authorized preview.
-                            val authorized = service.sitePreview(site)
-                            details.copy(
-                                item = details.item.copy(thumbnail = authorized.coverUrl),
-                                browserUrl = site.url,
-                            )
-                        } else details
-                    detailAuthorized = !externalImage
-                    updatePreview(id) {
-                        val sameResource = this.info?.resource == info.resource
-                        if (!sameResource) previews.remove(id)
-                        copy(
-                            item = info.item,
-                            info = info,
-                            access = access.takeIf { sameResource },
-                            content = content.takeIf { sameResource },
-                        )
-                    }
-                    val content =
-                        when (val resource = info.resource) {
-                            is ArtifactResource.File -> {
-                                val access = info.resolvedAccess ?: service.fileAccess(resource)
-                                fileAccessAuthorized = !externalImage
-                                val image = info.item.kind == ArtifactKind.Image
-                                val prepareImage =
-                                    image && (!selected || mutable.value.preview?.id != id)
-                                updatePreview(id) {
-                                    revokedPreviews.remove(id)
-                                    copy(
-                                        access =
-                                            if (prepareImage) access.copy(save = null) else access,
-                                    )
-                                }
-                                if (prepareImage) {
-                                    ArtifactContent.PreparedImage(
-                                        optionalPreviewThumbnail(
-                                            info.independentThumbnailUrl(access.url?.toString()),
-                                        ),
-                                    )
-                                } else {
-                                    service.fileContent(resource, access, keepImageSource = image)
-                                }
-                            }
-                            is ArtifactResource.Site ->
-                                if (info.item.kind == ArtifactKind.Website)
-                                    websiteCover(info, before)
-                                else
-                                    ArtifactContent.HostedPresentation(
-                                        service.sitePreview(resource).url,
-                                        remainingRetries,
-                                    )
-                            is ArtifactResource.ResolvedHtml -> websiteCover(info, before)
-                            ArtifactResource.Unsupported -> ArtifactContent.Unsupported
-                        }
-                    updatePreview(id) {
-                        revokedPreviews.remove(id)
-                        copy(
-                                content =
-                                    if (content is ArtifactContent.EncodedImage) {
-                                        val fallback =
-                                            (this.content as? ArtifactContent.PreparedImage)?.bitmap
-                                                ?: (this.content as? ArtifactContent.EncodedImage)
-                                                    ?.fallback
-                                                ?: (previews[id]
-                                                        ?.takeIf {
-                                                            it.info?.resource == info.resource
-                                                        }
-                                                        ?.content as? ArtifactContent.Image)
-                                                    ?.bitmap
-                                        ArtifactContent.EncodedImage(
-                                            content.bytes,
-                                            fallback,
-                                        )
-                                    } else content,
-                                problem = null,
-                            )
-                            .also {
-                                when {
-                                    content is ArtifactContent.EncodedImage -> Unit
-                                    it.hasReadableContent -> previews.remember(id, it, 3)
-                                    else -> previews.remove(id)
-                                }
-                            }
-                    }
-                }
-                val promoted = mutable.value.preview
-                if (
-                    promoted?.id == id &&
-                        promoted.content is ArtifactContent.PreparedImage &&
-                        previewJobs[id] == currentCoroutineContext()[Job]
-                ) {
-                    // This read began as a neighbor. Recheck access for the selected original.
-                    previewJobs.remove(id)
-                    readPreview(id)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                val errorType = problem(error)
-                val failedPreview = mutable.value.preview(id)
-                if (
-                    detailAuthorized &&
-                        errorType == ArtifactProblem.Missing &&
-                        failedPreview != null &&
-                        failedPreview.id == id &&
-                        failedPreview.isImage &&
-                        failedPreview.info?.thumbnailUrl != null
-                ) {
-                    updatePreview(id) {
-                        previews.remove(id)
-                        copy(content = content as? ArtifactContent.PreparedImage, access = null)
-                    }
-                    val thumbnail =
-                        readThumbnailAfterMissingOriginal(id, failedPreview.access?.url?.toString())
-                    if (thumbnail != null) {
-                        updatePreview(id) {
-                            previews.remove(id)
-                            copy(
-                                content = ArtifactContent.Image(thumbnail),
-                                problem = ArtifactProblem.OriginalUnavailable,
-                            )
-                        }
-                        return@launch
-                    }
-                }
-                val revoked =
-                    errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
-                val discardContent = revoked || errorType == ArtifactProblem.Unsupported
-                updatePreview(id) {
-                    if (
-                        revoked &&
-                            !isChatAttachmentImage(id) &&
-                            previewVisit?.entries?.any { it.source == id } == true
-                    )
-                        revokedPreviews[id] = errorType
-                    if (revoked && isChatAttachmentImage(id)) {
-                        revokeChatImage(id, errorType)
-                    } else {
-                        if (discardContent) previews.remove(id)
-                        if (revoked && !detailAuthorized) {
-                            val source =
-                                when {
-                                    externalImage || chatAttachment(id) != null -> id
-                                    else ->
-                                        messageArtifactLink(id)?.takeIf {
-                                            it.startsWith("/artifacts/")
+                ?: markContentReadStart(MemorySnapshotClock)
+        previewJobs[id] =
+            viewModelScope
+                .launch {
+                    // Unverified URL metadata describes the URL. Only reading it establishes
+                    // access.
+                    val unverifiedFileUrl =
+                        id.startsWith(ExternalImagePreviewPrefix) ||
+                            service.parseArtifact(id) is MessageArtifact.PublishedFile
+                    var detailAuthorized = false
+                    var fileAccessAuthorized = false
+                    try {
+                        updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
+                        retryArtifactOperation { remainingRetries ->
+                            detailAuthorized = false
+                            fileAccessAuthorized = false
+                            val details = service.info(id)
+                            val site = details.resource as? ArtifactResource.Site
+                            val info =
+                                if (
+                                    site != null &&
+                                        details.item.kind == ArtifactKind.Website &&
+                                        details.browserUrl == null
+                                ) {
+                                    // Check the message link before replacing an authorized
+                                    // preview.
+                                    val authorized = service.sitePreview(site)
+                                    val signedBrowserUrl =
+                                        if (authorized.expiresAt != null) {
+                                            authorized.url
+                                                .newBuilder()
+                                                .encodedPath(site.url.encodedPath)
+                                                .encodedQuery(site.url.encodedQuery)
+                                                .encodedFragment(site.url.encodedFragment)
+                                                .build()
+                                        } else {
+                                            site.url
                                         }
+                                    details.copy(
+                                        item = details.item.copy(thumbnail = authorized.coverUrl),
+                                        browserUrl = signedBrowserUrl,
+                                    )
+                                } else details
+                            detailAuthorized = !unverifiedFileUrl
+                            updatePreview(id) {
+                                val previousFile = this.info?.imageFileId
+                                val file = info.imageFileId
+                                val identified = previousFile != null && file != null
+                                val sameResource =
+                                    if (identified) previousFile == file
+                                    else this.info?.resource == info.resource
+                                if (!sameResource) {
+                                    previews.remove(id)
+                                    if (identified) forgetImage(this)
                                 }
-                            source?.let(inlineImages::revoke)
+                                copy(
+                                    item = info.item,
+                                    info = info,
+                                    access = access.takeIf { sameResource },
+                                    content = content.takeIf { sameResource },
+                                )
+                            }
+                            val content =
+                                when (val resource = info.resource) {
+                                    is ArtifactResource.File -> {
+                                        val access =
+                                            info.resolvedAccess
+                                                ?: service.fileAccess(resource, info.item)
+                                        fileAccessAuthorized = !unverifiedFileUrl
+                                        val image = info.item.kind == ArtifactKind.Image
+                                        val fullScreenMedia =
+                                            image || info.item.kind == ArtifactKind.Video
+                                        val prepareImage = image && mutable.value.preview?.id != id
+                                        val initialAccess =
+                                            if (prepareImage) access.copy(save = null) else access
+                                        val previous = mutable.value.preview(id)
+                                        val sameFile = access.pointsToSameImage(previous?.access)
+                                        val replaced = previous?.access?.url != null && !sameFile
+                                        val displayed = previous?.content.takeIf { sameFile }
+                                        updatePreview(id) {
+                                            revokedPreviews.remove(id)
+                                            if (fullScreenMedia && !sameFile) {
+                                                previews.remove(id)
+                                                if (replaced) forgetImage(this)
+                                            }
+                                            copy(
+                                                access = initialAccess,
+                                                content =
+                                                    content.takeIf { !fullScreenMedia || sameFile },
+                                            )
+                                        }
+                                        if (image && access.isRasterImage) {
+                                            service.images.withFile<Unit>(
+                                                checkNotNull(access.url),
+                                                access.version,
+                                                cachedOnly = prepareImage,
+                                            ) { file ->
+                                                releaseHandoffPins()
+                                                val neighboring = mutable.value.preview?.id != id
+                                                updatePreview(id) {
+                                                    copy(
+                                                        // Finishing the file read cannot restore
+                                                        // withdrawn export access.
+                                                        access =
+                                                            when {
+                                                                this.access !== initialAccess ->
+                                                                    this.access
+                                                                neighboring ->
+                                                                    access.copy(save = null)
+                                                                else -> access
+                                                            },
+                                                        content =
+                                                            ArtifactContent.OriginalImage(
+                                                                file,
+                                                                content?.previewBitmap,
+                                                                prepared = neighboring,
+                                                            ),
+                                                        problem = null,
+                                                    )
+                                                }
+                                                // This selected/neighbor read owns the file until
+                                                // it leaves the pager window.
+                                                kotlinx.coroutines.awaitCancellation()
+                                            }
+                                        }
+                                        releaseHandoffPins()
+                                        if (prepareImage) {
+                                            ArtifactContent.PreparedImage(
+                                                displayed?.previewBitmap
+                                                    ?: optionalPreviewThumbnail(
+                                                            service.independentThumbnailUrl(
+                                                                info,
+                                                                access.url,
+                                                            ),
+                                                        )
+                                                        ?.bitmap,
+                                            )
+                                        } else {
+                                            service.fileContent(resource, access)
+                                        }
+                                    }
+                                    is ArtifactResource.Site ->
+                                        if (info.item.kind == ArtifactKind.Website)
+                                            websiteCover(info, before)
+                                        else
+                                            ArtifactContent.HostedPresentation(
+                                                service.sitePreview(resource).url,
+                                                remainingRetries,
+                                            )
+                                    is ArtifactResource.ResolvedHtml -> websiteCover(info, before)
+                                    ArtifactResource.Unsupported -> ArtifactContent.Unsupported
+                                }
+                            releaseHandoffPins()
+                            updatePreview(id) {
+                                revokedPreviews.remove(id)
+                                copy(content = content, problem = null).also {
+                                    when {
+                                        content is ArtifactContent.PreparedImage -> Unit
+                                        it.hasReadableContent -> rememberPreview(it)
+                                        else -> previews.remove(id)
+                                    }
+                                }
+                            }
+                        }
+                        val promoted = mutable.value.preview
+                        if (
+                            promoted?.id == id &&
+                                promoted.content is ArtifactContent.PreparedImage &&
+                                previewJobs[id] == currentCoroutineContext()[Job]
+                        ) {
+                            // This read began as a neighbor. Recheck access for the selected
+                            // original.
+                            previewJobs.remove(id)
+                            readPreview(id)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        val errorType = problem(error)
+                        val failedPreview = mutable.value.preview(id)
+                        if (
+                            detailAuthorized &&
+                                errorType == ArtifactProblem.Missing &&
+                                failedPreview != null &&
+                                failedPreview.id == id &&
+                                failedPreview.isImage &&
+                                independentThumbnailUrl(failedPreview) != null
+                        ) {
+                            updatePreview(id) {
+                                previews.remove(id)
+                                copy(
+                                    content = content as? ArtifactContent.PreparedImage,
+                                    access = null,
+                                )
+                            }
+                            val thumbnail =
+                                readThumbnailAfterMissingOriginal(id, failedPreview.access?.url)
+                            if (thumbnail != null) {
+                                updatePreview(id) {
+                                    previews.remove(id)
+                                    copy(
+                                        content = ArtifactContent.Image(thumbnail),
+                                        problem = ArtifactProblem.OriginalUnavailable,
+                                    )
+                                }
+                                return@launch
+                            }
+                        }
+                        val revoked =
+                            errorType == ArtifactProblem.Denied ||
+                                errorType == ArtifactProblem.Missing
+                        if (
+                            revoked &&
+                                failedPreview?.isFullScreenMedia == true &&
+                                !isUploadedVisual(id)
+                        )
+                            forgetImage(failedPreview)
+                        val discardContent = revoked || errorType == ArtifactProblem.Unsupported
+                        updatePreview(id) {
+                            if (
+                                revoked &&
+                                    !isUploadedVisual(id) &&
+                                    previewVisit?.entries?.any { it.source == id } == true
+                            )
+                                revokedPreviews[id] = errorType
+                            if (revoked && isUploadedVisual(id)) {
+                                revokeChatImage(id, errorType)
+                            } else {
+                                if (discardContent) previews.remove(id)
+                                if (revoked && !detailAuthorized) {
+                                    inlineImageRevokeSource(id)?.let(inlineImages::revoke)
+                                }
+                            }
+                            copy(
+                                item = item.takeUnless { revoked && unverifiedFileUrl },
+                                info = info.takeUnless { revoked && !detailAuthorized },
+                                content =
+                                    content.takeIf {
+                                        !discardContent &&
+                                            (hasReadableContent ||
+                                                content is ArtifactContent.HostedPresentation ||
+                                                content is ArtifactContent.Media ||
+                                                (content as? ArtifactContent.PreparedImage)
+                                                    ?.bitmap != null)
+                                    },
+                                access =
+                                    access.takeUnless {
+                                        revoked && (!fileAccessAuthorized || isFullScreenMedia)
+                                    },
+                                problem =
+                                    if (revoked && fileAccessAuthorized && !isImage && !isVideo)
+                                        ArtifactProblem.Unavailable
+                                    else errorType,
+                            )
                         }
                     }
-                    copy(
-                        item = item.takeUnless { revoked && externalImage },
-                        info = info.takeUnless { revoked && !detailAuthorized },
-                        content =
-                            content.takeIf {
-                                !discardContent &&
-                                    (hasReadableContent ||
-                                        content is ArtifactContent.HostedPresentation ||
-                                        content is ArtifactContent.Media ||
-                                        (content as? ArtifactContent.PreparedImage)?.bitmap != null)
-                            },
-                        access =
-                            access.takeUnless { revoked && (!fileAccessAuthorized || isImage) },
-                        problem =
-                            if (revoked && fileAccessAuthorized && !isImage)
-                                ArtifactProblem.Unavailable
-                            else errorType,
-                    )
                 }
-            }
-        }
+                .also { it.invokeOnCompletion { releaseHandoffPins() } }
     }
+
+    private fun inlineImageRevokeSource(id: String): String? =
+        when {
+            id.startsWith(ExternalImagePreviewPrefix) || chatAttachment(id) != null -> id
+            else ->
+                when (val artifact = service.parseArtifact(id)) {
+                    is MessageArtifact.Reference,
+                    is MessageArtifact.AuthenticatedFile -> artifact.canonicalLink
+                    is MessageArtifact.PublishedFile -> "$ExternalImagePreviewPrefix${artifact.url}"
+                    else -> null
+                }
+        }
 
     private suspend fun websiteCover(
         info: ArtifactInfo,
         previous: ArtifactPreviewState,
     ): ArtifactContent.WebsiteCover {
         val retained =
-            (previous.content as? ArtifactContent.WebsiteCover)?.bitmap.takeIf {
+            (previous.content as? ArtifactContent.WebsiteCover)?.image.takeIf {
                 previous.info?.resource == info.resource &&
                     previous.info.thumbnailUrl == info.thumbnailUrl
             }
         return ArtifactContent.WebsiteCover(optionalPreviewThumbnail(info.thumbnailUrl, retained))
     }
 
-    private suspend fun optionalPreviewThumbnail(url: String?, retained: Bitmap? = null): Bitmap? =
+    private suspend fun optionalPreviewThumbnail(
+        url: String?,
+        retained: ArtifactContent.Image? = null,
+    ): ArtifactContent.Image? =
         try {
-            service.thumbnail(url, edge = 1440)
+            service.thumbnail(url, edge = 1440)?.image
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -1269,13 +1668,13 @@ internal constructor(
 
     private suspend fun readThumbnailAfterMissingOriginal(
         id: String,
-        originalUrl: String?,
+        originalUrl: HttpUrl?,
     ): Bitmap? =
         try {
             // A failed original URL can also mean access was revoked. Recheck the thumbnail path.
             val info = service.info(id)
             if (info.item.kind == ArtifactKind.Image)
-                service.thumbnail(info.independentThumbnailUrl(originalUrl))
+                service.thumbnail(service.independentThumbnailUrl(info, originalUrl))?.image?.bitmap
             else null
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1311,8 +1710,7 @@ internal constructor(
     }
 
     private fun handleSessionFailure(error: Exception) {
-        if (error is ApiFailure.Unauthenticated || error is ApiFailure.UpdateRequired)
-            sessionFailure(error)
+        if (error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 
     internal fun linkEditor(source: ArtifactLinkSource) =
@@ -1352,14 +1750,14 @@ private class ResourceRefresh(private val scope: CoroutineScope) {
 }
 
 private fun artifactProblem(error: Exception): ArtifactProblem =
-    when (error) {
-        is ChatAttachmentAccessLost -> artifactHttpProblem(error.rejection.status)
-        is ApiFailure.Http -> artifactHttpProblem(error.status)
-        is ResponseLimitExceeded -> ArtifactProblem.Unsupported
-        is ApiFailure.Network,
-        is IOException -> ArtifactProblem.Temporary
-        else -> ArtifactProblem.Unavailable
-    }
+    error.artifactHttpStatus?.let(::artifactHttpProblem)
+        ?: when (error) {
+            is ChatAttachmentAccessLost -> artifactHttpProblem(error.rejection.status)
+            is ResponseLimitExceeded -> ArtifactProblem.Unsupported
+            is ApiFailure.Network,
+            is IOException -> ArtifactProblem.Temporary
+            else -> ArtifactProblem.Unavailable
+        }
 
 internal fun artifactHttpProblem(status: Int): ArtifactProblem =
     when (status) {
@@ -1378,24 +1776,31 @@ internal suspend fun <T> retryArtifactOperation(
     canRetry: () -> Boolean = { true },
     operation: suspend (remainingRetries: Int) -> T,
 ): T {
-    var retries = 0
-    while (true) {
-        try {
-            return operation(finiteReadRetryDelays.size - retries)
-        } catch (error: Exception) {
-            if (
-                error is CancellationException ||
-                    artifactProblem(error) != ArtifactProblem.Temporary
-            )
-                throw error
-            val wait = boundedRetryDelayMillis(retries, error) ?: throw error
-            if (!canRetry()) throw error
-            delay(wait)
-            currentCoroutineContext().ensureActive()
-            if (!canRetry()) throw error
-            retries++
+    var completed: Result<T>? = null
+    var lastError: Exception? = null
+    var attempted = false
+    val failure =
+        retryBoundedReadWithRemaining(
+            canRead = { !attempted || canRetry() },
+            retryDelay = { error, retries ->
+                if (artifactProblem(error) == ArtifactProblem.Temporary) {
+                    boundedRetryDelayMillis(retries, error)
+                } else null
+            },
+        ) { remainingRetries ->
+            attempted = true
+            try {
+                completed = Result.success(operation(remainingRetries))
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                lastError = error
+                error
+            }
         }
-    }
+    if (failure != null) throw failure
+    return (completed ?: throw checkNotNull(lastError)).getOrThrow()
 }
 
 private fun ArtifactPreviewState.withoutSave(): ArtifactPreviewState =

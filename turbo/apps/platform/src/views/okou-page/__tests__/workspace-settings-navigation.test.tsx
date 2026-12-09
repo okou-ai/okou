@@ -15,7 +15,6 @@ import {
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { personalAccount } from "./personal-account-settings-fixtures.ts";
-import { mockNow } from "../../../lib/time.ts";
 import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 
 const context = testContext();
@@ -151,8 +150,8 @@ test("settings-model-loading-003 a billing notification updates the reopened bal
   await within(settings).findByRole("heading", { name: "Use more models" });
   paused = true;
   context.mocks.ably.trigger("billing:changed");
-  await reading.promise;
   click(getAction("button", "Credit balance", settings));
+  await reading.promise;
   await within(settings).findByRole("heading", { name: "Credit balance" });
   paused = false;
   resume.resolve();
@@ -177,10 +176,6 @@ test.each(["billing", "subscriptions"] as const)(
     const accountRead = context.mocks.deferred<void>();
     const confirmAccount = context.mocks.deferred<void>();
     const member = personalAccount("ChatGPT", 4);
-    let clock = new Date("2026-06-18T10:00:00Z").getTime();
-    mockNow(() => {
-      return clock;
-    }, context.signal);
     let suspend = false;
     context.mocks.api(
       thirdPartySubscriptionsMainContract.list,
@@ -211,7 +206,6 @@ test.each(["billing", "subscriptions"] as const)(
         findAction("button", "Connect account", dialog),
       ).resolves.toBeEnabled();
       click(getAction("button", "Close", dialog));
-      clock += 120_000;
       suspend = true;
       const menu = await accountMenu();
       await accountRead.promise;
@@ -266,30 +260,38 @@ test("Returning to model settings presents account setup while the updated balan
     }
     return respond(200, defaultBillingStatus());
   });
-  await setupPage({ context, path: "/?settings=model" });
-  const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  await expect(
-    findAction("button", "Connect account", dialog),
-  ).resolves.toBeEnabled();
-  click(getAction("button", "Preference", dialog));
-  await within(dialog).findByRole("heading", { name: "Preference" });
-  suspend = true;
-  context.mocks.ably.trigger("billing:changed");
-  click(getAction("button", "Models", dialog));
-  await refreshing.promise;
-  expect(within(dialog).queryByRole("heading", { name: "Models" })).toBeNull();
-  await expect(
-    within(dialog).findByRole("heading", { name: "Use more models" }),
-  ).resolves.toBeInTheDocument();
-  await expect(
-    findAction("button", "Connect account", dialog),
-  ).resolves.toBeEnabled();
-  for (const name of ["Claude", "ChatGPT (Codex)"]) {
-    const provider = within(dialog).getByRole("heading", {
-      name,
-    }).parentElement!;
+  try {
+    await setupPage({ context, path: "/?settings=model" });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await expect(
+      findAction("button", "Connect account", dialog),
+    ).resolves.toBeEnabled();
+    click(getAction("button", "Credit balance", dialog));
+    await within(dialog).findByRole("heading", { name: "Credit balance" });
+    suspend = true;
+    context.mocks.ably.trigger("billing:changed");
+    await refreshing.promise;
+    click(getAction("button", "Models", dialog));
     expect(
-      within(provider).getByText("No accounts connected."),
+      within(dialog).queryByRole("heading", { name: "Models" }),
+    ).toBeNull();
+    await expect(
+      findAction("button", "Connect account", dialog),
+    ).resolves.toBeEnabled();
+    expect(
+      within(dialog).getByRole("heading", { name: "Use more models" }),
     ).toBeInTheDocument();
+    for (const name of ["Claude", "ChatGPT (Codex)"]) {
+      const provider = within(dialog).getByRole("heading", {
+        name,
+      }).parentElement!;
+      expect(
+        within(provider).getByText("No accounts connected."),
+      ).toBeInTheDocument();
+    }
+  } finally {
+    if (!resume.settled()) {
+      resume.resolve();
+    }
   }
 });

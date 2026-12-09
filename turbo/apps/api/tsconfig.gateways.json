@@ -17,6 +17,7 @@
     "src/lib/env-schema.ts",
     "src/lib/env.ts",
     "src/lib/log.ts",
+    "src/lib/presigned-urls.ts",
     "src/lib/request-runtime.ts",
     "src/lib/s3-client.ts",
     "src/lib/secret-kms-client.ts",

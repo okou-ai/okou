@@ -391,7 +391,7 @@ const commitMetadata$ = command(
       ) {
         return {
           kind: "response",
-          response: badRequestMessage("Platform task threads use Auto"),
+          response: badRequestMessage("Platform task threads use Okou"),
         };
       }
     }

@@ -29,6 +29,7 @@ import {
 import {
   catalogSource,
   connectorCatalogStatusFromSnapshot,
+  connectorCatalogStatusesFromSource,
   connectorCatalogConnectItemsFromSource,
   connectorCatalogListFromSnapshot,
   connectorCatalogDiscoveryFromSnapshot,
@@ -124,28 +125,58 @@ const listConnectorCatalogInner$ = command(
   },
 );
 
+const loadDisplayCatalogSlugs$ = command(
+  async ({ get }, slugs: readonly ConnectorSlug[]) => {
+    const rows = await get(db$)
+      .select({
+        current: {
+          schemaVersion: connectorCatalog.schemaVersion,
+          hash: connectorCatalog.hash,
+        },
+        entry: connectorCatalogDisplayColumns,
+      })
+      .from(connectorCatalog)
+      .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
+      .where(connectorCatalogCurrentWhere());
+    return connectorCatalogSlugSourceFromRows(
+      rows.map((row) => {
+        return {
+          current: row.current,
+          entry:
+            row.entry === null
+              ? null
+              : materializeConnectorCatalogDisplayRow(row.entry),
+        };
+      }),
+      slugs,
+    );
+  },
+);
+
 const listConnectorCatalogStatusInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const context = await set(connectorCatalogRequestContext$);
     signal.throwIfAborted();
 
-    const catalogStatusFeatureStates = context.featureStates;
+    const slugs = get(queryOf(connectorCatalogContract.status))?.slugs;
+    const featureStates = context.featureStates;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        const read = await (async () => {
-          const viewArgs = {
-            featureStates: catalogStatusFeatureStates,
-            referenceConnectorSlugs: [],
-          };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogStatusFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
+        if (slugs !== undefined) {
+          const source = await set(loadDisplayCatalogSlugs$, slugs.split(","));
+          return connectorCatalogStatusesFromSource({
+            catalog: source,
+            featureStates,
           });
-        })();
-        return read.status;
+        }
+        const snapshot = await set(
+          loadAcceptedDisplayConnectorCatalogSnapshot$,
+        );
+        return connectorCatalogStatusFromSnapshot({
+          featureStates,
+          referenceConnectorSlugs: [],
+          catalog: snapshot,
+        }).status;
       })(),
       signal,
     );
@@ -163,7 +194,7 @@ const listConnectorCatalogStatusInner$ = command(
  */
 export const listConnectorCatalogConnectItems$ = command(
   async (
-    { get, set },
+    { set },
     filter:
       | {
           readonly kind: "slugs";
@@ -184,32 +215,7 @@ export const listConnectorCatalogConnectItems$ = command(
           if (slugs.length === 0) {
             source = { connectors: [], filteredMethodKeys: new Set<string>() };
           } else {
-            const rows = await get(db$)
-              .select({
-                current: {
-                  schemaVersion: connectorCatalog.schemaVersion,
-                  hash: connectorCatalog.hash,
-                },
-                entry: connectorCatalogDisplayColumns,
-              })
-              .from(connectorCatalog)
-              .leftJoin(
-                connectorCatalogEntries,
-                connectorCatalogSlugJoin(slugs),
-              )
-              .where(connectorCatalogCurrentWhere());
-            source = connectorCatalogSlugSourceFromRows(
-              rows.map((row) => {
-                return {
-                  current: row.current,
-                  entry:
-                    row.entry === null
-                      ? null
-                      : materializeConnectorCatalogDisplayRow(row.entry),
-                };
-              }),
-              slugs,
-            );
+            source = await set(loadDisplayCatalogSlugs$, slugs);
           }
         } else {
           source = catalogSource(
@@ -283,38 +289,8 @@ const discoverConnectorCatalogInner$ = command(
   },
 );
 
-const connectorCatalogStatusSource$ = computed(async (get) => {
-  const { connectorSlug } = get(pathParamsOf(connectorCatalogContract.get));
-  const rows = await get(db$)
-    .select({
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
-      entry: connectorCatalogDisplayColumns,
-    })
-    .from(connectorCatalog)
-    .leftJoin(
-      connectorCatalogEntries,
-      connectorCatalogSlugJoin([connectorSlug]),
-    )
-    .where(connectorCatalogCurrentWhere());
-  return connectorCatalogSlugSourceFromRows(
-    rows.map((row) => {
-      return {
-        current: row.current,
-        entry:
-          row.entry === null
-            ? null
-            : materializeConnectorCatalogDisplayRow(row.entry),
-      };
-    }),
-    [connectorSlug],
-  );
-});
-
 const getConnectorCatalogInner$ = command(
-  async ({ get }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const featureStates = getAllFeatureStates(
       await get(connectorCatalogFeatureContext$),
     );
@@ -323,7 +299,9 @@ const getConnectorCatalogInner$ = command(
     const params = get(pathParamsOf(connectorCatalogContract.get));
     const connector = await settleConnectorCatalogRead(
       (async () => {
-        const catalog = await get(connectorCatalogStatusSource$);
+        const catalog = await set(loadDisplayCatalogSlugs$, [
+          params.connectorSlug,
+        ]);
         return publicConnectorCatalogStatusFromSource({
           catalog,
           connectorSlug: params.connectorSlug,

@@ -1,30 +1,25 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CompactPanelTopAppBar
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.SettingsModal
-import ai.okou.android.SettingsModalSnackbar
-import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.settingsPanelContentPadding
-import ai.okou.android.updates.updateFocusOutline
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,13 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -50,39 +40,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private val ConnectorDetailMaxContentWidth = 720.dp
 
 private enum class ConnectorPanel {
     Account,
     Authorize,
     Permissions,
 }
-
-private val connectorFeedbackBottomInset = 8.dp
 
 @Composable
 internal fun ConnectorDetails(
@@ -107,12 +91,12 @@ internal fun ConnectorDetails(
             startupRecovery == null &&
             rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
     if (model == null || entry == null && (detailFailure != null || startupRecovery != null)) {
-        val pane = Modifier.widthIn(max = 666.dp)
+        val pane = Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
         Box(
             Modifier.fillMaxSize().testTag("connector-detail"),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val body = Modifier.padding(horizontal = inset).then(pane)
+            val body = pane.fillMaxWidth().padding(horizontal = inset)
             when {
                 detailFailure != null ->
                     ConnectorReadFailureContent(
@@ -120,8 +104,9 @@ internal fun ConnectorDetails(
                         R.string.connector_load_failed,
                         if (detailUnavailable) pane
                         else pane.fillMaxHeight().padding(horizontal = inset),
+                        failureTitle = R.string.connector_load_failed_title,
                     )
-                startupRecovery != null && !wide -> Box(body.fillMaxWidth()) { startupRecovery() }
+                startupRecovery != null && !wide -> Box(body) { startupRecovery() }
                 showSkeleton ->
                     ConnectorDetailSkeleton(body.padding(top = if (wide) 28.dp else 20.dp))
             }
@@ -132,6 +117,17 @@ internal fun ConnectorDetails(
     val accounts = accountContent.orEmpty()
     val hasAccountContent = accountContent != null
     val showsAddAccount = hasAccountContent && detail?.methods?.isNotEmpty() == true
+    val optionsState by model.chatOptions.state.collectAsStateWithLifecycle()
+    val policyFailure =
+        optionsState.policyFailures.firstOrNull {
+            val origin = it.value.origin
+            origin is ConnectorPolicyOrigin.Directory && origin.slug == state.slug
+        }
+    val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
+        { snackbar ->
+            val shown = rememberShownPolicyFailures(model.chatOptions::dismissPolicyFailure)
+            listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
+        }
     val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
     var panel by remember {
         mutableStateOf(if (renameEditor != null) ConnectorPanel.Account else null)
@@ -152,6 +148,10 @@ internal fun ConnectorDetails(
     val primaryAccountFocus = remember { FocusRequester() }
     val disconnectFocus = remember { FocusRequester() }
     val account = accounts.find { it.id == accountId }
+    val displayedAccount = account?.let { saved ->
+        val slug = state.slug ?: return@let saved
+        saved.copy(policy = optionsState.displayedPolicy(slug, saved.id, saved.policy))
+    }
     val disconnectImpact = state.impact?.takeIf { it.accountId == accountId }
     val action = state.action?.takeIf { it.target.slug == state.slug }
     val busy = action?.busy == true
@@ -227,7 +227,9 @@ internal fun ConnectorDetails(
         }
     }
 
-    LaunchedEffect(action?.result, action?.busy) {
+    val confirmedAccount = account?.takeIf { state.accounts.data != null }
+    val confirmedAccountLabel = confirmedAccount?.label()
+    LaunchedEffect(action?.result, action?.busy, confirmedAccountLabel) {
         if (action == null || action.busy) return@LaunchedEffect
         when (action.result) {
             ConnectorResult.Disconnected -> {
@@ -240,9 +242,18 @@ internal fun ConnectorDetails(
                 model.dismissAction()
             }
             ConnectorResult.Renamed -> {
-                if (renameEditor != null && renameEditor.target == action.target)
-                    returnFromRename(renameEditor)
-                else model.dismissAction()
+                if (renameEditor != null && renameEditor.target == action.target) {
+                    if (renameEditor.matchesSubmitted) {
+                        returnFromRename(renameEditor)
+                    } else {
+                        // A newer edit typed during the write can match the prior baseline.
+                        confirmedAccountLabel?.let { renameEditor.receive(it, readOnly = true) }
+                        renameEditor.submitted = null
+                        model.dismissAction()
+                    }
+                } else {
+                    model.dismissAction()
+                }
             }
             ConnectorResult.Authorized -> {
                 if (panel == ConnectorPanel.Authorize) {
@@ -261,13 +272,14 @@ internal fun ConnectorDetails(
     }
 
     Box(
-        Modifier.fillMaxSize().padding(horizontal = inset),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.widthIn(max = 666.dp)
+            Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = inset)
                 .padding(top = if (wide) 28.dp else 20.dp, bottom = 24.dp)
                 .testTag("connector-detail"),
         ) {
@@ -279,9 +291,6 @@ internal fun ConnectorDetails(
                             entry.name,
                             style =
                                 MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = 24.sp,
-                                    lineHeight = 32.sp,
-                                    letterSpacing = 0.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                             modifier = Modifier.semantics { heading() },
@@ -397,33 +406,47 @@ internal fun ConnectorDetails(
                 ConnectorDetailSkeleton()
             }
         }
-        if (panel == null && entry != null) {
+        if (panel == null && renameEditor == null && entry != null) {
             ConnectorReadFeedbackHost(
                 serviceNotices,
                 announcements,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                extraErrors = policyFailureErrors,
             )
         }
     }
 
     if (renameEditor != null) {
-        val confirmedAccount = account?.takeIf { state.accounts.data != null }
         ConnectorRenameSheet(
             renameEditor,
-            confirmedLabel = confirmedAccount?.label(),
+            confirmedLabel = confirmedAccountLabel,
             canModify = canModify && confirmedAccount != null,
             action = action?.takeIf { it.target == renameEditor.target },
             save = { model.submitRename(renameEditor, it) },
             cancel = { if (!busy) returnFromRename(renameEditor) },
-            readFeedback = rememberConnectorReadFeedback(accountNotice, announcements),
+            readFeedback =
+                rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
         )
     } else if (panel != null && entry != null) {
         if (panel != ConnectorPanel.Permissions && accountId != null && account == null) {
-            ConnectorSheet(
+            SettingsSheet(
                 entry.name,
                 ::dismissPanel,
+                modifier = Modifier.testTag("connector-sheet"),
+                pinActions = true,
+                animateSize = true,
+                fullScreenInShortWindow = true,
                 dismissible = !busy,
                 actions = { ConnectorCloseAction(::dismissPanel, enabled = !busy) },
+                feedback =
+                    SettingsSheetFeedback(
+                        rememberConnectorReadFeedback(
+                            accountNotice,
+                            announcements,
+                            policyFailureErrors,
+                        ),
+                        SettingsSheetFeedbackPlacement.OutsidePanel,
+                    ),
             ) {
                 ConnectorStatusBanner(R.string.connector_account_unavailable)
                 ConnectorActionFeedback(action)
@@ -436,31 +459,47 @@ internal fun ConnectorDetails(
                         state.permissions,
                         permissionAnnouncements,
                         ::dismissPanel,
+                        extraErrors = policyFailureErrors,
                     )
                 ConnectorPanel.Account ->
-                    if (account != null) {
-                        ConnectorSheet(
-                            account.label(),
+                    if (displayedAccount != null) {
+                        SettingsSheet(
+                            displayedAccount.label(),
                             ::dismissPanel,
+                            modifier = Modifier.testTag("connector-sheet"),
+                            pinActions = true,
+                            animateSize = true,
+                            fullScreenInShortWindow = true,
                             dismissible = !busy,
-                            back = if (account.id == initialAccountId) ::dismissPanel else null,
+                            onBack =
+                                if (displayedAccount.id == initialAccountId) ::dismissPanel
+                                else null,
                             feedback =
                                 if (confirmingDisconnect) null
-                                else rememberConnectorReadFeedback(accountNotice, announcements),
+                                else
+                                    SettingsSheetFeedback(
+                                        rememberConnectorReadFeedback(
+                                            accountNotice,
+                                            announcements,
+                                            policyFailureErrors,
+                                        ),
+                                        SettingsSheetFeedbackPlacement.OutsidePanel,
+                                    ),
                         ) {
                             ConnectorAccountActions(
-                                account,
+                                displayedAccount,
                                 canModify,
                                 action?.takeIf {
-                                    !confirmingDisconnect && it.target.connectionId == account.id
+                                    !confirmingDisconnect &&
+                                        it.target.connectionId == displayedAccount.id
                                 },
-                                onPolicy = { model.setMemberPolicy(account.id, it) },
+                                onPolicy = { model.setMemberPolicy(displayedAccount.id, it) },
                                 renameFocus = renameFocus,
                                 primaryAccountFocus = primaryAccountFocus,
                                 disconnectFocus = disconnectFocus,
                                 rename = {
                                     model.dismissAction()
-                                    model.openRename(account.id, unnamedAccount)
+                                    model.openRename(displayedAccount.id, unnamedAccount)
                                 },
                                 reauthorize = {
                                     model.dismissAction()
@@ -468,7 +507,7 @@ internal fun ConnectorDetails(
                                 },
                                 disconnect = {
                                     model.dismissAction()
-                                    model.prepareDisconnect(account.id)
+                                    model.prepareDisconnect(displayedAccount.id)
                                 },
                             )
                             LaunchedEffect(restoreActionFocus, confirmingDisconnect, canModify) {
@@ -476,7 +515,8 @@ internal fun ConnectorDetails(
                                 if (confirmingDisconnect || !canModify) return@LaunchedEffect
                                 restoreActionFocus = null
                                 if (
-                                    target === primaryAccountFocus && !account.status.needsAttention
+                                    target === primaryAccountFocus &&
+                                        !displayedAccount.status.needsAttention
                                 ) {
                                     renameFocus.requestFocus()
                                 } else {
@@ -500,6 +540,7 @@ internal fun ConnectorDetails(
                                 if (detail == null) listOfNotNull(accountNotice)
                                 else serviceNotices,
                                 announcements,
+                                policyFailureErrors,
                             ),
                     )
                 null -> Unit
@@ -528,12 +569,15 @@ internal fun ConnectorDetails(
 @Composable
 private fun ConnectorDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.connector_loading)
-    Column(
+    Row(
         modifier.fillMaxWidth().semantics { contentDescription = label },
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ChatSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(24.dp))
-        ChatSkeletonBlock(Modifier.widthIn(max = 300.dp).fillMaxWidth().height(14.dp))
+        ChatSkeletonBlock(Modifier.size(48.dp), cornerRadius = 12.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChatSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(24.dp))
+            ChatSkeletonBlock(Modifier.widthIn(max = 300.dp).fillMaxWidth().height(14.dp))
+        }
     }
 }
 
@@ -553,7 +597,7 @@ private fun ConnectorAccountRow(
                 if (identity != null) {
                     Text(
                         identity,
-                        style = connectorSmallType(),
+                        style = connectorFeedbackType(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -569,7 +613,7 @@ private fun ConnectorAccountRow(
 private fun ConnectorAccountStatusText(account: ConnectorSavedAccount) {
     Text(
         connectorAccountStatus(account),
-        style = connectorSmallType(),
+        style = connectorFeedbackType(),
         color =
             if (account.status.needsAttention) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -584,152 +628,31 @@ private fun ConnectorSectionDivider() {
 }
 
 @Composable
-internal fun ConnectorSheet(
-    title: String,
-    dismiss: () -> Unit,
-    dismissible: Boolean = true,
-    expandInShortWindow: Boolean = false,
-    compactForm: Boolean = false,
-    back: (() -> Unit)? = null,
-    actions: (@Composable () -> Unit)? = null,
-    feedback: SnackbarHostState? = null,
-    actionFeedback: SnackbarHostState? = null,
-    overlayReadFeedback: Boolean = false,
-    centerCompactContent: Boolean = false,
-    retainedScroll: androidx.compose.foundation.ScrollState? = null,
-    content: @Composable ColumnScope.(bodyHeight: Dp) -> Unit,
-) {
-    val shortWindow = isShortWindowHeight()
-    val fullScreen = (expandInShortWindow || compactForm) && shortWindow
-    val overlayFeedback = actionFeedback ?: feedback.takeIf { fullScreen || overlayReadFeedback }
-    val scroll = retainedScroll ?: key(title) { rememberScrollState() }
-    val titleStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp)
-    SettingsModal(
-        dismiss,
-        dismissible,
-        fullScreen,
-        fitContentInsets = compactForm && fullScreen,
-        snackbar = feedback.takeIf { overlayFeedback == null },
-        onBack = back,
-    ) { centered ->
-        val frame =
-            if (fullScreen) Modifier.fillMaxSize()
-            else
-                Modifier.fillMaxWidth()
-                    .animateContentSize(
-                        alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
-                    )
-        BoxWithConstraints(
-            frame
-                .testTag("connector-sheet")
-                .padding(settingsPanelContentPadding(compactHeight = shortWindow))
-                .padding(top = if (centered && !fullScreen) 16.dp else 0.dp),
-        ) {
-            val minimumControlsHeight =
-                with(LocalDensity.current) {
-                    titleStyle.lineHeight.toDp() * 2 +
-                        maxOf(48.dp, 20.sp.toDp() + 16.dp) * 2 +
-                        16.dp
-                }
-            val scrollAll = actions != null && maxHeight < minimumControlsHeight
-            Column(
-                when {
-                    scrollAll -> Modifier.fillMaxWidth().verticalScroll(scroll)
-                    fullScreen -> Modifier.fillMaxSize()
-                    else -> Modifier.fillMaxWidth()
-                },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (fullScreen) {
-                    CompactPanelTopAppBar(
-                        title,
-                        back = back ?: dismiss.takeIf { compactForm },
-                        backEnabled = dismissible,
-                    )
-                } else
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (back != null) {
-                            IconButton(
-                                back,
-                                enabled = dismissible,
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_arrow_back),
-                                    stringResource(R.string.back),
-                                )
-                            }
-                        }
-                        Text(
-                            title,
-                            Modifier.semantics { heading() },
-                            style =
-                                titleStyle.copy(
-                                    letterSpacing = 0.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                        )
-                    }
-                BoxWithConstraints(
-                    if (scrollAll) Modifier.fillMaxWidth()
-                    else Modifier.weight(1f, fill = fullScreen).fillMaxWidth(),
-                    propagateMinConstraints = true,
-                ) {
-                    val bodyHeight = if (scrollAll) 0.dp else maxHeight
-                    Column(
-                        if (scrollAll) Modifier else Modifier.verticalScroll(scroll),
-                        verticalArrangement =
-                            if (fullScreen && centerCompactContent && !scrollAll)
-                                Arrangement.spacedBy(8.dp, BiasAlignment.Vertical(-0.2f))
-                            else Arrangement.spacedBy(8.dp),
-                    ) {
-                        content(bodyHeight)
-                    }
-                    if (overlayReadFeedback && actionFeedback == null && overlayFeedback != null) {
-                        val bodyWidth = maxWidth
-                        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-                            // Anchor above the footer without measuring the Snackbar into the body.
-                            Box(Modifier.fillMaxWidth()) {
-                                SettingsModalSnackbar(overlayFeedback, bodyWidth, above = true)
-                            }
-                        }
-                    } else if (overlayFeedback != null) {
-                        Box(
-                            Modifier.matchParentSize()
-                                .padding(bottom = connectorFeedbackBottomInset),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            WorkspaceFeedbackHost(
-                                overlayFeedback,
-                                Modifier,
-                                manageTimeout = actionFeedback == null,
-                            )
-                        }
-                    }
-                }
-                actions?.invoke()
-            }
-        }
-    }
-}
-
-@Composable
 private fun ConnectorPermissionSheet(
     service: String,
     permissions: ConnectorRead<List<ConnectorPermission>>,
     announcements: PaneReadAnnouncements,
     close: () -> Unit,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ) {
     val pendingHeight = if (isShortWindowHeight()) 160.dp else 208.dp
     val pendingBody = Modifier.fillMaxWidth().heightIn(min = pendingHeight)
-    ConnectorSheet(
+    SettingsSheet(
         stringResource(R.string.connector_permissions_title, service),
         close,
+        modifier = Modifier.testTag("connector-sheet"),
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
         actions = { ConnectorCloseAction(close) },
         feedback =
-            rememberConnectorReadFeedback(
-                permissions.notice().takeIf { permissions.data != null },
-                announcements,
+            SettingsSheetFeedback(
+                rememberConnectorReadFeedback(
+                    permissions.notice().takeIf { permissions.data != null },
+                    announcements,
+                    extraErrors,
+                ),
+                SettingsSheetFeedbackPlacement.OutsidePanel,
             ),
     ) {
         Text(stringResource(R.string.connector_permissions_copy), style = connectorBodyType())
@@ -776,7 +699,7 @@ private fun ConnectorPermissionSheet(
                             if (!permission.description.isNullOrBlank()) {
                                 Text(
                                     permission.description,
-                                    style = connectorSmallType(),
+                                    style = connectorFeedbackType(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -800,24 +723,21 @@ private fun ConnectorAccountActions(
     reauthorize: () -> Unit,
     disconnect: () -> Unit,
 ) {
-    val color = MaterialTheme.colorScheme
-    if (
-        account.displayName != null &&
-            account.identity != null &&
-            account.displayName != account.identity
+    val identity = account.identity?.takeIf { it != account.label() }
+    Column(
+        Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(account.identity, color = color.onSurfaceVariant, style = connectorSmallType())
-    }
-    ConnectorAccountStatusText(account)
-    Column(Modifier.fillMaxWidth()) {
-        account.policy?.let { policy ->
+        if (identity != null) {
             Text(
-                stringResource(R.string.connector_access_scope),
-                color = color.onSurfaceVariant,
-                style = connectorSmallType(),
+                identity,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = connectorFeedbackType(),
             )
-            ConnectorAccountPolicyMenu(account, policy, canModify, onPolicy)
         }
+        ConnectorAccountStatusText(account)
+    }
+    Column(Modifier.fillMaxWidth()) {
         if (account.status.needsAttention) {
             ConnectorAccountAction(
                 stringResource(
@@ -829,6 +749,23 @@ private fun ConnectorAccountActions(
                 modifier = Modifier.focusRequester(primaryAccountFocus),
                 onClick = reauthorize,
             )
+        }
+        account.policy?.let { policy ->
+            Text(
+                stringResource(R.string.connector_access_scope),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = connectorFeedbackType(),
+            )
+            ConnectorAccountPolicyRow(
+                title = stringResource(R.string.connector_access_policy),
+                policy = policy,
+                enabled = canModify,
+                update = onPolicy,
+            )
+        }
+        if (account.policy != null || account.status.needsAttention) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
         ConnectorAccountAction(
             stringResource(R.string.connector_rename),
@@ -867,29 +804,16 @@ private fun ConnectorAccountAction(
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
-            .clip(shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ConnectorNavigationRow(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        trailingContent = {},
     ) {
         Text(
             label,
-            Modifier.weight(1f),
-            style = connectorBodyType(),
             color =
-                when {
-                    !enabled -> colors.onSurfaceVariant
-                    destructive -> colors.error
-                    else -> colors.onSurface
-                },
+                if (destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified,
         )
     }
 }
@@ -912,7 +836,6 @@ private fun ConnectorDisconnectDialog(
         confirmEnabled = canModify && count != null,
         dismissEnabled = action?.busy != true,
         destructive = true,
-        keepActionsVisible = true,
         pendingConfirmLabel = stringResource(R.string.connector_submitting),
         confirmPending = action?.busy == true,
         actionStatus = { ConnectorActionFeedback(action?.takeUnless { it.busy }) },
@@ -973,7 +896,7 @@ internal fun connectorActionProblemMessage(problem: ConnectorProblem) =
     when (problem) {
         ConnectorProblem.Failed -> R.string.connector_change_failed
         ConnectorProblem.Network -> R.string.connector_network_failed
-        ConnectorProblem.BrowserUnavailable -> R.string.connector_browser_unavailable
+        ConnectorProblem.BrowserUnavailable -> R.string.browser_unavailable
         ConnectorProblem.AuthorizationIncomplete -> R.string.connector_incomplete
         ConnectorProblem.DeviceAuthorizationDenied -> R.string.connector_device_denied
         ConnectorProblem.DeviceCodeExpired -> R.string.connector_device_expired
@@ -990,11 +913,7 @@ internal fun ConnectorProgress(label: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            Modifier.size(16.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        OkouCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         Text(
             stringResource(label),
             style = connectorFeedbackType(),
@@ -1016,4 +935,4 @@ internal fun ConnectorButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     treatment: ConnectorButtonTreatment = ConnectorButtonTreatment.Primary,
-) = OkouActionButton(label, onClick, modifier, enabled, treatment, useMaterialButtonDefaults = true)
+) = OkouActionButton(label, onClick, modifier, enabled, treatment)

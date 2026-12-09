@@ -58,6 +58,9 @@ fn main() {
     let result = run(input, &runtime_dir);
     let elapsed = start.elapsed();
 
+    if let Err(failure @ ApplyFailure::InlineArchiveStagingRequired) = result {
+        std::process::exit(failure_exit_code(failure));
+    }
     record_sandbox_op("download_total", elapsed, result.is_ok(), None);
     match result {
         Ok(()) => log_info!(LOG_TAG, "Download completed in {}ms", elapsed.as_millis()),
@@ -71,6 +74,9 @@ fn main() {
 fn failure_exit_code(failure: ApplyFailure) -> i32 {
     match failure {
         ApplyFailure::TargetUnavailable => TARGET_UNAVAILABLE_EXIT_CODE,
+        ApplyFailure::InlineArchiveStagingRequired => {
+            storage_files::inline_archives::STAGING_REQUIRED_EXIT_CODE
+        }
         ApplyFailure::Failed => 1,
     }
 }

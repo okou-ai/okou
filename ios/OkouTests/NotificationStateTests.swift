@@ -108,9 +108,7 @@ final class NotificationStateTests: XCTestCase {
     system.badgeCount = 4
     system.delivered = [try receipt("unread", user: "current")]
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/ios-notifications/reconcile" else {
-        throw URLError(.unsupportedURL)
-      }
+      try Self.requireUnreadReconciliation(request, token: "local-test-session")
       let badgeCount = await MainActor.run { system.badgeCount }
       XCTAssertEqual(badgeCount, 0)
       return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Unavailable"}}"#)
@@ -127,8 +125,9 @@ final class NotificationStateTests: XCTestCase {
     let system = NotificationSystemFixture()
     system.badgeCount = 9
     system.delivered = [try receipt("unread", user: "current")]
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(body: #"{"unreadCount":9,"removeIdentifiers":[]}"#)
+    let fixture = ChatHTTPFixture { request in
+      try Self.requireUnreadReconciliation(request, token: "local-test-session")
+      return ChatHTTPResponse(body: #"{"unreadCount":9,"removeIdentifiers":[]}"#)
     }
     let service = notifications(system)
     await service.update(workspace: workspace(fixture, user: "current"))
@@ -145,8 +144,9 @@ final class NotificationStateTests: XCTestCase {
     await gate.hold()
     let observation = await gate.observeRequests()
     var arrivals = observation.arrivals.makeAsyncIterator()
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(body: #"{"unreadCount":9,"badgeCount":0,"removeIdentifiers":[]}"#)
+    let fixture = ChatHTTPFixture { request in
+      try Self.requireUnreadReconciliation(request, token: "fixture-token")
+      return ChatHTTPResponse(body: #"{"unreadCount":9,"badgeCount":0,"removeIdentifiers":[]}"#)
     }
     let client = APIClient(
       baseURL: fixture.baseURL, clientVersion: fixture.clientVersion, session: fixture.session
@@ -190,10 +190,11 @@ final class NotificationStateTests: XCTestCase {
     let firstCursor = expectation(description: "Foreground badge cursor is sent")
     let cursors = NotificationBadgeCursorFixture()
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/ios-push-registrations" {
+      if matchesChatRequest(request, method: "POST", path: "/api/ios-push-registrations") {
         return ChatHTTPResponse(body: "{}")
       }
-      guard request.url?.path == "/api/ios-notifications/reconcile" else {
+      guard matchesChatRequest(request, method: "POST", path: "/api/ios-notifications/reconcile")
+      else {
         throw URLError(.unsupportedURL)
       }
       let body = try JSONDecoder().decode(
@@ -217,10 +218,11 @@ final class NotificationStateTests: XCTestCase {
 
     let restoredCursor = expectation(description: "Background launch reuses the badge cursor")
     let backgroundFixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/ios-push-registrations" {
+      if matchesChatRequest(request, method: "POST", path: "/api/ios-push-registrations") {
         return ChatHTTPResponse(body: "{}")
       }
-      guard request.url?.path == "/api/ios-notifications/reconcile" else {
+      guard matchesChatRequest(request, method: "POST", path: "/api/ios-notifications/reconcile")
+      else {
         throw URLError(.unsupportedURL)
       }
       let body = try JSONDecoder().decode(
@@ -431,6 +433,17 @@ final class NotificationStateTests: XCTestCase {
         ]
       ]))
     return DeliveredChatNotification(identifier: id, destination: destination)
+  }
+
+  nonisolated private static func requireUnreadReconciliation(_ request: URLRequest, token: String)
+    throws
+  {
+    guard matchesChatRequest(request, method: "POST", path: "/api/ios-notifications/reconcile"),
+      request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)",
+      let body = try? JSONDecoder().decode(
+        SubmittedNotifications.self, from: chatRequestBody(request)),
+      body.notifications.map(\.identifier) == ["unread"]
+    else { throw URLError(.unsupportedURL) }
   }
 
   private struct SubmittedNotifications: Decodable {

@@ -3,6 +3,16 @@
 
 export const clientContractImportManifest = [
   {
+    module: "android-notifications",
+    contracts: ["androidNotificationsContract"],
+    bindings: [],
+  },
+  {
+    module: "android-push-registrations",
+    contracts: ["androidPushRegistrationsContract"],
+    bindings: [],
+  },
+  {
     module: "android-updates",
     contracts: ["androidUpdatesContract"],
     bindings: [],
@@ -10,11 +20,6 @@ export const clientContractImportManifest = [
   {
     module: "antigravity-device-auth",
     contracts: ["antigravityDeviceAuthContract"],
-    bindings: [],
-  },
-  {
-    module: "antigravity-personal-subscription",
-    contracts: ["antigravityPersonalSubscriptionContract"],
     bindings: [],
   },
   {
@@ -131,8 +136,6 @@ export const clientContractImportManifest = [
       "billingFeedbackRewardContract",
       "billingInvoicesContract",
       "billingPortalContract",
-      "billingRedeemCodeContract",
-      "billingRedeemContract",
       "billingRestoreContract",
       "billingStatusContract",
       "billingUsagePackCatalogContract",
@@ -209,6 +212,11 @@ export const clientContractImportManifest = [
   {
     module: "built-in-generation",
     contracts: ["builtInGenerationContract"],
+    bindings: [],
+  },
+  {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
     bindings: [],
   },
   {
@@ -300,6 +308,7 @@ export const clientContractImportManifest = [
       "chatThreadRenameContract",
       "chatThreadUnpinContract",
       "chatThreadUsageContract",
+      "chatThreadWorkspaceContract",
       "chatThreadsContract",
     ],
     bindings: [
@@ -362,6 +371,11 @@ export const clientContractImportManifest = [
         name: "chatThreadSnapshotProjectionSchema",
         source: "validators/chat-threads",
         imported: "chatThreadSnapshotProjectionSchema",
+      },
+      {
+        name: "chatThreadWorkspaceSchema",
+        source: "validators/chat-threads",
+        imported: "chatThreadWorkspaceSchema",
       },
       {
         name: "composerDraftSchema",
@@ -530,13 +544,17 @@ export const clientContractImportManifest = [
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
       "computerUseWriteCommandContract",
-      "runnerAppStateContract",
     ],
     bindings: [
       {
         name: "computerUseHostStatusSchema",
         source: "validators/computer-use",
         imported: "computerUseHostStatusSchema",
+      },
+      {
+        name: "desktopDirectoryKindSchema",
+        source: "contracts/desktop-directories-schemas",
+        imported: "desktopDirectoryKindSchema",
       },
     ],
   },
@@ -650,7 +668,6 @@ export const clientContractImportManifest = [
       "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
-      "cronDrainEmailOutboxContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
@@ -659,9 +676,11 @@ export const clientContractImportManifest = [
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
+      "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
+      "cronRefreshCodexTokensContract",
       "cronRenewGmailWatchesContract",
       "cronRenewGoogleCalendarWatchesContract",
       "cronRenewGoogleFormsWatchesContract",
@@ -1183,27 +1202,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "logs",
-    contracts: ["logsByIdContract", "logsListContract"],
-    bindings: [
-      {
-        name: "logDetailSchema",
-        source: "validators/logs",
-        imported: "activityDetailSchema",
-      },
-      {
-        name: "logStatusSchema",
-        source: "validators/logs",
-        imported: "logStatusSchema",
-      },
-      {
-        name: "triggerSourceSchema",
-        source: "validators/logs",
-        imported: "triggerSourceSchema",
-      },
-    ],
-  },
-  {
     module: "mail",
     contracts: ["mailContract"],
     bindings: [],
@@ -1287,6 +1285,42 @@ export const clientContractImportManifest = [
         name: "isPiRouteClass",
         source: "validators/model-catalog",
         imported: "isPiRouteClass",
+      },
+    ],
+  },
+  {
+    module: "models",
+    contracts: ["modelsV2Contract"],
+    bindings: [
+      {
+        name: "isV2ModelAvailable",
+        source: "contracts/v2-model-helpers",
+        imported: "isV2ModelAvailable",
+      },
+      {
+        name: "isV2ModelConfigurable",
+        source: "contracts/v2-model-helpers",
+        imported: "isV2ModelConfigurable",
+      },
+      {
+        name: "subscriptionTypeToV2ModelProvider",
+        source: "contracts/v2-model-helpers",
+        imported: "subscriptionTypeToV2ModelProvider",
+      },
+      {
+        name: "v2ModelAvailability",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelAvailability",
+      },
+      {
+        name: "v2ModelProviderToSubscriptionType",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelProviderToSubscriptionType",
+      },
+      {
+        name: "v2ModelSupportsTier",
+        source: "contracts/v2-model-helpers",
+        imported: "v2ModelSupportsTier",
       },
     ],
   },
@@ -1604,15 +1638,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "run-routes",
-    contracts: [
-      "runContextContract",
-      "runNetworkLogsContract",
-      "runRunnerContract",
-      "runTelemetryEventsContract",
-      "runsByIdContract",
-      "runsCancelContract",
-      "runsQueueContract",
-    ],
+    contracts: ["runsCancelContract", "runsQueueContract"],
     bindings: [
       {
         name: "runContextResponseSchema",
@@ -1747,13 +1773,7 @@ export const clientContractImportManifest = [
   {
     module: "skill-import",
     contracts: ["skillImportSessionsContract", "skillImportSkillsContract"],
-    bindings: [
-      {
-        name: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-        source: "contracts/skill-import-session",
-        imported: "SKILL_IMPORT_SESSION_TTL_SECONDS",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "slack-channels",

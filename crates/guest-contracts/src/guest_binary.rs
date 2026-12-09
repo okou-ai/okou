@@ -22,6 +22,14 @@ pub const WRITE_FILE_PATH: &str = "/sbin/guest-write-file";
 /// Production path of the managed guest tool executor.
 pub const TOOL_EXEC_PATH: &str = "/usr/local/bin/guest-tool-exec";
 
+/// Root-owned directory prepended to Antigravity's `PATH` when workload
+/// containment is active so `bash` lookups enter [`TOOL_EXEC_PATH`] without
+/// replacing `/bin/bash`.
+pub const TOOL_EXEC_SHIM_DIR: &str = "/usr/local/lib/okou-tool-shim";
+
+/// Symlink inside [`TOOL_EXEC_SHIM_DIR`] targeting [`TOOL_EXEC_PATH`].
+pub const TOOL_EXEC_BASH_SHIM_PATH: &str = "/usr/local/lib/okou-tool-shim/bash";
+
 /// Production path of the generic managed task runtime launcher.
 pub const TASK_EXEC_PATH: &str = "/usr/local/bin/guest-task-exec";
 

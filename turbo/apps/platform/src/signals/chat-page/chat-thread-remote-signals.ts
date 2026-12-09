@@ -2,13 +2,12 @@ import {
   chatThreadDraftSchema,
   type SuggestionPreset,
 } from "@okouai/api-contracts/validators/chat-threads";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
   chatThreadByIdContract,
   chatThreadDraftContract,
-  chatThreadComputerUseHostContract,
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
 import type {
@@ -28,7 +27,7 @@ import {
   setAblyLoop$,
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
-import { createDeferredPromise } from "../utils.ts";
+import { logger } from "../log.ts";
 import {
   reloadSidebarDraftThreads$,
   sidebarDraftThreadIds$,
@@ -42,7 +41,6 @@ import {
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 
 interface ChatThreadRealtimeInvalidations {
-  readonly threadDetail: RealtimeInvalidationCommands;
   readonly automations: RealtimeInvalidationCommands;
 }
 
@@ -59,7 +57,6 @@ interface ChatThreadRealtimeHandlers {
     Promise<boolean> | boolean,
     [AbortSignal]
   >;
-  readonly onSubscribed$?: Command<Promise<void> | void, [AbortSignal]>;
 }
 
 interface PatchDraftArgs {
@@ -72,12 +69,6 @@ interface PatchDraftArgs {
 interface PatchModelSelectionArgs {
   readonly threadId: string;
   readonly modelSelection: ModelProviderSelection | null;
-}
-
-interface PatchComputerUseHostArgs {
-  readonly threadId: string;
-  readonly computerUseHostId: string | null;
-  readonly cloudBrowserEnabled: boolean;
 }
 
 interface SubscribeRealtimeArgs {
@@ -208,56 +199,19 @@ export const patchChatThreadModelSelection$ = command(
   },
 );
 
-export const patchChatThreadComputerUseHost$ = command(
-  async (
-    { get, set },
-    {
-      threadId,
-      computerUseHostId,
-      cloudBrowserEnabled,
-    }: PatchComputerUseHostArgs,
-    signal: AbortSignal,
-  ) => {
-    const eventId = crypto.randomUUID();
-    const threadMeta = get(chatThreadMetaMap$).get(threadId);
-    if (threadMeta) {
-      set(registerOptimisticChatThreadEvent$, {
-        id: eventId,
-        kind: "computer_use_host_updated",
-        chatThreadId: threadId,
-        computerUseHostId,
-        cloudBrowserEnabled,
-      });
-    }
-    const client = get(apiClient$)(chatThreadComputerUseHostContract);
-    await accept(
-      client.update({
-        params: { id: threadId },
-        body: { computerUseHostId, cloudBrowserEnabled, eventId },
-        fetchOptions: { signal },
-      }),
-      [204],
-    );
-  },
-);
+const L = logger("ChatThreadRealtime");
 
 export const subscribeChatThreadRealtime$ = command(
-  async (
+  (
     { set },
     { threadId, invalidations, handlers }: SubscribeRealtimeArgs,
     signal: AbortSignal,
-  ) => {
-    const ready = createDeferredPromise<void>(signal);
+  ): void => {
     const subscriptions: ChatRealtimeSubscription[] = [
       {
         kind: "command",
         topic: chatArtifactCatalogChangedEvent(threadId),
         loopCommand$: handlers.onArtifactCatalogChanged$,
-      },
-      {
-        kind: "invalidate",
-        topic: `chatThreadDetailChanged:${threadId}`,
-        invalidations: invalidations.threadDetail,
       },
       {
         kind: "command",
@@ -276,21 +230,9 @@ export const subscribeChatThreadRealtime$ = command(
       },
     ];
 
-    let pendingSubscriptions = subscriptions.length;
-    const markSubscribed = () => {
-      pendingSubscriptions -= 1;
-      if (pendingSubscriptions === 0 && !ready.settled()) {
-        ready.resolve();
-      }
-    };
     const options = {
-      onSubscribed: markSubscribed,
       onError: (error: unknown) => {
-        if (!ready.settled()) {
-          ready.reject(error);
-        } else {
-          throw error;
-        }
+        L.warn("chat thread realtime subscriptions failed", error);
       },
     };
     for (const subscription of subscriptions) {
@@ -316,53 +258,8 @@ export const subscribeChatThreadRealtime$ = command(
         signal,
       );
     }
-
-    await ready.promise;
-    signal.throwIfAborted();
-    if (ready.settled() && handlers.onSubscribed$) {
-      await set(handlers.onSubscribed$, signal);
-      signal.throwIfAborted();
-    }
   },
 );
-
-export function createCancellationRecoverySignals(
-  threadId: string,
-  options: { readonly deferInitialRead?: boolean } = {},
-) {
-  const threadDetailReloadCounter$ = state(0);
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-
-  const cancellationRecoveryPending$ = computed(async (get) => {
-    if (get(optimisticCreateUnsettled$)) {
-      return false;
-    }
-    const reloadCounter = get(threadDetailReloadCounter$);
-    // Full panels reload after their realtime subscriptions attach. Reading
-    // once then covers the subscription gap without an earlier speculative GET.
-    if (options.deferInitialRead && reloadCounter === 0) {
-      return false;
-    }
-    const client = get(apiClient$)(chatThreadByIdContract);
-    const result = await accept(
-      client.get({ params: { id: threadId } }),
-      [200, 404],
-    );
-    if (result.status === 404) {
-      return false;
-    }
-    return result.body.cancellationRecoveryPending;
-  });
-
-  const reload$ = command(({ set }) => {
-    set(threadDetailReloadCounter$, (value) => {
-      return value + 1;
-    });
-  });
-
-  return { pending$: cancellationRecoveryPending$, reload$ };
-}
 
 export function createRemoteChatThreadDraft(threadId: string) {
   const optimisticCreateUnsettled$ =

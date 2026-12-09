@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { delay } from "signal-timers";
 import type { HomeReuseResult } from "@okouai/api-contracts/contracts/runner-primitives";
 import {
   runWebhookContract,
@@ -16,12 +17,20 @@ import {
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
+import {
+  sandboxOperationSourceDimensions,
+  type SandboxOperationAttribution,
+} from "../../lib/sandbox-operation-attribution";
 import { nowDate } from "../../lib/time";
 import { authorization$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
@@ -39,7 +48,7 @@ import {
   RUN_TIME_BUDGET_STEER_AT_MS,
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
-import { settle, tapError } from "../utils";
+import { onRejection, settle, tapError } from "../utils";
 import {
   recordRunnerUsageBatch$,
   RunnerUsageRunMissingError,
@@ -52,12 +61,14 @@ import {
 import { usageUnderbillingFields } from "../usage-underbilling";
 import { readUsageEventBody } from "./webhooks-usage-body";
 import { ingestXResourceUsage$ } from "../services/x-resource-usage.service";
-import { refreshIosLiveActivityProgress$ } from "../services/ios-live-activity-progress.service";
 import { XResourceUsageError } from "../services/x-resource-usage-values";
 
 const SANDBOX_TELEMETRY_SYSTEM_DATASET = "sandbox-telemetry-system";
 const SANDBOX_TELEMETRY_METRICS_DATASET = "sandbox-telemetry-metrics";
 const SANDBOX_TELEMETRY_NETWORK_DATASET = "sandbox-telemetry-network";
+const TELEMETRY_AXIOM_MAX_ATTEMPTS = 3;
+const TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS = 250;
+const TELEMETRY_AXIOM_RETRY_WAIT_BUDGET_MS = 1000;
 
 const L = logger("webhooks:agent");
 
@@ -408,9 +419,10 @@ function homeObservationDimensions(
 function sandboxOperationDimensions(
   op: SandboxOperationDimensionInput,
   runner: SandboxRunnerDimensionInput,
+  sourceDimensions: Readonly<Record<string, string>>,
 ): Record<string, string | number | boolean> {
   return {
-    source: "sandbox",
+    ...sourceDimensions,
     ...(runner.runnerHostname
       ? { runner_hostname: runner.runnerHostname }
       : {}),
@@ -499,7 +511,6 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     .select({
       triggerSource: agentRuns.triggerSource,
       chatThreadId: agentRuns.chatThreadId,
-      orgId: agentRuns.orgId,
       startedAt: agentRuns.startedAt,
     })
     .from(agentRuns)
@@ -535,29 +546,6 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
         ),
         (error) => {
           L.warn("Run heartbeat budget warning failed", {
-            runId: body.runId,
-            error,
-          });
-        },
-      ),
-    );
-  }
-  if (run?.chatThreadId) {
-    // A Live Activity that follows this chat shows what the run does now.
-    waitUntil(
-      tapError(
-        set(
-          refreshIosLiveActivityProgress$,
-          {
-            runId: body.runId,
-            threadId: run.chatThreadId,
-            userId: auth.userId,
-            orgId: run.orgId,
-          },
-          new AbortController().signal,
-        ),
-        (error) => {
-          L.warn("Live Activity progress refresh failed", {
             runId: body.runId,
             error,
           });
@@ -650,18 +638,40 @@ interface TelemetryBatch {
   readonly includesOomEvidence?: boolean;
 }
 
+interface TelemetryBatchResult {
+  readonly retryableFailure: boolean;
+  readonly oomEvidenceIngested: boolean;
+}
+
+function isRetryableAxiomHttpStatus(
+  error: unknown,
+): error is DirectAxiomIngestError {
+  return (
+    error instanceof DirectAxiomIngestError &&
+    error.reason === "http_status" &&
+    (error.status === 502 || error.status === 503 || error.status === 504)
+  );
+}
+
 async function ingestTelemetryBatch(
   batch: TelemetryBatch,
   signal: AbortSignal,
-): Promise<{
-  readonly retryableFailure: boolean;
-  readonly oomEvidenceIngested: boolean;
-}> {
-  const result = await settle(
-    ingestAxiomDirect(batch.dataset, batch.events, signal),
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
+): Promise<TelemetryBatchResult> {
+  let attempt = 1;
+  let remainingRetryWaitMs = TELEMETRY_AXIOM_RETRY_WAIT_BUDGET_MS;
+  while (true) {
+    signal.throwIfAborted();
+    const result = await settle(
+      ingestAxiomDirect(batch.dataset, batch.events, signal),
+      signal,
+    );
+    if (result.ok) {
+      return {
+        retryableFailure: false,
+        oomEvidenceIngested:
+          batch.includesOomEvidence === true && result.value.configured,
+      };
+    }
     const { error } = result;
     if (
       error instanceof DirectAxiomIngestError &&
@@ -669,13 +679,59 @@ async function ingestTelemetryBatch(
     ) {
       return { retryableFailure: true, oomEvidenceIngested: false };
     }
-    throw error;
+    if (
+      attempt >= TELEMETRY_AXIOM_MAX_ATTEMPTS ||
+      !isRetryableAxiomHttpStatus(error)
+    ) {
+      throw error;
+    }
+    const waitMs = Math.max(
+      TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS * attempt,
+      error.retryAfterMs ?? 0,
+    );
+    if (waitMs > remainingRetryWaitMs) {
+      throw error;
+    }
+    remainingRetryWaitMs -= waitMs;
+    await delay(waitMs, { signal });
+    signal.throwIfAborted();
+    attempt += 1;
   }
-  return {
-    retryableFailure: false,
-    oomEvidenceIngested:
-      batch.includesOomEvidence === true && result.value.configured,
-  };
+}
+
+async function ingestTelemetryBatches(
+  batches: readonly TelemetryBatch[],
+  signal: AbortSignal,
+): Promise<readonly TelemetryBatchResult[]> {
+  const [singleBatch] = batches;
+  if (batches.length === 1 && singleBatch) {
+    return [await ingestTelemetryBatch(singleBatch, signal)];
+  }
+  const siblingAbort = new AbortController();
+  const batchSignal = AbortSignal.any([signal, siblingAbort.signal]);
+  let firstFailure: { readonly error: unknown } | undefined;
+  const results = await Promise.allSettled(
+    batches.map((batch) => {
+      return onRejection(ingestTelemetryBatch(batch, batchSignal), (error) => {
+        if (!firstFailure) {
+          firstFailure = { error };
+          siblingAbort.abort();
+        }
+      });
+    }),
+  );
+  signal.throwIfAborted();
+  if (firstFailure) {
+    throw firstFailure.error;
+  }
+  const settled: TelemetryBatchResult[] = [];
+  for (const result of results) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    settled.push(result.value);
+  }
+  return settled;
 }
 
 function telemetryMetricEvent(
@@ -784,28 +840,18 @@ function telemetryOomEvents(
 
 function recordTelemetrySandboxOperations(
   body: TelemetryBody,
-  attribution: {
-    readonly runId?: string;
-    readonly runnerAuthType?: "user" | "official-runner";
-  },
+  attribution: SandboxOperationAttribution,
 ): void {
+  const sourceDimensions = sandboxOperationSourceDimensions(attribution);
   for (const op of body.sandboxOperations ?? []) {
-    const dimensions = sandboxOperationDimensions(op, {
-      runnerHostname: body.runnerHostname,
-      runnerVersion: body.runnerVersion,
-    });
-    if (attribution.runnerAuthType !== undefined) {
-      dimensions.runner_auth_type = attribution.runnerAuthType;
-      dimensions.source = "runner";
-    }
     recordSandboxOperation({
       actionType: op.action_type,
       sandboxType: "runner",
       durationMs: op.duration_ms,
       success: op.success,
-      runId: attribution.runId ?? op.run_id,
+      runId: body.runId ?? op.run_id,
       timestamp: op.ts,
-      dimensions,
+      dimensions: sandboxOperationDimensions(op, body, sourceDimensions),
     });
   }
 }
@@ -859,6 +905,14 @@ const runnerTelemetry$ = command(
 );
 
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
+const runOperationAttributionColumns = Object.freeze({
+  framework: agentRuns.framework,
+  launchFramework: sql`${agentRuns.launchSnapshot}->>'framework'`.mapWith(
+    nullableDriverValueDecoder(pgTextDecoder),
+  ),
+  modelProvider: agentRuns.modelProvider,
+});
+
 const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   const bodyResult = await get(telemetryBody$);
   signal.throwIfAborted();
@@ -889,7 +943,12 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const db = get(db$);
   const [run] = await db
-    .select({ id: agentRuns.id })
+    .select({
+      id: agentRuns.id,
+      ...(body.sandboxOperations?.length
+        ? { attribution: runOperationAttributionColumns }
+        : {}),
+    })
     .from(agentRuns)
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, auth.userId)))
     .limit(1);
@@ -953,10 +1012,9 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   let oomEvidenceIngested = false;
   if (telemetryBatches.length > 0) {
-    const ingestionResults = await Promise.all(
-      telemetryBatches.map((batch) => {
-        return ingestTelemetryBatch(batch, signal);
-      }),
+    const ingestionResults = await ingestTelemetryBatches(
+      telemetryBatches,
+      signal,
     );
     signal.throwIfAborted();
     if (
@@ -974,7 +1032,9 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
     });
   }
 
-  recordTelemetrySandboxOperations(body, { runId });
+  if (run.attribution) {
+    recordTelemetrySandboxOperations(body, run.attribution);
+  }
 
   return {
     status: 200 as const,

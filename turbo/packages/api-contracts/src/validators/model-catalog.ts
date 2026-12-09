@@ -1,4 +1,4 @@
-/** The Pi route classes `run_model_catalog.pi_route_class` may hold. */
+/** The Pi route classes `/api/model-catalog` reports; only Auto has one. */
 export const PI_ROUTE_CLASSES = ["gpt-codex"] as const;
 
 export type PiRouteClass = (typeof PI_ROUTE_CLASSES)[number];

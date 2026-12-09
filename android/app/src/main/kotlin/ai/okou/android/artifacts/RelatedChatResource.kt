@@ -49,6 +49,7 @@ internal data class RelatedChatResourcesState(
     val checking: Boolean = false,
     val readStart: TimeMark? = null,
     val syncingStale: Boolean = false,
+    val refreshFailure: ArtifactRefreshFailure? = null,
 )
 
 internal enum class RelatedChatReadFailure {
@@ -71,4 +72,5 @@ internal data class WorkflowResourcesState(
     val syncingStale: Boolean = false,
     val failed: Boolean = false,
     val confirmedIds: Set<String>? = null,
+    val refreshFailure: ArtifactRefreshFailure? = null,
 )

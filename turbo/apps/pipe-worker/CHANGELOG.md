@@ -1,0 +1,34 @@
+# Changelog
+
+## [1.0.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.4.0...pipe-worker-v1.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gateway:** Existing `okou-gateway` logins must upgrade and re-run `okou-gateway login` to enroll a per-host credential. `POST /api/computer-use/shell/pipes` and `pipe-worker` require v3 role- and port-bound grants (`port`, `clientSig`, `hostSig`) with a 1-hour maximum lifetime, and `pipe-host` reads the signed URL from stdin instead of argv.
+
+### Features
+
+* **gateway:** enforce per-host credentials, active revocation, and hardened pipe grants ([#55135](https://github.com/okou-ai/okou/issues/55135)) ([4cbd34e](https://github.com/okou-ai/okou/commit/4cbd34edb99ea62e0badc0d681244dc0a52c4c6e))
+
+## [0.4.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.3.0...pipe-worker-v0.4.0) (2026-12-08)
+
+
+### Features
+
+* **pipe-worker:** add subject-bound grants and observability summary logs ([#55100](https://github.com/okou-ai/okou/issues/55100)) ([b8e855f](https://github.com/okou-ai/okou/commit/b8e855f9d502f189e42db023d7cf5e817ad7b50b))
+
+## [0.3.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.2.0...pipe-worker-v0.3.0) (2026-12-07)
+
+
+### Features
+
+* authenticate okou pipe relay connections ([#54822](https://github.com/okou-ai/okou/issues/54822)) ([c08a62a](https://github.com/okou-ai/okou/commit/c08a62a1c0952f5620b912dab0015fe57be7b905))
+
+## [0.2.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.1.0...pipe-worker-v0.2.0) (2026-12-07)
+
+
+### Features
+
+* **cli:** add okou pipe tcp tunnel to desktop computers ([#54696](https://github.com/okou-ai/okou/issues/54696)) ([b0a3f5d](https://github.com/okou-ai/okou/commit/b0a3f5d72d2a0487e23e2d18cf4c96ed712978e8))
+* **pipe-worker:** auto-deploy pipe worker via release-please ([#54737](https://github.com/okou-ai/okou/issues/54737)) ([464934c](https://github.com/okou-ai/okou/commit/464934cc72198a461a34652fc97216d39bf5f76c))

@@ -1,9 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -15,23 +16,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -48,10 +50,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 
 private val CardTop = HorizontalAlignmentLine(::minOf)
-private val DestinationExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val DestinationEnter = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Enter)
+private val DestinationExit = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Exit)
 private val DestinationGap = 6.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)
@@ -80,29 +85,35 @@ internal fun ComposerDestinationOverlay(
     destination: ComposerDestination?,
     composer: @Composable (cardAnchor: Modifier) -> Unit,
 ) {
-    val reduceMotion =
-        rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    val opacity = remember { Animatable(1f) }
+    val reduceMotion = rememberReducedMotion()
+    val visible = destination != null
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
     var lastDestination by remember { mutableStateOf(destination) }
-    LaunchedEffect(destination, reduceMotion) {
-        if (destination != null) {
-            lastDestination = destination
-            opacity.snapTo(1f)
-        } else if (lastDestination != null) {
-            if (!reduceMotion) opacity.animateTo(0f, DestinationExit)
-            lastDestination = null
+    SideEffect { if (destination != null) lastDestination = destination }
+    LaunchedEffect(visible, reduceMotion) {
+        val target = if (visible) 1f else 0f
+        if (progress.value != target) {
+            if (reduceMotion) progress.snapTo(target)
+            else progress.animateTo(target, if (visible) DestinationEnter else DestinationExit)
         }
+        if (!visible) lastDestination = null
     }
     val label = destination ?: lastDestination.takeUnless { reduceMotion }
+    val pivotX = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 0f else 1f
     Layout(
         content = {
             composer(if (label != null) CardAnchor else Modifier)
             if (label != null) {
                 DestinationChip(
                     label,
-                    destination != null,
+                    visible,
                     Modifier.graphicsLayer {
-                        alpha = if (destination != null) 1f else opacity.value
+                        val fraction = if (reduceMotion) 1f else progress.value
+                        alpha = fraction
+                        translationY = lerp(8.dp.toPx(), 0f, fraction)
+                        scaleX = lerp(0.94f, 1f, fraction)
+                        scaleY = scaleX
+                        transformOrigin = TransformOrigin(pivotX, 1f)
                     },
                 )
             }
@@ -162,7 +173,7 @@ private fun DestinationChip(
         }
     val defaults = InputChipDefaults.inputChipColors()
     val colors =
-        if (picker != null || !destination.selectionEnabled) defaults
+        if (picker != null) defaults
         else
             defaults.copy(
                 disabledSelectedContainerColor = defaults.selectedContainerColor,

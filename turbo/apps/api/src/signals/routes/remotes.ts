@@ -14,20 +14,14 @@ import {
   totalConcurrencyLimit,
 } from "../services/org-concurrency-entitlements.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
-import { remotesOverviewPreference } from "../services/remotes-overview.service";
 import { hasCurrentVncMembership } from "../services/vnc-owner-lifecycle.service";
-
-const cloudBrowserDefault$ = remotesOverviewPreference(
-  organizationAuthContext$,
-);
 
 const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const auth = get(organizationAuthContext$);
   const owner = { orgId: auth.orgId, userId: auth.userId };
-  const [hosts, enabledByDefault, capabilities, paidSlots] = await Promise.all([
+  const [hosts, capabilities, paidSlots] = await Promise.all([
     set(listComputerUseHosts$, owner, signal),
-    get(cloudBrowserDefault$),
     set(loadOrgPlanCapabilities$, owner.orgId),
     set(loadActivePaidConcurrencySlots$, owner.orgId),
   ]);
@@ -61,7 +55,7 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
           ),
           paidSlots,
         }) > 0,
-      cloudBrowserEnabledByDefault: enabledByDefault,
+      cloudBrowserEnabledByDefault: true,
       sshHosts: remoteHosts.ssh,
       vncHosts: remoteHosts.vnc,
     },

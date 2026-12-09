@@ -31,8 +31,12 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
   }
 
   func testSearchAuthorizationFailureIsNotAnEmptyResult() async throws {
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat/search", query: ["keyword": "private"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
     }
     do {
       _ = try await ChatSync(client: fixture.client).searchMessages(keyword: "private")

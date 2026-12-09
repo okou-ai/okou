@@ -115,7 +115,7 @@ export const PLAN_UPGRADE_RUN_GUIDANCE =
 export const PLAN_UPGRADE_CLI_HINT = "okou upgrade pro";
 
 export const COMPUTER_USE_REMOTE_DEVICE_GUIDANCE =
-  "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID using the option shown by okou computer-use list-apps --help.";
+  "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID as --connection-id to okou computer-use shell commands.";
 
 /**
  * Centralized guidance registry for run error codes.
@@ -252,6 +252,9 @@ export const CODEX_OAUTH_RECONNECT_REQUIRED_MESSAGE =
 export const CLAUDE_CODE_SUBSCRIPTION_RECONNECT_REQUIRED_MESSAGE =
   "Claude Code subscription authentication failed. Reconnect Claude Code in Settings > Models, then retry.";
 
+export const GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE =
+  "Google AI session needs reconnection. Reconnect Google AI in Settings > Models, then retry.";
+
 export const CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE =
   "Claude Code requires acceptance of updated Consumer Terms and Privacy Policy. Sign in to https://claude.ai with the Claude account connected in Settings > Models, accept the updated terms and policy, then retry.";
 
@@ -259,6 +262,7 @@ export const CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE =
   "Your Claude account can't receive replies right now. Check the Anthropic Verification Portal for the next step.";
 
 const CLAUDE_PROVIDER_OVERLOADED_FALLBACK_MODEL = "Claude Model";
+const GOOGLE_AI_OVERLOADED_FALLBACK_MODEL = "Google AI";
 export const CLAUDE_PROVIDER_OVERLOADED_GUIDANCE =
   "is overloaded. Please wait a few minutes and try again, or switch to another model.";
 export const CODEX_PROVIDER_OVERLOADED_MESSAGE =
@@ -329,6 +333,7 @@ export const ACTIONABLE_RUN_ERROR_SNIPPETS = [
   "weekly limit",
   CODEX_OAUTH_RECONNECT_REQUIRED_MESSAGE,
   CLAUDE_CODE_SUBSCRIPTION_RECONNECT_REQUIRED_MESSAGE,
+  GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
   CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE,
   CLAUDE_ACCOUNT_VERIFICATION_REQUIRED_MESSAGE,
 ] as const;
@@ -626,16 +631,24 @@ function isClaudeCodeTermsAcceptanceRequiredError(
 }
 
 const REPLACEMENT_SEPARATOR = " was replaced by ";
+const REPLACEMENT_SUBSCRIPTION_LABELS = [
+  "Codex",
+  "Claude",
+  "Google AI",
+] as const;
+
+type ReplacementSubscriptionLabel =
+  (typeof REPLACEMENT_SUBSCRIPTION_LABELS)[number];
 
 function replacementSubscriptionSuffix(
-  subscriptionLabel: "Codex" | "Claude",
+  subscriptionLabel: ReplacementSubscriptionLabel,
 ): string {
-  return `, which requires a ${subscriptionLabel} subscription. Select Auto or connect your ${subscriptionLabel} subscription.`;
+  return `, which requires a ${subscriptionLabel} subscription. Select Okou or connect your ${subscriptionLabel} subscription.`;
 }
 
 /** Linear-time match for formatReplacementSubscriptionRequiredMessage output. */
 function isReplacementSubscriptionRequiredMessage(message: string): boolean {
-  for (const subscriptionLabel of ["Codex", "Claude"] as const) {
+  for (const subscriptionLabel of REPLACEMENT_SUBSCRIPTION_LABELS) {
     const suffix = replacementSubscriptionSuffix(subscriptionLabel);
     if (!message.endsWith(suffix)) {
       continue;
@@ -657,7 +670,7 @@ function isReplacementSubscriptionRequiredMessage(message: string): boolean {
 export function formatReplacementSubscriptionRequiredMessage(args: {
   readonly replacedModelLabel: string;
   readonly successorLabel: string;
-  readonly subscriptionLabel: "Codex" | "Claude";
+  readonly subscriptionLabel: ReplacementSubscriptionLabel;
 }): string {
   return `${args.replacedModelLabel}${REPLACEMENT_SEPARATOR}${args.successorLabel}${replacementSubscriptionSuffix(args.subscriptionLabel)}`;
 }
@@ -703,6 +716,16 @@ function formatClaudeCodeCredentialRecoveryMessage(
     CLAUDE_CODE_SUBSCRIPTION_RECONNECT_REQUIRED_MESSAGE,
     "Reconnect Claude Code",
     recovery.modelProvidersUrl,
+  );
+}
+
+function formatAntigravityCredentialRecoveryMessage(
+  modelProvidersUrl: string | undefined,
+): string {
+  return withOptionalActionUrl(
+    GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
+    "Reconnect Google AI",
+    modelProvidersUrl,
   );
 }
 
@@ -768,9 +791,36 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
   usage_limit: "usage-limit",
 };
 
+type RunErrorFramework = ModelProviderFramework | "antigravity";
+
+function formatCredentialRunError(
+  recovery: ClaudeCodeCredentialRecovery | undefined,
+  modelProviderType: ModelProviderType | null | undefined,
+): string {
+  const effectiveProviderType =
+    recovery?.modelProviderType ?? modelProviderType;
+  if (effectiveProviderType === "antigravity") {
+    return formatAntigravityCredentialRecoveryMessage(
+      recovery?.modelProvidersUrl,
+    );
+  }
+  return (
+    formatClaudeCodeCredentialRecoveryMessage(recovery) ??
+    CHAT_RUN_TRANSIENT_ERROR_MESSAGE
+  );
+}
+
 function formatReconnectRunError(
   recovery: ClaudeCodeCredentialRecovery | undefined,
+  modelProviderType: ModelProviderType | null | undefined,
 ): string {
+  const effectiveProviderType =
+    recovery?.modelProviderType ?? modelProviderType;
+  if (effectiveProviderType === "antigravity") {
+    return formatAntigravityCredentialRecoveryMessage(
+      recovery?.modelProvidersUrl,
+    );
+  }
   if (recovery?.modelProviderType === "codex-oauth-token") {
     return CODEX_OAUTH_RECONNECT_REQUIRED_MESSAGE;
   }
@@ -784,9 +834,15 @@ function formatReconnectRunError(
 }
 
 function formatOverloadedRunError(
-  framework: ModelProviderFramework | null | undefined,
+  framework: RunErrorFramework | null | undefined,
   selectedModelLabel: string | null | undefined,
+  modelProviderType: ModelProviderType | null | undefined,
 ): string {
+  if (modelProviderType === "antigravity" || framework === "antigravity") {
+    const modelLabel =
+      selectedModelLabel?.trim() || GOOGLE_AI_OVERLOADED_FALLBACK_MODEL;
+    return `${modelLabel} ${CLAUDE_PROVIDER_OVERLOADED_GUIDANCE}`;
+  }
   if (framework === "claude-code") {
     return formatClaudeProviderOverloadedMessage(selectedModelLabel);
   }
@@ -805,7 +861,7 @@ function actionableRunErrorOrDefault(
 
 function formatStructuredRunError(params: {
   readonly failureReason: RunFailureReasonToken;
-  readonly framework?: ModelProviderFramework | null;
+  readonly framework?: RunErrorFramework | null;
   readonly selectedModelLabel?: string | null;
   readonly modelProviderType?: ModelProviderType | null;
   readonly claudeCodeCredentialRecovery?: ClaudeCodeCredentialRecovery;
@@ -846,14 +902,16 @@ function formatStructuredRunError(params: {
       })!;
     }
     case "credential": {
-      return (
-        formatClaudeCodeCredentialRecoveryMessage(
-          params.claudeCodeCredentialRecovery,
-        ) ?? CHAT_RUN_TRANSIENT_ERROR_MESSAGE
+      return formatCredentialRunError(
+        params.claudeCodeCredentialRecovery,
+        params.modelProviderType,
       );
     }
     case "reconnect": {
-      return formatReconnectRunError(params.claudeCodeCredentialRecovery);
+      return formatReconnectRunError(
+        params.claudeCodeCredentialRecovery,
+        params.modelProviderType,
+      );
     }
     case "terms": {
       return withOptionalActionUrl(
@@ -866,6 +924,7 @@ function formatStructuredRunError(params: {
       return formatOverloadedRunError(
         params.framework,
         params.selectedModelLabel,
+        params.modelProviderType,
       );
     }
     case "usage-limit": {
@@ -886,7 +945,7 @@ function formatStructuredRunError(params: {
 /** Run presentation accepts structured facts, never provider diagnostic text. */
 export function formatRunFailureForExternalSurface(params: {
   readonly failureReason?: RunFailureReasonToken | null;
-  readonly framework?: ModelProviderFramework | null;
+  readonly framework?: RunErrorFramework | null;
   readonly selectedModelLabel?: string | null;
   readonly modelProviderType?: ModelProviderType | null;
   readonly claudeCodeCredentialRecovery?: ClaudeCodeCredentialRecovery;
@@ -916,7 +975,7 @@ export function formatRunErrorForExternalSurface(params: {
   readonly code: string;
   readonly message: string;
   readonly failureReason?: RunFailureReasonToken;
-  readonly framework?: ModelProviderFramework | null;
+  readonly framework?: RunErrorFramework | null;
   /** Catalog display name of the run's model, resolved by the caller. */
   readonly selectedModelLabel?: string | null;
   readonly modelProviderType?: ModelProviderType | null;
@@ -1017,7 +1076,9 @@ export function formatPersonalSubscriptionUsageLimitForExternalSurface(params: {
       ? "ChatGPT (Codex)"
       : params.modelProviderType === "claude-code-oauth-token"
         ? "Claude"
-        : undefined;
+        : params.modelProviderType === "antigravity"
+          ? "Google AI"
+          : undefined;
   if (subscription === undefined) {
     return undefined;
   }
@@ -1028,6 +1089,6 @@ export function formatPersonalSubscriptionUsageLimitForExternalSurface(params: {
     `Your ${subscription} subscription has reached its usage limit.`,
     "Wait for your subscription allowance to reset, or switch to an available subscription account.",
     `Manage subscriptions: ${params.modelProvidersUrl}`,
-    'Switching accounts automatically continues this conversation. If you wait for the allowance to reset, reply "continue" here.',
+    'After switching accounts or once the allowance resets, reply "continue" here.',
   ].join("\n\n");
 }

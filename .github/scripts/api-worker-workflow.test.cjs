@@ -404,6 +404,30 @@ cp "$5" "$COMMENT_FILE"
   }
 });
 
+test("the PR signing-secret step rejects a live key before invoking Stripe", () => {
+  const script = field(
+    stepNamed("Use Stripe CLI webhook secret for PR API preview"),
+    "run",
+    8,
+  );
+  const result = spawnSync(
+    "bash",
+    ["-c", ["bash() { exit 86; }", "stripe() { exit 86; }", script].join("\n")],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: os.tmpdir(),
+        STRIPE_SECRET_KEY: "sk_live_fixture",
+      },
+    },
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /test-mode Stripe API key required/);
+  assert.doesNotMatch(result.stderr + result.stdout, /sk_live_fixture/);
+});
+
 test("API deployments validate their final environment before migrating or deploying", () => {
   const command = 'pnpm --dir turbo/apps/api env:validate "$API_ENV_FILE"';
   const assertOrdered = (list, names) => {

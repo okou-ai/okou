@@ -41,6 +41,61 @@ def wire(value, response=False, state="Resumed"):
     return hashlib.sha256(raw).hexdigest()
 
 
+def validate_captured_request(events, *, sandbox, mode, history_binding, repark):
+    """Check the captured native request and return its original wire digest."""
+    initial, capture = events[:2]
+    captured = capture["evidence"]
+    history, operation, reuse = history_binding
+    started = clock(
+        captured.get("prepare_started_ns"), initial["monotonic_ns"], capture["monotonic_ns"]
+    )
+    observed = clock(captured.get("capture_observed_ns"), started, capture["monotonic_ns"])
+
+    restore_evidence = {}
+    if repark:
+        verified = clock(captured.get("data_verified_ns"), started, capture["monotonic_ns"])
+        reparking = clock(captured.get("repark_started_ns"), verified, observed)
+        restore_evidence = {
+            "data_verified_ns": verified,
+            "repark_started_ns": reparking,
+            "payload_bytes": report.HISTORY_PAYLOAD_BYTES,
+            "payload_sha256": hashlib.sha256(report.history_payload(history)).hexdigest(),
+            "production_restore_completed": True,
+            "private_history_verified": True,
+            "ordinary_home_verified": True,
+        }
+        state = "Paused"
+        front_socket = "pause-proof.sock"
+    else:
+        state = "Resumed"
+        front_socket = "unpark-proof.sock"
+
+    request_sha = wire(captured.get("request_raw"), state=state)
+    socket_directory = f"/run/vm0/sock/{sandbox}"
+    exact(
+        captured,
+        {
+            "mode": mode,
+            "history_run_id": history,
+            "operation_run_id": operation,
+            "reuse_key": reuse,
+            "prepare_started_ns": started,
+            "capture_observed_ns": observed,
+            "request_raw": captured["request_raw"],
+            "request_sha256": request_sha,
+            "backend_dispatched": False,
+            "restore_callback_reached": repark,
+            "backend_socket": f"{socket_directory}/api.sock",
+            "front_socket": f"{socket_directory}/{front_socket}",
+            "original_full_lease_active": True,
+            "allocated": [2, 4096, 1],
+            **restore_evidence,
+        },
+        "capture was substituted for native acceptance",
+    )
+    return request_sha
+
+
 def validate_accepted_response(accepted, capture_event, acceptance_event, *, repark):
     """Require the original successful HTTP response held while the public operation waits."""
     observed = clock(

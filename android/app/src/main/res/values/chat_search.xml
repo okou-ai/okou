@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_search_workspace">Search workspace</string>
+    <string name="chat_search_chats">Search chats</string>
+    <string name="chat_search_messages_hint">Search messages</string>
     <string name="chat_search_clear">Clear search</string>
     <string name="chat_search_recent">Recent chats</string>
     <string name="chat_search_empty">No matching chats</string>
@@ -15,21 +17,29 @@
     <string name="chat_search_all_types">Search all types</string>
     <string name="chat_search_no_results">No matching results</string>
     <string name="chat_search_no_messages">No matching messages</string>
-    <string name="chat_search_no_workflows">No matching workflows</string>
-    <string name="chat_search_no_artifacts">No matching artifacts</string>
-    <string name="chat_search_unavailable">Some search results are temporarily unavailable</string>
-    <string name="chat_search_message_unavailable">This message is no longer available</string>
-    <string name="chat_search_workflow_add_draft">Add to new chat draft</string>
-    <string name="chat_search_workflow_opening_draft">Opening new chat draft…</string>
-    <string name="chat_search_workflow_details">View workflow details</string>
-    <string name="chat_search_workflow_shadowed">A private workflow uses this command</string>
+    <string name="chat_search_unavailable">Some search results are temporarily unavailable.</string>
+    <string name="chat_search_message_unavailable">This message is no longer available.</string>
     <string name="chat_search_preview_scope">Search results</string>
     <string name="chat_search_close_artifact_preview">Close artifact preview</string>
     <string name="chat_search_short">Search</string>
-    <string name="chat_search_saved_chats">Couldn’t refresh. Showing saved chats.</string>
+    <string name="chat_search_saved_chats">Couldn’t refresh. Showing the last loaded chats.</string>
     <string name="chat_search_messages_failed">Couldn’t search messages</string>
-    <string name="chat_search_workflows_failed">Couldn’t search workflows</string>
-    <string name="chat_search_artifacts_failed">Couldn’t search artifacts</string>
     <string name="chat_search_loading">Searching…</string>
-    <string name="chat_search_chats_failed">Temporarily unable to load chats</string>
+    <string name="chat_search_chats_failed">Couldn’t load chats</string>
+    <string name="chat_search_directory_workflows">Yours &amp; shared</string>
+    <string name="chat_search_directory_connectors">Apps &amp; MCP</string>
+    <string name="chat_search_directory_artifacts">Files &amp; sites</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="one">%d workflow</item>
+        <item quantity="other">%d workflows</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="one">%d connected</item>
+        <item quantity="other">%d connected</item>
+    </plurals>
+    <string name="chat_search_top_match">Top match</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="chat_search_connector_match">Connector</string>
+    <string name="chat_search_count">Results: %1$s</string>
+    <string name="chat_search_count_at_least">At least %1$s results</string>
 </resources>

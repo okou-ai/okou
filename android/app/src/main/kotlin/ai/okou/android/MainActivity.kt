@@ -8,6 +8,12 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
+import ai.okou.android.push.NotificationsSettings
+import ai.okou.android.push.PushNotificationRenderer
+import ai.okou.android.push.clearNotificationDestinationExtras
+import ai.okou.android.push.extractNotificationDestination
+import ai.okou.android.push.resolveNotificationSettingStatus
+import ai.okou.android.settings.PushDiagnosticsSettings
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.state.rememberUpdateDetailsOpen
 import ai.okou.android.updates.AppUpdateSettings
@@ -15,9 +21,11 @@ import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateHost
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateToolbarAction
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -28,6 +36,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -36,10 +45,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
@@ -47,6 +59,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -58,6 +72,21 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
     private val updates
         get() = (application as OkouApplication).updates
+
+    private val pushRegistrar
+        get() = (application as OkouApplication).pushRegistrar
+
+    private val notificationTaps
+        get() = (application as OkouApplication).notificationTaps
+
+    private var notificationsRevision by mutableIntStateOf(0)
+    private var notificationActionJob: Job? = null
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            notificationsRevision++
+            pushRegistrar.onPermissionResult()
+        }
 
     private val updateInstall by
         viewModels<UpdateInstallModel> {
@@ -89,6 +118,11 @@ class MainActivity : AppCompatActivity() {
                     settingsCache = app.workspaceSettingsCache,
                     searchRecents = app.searchRecents,
                     updatesRequired = app.updates.required,
+                    incomingShares = app.incomingShares,
+                    pushRegistrar = app.pushRegistrar,
+                    pushForeground = app.pushForeground,
+                    notificationTaps = app.notificationTaps,
+                    notificationReconciler = app.notificationReconciler,
                 )
             }
         }
@@ -96,13 +130,28 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isDuplicateLauncherLaunch()) {
+            finish()
+            return
+        }
         enableEdgeToEdge()
+        if (savedInstanceState == null) ingestNotificationTap(intent)
+        else clearNotificationDestinationExtras(intent)
         val authentication = session
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                authentication.messageAccepted.collect {
+                    maybePromptNotificationPermissionAfterSend()
+                }
+            }
+        }
+        val incomingShares = (application as OkouApplication).incomingShares
         if (savedInstanceState == null) keepColdStartWindow(authentication)
         setContent {
             val sessionState by authentication.uiState.collectAsStateWithLifecycle()
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
+            val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
             val lifecycleState by lifecycle.currentStateAsState()
             val updateRequired =
                 updateState.required || sessionState.stage == SessionStage.UpdateRequired
@@ -195,14 +244,7 @@ class MainActivity : AppCompatActivity() {
                         account = account,
                         openWorkspaceSetup = {
                             authentication.openWorkspaceSetup(presentedGeneration) {
-                                try {
-                                    startActivity(
-                                        Intent(Intent.ACTION_VIEW, BuildConfig.WEB_ORIGIN.toUri()),
-                                    )
-                                    true
-                                } catch (_: ActivityNotFoundException) {
-                                    false
-                                }
+                                openWebLink(this@MainActivity, BuildConfig.WEB_ORIGIN)
                             }
                         },
                         appUpdates = {
@@ -210,6 +252,30 @@ class MainActivity : AppCompatActivity() {
                                 updateState,
                                 openUpdates,
                                 updateDetails.value,
+                            )
+                        },
+                        notifications = {
+                            val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
+                            val pushAvailable by
+                                pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
+                            val notificationsEnabled =
+                                remember(notificationsRevision) {
+                                    pushRegistrar.notificationsEnabledNow()
+                                }
+                            NotificationsSettings(
+                                status =
+                                    resolveNotificationSettingStatus(
+                                        pushAvailable = pushAvailable,
+                                        registrationState = pushState,
+                                        notificationsEnabled = notificationsEnabled,
+                                    ),
+                                onClick = ::openNotificationSettingsOrRequestPermission,
+                            )
+                        },
+                        pushDiagnostics = {
+                            PushDiagnosticsSettings(
+                                (application as OkouApplication).pushDiagnostics,
+                                notificationsRevision,
                             )
                         },
                         updateToolbarAction =
@@ -221,6 +287,19 @@ class MainActivity : AppCompatActivity() {
                                     openUpdates,
                                 )
                                 ?.copy(detailsOpen = updateDetails.value),
+                        incomingShare =
+                            pendingShare.takeUnless { updateRequired || sessionState.signingOut },
+                        consumeIncomingShare = incomingShares::consume,
+                        notificationTaps =
+                            notificationTaps.takeUnless {
+                                updateRequired || sessionState.signingOut
+                            },
+                        dismissHostOverlays = {
+                            updateDetails.value = false
+                            if (attempt is UpdateInstallAttempt.Explain) {
+                                updateInstall.dismissExplanation(attempt)
+                            }
+                        },
                     )
                 }
                 if (
@@ -234,12 +313,19 @@ class MainActivity : AppCompatActivity() {
                         onDismiss = { updateInstall.dismissExplanation(attempt) },
                         onConfirm = { authorizeUpdate(attempt) },
                         dismissLabel = stringResource(R.string.updates_later),
-                        keepActionsVisible = true,
                     ) {
                         Text(stringResource(R.string.updates_permission))
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (ingestNotificationTap(intent)) {
+            (application as OkouApplication).notificationReconciler.requestReconcile(0L)
         }
     }
 
@@ -252,12 +338,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        notificationsRevision++
         // A paused activity can remain visible in split-screen or desktop mode.
         updates.windowStarted()
     }
 
     override fun onResume() {
         super.onResume()
+        notificationsRevision++
         session.foregroundChanged(true)
     }
 
@@ -269,6 +357,103 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         updates.windowStopped()
         super.onStop()
+    }
+
+    private fun ingestNotificationTap(intent: Intent?): Boolean {
+        val destination = extractNotificationDestination(intent)
+        clearNotificationDestinationExtras(intent)
+        if (destination != null) {
+            notificationTaps.submit(destination)
+            return true
+        }
+        return false
+    }
+
+    private suspend fun maybePromptNotificationPermissionAfterSend() {
+        if (
+            pushRegistrar.permissionPrompted.value ||
+                notificationActionJob?.isActive == true ||
+                !needsNotificationPermission() ||
+                pushRegistrar.hasPromptedPermission() ||
+                !pushRegistrar.isPushAvailable()
+        ) {
+            return
+        }
+        pushRegistrar.requestPermission(userInitiated = false) {
+            notificationActionJob?.isActive != true && launchNotificationPermissionIfStarted()
+        }
+    }
+
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
+    private fun needsNotificationPermission() =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+
+    private fun launchNotificationPermissionIfStarted(): Boolean {
+        if (
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                !needsNotificationPermission()
+        )
+            return false
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return true
+    }
+
+    private fun openNotificationSettingsOrRequestPermission() {
+        if (notificationActionJob?.isActive == true) return
+        notificationActionJob = lifecycleScope.launch {
+            if (!pushRegistrar.isPushAvailable()) return@launch
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            if (!needsNotificationPermission()) {
+                launchSystemNotificationSettings()
+                return@launch
+            }
+            pushRegistrar.requestPermission(userInitiated = true) { previouslyPrompted ->
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false
+                else if (
+                    previouslyPrompted &&
+                        !shouldShowRequestPermissionRationale(
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        )
+                ) {
+                    launchSystemNotificationSettings()
+                    false
+                } else launchNotificationPermissionIfStarted()
+            }
+        }
+    }
+
+    private fun launchSystemNotificationSettings() {
+        PushNotificationRenderer.ensureChatRunsChannel(this)
+        val intent =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+            }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        "package:$packageName".toUri(),
+                    ),
+                )
+            } catch (_: ActivityNotFoundException) {
+                // No system settings activity available on this device.
+            } catch (_: SecurityException) {
+                // System settings activity rejected launch.
+            }
+        } catch (_: SecurityException) {
+            // System settings activity rejected launch.
+        }
     }
 
     private fun keepColdStartWindow(authentication: SessionModel) {
@@ -468,4 +653,11 @@ private sealed interface UpdateInstallAttempt {
     data class Verified(override val release: AndroidUpdatesRelease, val file: File) : PreHandoff
 
     data class Installer(val release: AndroidUpdatesRelease) : UpdateInstallAttempt
+}
+
+private fun Activity.isDuplicateLauncherLaunch(): Boolean {
+    val currentIntent = intent ?: return false
+    return currentIntent.action == Intent.ACTION_MAIN &&
+        currentIntent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+        !isTaskRoot
 }

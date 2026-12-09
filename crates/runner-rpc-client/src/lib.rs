@@ -120,13 +120,7 @@ where
     stream.shutdown().await.map_err(|_| ErrorCode::Transport)?;
     let mut responses = ResponseReader::new(stream);
     let mut terminal = None;
-    while let Some(response) = responses.next().await.map_err(|error| {
-        if error.kind() == io::ErrorKind::InvalidData {
-            ErrorCode::Protocol
-        } else {
-            ErrorCode::Transport
-        }
-    })? {
+    while let Some(response) = responses.next().await.map_err(response_read_error)? {
         if response.is_terminal() {
             terminal = Some(response);
         } else {
@@ -138,6 +132,14 @@ where
         }
     }
     terminal.ok_or(ErrorCode::Protocol)
+}
+
+fn response_read_error(error: io::Error) -> ErrorCode {
+    if error.kind() == io::ErrorKind::InvalidData {
+        ErrorCode::Protocol
+    } else {
+        ErrorCode::Transport
+    }
 }
 
 async fn dispatch_request<S, C, F>(

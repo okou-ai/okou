@@ -42,14 +42,12 @@ export function createPublicFirewallConnections(context: TestContext) {
     });
     const credential: { token?: string } = {};
     runCleanups.push(async () => {
-      const current = await runs.readRun(actor, created.runId);
-      if (current.status === "pending" || current.status === "running") {
-        await runs.requestCancelRun(actor, created.runId, [200]);
-      }
-      if (
-        credential.token &&
-        !["completed", "failed", "timeout"].includes(current.status)
-      ) {
+      const cancel = await runs.requestCancelRun(
+        actor,
+        created.runId,
+        [200, 400, 404],
+      );
+      if (credential.token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
           {
             runId: created.runId,

@@ -1,6 +1,3 @@
-import germanCopy from "../../../i18n/locales/de-DE/common.json";
-import germanUrl from "../../../i18n/locales/de-DE/common.json?url";
-import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -345,81 +342,4 @@ test("onboarding-pasted-text-015 preview Skip cancels the ongoing text upload an
   });
   expect(screen.queryByLabelText("Onboarding prompt")).not.toBeInTheDocument();
   expect(location.pathname).toBe("/");
-});
-test("onboarding-pasted-text-014 the German Document instruction counts against the same submitted task limit", async () => {
-  const english =
-    "Create a complete document with the results in the requested file format (Markdown by default). Upload it as an artifact and include the working artifact link in your final response.";
-  const german =
-    "Erstelle ein vollständiges Dokument mit den Ergebnissen im gewünschten Dateiformat (standardmäßig Markdown). Lade es als Artefakt hoch und füge deiner abschließenden Antwort einen funktionierenden Link zum Artefakt hinzu.";
-  const initial = "x".repeat(20_000 - 2 - english.length);
-  context.mocks.http.get(germanUrl, () => {
-    return HttpResponse.json(germanCopy);
-  });
-  context.mocks.data.onboardingStatus({
-    needsOnboarding: true,
-    onboardingComplete: false,
-  });
-  context.mocks.api(marketingHandoffsContract.resolve, ({ respond }) => {
-    return respond(200, {
-      version: 1,
-      prompt: initial,
-      options: {},
-      files: [],
-    });
-  });
-  await setupPage({ context, path: "/onboarding?handoff=" + hash });
-  const editor = await screen.findByLabelText("Onboarding prompt");
-  await expect(
-    screen.findByText(
-      "20000 / 20000 characters (including output instructions)",
-    ),
-  ).resolves.toBeVisible();
-  expect(editor).toHaveValue(initial);
-  expect(getAction("button", "Document")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  click(await findAction("button", "Test User"));
-  click(await screen.findByText("Settings", { exact: true }));
-  click(await screen.findByRole("combobox", { name: "Language" }));
-  click(await screen.findByRole("option", { name: /Deutsch/ }));
-  await waitFor(() => {
-    return expect(document.documentElement.lang).toBe("de-DE");
-  });
-  const user = userEvent.setup();
-  await user.keyboard("{Escape}");
-  await expect(
-    screen.findByText(
-      String(initial.length + 2 + german.length) +
-        " / 20000 Zeichen (einschließlich Ausgabeanweisungen)",
-    ),
-  ).resolves.toBeVisible();
-  expect(editor).toHaveValue(initial);
-  expect(getAction("button", "Dokument")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await user.click(editor);
-  await user.keyboard(
-    "{Control>}{End}{/Control}{Backspace>" +
-      String(german.length - english.length) +
-      "/}",
-  );
-  const edited = initial.slice(0, 20_000 - 2 - german.length);
-  expect(editor).toHaveValue(edited);
-  expect(
-    screen.getByText(
-      "20000 / 20000 Zeichen (einschließlich Ausgabeanweisungen)",
-    ),
-  ).toBeVisible();
-  const saved = context.mocks.deferred<string>();
-  context.mocks.api(marketingHandoffsContract.create, ({ body, respond }) => {
-    if (!saved.settled()) {
-      saved.resolve(body.prompt);
-    }
-    const savedHash = "b".repeat(64);
-    return respond(200, { hash: savedHash, shortHash: savedHash.slice(0, 12) });
-  });
-  click(await findAction("button", "Nächste"));
-  await expect(saved.promise).resolves.toBe(edited + "\n\n" + german);
 });

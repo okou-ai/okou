@@ -14,7 +14,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
     let began = expectation(description: "The conversation metadata request started")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      let response = try modelReadResponse(request)
+      let response = try ModelHTTPFixtures.response(request)
       if request.url?.path == metadataPath {
         reads.withLock { $0 += 1 }
         began.fulfill()
@@ -63,7 +63,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
     let cancelled = expectation(description: "The original metadata HTTP request was cancelled")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      let response = try modelReadResponse(request)
+      let response = try ModelHTTPFixtures.response(request)
       if request.url?.path == metadataPath {
         let count = reads.withLock {
           $0 += 1
@@ -109,7 +109,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
     let cancelled = expectation(description: "Retirement cancelled the original HTTP request")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      let response = try modelReadResponse(request)
+      let response = try ModelHTTPFixtures.response(request)
       if request.url?.path == metadataPath {
         let count = reads.withLock {
           $0 += 1
@@ -154,7 +154,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
   func testMetadataFailureStaysSharedUntilExplicitRetry() async throws {
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      let response = try modelReadResponse(request)
+      let response = try ModelHTTPFixtures.response(request)
       if request.url?.path == metadataPath {
         let count = reads.withLock {
           $0 += 1
@@ -200,7 +200,7 @@ final class ChatModelSelectionResourceTests: XCTestCase {
         XCTAssertEqual(body["model"] as? String, "claude-model")
         return ChatHTTPResponse(status: 204, body: "")
       }
-      let response = try modelReadResponse(request)
+      let response = try ModelHTTPFixtures.response(request)
       if request.url?.path == metadataPath {
         reads.withLock { $0 += 1 }
         return ChatHTTPResponse(body: ModelHTTPFixtures.metadata)
@@ -237,13 +237,6 @@ final class ChatModelSelectionResourceTests: XCTestCase {
 }
 
 private let metadataPath = "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"
-
-private func modelReadResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
-  guard request.httpMethod == "GET", let path = request.url?.path,
-    let response = ModelHTTPFixtures.response(path)
-  else { throw URLError(.unsupportedURL) }
-  return response
-}
 
 private let changedMetadata = ModelHTTPFixtures.metadata.replacingOccurrences(
   of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")

@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 typealias ConfirmedProject = ProjectArchiveProjectsItem
 
@@ -30,6 +31,8 @@ data class ProjectCheckpoint(
     val archive: ProjectArchive,
     val events: List<ProjectEventsEventsItem> = emptyList(),
 ) {
+    @Transient @Volatile private var validated = false
+
     val snapshotCursor: ChatCursor
         get() = ChatCursor(archive.latestEventId, archive.latestSeqId)
 
@@ -37,35 +40,57 @@ data class ProjectCheckpoint(
         get() = events.lastOrNull()?.cursor() ?: snapshotCursor
 
     fun validate() {
+        if (validated) return
         snapshotCursor.validate()
-        requireChatWire(archive.projects.map { it.id }.distinct().size == archive.projects.size)
+        val projectIds = HashSet<String>(archive.projects.size * 2)
         archive.projects.forEach {
             requireChatId(it.id)
+            requireChatWire(projectIds.add(it.id))
             requireChatWire(it.name.isNotBlank() && it.name.length <= 120)
         }
         var previous = snapshotCursor.seqId
-        val identities = hashSetOf<String>().apply { snapshotCursor.eventId?.let(::add) }
+        val identities =
+            HashSet<String>((events.size + 1) * 2).apply { snapshotCursor.eventId?.let(::add) }
         events.forEach {
-            val next = it.cursor()
-            next.validate()
-            requireChatId(it.projectId)
-            requireChatWire(next.seqId > previous && identities.add(it.id))
+            val next = validateProjectEvent(it, previous, identities)
             previous = next.seqId
         }
+        validated = true
     }
+
+    internal fun extendValidated(events: List<ProjectEventsEventsItem>): ProjectCheckpoint {
+        check(validated)
+        return copy(events = events).also { it.validated = true }
+    }
+}
+
+private fun validateProjectEvent(
+    event: ProjectEventsEventsItem,
+    previousSeqId: Long,
+    identities: MutableSet<String>,
+): ChatCursor {
+    val next = event.cursor()
+    next.validate()
+    requireChatId(event.projectId)
+    requireChatWire(next.seqId > previousSeqId && identities.add(event.id))
+    return next
 }
 
 private fun ConfirmedProject.effectiveSortOrder(): String =
     sortOrder ?: "a0${chatTime(createdAt).toString().padStart(17, '0')}1"
 
-private fun compareProjectBytes(left: String, right: String): Int {
-    val lhs = left.toByteArray(Charsets.UTF_8)
-    val rhs = right.toByteArray(Charsets.UTF_8)
-    for (index in 0 until minOf(lhs.size, rhs.size)) {
-        val difference = (lhs[index].toInt() and 255) - (rhs[index].toInt() and 255)
+private class ProjectOrderEntry(
+    val project: ConfirmedProject,
+    val sortKey: ByteArray,
+    val idBytes: ByteArray,
+)
+
+private fun compareByteArrays(left: ByteArray, right: ByteArray): Int {
+    for (index in 0 until minOf(left.size, right.size)) {
+        val difference = (left[index].toInt() and 255) - (right[index].toInt() and 255)
         if (difference != 0) return difference
     }
-    return lhs.size.compareTo(rhs.size)
+    return left.size.compareTo(right.size)
 }
 
 /** Web's Project projection: metadata changes cannot fabricate a missing creation. */
@@ -106,12 +131,23 @@ fun replayProjects(checkpoint: ProjectCheckpoint): List<ConfirmedProject> {
     return projects.values.inProjectOrder()
 }
 
-internal fun Iterable<ConfirmedProject>.inProjectOrder(): List<ConfirmedProject> =
-    sortedWith { left, right ->
-        compareProjectBytes(left.effectiveSortOrder(), right.effectiveSortOrder()).takeIf {
-            it != 0
-        } ?: compareProjectBytes(left.id, right.id)
-    }
+internal fun Iterable<ConfirmedProject>.inProjectOrder(): List<ConfirmedProject> {
+    val list = toList()
+    if (list.size <= 1) return list
+    return list
+        .map { project ->
+            ProjectOrderEntry(
+                project,
+                project.effectiveSortOrder().toByteArray(Charsets.UTF_8),
+                project.id.toByteArray(Charsets.UTF_8),
+            )
+        }
+        .sortedWith { left, right ->
+            compareByteArrays(left.sortKey, right.sortKey).takeIf { it != 0 }
+                ?: compareByteArrays(left.idBytes, right.idBytes)
+        }
+        .map { it.project }
+}
 
 /** Independent Project snapshot/tail, with Web's cursor recovery and no event compaction. */
 class ProjectSync(
@@ -125,38 +161,48 @@ class ProjectSync(
             var replacement = cached == null
             var cursorFromSnapshot = replacement
             state.validate()
-            val identities = state.events.mapTo(hashSetOf()) { it.id }
-            state.snapshotCursor.eventId?.let(identities::add)
+            var cursor = state.cursor
+            var events: MutableList<ProjectEventsEventsItem>? = null
+            var identities: HashSet<String>? = null
             var hasMore = true
             while (hasMore) {
-                val cursor = state.cursor
                 val page =
                     try {
                         service.projectEvents(cursor.seqId)
                     } catch (error: ApiFailure.Http) {
                         if (error.status != 410 || cursorFromSnapshot) throw error
                         state = snapshot()
-                        identities.clear()
-                        state.snapshotCursor.eventId?.let(identities::add)
+                        cursor = state.cursor
+                        events = null
+                        identities = null
                         replacement = true
                         cursorFromSnapshot = true
                         continue
                     }
                 val incoming = page.events.filter { it.seqId > cursor.seqId }
                 requireChatWire(!page.hasMore || incoming.isNotEmpty())
-                var previous = cursor.seqId
-                incoming.forEach {
-                    val next = it.cursor()
-                    next.validate()
-                    requireChatWire(next.seqId > previous && identities.add(it.id))
-                    previous = next.seqId
+                if (incoming.isNotEmpty()) {
+                    val collected = events ?: state.events.toMutableList().also { events = it }
+                    val seen =
+                        identities
+                            ?: HashSet<String>((collected.size + incoming.size + 1) * 2).apply {
+                                state.snapshotCursor.eventId?.let(::add)
+                                for (existing in collected) add(existing.id)
+                                identities = this
+                            }
+                    for (event in incoming) {
+                        val next = validateProjectEvent(event, cursor.seqId, seen)
+                        collected.add(event)
+                        cursor = next
+                    }
+                    cursorFromSnapshot = false
                 }
-                state = state.copy(events = state.events + incoming)
-                if (incoming.isNotEmpty()) cursorFromSnapshot = false
                 hasMore = page.hasMore
             }
-            state.validate()
-            MetadataSyncResult(state, changed = replacement || state.cursor != cached?.cursor)
+            val appended = events
+            val checkpoint =
+                if (appended != null) state.extendValidated(appended.toList()) else state
+            MetadataSyncResult(checkpoint, changed = replacement || appended != null)
         }
 
     private suspend fun snapshot(): ProjectCheckpoint {

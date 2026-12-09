@@ -99,6 +99,8 @@ fn test_event_loop_state(event_tx: EventSender) -> EventLoopState {
         realtime_host: "realtime.example.com".to_string(),
         rest_host: "rest.example.com".to_string(),
         heartbeat_interval: None,
+        enter_presence: false,
+        next_msg_serial: 0,
         http: reqwest::Client::new(),
         get_token: Box::new(|| -> TokenFuture {
             Box::pin(async {

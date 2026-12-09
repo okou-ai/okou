@@ -1,20 +1,22 @@
-use std::path::Path;
-
 use crate::ProtocolError;
 use crate::frame::{encode_into, encode_with_borrowed_payload_into};
-use crate::payloads::exec_operation::encode_exec_result_frame_into_with_prefix;
+use crate::payloads::exec_operation::{
+    encode_exec_result_frame_into_with_prefix, encode_exec_result_payload,
+};
 use crate::read::{
     checked_payload_len_add, ensure_payload_fits_message, ensure_u16_len, ensure_u32_len,
-    expect_consumed, read_slice, read_str, read_u16, read_u32,
+    expect_consumed, read_slice, read_u16, read_u32,
 };
 use crate::wire::{MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_RESULT};
 use crate::{DecodedExecResult, ExecCapturedOutput, MAX_EXEC_STDIN_BYTES};
 
+use super::run_context::{self, EncodedRunContext, RunContext, RunContextErrors};
+
 /// Maximum encoded run-id length accepted by the fixed storage operation.
-pub const GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES: usize = 256;
+pub const GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES: usize = run_context::MAX_RUN_ID_BYTES;
 
 /// Maximum encoded guest runtime-directory length accepted by the operation.
-pub const GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES: usize = 4 * 1024;
+pub const GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES: usize = run_context::MAX_RUNTIME_DIR_BYTES;
 
 /// Fixed stdout/stderr capture bound for the storage helper.
 pub const GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES: usize = 1024 * 1024;
@@ -64,17 +66,13 @@ pub fn encode_guest_storage_manifest_request(
     runtime_dir: &str,
     manifest_json: &[u8],
 ) -> Result<Vec<u8>, ProtocolError> {
-    let lengths = validate_request(timeout_ms, run_id, runtime_dir, manifest_json)?;
-    let payload_len = request_payload_len(run_id, runtime_dir, manifest_json)?;
-    let mut payload = Vec::with_capacity(payload_len);
-    append_request_payload(
-        &mut payload,
-        timeout_ms,
+    let context = RunContext {
         run_id,
         runtime_dir,
-        manifest_json,
-        lengths,
-    );
+    };
+    let request = validate_request(timeout_ms, context, manifest_json)?;
+    let mut payload = Vec::with_capacity(request.payload_len);
+    append_request_payload(&mut payload, timeout_ms, manifest_json, &request);
     Ok(payload)
 }
 
@@ -104,23 +102,17 @@ pub fn encode_guest_storage_manifest_request_frame_into(
     runtime_dir: &str,
     manifest_json: &[u8],
 ) -> Result<(), ProtocolError> {
-    let lengths = validate_request(timeout_ms, run_id, runtime_dir, manifest_json)?;
-    let payload_len = request_payload_len(run_id, runtime_dir, manifest_json)?;
+    let context = RunContext {
+        run_id,
+        runtime_dir,
+    };
+    let request = validate_request(timeout_ms, context, manifest_json)?;
     encode_into(
         frame,
         MSG_GUEST_STORAGE_MANIFEST,
         seq,
-        payload_len,
-        |frame| {
-            append_request_payload(
-                frame,
-                timeout_ms,
-                run_id,
-                runtime_dir,
-                manifest_json,
-                lengths,
-            )
-        },
+        request.payload_len,
+        |frame| append_request_payload(frame, timeout_ms, manifest_json, &request),
     )
 }
 
@@ -140,14 +132,18 @@ pub fn encode_guest_storage_manifest_request_frame_prefix_into<'a>(
     runtime_dir: &str,
     manifest_json: &'a [u8],
 ) -> Result<&'a [u8], ProtocolError> {
-    let lengths = validate_request(timeout_ms, run_id, runtime_dir, manifest_json)?;
+    let context = RunContext {
+        run_id,
+        runtime_dir,
+    };
+    let request = validate_request(timeout_ms, context, manifest_json)?;
     encode_with_borrowed_payload_into(
         prefix,
         MSG_GUEST_STORAGE_MANIFEST,
         seq,
-        request_context_len(run_id, runtime_dir)?,
+        request_prefix_len(&request.context),
         manifest_json.len(),
-        |prefix| append_request_context(prefix, timeout_ms, run_id, runtime_dir, lengths),
+        |prefix| append_request_prefix(prefix, timeout_ms, &request),
     )?;
     Ok(manifest_json)
 }
@@ -162,30 +158,7 @@ pub fn decode_guest_storage_manifest_request(
         &mut offset,
         "guest_storage_manifest timeout_ms truncated",
     )?;
-    let run_id_len = usize::from(read_u16(
-        payload,
-        &mut offset,
-        "guest_storage_manifest run_id_len truncated",
-    )?);
-    let run_id = read_str(
-        payload,
-        &mut offset,
-        run_id_len,
-        "guest_storage_manifest run_id truncated",
-        "guest_storage_manifest run_id invalid UTF-8",
-    )?;
-    let runtime_dir_len = usize::from(read_u16(
-        payload,
-        &mut offset,
-        "guest_storage_manifest runtime_dir_len truncated",
-    )?);
-    let runtime_dir = read_str(
-        payload,
-        &mut offset,
-        runtime_dir_len,
-        "guest_storage_manifest runtime_dir truncated",
-        "guest_storage_manifest runtime_dir invalid UTF-8",
-    )?;
+    let context = RunContext::read(payload, &mut offset, &RunContextErrors::STORAGE_MANIFEST)?;
     let manifest_len = read_u32(
         payload,
         &mut offset,
@@ -198,11 +171,11 @@ pub fn decode_guest_storage_manifest_request(
         "guest_storage_manifest manifest truncated",
     )?;
     expect_consumed(payload, offset, "guest_storage_manifest trailing bytes")?;
-    validate_request(timeout_ms, run_id, runtime_dir, manifest_json)?;
+    validate_request(timeout_ms, context, manifest_json)?;
     Ok(DecodedGuestStorageManifestRequest {
         timeout_ms,
-        run_id,
-        runtime_dir,
+        run_id: context.run_id,
+        runtime_dir: context.runtime_dir,
         manifest_json,
     })
 }
@@ -215,13 +188,7 @@ pub fn encode_guest_storage_manifest_result(
     validate_result_output(result.stdout, "stdout")?;
     validate_result_output(result.stderr, "stderr")?;
     let mut payload = resource_prefix(resource_summary)?;
-    let output = crate::encode_exec_result(
-        result.termination,
-        result.duration_ms,
-        result.stdout,
-        result.stderr,
-        result.diagnostic,
-    )?;
+    let output = encode_exec_result_payload(result)?;
     ensure_payload_fits_message(checked_payload_len_add(payload.len(), output.len())?)?;
     payload.extend_from_slice(&output);
     Ok(payload)
@@ -293,53 +260,23 @@ pub fn decode_guest_storage_manifest_result(
     })
 }
 
-#[derive(Clone, Copy)]
-struct RequestLengths {
-    run_id: u16,
-    runtime_dir: u16,
-    manifest: u32,
+struct ValidatedRequest<'a> {
+    context: EncodedRunContext<'a>,
+    manifest_len: u32,
+    payload_len: usize,
 }
 
-fn validate_request(
+fn validate_request<'a>(
     timeout_ms: u32,
-    run_id: &str,
-    runtime_dir: &str,
+    context: RunContext<'a>,
     manifest_json: &[u8],
-) -> Result<RequestLengths, ProtocolError> {
+) -> Result<ValidatedRequest<'a>, ProtocolError> {
     if timeout_ms == 0 {
         return Err(ProtocolError::InvalidPayload(
             "guest_storage_manifest timeout_ms must be positive",
         ));
     }
-    if run_id.is_empty() {
-        return Err(ProtocolError::InvalidPayload(
-            "guest_storage_manifest run_id must not be empty",
-        ));
-    }
-    if run_id.len() > GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES {
-        return Err(ProtocolError::PayloadTooLarge("run_id", run_id.len()));
-    }
-    if run_id.as_bytes().contains(&0) {
-        return Err(ProtocolError::InvalidPayload(
-            "guest_storage_manifest run_id contains NUL",
-        ));
-    }
-    if runtime_dir.is_empty() || !Path::new(runtime_dir).is_absolute() {
-        return Err(ProtocolError::InvalidPayload(
-            "guest_storage_manifest runtime_dir must be absolute",
-        ));
-    }
-    if runtime_dir.len() > GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES {
-        return Err(ProtocolError::PayloadTooLarge(
-            "runtime_dir",
-            runtime_dir.len(),
-        ));
-    }
-    if runtime_dir.as_bytes().contains(&0) {
-        return Err(ProtocolError::InvalidPayload(
-            "guest_storage_manifest runtime_dir contains NUL",
-        ));
-    }
+    let context = context.validate(&RunContextErrors::STORAGE_MANIFEST)?;
     if manifest_json.starts_with(guest_contracts::storage_files::INPUT_MAGIC) {
         guest_contracts::storage_files::split_input(manifest_json)
             .map_err(|_| ProtocolError::InvalidPayload("invalid storage files input framing"))?;
@@ -350,57 +287,34 @@ fn validate_request(
         ));
     }
 
-    let lengths = RequestLengths {
-        run_id: ensure_u16_len("run_id", run_id.len())?,
-        runtime_dir: ensure_u16_len("runtime_dir", runtime_dir.len())?,
-        manifest: ensure_u32_len("manifest_json", manifest_json.len())?,
-    };
-    ensure_payload_fits_message(request_payload_len(run_id, runtime_dir, manifest_json)?)?;
-    Ok(lengths)
+    let manifest_len = ensure_u32_len("manifest_json", manifest_json.len())?;
+    let payload_len = checked_payload_len_add(request_prefix_len(&context), manifest_json.len())?;
+    ensure_payload_fits_message(payload_len)?;
+    Ok(ValidatedRequest {
+        context,
+        manifest_len,
+        payload_len,
+    })
 }
 
-fn request_payload_len(
-    run_id: &str,
-    runtime_dir: &str,
-    manifest_json: &[u8],
-) -> Result<usize, ProtocolError> {
-    checked_payload_len_add(
-        request_context_len(run_id, runtime_dir)?,
-        manifest_json.len(),
-    )
-}
-
-fn request_context_len(run_id: &str, runtime_dir: &str) -> Result<usize, ProtocolError> {
-    let len = checked_payload_len_add(4, 2 + run_id.len())?;
-    let len = checked_payload_len_add(len, 2 + runtime_dir.len())?;
-    checked_payload_len_add(len, 4)
+fn request_prefix_len(context: &EncodedRunContext<'_>) -> usize {
+    2 * size_of::<u32>() + context.encoded_len()
 }
 
 fn append_request_payload(
     payload: &mut Vec<u8>,
     timeout_ms: u32,
-    run_id: &str,
-    runtime_dir: &str,
     manifest_json: &[u8],
-    lengths: RequestLengths,
+    request: &ValidatedRequest<'_>,
 ) {
-    append_request_context(payload, timeout_ms, run_id, runtime_dir, lengths);
+    append_request_prefix(payload, timeout_ms, request);
     payload.extend_from_slice(manifest_json);
 }
 
-fn append_request_context(
-    payload: &mut Vec<u8>,
-    timeout_ms: u32,
-    run_id: &str,
-    runtime_dir: &str,
-    lengths: RequestLengths,
-) {
+fn append_request_prefix(payload: &mut Vec<u8>, timeout_ms: u32, request: &ValidatedRequest<'_>) {
     payload.extend_from_slice(&timeout_ms.to_be_bytes());
-    payload.extend_from_slice(&lengths.run_id.to_be_bytes());
-    payload.extend_from_slice(run_id.as_bytes());
-    payload.extend_from_slice(&lengths.runtime_dir.to_be_bytes());
-    payload.extend_from_slice(runtime_dir.as_bytes());
-    payload.extend_from_slice(&lengths.manifest.to_be_bytes());
+    request.context.append_encoded(payload);
+    payload.extend_from_slice(&request.manifest_len.to_be_bytes());
 }
 
 fn validate_result_output(

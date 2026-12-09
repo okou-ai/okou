@@ -869,25 +869,15 @@ impl Sandbox for MockSandbox {
         diagnostic_label: &'static str,
         observer: &mut dyn SandboxFinalExecParkObserver,
     ) -> Result<SandboxFinalExecParkOutcome> {
-        match self
-            .final_exec_and_park_with_observer_and_handoff(
-                request,
-                diagnostic_label,
-                None,
-                None,
-                observer,
-            )
-            .await?
-        {
-            SandboxFinalExecParkTransitionOutcome::Parked(outcome) => Ok(outcome),
-            SandboxFinalExecParkTransitionOutcome::Handoff { .. }
-            | SandboxFinalExecParkTransitionOutcome::Terminal { .. } => {
-                Err(SandboxError::IdleTransition {
-                    transition: SandboxIdleTransition::Park,
-                    message: "mock accepted a handoff without a handoff signal".into(),
-                })
-            }
-        }
+        self.final_exec_and_park_with_observer_and_handoff(
+            request,
+            diagnostic_label,
+            None,
+            None,
+            observer,
+        )
+        .await?
+        .into_parked("mock accepted a handoff without a handoff signal")
     }
 
     async fn final_exec_and_park_for_handoff(

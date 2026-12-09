@@ -18,24 +18,23 @@ import {
 import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
-import rateLimitMessage from "./test/fixtures/codex-rate-limit.json";
-import cyberSafetyRefusal from "./test/fixtures/codex-cyber-safety-refusal.json";
-import requestProcessingError from "./test/fixtures/codex-request-processing-error.json";
 import { piModelFailureReason } from "./model-request-diagnostics";
-import { normalizeContext } from "@earendil-works/pi-ai";
-import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry";
+import cyberSafetyRefusal from "./test/fixtures/provider-cyber-safety-refusal.json";
+import rateLimit from "./test/fixtures/provider-rate-limit.json";
+import requestProcessingError from "./test/fixtures/provider-request-processing-error.json";
+import type { PiAgentModelConfig } from "./types";
+import { normalizeContext, type AssistantMessage } from "@earendil-works/pi-ai";
 
 const route = {
-  provider: "openai-codex",
-  baseUrl: "https://chatgpt.com/backend-api",
-  model: "gpt-6-luna",
+  provider: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  model: "openai/gpt-6-luna",
   apiKey: "synthetic-token",
-  accountId: "synthetic-account",
-  dialect: "openai-codex-responses",
+  dialect: "openai-responses",
   transport: "sse",
 } as const;
 const server = setupServer();
-const endpoint = "https://chatgpt.com/backend-api/codex/responses";
+const endpoint = "https://openrouter.ai/api/v1/responses";
 beforeAll(() => {
   return server.listen({ onUnhandledRequest: "error" });
 });
@@ -46,16 +45,75 @@ afterAll(() => {
   return server.close();
 });
 
-function stream(signal?: AbortSignal) {
-  const model = resolvePiAgentModel(route);
-  if (!model) throw new Error("Codex model is required");
-  return piAgentStreamForConfig(route)(
+/** Auto's production route: the OpenRouter Preset over Chat Completions. */
+const autoRoute = {
+  provider: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  model: "@preset/okou-1-0",
+  catalogModel: "auto",
+  apiKey: "synthetic-token",
+  dialect: "openai-completions",
+  transport: "sse",
+} as const;
+const autoEndpoint = "https://openrouter.ai/api/v1/chat/completions";
+
+function stream(
+  signal?: AbortSignal,
+  {
+    config = route,
+    onProviderStreamEvent,
+  }: {
+    config?: PiAgentModelConfig;
+    onProviderStreamEvent?: (event: unknown) => void;
+  } = {},
+) {
+  const model = resolvePiAgentModel(config);
+  if (!model) throw new Error("Pi model is required");
+  return piAgentStreamForConfig(config)(
     model,
     normalizeContext({
       messages: [{ role: "user", content: "hello", timestamp: 1 }],
       tools: [],
     }),
-    { apiKey: route.apiKey, signal },
+    // One attempt keeps each observation attributable to a single request.
+    { apiKey: config.apiKey, signal, maxRetries: 0, onProviderStreamEvent },
+  );
+}
+
+/** OpenRouter reports a failure after HTTP 200 as a terminal error chunk. */
+function completionsStreamError(error: Record<string, unknown>) {
+  const chunk = {
+    id: "synthetic-completion",
+    object: "chat.completion.chunk",
+    model: autoRoute.model,
+    error,
+    choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }],
+  };
+  return new HttpResponse(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]`, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+/**
+ * The failed message as the Pi RPC stream serializes it for guest-agent,
+ * without per-request timing and usage.
+ */
+function sharedFailureRecord({
+  timestamp: _timestamp,
+  durationMs: _durationMs,
+  usage: _usage,
+  diagnostics,
+  ...message
+}: AssistantMessage): unknown {
+  return JSON.parse(
+    JSON.stringify({
+      ...message,
+      diagnostics: diagnostics?.map(
+        ({ timestamp: _diagnosedAt, ...diagnostic }) => {
+          return diagnostic;
+        },
+      ),
+    }),
   );
 }
 
@@ -112,52 +170,7 @@ function successResponse(text?: string) {
   );
 }
 
-describe("Codex model request diagnostics", () => {
-  it.each(["result", "iterator"] as const)(
-    "classifies an opaque HTTP 400 through %s without changing the error or retrying",
-    async (consumption) => {
-      const error = '{"detail":"Bad Request"}';
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return new HttpResponse(error, {
-            status: 400,
-            headers: { "content-type": "application/json" },
-          });
-        }),
-      );
-
-      const result = await retryAssistantCall(
-        async () => {
-          const response = stream();
-          if (consumption === "result") return response.result();
-          for await (const event of response) {
-            if (event.type === "error") return event.error;
-          }
-          throw new Error("Expected the failed Codex model result");
-        },
-        { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-        undefined,
-      );
-
-      expect(result.stopReason).toBe("error");
-      expect(result.errorMessage).toBe(error);
-      expect(piModelFailureReason(result)).toBe("provider_bad_request");
-      expect(result.diagnostics).toContainEqual(
-        expect.objectContaining({
-          type: "okou_model_request",
-          details: {
-            httpStatus: 400,
-            transportAttempts: 1,
-            failureReason: "provider_bad_request",
-          },
-        }),
-      );
-      expect(requests).toBe(1);
-    },
-  );
-
+describe("Pi model request diagnostics", () => {
   it.each([
     {
       evidence: "the non-400 status",
@@ -202,7 +215,7 @@ describe("Codex model request diagnostics", () => {
     expect(piModelFailureReason(result)).toBe(reason);
   });
 
-  it("requires the Codex adapter for the opaque HTTP 400 classification", async () => {
+  it("leaves an opaque HTTP 400 unclassified on a public route", async () => {
     const publicRoute = {
       provider: "openrouter",
       baseUrl: "https://openrouter.ai/api/v1",
@@ -376,65 +389,63 @@ describe("Codex model request diagnostics", () => {
 
   it.each([
     {
-      message: requestProcessingError.errorMessage.slice(
-        "Codex error: ".length,
-      ),
-      reason: "provider_server_error",
+      reason: "provider_rate_limited",
+      event: {
+        type: "error",
+        code: "rate_limit_exceeded",
+        message: "Private provider rate details",
+      },
     },
     {
-      message: "Our servers are currently overloaded. Please try again later.",
-      reason: "provider_overloaded",
+      reason: "context_window_exceeded",
+      event: {
+        type: "response.failed",
+        response: {
+          status: "failed",
+          error: {
+            code: "context_length_exceeded",
+            message: "Private prompt details",
+          },
+        },
+      },
     },
-    {
-      message:
-        "Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://example.invalid/policy",
-      reason: "safety_policy_refusal",
-    },
-    {
-      message: cyberSafetyRefusal.errorMessage.slice("Codex error: ".length),
-      reason: "safety_policy_refusal",
-    },
-    {
-      message: "Invalid prompt: messages must contain a user message",
-      reason: undefined,
-    },
-    { message: "Unrecognized provider error", reason: undefined },
   ])(
-    "preserves HTTP-200 semantic failure: $message",
-    async ({ message, reason }) => {
-      let requests = 0;
+    "classifies a Responses $event.type event inside an HTTP 200 stream as $reason",
+    async ({ event, reason }) => {
       server.use(
         http.post(endpoint, () => {
-          requests++;
-          return new HttpResponse(
-            `data: ${JSON.stringify({ type: "error", message })}`,
-            { headers: { "content-type": "text/event-stream" } },
-          );
+          return new HttpResponse(`data: ${JSON.stringify(event)}`, {
+            headers: { "content-type": "text/event-stream" },
+          });
         }),
       );
-      const result = await stream().result();
-      expect(result.errorMessage).toBe(`Codex error: ${message}`);
+      const events: unknown[] = [];
+      const result = await stream(undefined, {
+        onProviderStreamEvent: (data) => {
+          events.push(data);
+        },
+      }).result();
+      // The caller's hook still sees the event the runtime classifies.
+      expect(events).toStrictEqual([event]);
       expect(result.stopReason).toBe("error");
       expect(result.diagnostics).toMatchObject([
         {
-          type: "okou_model_request",
           details: {
             httpStatus: 200,
             transportAttempts: 1,
-            ...(reason ? { failureReason: reason } : {}),
+            failureReason: reason,
           },
         },
       ]);
       expect(piModelFailureReason(result)).toBe(reason);
-      expect(JSON.stringify(result.diagnostics)).not.toContain(message);
-      expect(requests).toBe(1);
+      expect(JSON.stringify(result.diagnostics)).not.toContain("Private");
     },
   );
 
   it.each([
     "Downloaded image content cannot exceed 30MB",
-    cyberSafetyRefusal.errorMessage,
-    requestProcessingError.errorMessage,
+    "This content was flagged for possible cybersecurity risk.",
+    "An error occurred while processing your request. You can retry your request.",
   ])(
     "does not classify successful assistant text as a terminal failure: %s",
     async (message) => {
@@ -450,36 +461,6 @@ describe("Codex model request diagnostics", () => {
       expect(result.content).toMatchObject([{ type: "text", text: message }]);
       expect(result.diagnostics).toBeUndefined();
       expect(piModelFailureReason(result)).toBeUndefined();
-      expect(requests).toBe(1);
-    },
-  );
-
-  it.each(["events", "result"])(
-    "preserves the shared rate-limit fixture via %s",
-    async (consumer) => {
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return HttpResponse.json(
-            { detail: "Rate limit exceeded" },
-            { status: 429 },
-          );
-        }),
-      );
-      const response = stream();
-      if (consumer === "result") {
-        await expect(response.result()).resolves.toMatchObject(
-          rateLimitMessage,
-        );
-      }
-      const terminal = [];
-      for await (const event of response) {
-        if (event.type === "error") terminal.push(event.error);
-      }
-      expect(terminal).toHaveLength(1);
-      expect(terminal[0]).toMatchObject(rateLimitMessage);
-      expect((await response.result()).diagnostics).toHaveLength(1);
       expect(requests).toBe(1);
     },
   );
@@ -600,7 +581,24 @@ describe("Codex model request diagnostics", () => {
         )
           failures.push(event.message);
       });
+      const rateLimited = {
+        role: "assistant",
+        stopReason: "error",
+        errorMessage: expect.stringContaining("Rate limit exceeded"),
+        diagnostics: [
+          {
+            type: "okou_model_request",
+            details: {
+              httpStatus: 429,
+              transportAttempts: 1,
+              failureReason: "provider_rate_limited",
+            },
+          },
+        ],
+      };
+
       await created.session.prompt("hello");
+
       expect(requests).toBe(followUp ? 6 : recover ? 2 : 3);
       expect(settlements).toBe(1);
       expect(retries).toMatchObject(
@@ -609,14 +607,86 @@ describe("Codex model request diagnostics", () => {
         }),
       );
       for (const failure of failures)
-        expect(failure).toMatchObject(rateLimitMessage);
+        expect(failure).toMatchObject(rateLimited);
       const final = created.session.messages.at(-1);
       if (recover) {
         expect(final).toMatchObject({ role: "assistant", stopReason: "stop" });
         expect(final).not.toHaveProperty("diagnostics");
       } else {
-        expect(final).toMatchObject(rateLimitMessage);
+        expect(final).toMatchObject(rateLimited);
       }
+    },
+  );
+});
+
+/**
+ * guest-agent's Rust tests read these fixtures as real Pi output. Each must
+ * stay exactly what Auto's route produces for its provider response.
+ */
+describe("shared Auto route failure fixtures", () => {
+  it.each(
+    [
+      {
+        fixture: "provider-rate-limit",
+        expected: rateLimit,
+        respond: () => {
+          return HttpResponse.json(
+            { detail: "Rate limit exceeded" },
+            { status: 429 },
+          );
+        },
+      },
+      {
+        fixture: "provider-cyber-safety-refusal",
+        expected: cyberSafetyRefusal,
+        respond: () => {
+          return completionsStreamError({
+            message:
+              "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://example.invalid/policy before retrying.",
+          });
+        },
+      },
+      {
+        fixture: "provider-request-processing-error",
+        expected: requestProcessingError,
+        respond: () => {
+          return completionsStreamError({
+            message:
+              "An error occurred while processing your request. You can retry your request, or contact us through our help center at help.openai.com if the error persists. Please include the request ID 00000000-0000-4000-8000-000000000001 in your message.",
+          });
+        },
+      },
+    ].flatMap((shared) => {
+      return (["events", "result"] as const).map((consumer) => {
+        return { ...shared, consumer };
+      });
+    }),
+  )(
+    "produces $fixture through $consumer",
+    async ({ expected, respond, consumer }) => {
+      let requests = 0;
+      server.use(
+        http.post(autoEndpoint, () => {
+          requests++;
+          return respond();
+        }),
+      );
+      const response = stream(undefined, { config: autoRoute });
+      if (consumer === "result") {
+        expect(sharedFailureRecord(await response.result())).toStrictEqual(
+          expected,
+        );
+      }
+      const terminal: AssistantMessage[] = [];
+      for await (const event of response) {
+        if (event.type === "error") terminal.push(event.error);
+      }
+      expect(terminal.map(sharedFailureRecord)).toStrictEqual([expected]);
+      // Consuming both paths must not attach the diagnostic twice.
+      expect(sharedFailureRecord(await response.result())).toStrictEqual(
+        expected,
+      );
+      expect(requests).toBe(1);
     },
   );
 });

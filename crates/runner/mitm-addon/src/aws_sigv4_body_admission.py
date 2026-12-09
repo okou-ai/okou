@@ -41,19 +41,6 @@ def reserve(body_bytes: int) -> request_body_admission.RequestBodyAdmissionLease
         ) from None
 
 
-def release(admission: request_body_admission.RequestBodyAdmissionLease) -> None:
-    """Release aggregate capacity exactly once."""
-    _budget.release(admission)
-
-
-def attach_to_flow(
-    flow: http.HTTPFlow,
-    admission: request_body_admission.RequestBodyAdmissionLease,
-) -> None:
-    """Attach a reservation to its retaining flow."""
-    _budget.attach_to_flow(flow, admission)
-
-
 def take_from_flow(
     flow: http.HTTPFlow,
 ) -> request_body_admission.RequestBodyAdmissionLease | None:

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { GET_STARTED_REWARDS } from "@okouai/api-contracts/contracts/get-started";
+import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";

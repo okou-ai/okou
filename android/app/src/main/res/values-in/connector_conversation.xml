@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_service">konektor</string>
+    <string name="chat_connector_member_approval">Setujui akun konektor</string>
+    <string name="chat_connector_member_scope">Persetujuan berlaku untuk akun ini di semua chat dalam ruang kerja ini.</string>
+    <string name="chat_connector_review_permissions">Tinjau izin konektor</string>
+    <string name="chat_connector_permission_count">Izin yang diminta: %1$d</string>
+    <string name="chat_connector_review">Tinjau</string>
+    <string name="chat_connector_continue">Lanjutkan</string>
+    <string name="chat_connector_allow">Izinkan</string>
+    <string name="chat_connector_deny">Tolak</string>
+    <string name="chat_connector_currently_allowed">Saat ini diizinkan</string>
+    <string name="chat_connector_currently_denied">Saat ini ditolak</string>
+    <string name="chat_connector_duration_hour">1 jam</string>
+    <string name="chat_connector_duration_day">24 jam</string>
+    <string name="chat_connector_duration_week">7 hari</string>
+    <string name="chat_connector_duration_always">Selalu</string>
+    <string name="chat_connector_other_endpoints">Endpoint lain</string>
+    <string name="chat_connector_apply_failed">Permintaan tidak dapat disimpan.</string>
+    <string name="chat_connector_saved">Permintaan disimpan</string>
+    <string name="chat_connector_saving">Menyimpan permintaan…</string>
+    <string name="chat_connector_sending">Mengirim pesan lanjutan…</string>
+    <string name="chat_connector_followup_failed">Pesan lanjutan tidak dapat dikonfirmasi.</string>
+    <string name="chat_connector_access_duration">Durasi akses</string>
+</resources>

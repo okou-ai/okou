@@ -7,6 +7,7 @@ use tracing_test_support::{
 };
 
 use api_contracts::generated::constants::client::headers::CLIENT_REQUEST_ID_HEADER;
+use cli_test_support::json_fixture::serialized_len;
 use httpmock::prelude::*;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt as _;
@@ -907,7 +908,8 @@ async fn upload_network_logs_completes_incident_sized_file_within_batch_budget()
     let body = "x".repeat(INCIDENT_BODY_BYTES);
     let mut first_record_bytes = 0;
     let source_bytes = {
-        let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let mut file =
+            std::io::BufWriter::with_capacity(128 * 1024, std::fs::File::create(&path).unwrap());
         let mut line = String::new();
         let mut source_bytes = 0;
         for sequence in 0..INCIDENT_ENTRY_COUNT {
@@ -999,9 +1001,11 @@ async fn upload_network_logs_stops_at_batch_budget() {
     let uploaded_count = NETWORK_LOG_UPLOAD_MAX_BATCHES;
     let source_bytes = write_one_entry_per_batch_logs(&path, uploaded_count + 2);
     let mut dropped_log = one_entry_per_batch_log(uploaded_count);
-    let dropped_entry_bytes = estimated_entry_bytes(&serde_json::to_string(&dropped_log).unwrap());
+    let dropped_entry_bytes = serialized_len(&dropped_log)
+        .unwrap()
+        .saturating_add(NETWORK_LOG_UPLOAD_ENTRY_OVERHEAD_BYTES);
     *dropped_log.get_mut("sequence").unwrap() = json!(uploaded_count + 1);
-    let remaining_source_bytes = serde_json::to_string(&dropped_log).unwrap().len() + 1;
+    let remaining_source_bytes = serialized_len(&dropped_log).unwrap() + 1;
 
     let (batches, events) = upload_with_counted_batches(run_id, &path).await;
     assert_eq!(batches, NETWORK_LOG_UPLOAD_MAX_BATCHES);

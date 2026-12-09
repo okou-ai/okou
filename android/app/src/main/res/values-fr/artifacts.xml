@@ -5,7 +5,7 @@
     <string name="chat_resources_back">Retour aux ressources de la conversation</string>
     <string name="artifact_title">Artefacts</string>
     <string name="artifact_search">Rechercher des artefacts</string>
-    <string name="artifact_return_workspace">Retour à l’espace de travail</string>
+    <string name="artifact_type_filter">Filtrer par type d’artefact</string>
     <string name="artifact_return_list">Retour aux artefacts</string>
     <string name="artifact_return_preview">Retour à l’aperçu</string>
     <string name="artifact_all">Tous</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">Le téléchargement est indisponible</string>
     <string name="artifact_save_failed">Impossible d’enregistrer le fichier</string>
     <string name="artifact_open_website">Ouvrir dans le navigateur</string>
-    <string name="artifact_browser_unavailable">Impossible d’ouvrir le navigateur</string>
     <string name="artifact_play_media">Lecture multimédia</string>
     <string name="artifact_play">Lire</string>
     <string name="artifact_catalog_access_denied">Vous n’avez pas accès à ce catalogue d’artefacts</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">Vérification des accès…</string>
     <string name="artifact_link_unavailable">L’accès au lien est indisponible</string>
     <string name="artifact_link_load_failed">Impossible de vérifier l’accès au lien</string>
-    <string name="artifact_link_save_failed">Impossible d’enregistrer les accès. Réessayez.</string>
-    <string name="artifact_link_verifying">Vérification de l’accès actuel…</string>
-    <string name="artifact_link_verify_failed">Impossible de confirmer l’enregistrement. Vérifiez le résultat avant de réessayer.</string>
+    <string name="artifact_link_save_failed">Impossible d’enregistrer l’accès. Vos modifications sont conservées.</string>
     <string name="artifact_link_handoff_failed">Impossible d’ouvrir le partage Android</string>
     <string name="artifact_link_who_can_view">Qui peut consulter le lien</string>
     <string name="artifact_workspace_link_hint">Les membres de %1$s peuvent ouvrir ce lien.</string>

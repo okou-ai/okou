@@ -13,7 +13,7 @@ remains current and authorized.
 | Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, and connectors. Evaluate freshness at reopen per scope.                                                       |
 | Process-memory cache by reply event            | [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups). Keep the latest usable result per chat in the current authorized account and workspace. Reuse it while its completed input is still eligible. |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                      |
-| One operation with bounded retry               | Preview, link creation, access changes and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                                      |
+| One operation with bounded retry               | Preview, link and access reads, access changes, and export preparation. Retry safe steps. Use confirmed server values for address and access scope.                                                                             |
 | Local view state                               | Filters, expanded Projects, scroll and reading position. Restore by account and scope. Read markers are synchronized business data.                                                                                             |
 
 Show usable persisted data as soon as the account and previously confirmed
@@ -24,17 +24,25 @@ affected content and cache, stops pending retries, and prevents late results
 from restoring access. A write rejection on a still-readable resource leaves
 its authorized content available. See [workspace entry](../features/workspace.md).
 
+Media bytes are an application-owned disposable cache, separate from
+permission-scoped business snapshots. Keep cached images and thumbnails
+across restarts and authorization changes; the image library owns memory
+and disk LRU eviction. Canonical resource resolution still selects the
+current file revision and terminal unavailable presentation. Media requests
+carry no account cookies, authorization or client identity headers. See
+[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache).
+
 Show predictable local changes immediately. Keep unconfirmed reversible
 projections and [pending sends](../features/composer.md#send-and-queue)
 in memory for the current app process. Persist confirmed results.
 Appearance, drafts and draft attachments intentionally retain their local
 value on failure. Recover confirmed state on process restart and run normal
-sync. For stops, queue withdrawal or skipping a trigger, show the specific
+sync. For stops or skipping a trigger, show the specific
 projection defined in the feature chapter while events continue.
 
 ## Catalog memory cache
 
-Scope workflow catalog, detail, automation rules, run history, connector
+Scope workflow catalog, detail, automation rules, connector
 catalog and account detail caches independently by account, workspace
 and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry
@@ -71,16 +79,18 @@ another attempt is safe.
   End the scope on success, loss of access, closure of the reading scope,
   or process exit.
 - A valid `Retry-After` overrides the wait for the next eligible automatic
-  attempt only. Eligibility and remaining attempts still follow the operation's
-  rule. Each retry belongs to its original scope.
+  attempt. Keep the same backoff step for the next failure without a server
+  delay. The failure still counts toward feedback thresholds and the bounded
+  attempt budget. Each retry belongs to its original scope.
 - When authorization is invalidated, cancel the affected pending attempts
   and timers. Enter sign-in for an expired session, access recovery for a
   workspace, chat or resource denial, or reauthorization on an affected account.
+  A rejection from a signed file transfer affects the requested resource.
   A later grant triggers the feature's ordinary read path.
 
 Standard reads recover through the existing automatic business triggers.
-Keep Back and the original navigation on terminal read failure. The manual
-retry cases are eligible [attachment uploads](../features/composer.md#attachments),
+Keep Back and the original navigation on terminal read failure. Manual retry
+controls are limited to eligible [attachment uploads](../features/composer.md#attachments),
 [rejected sends in an existing chat](../features/composer.md#send-and-queue),
 and [update check/download](../features/app-updates.md#check-and-download-states).
 Forms reuse Save whenever the current edit can be submitted. Access and
@@ -111,7 +121,7 @@ Snackbar in the originating pane.
   synchronization share one bar below the conversation app bar. Paging wins
   the accessible label `Loading earlier messages…`. Other sync uses `Syncing messages…`.
   A third consecutive new-message sync failure shows the bar immediately.
-  Active send, queue, processing, reply, confirmation and recovery feedback
+  Active send, queue, processing, reply and recovery feedback
   can supersede a freshness-only bar before it appears. Once visible the bar
   completes the same read lifecycle as usual.
 - Workspace search with partial results shows the bar after 250ms of waiting
@@ -120,7 +130,7 @@ Snackbar in the originating pane.
 - Personal Instructions, workflow and connector screens, resource first
   pages, balances, model accounts and subscriptions use the shared read
   rules. A paged resource or artifact list that already has items uses
-  `Temporarily unable to load more` at the list end after bounded failure, in 14/20sp
+  `Couldn’t load more` at the list end after bounded failure, in 14/20sp
   supporting text with a 12dp gap. Keep existing items anchored and insert
   successful results there. Composer candidates, previews and access loss
   have local feedback. App updates use their own panel.
@@ -145,8 +155,8 @@ Use an indeterminate Material 3 `LinearProgressIndicator` at the region
 width with 4dp height and 2dp corners. The default `Primary` active segment
 has at least 3:1 contrast with the `SecondaryContainer` track. Overlay the
 content edge without taking its touches or layout height. Position below
-the practical header, tool shortcuts, or filters. Conversation, resources,
-accounts and balance use the app bar edge. Mail uses the panel title edge.
+the practical header or filters. Conversation, resources, accounts and balance
+use the app bar edge. Mail uses the panel title edge.
 Give the bar a read-specific accessibility label.
 
 Use Compose `AnimatedVisibility` for the entire bar, with 150ms decelerating
@@ -163,18 +173,18 @@ Full-page empty and load failure use the original region and center the group
 horizontally. Use 16dp above and below the group and divide remaining space
 above and below 2:3. In a panel align an empty group to the body start.
 
-| Element | Empty                                                                                              | Terminal load failure                                                                                             |
-| ------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space  | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
-| Text    | 16/24sp, weight 500, `OnSurface`. Add 14/20sp supporting text 6dp below and action 8dp below text. | `Temporarily unable to load` at 16/24sp, weight 500, `OnSurface`                                                  |
-| Gap     | 16dp between art and text, 12dp in compact height and panels                                       | Same 16/12dp gap                                                                                                  |
+| Element | Empty                                                                                                                             | Terminal load failure                                                                                             |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space                                 | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
+| Text    | `titleMedium` (16/24sp, weight 500), `OnSurface`. Add `bodyMedium` (14/20sp) supporting text 6dp below and action 8dp below text. | `Couldn’t load` in `titleMedium` (16/24sp, weight 500), `OnSurface`                                               |
+| Gap     | 16dp between art and text, 12dp in compact height and panels                                                                      | Same 16/12dp gap                                                                                                  |
 
 Use the same transparent art and frame in both themes. Dark theme draws a
 soft edge beneath the original alpha contour at the rendered size, with
 1dp blur and 38% `OnSurface`. Allow the text to wrap and shrink art when
-needed. For very small empty regions use plain start-aligned text. In a list
-use 24dp top padding and 16/24sp semibold title. Announce status and actions.
-Illustrations are decorative.
+needed. For very small empty regions use plain, start-aligned `titleMedium`
+text (16/24sp, weight 500). In a list use 24dp top padding. Announce status
+and actions. Illustrations are decorative.
 
 Use full empty states for the four chat filters, completed workspace search
 or Find, tool directories, an empty existing conversation, wholly empty
@@ -214,7 +224,7 @@ workspace entry.
   the edit and restores eligibility based on the current value.
 
 Use field supporting text for single-field validation and save failures.
-For multi-field, task, or fieldless actions use a 14/20sp status row 8dp above
+For multi-field or fieldless actions use a 14/20sp status row 8dp above
 the controls, measured for the longest status. Use supporting color for
 reconciliation and `Error` for confirmed failure. Use the original button
 for progress, or the status row for controls without a label. Keep the
@@ -233,18 +243,19 @@ target, remaining budget, and a known-unexecuted attempt or the specific
 safe-resend guarantee for an exception. Queries and normal sync leave the
 write budget intact.
 
-| Exception                                                                             | Original operation checked                                                                         |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue)                    | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
-| [Standalone Project creation](../features/inbox.md#project-management)                | Same creation and Project identity                                                                 |
-| [First send in a new chat](../features/composer.md#first-send-confirmation)           | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
-| [Create chat share snapshot](../features/conversation.md#copy-quote-select-and-share) | Same creation and permitted confirmed snapshot link                                                |
-| [Browser input](../features/conversation.md#task-confirmations)                       | Original operation's completion, cancellation or expiry                                            |
-| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery)   | Original reset for the same account, consuming at most one allowance across retries                |
-| [Connector authorization](../features/connectors.md#authorization)                    | Original OAuth or device-code attempt and its confirmed account                                    |
+| Exception                                                                                                                                                                                                                                                                        | Original operation checked                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Send in an existing chat](../features/composer.md#send-and-queue), including [action-card follow-ups](../features/conversation.md#conversation-action-cards)                                                                                                                    | Original message receipt or delivery, safely resendable under deduplication or confirmed nonexecution. Follow-ups use their deterministic action ID. |
+| [Standalone Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                                       | Original Project ID in both flows to confirm creation without creating a duplicate.                                                                  |
+| [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                                                      | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts.                                                   |
+| [Share conversation](../features/conversation.md#share-conversation)                                                                                                                                                                                                             | Original share ID, selection, and audience. A resend keeps the original request.                                                                     |
+| Codex usage reset from [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery), an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets), or [Model accounts](../features/settings.md#model-accounts-and-quota) | Original idempotency key for the same account, consuming at most one allowance across retries.                                                       |
+| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                                               | Original OAuth or device-code attempt and its confirmed account                                                                                      |
+| [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets)                                                                                                                                                                          | Original request ID scoped to its source chat, with verified completion and authorization status.                                                    |
 
-Use actionable copy at the affected field, attachment, task card, operation
-group or pane. Express partial completion with confirmed effects and an
+Use actionable copy at the affected field, attachment, recovery card, operation
+group or pane, following [error copy and formatting](#error-copy-and-formatting).
+Express partial completion with confirmed effects and an
 appropriate next action. Explain permission use in the feature that needs it.
 After user cancellation return to the origin and preserve content and
 selection. Announce meaningful change once with Android semantics, preserve
@@ -265,6 +276,9 @@ Undo timer and the remaining time resumes after dismissal. An ordinary
 result can be omitted while an error or Undo is present. Other local
 status and refresh overlays can coexist. Leaving the originating pane's
 view dismisses its hint, while a visible pane in two-pane layout keeps it.
+When a modal takes over a pane's Snackbar, keep a single host and continue
+the same timeout. When search replaces the Inbox in the left pane, retire
+Inbox feedback and show search-owned feedback within the new left pane.
 A definitive [new-chat first-send rejection](../features/composer.md#first-send-confirmation)
 belongs to its originating detail pane through the transition from the pending
 transcript back to the editor. Announce each rejection once while that pane
@@ -293,10 +307,39 @@ The reversal is a separate write with its own first attempt and bounded
 budget under [Automatic retries](#automatic-retries). Retry only a
 recoverable failure when repeating the write is safe, and honor a valid
 `Retry-After` for the next eligible retry. On failure restore the latest
-confirmation and show `Could not undo the change.` once. If already confirmed
+confirmation and show `Couldn’t undo the change.` once. If already confirmed
 in the intended state, use that result. Preserve newer changes and other settings.
 Return focus to the original visible row or current list only when focus was
 inside the disappearing hint. Restore by normal sorting and stable anchors.
+
+## Error copy and formatting
+
+Use Material Design 3 UX writing conventions across all user-facing English
+error and failure copy. Feature chapters inherit these patterns unless a
+specific exception is documented.
+
+| Scenario                               | Standard English pattern                                                                                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Single-action failure                  | `Couldn’t <verb>…` (natural spoken contraction; avoid `Could not …`, action-style `Unable to …`, and passive `could not`)                                                    |
+| Failed save or submit with kept input  | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`)                                           |
+| Optimistic setting rollback            | `Couldn’t save <setting>. Restored the previous <setting / policy / time zone / values>.` Use `Couldn’t save <target>.` when confirmed state was not optimistically mutated. |
+| Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                                                                               |
+| Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                                                                  |
+| No browser available for external link | `Couldn’t open a browser.` in the feedback surface defined by [External links](layout-and-navigation.md#external-links)                                                       |
+
+- **End-of-sentence punctuation:** End complete sentences in Snackbars,
+  form `supportingText`, banners, full-sentence read/action notices, and
+  multi-sentence descriptions with a period (`.`). Omit the trailing period on
+  centered empty or load-failure titles (such as `Couldn’t load`, `Couldn’t load
+For You`, `Couldn’t load preview`, `Couldn’t load image`), list-tail passive
+  status (`Couldn’t load more`), inline diagram captions (`Couldn’t render this
+diagram`), and short status badges (`Upload failed`, `Download failed`, `Check
+failed`, `Image unavailable`, `Video unavailable`, `Source unavailable`).
+- **Product proper nouns:** Consistently capitalize `Project`, `For You`,
+  `Personal Instructions`, `Morning Brief`, and `Suggestions` in user-facing UI
+  copy.
+- **Apostrophes:** Use the typographic right single quotation mark `’`
+  (`U+2019`) without backslash escaping in English Android string resources.
 
 ## Acceptance scenarios
 

@@ -1,8 +1,6 @@
 <resources>
     <string name="chat_syncing">チャットを同期中…</string>
     <string name="workspace_workflows">ワークフロー</string>
-    <string name="workspace_connectors">コネクター</string>
-    <string name="workspace_artifacts">アーティファクト</string>
     <string name="chat_undo_archived">チャットをアーカイブしました</string>
     <string name="chat_undo_unarchived">チャットのアーカイブを解除しました</string>
     <string name="chat_undo_marked_read">チャットを既読にしました</string>
@@ -12,7 +10,6 @@
     <string name="chat_feedback_dismiss">閉じる</string>
     <string name="chat_list_first_load_failed">一時的に読み込めません</string>
     <string name="chat_list_title">チャット</string>
-    <string name="chat_refresh">チャットを更新</string>
     <string name="chat_loading">チャットを読み込み中…</string>
     <string name="chat_refresh_failed">未読状態を更新できませんでした。</string>
     <string name="chat_cache_unavailable">オフライン保存を利用できません。再起動後にこれらのチャットを表示できない場合があります。</string>
@@ -49,7 +46,6 @@
     <string name="chat_swipe_archive">アーカイブ</string>
     <string name="chat_swipe_restore">復元</string>
     <string name="chat_row_action_pending">チャットを更新しています…</string>
-    <string name="chat_row_action_failed">チャットの変更を確認できませんでした。</string>
     <string name="chat_row_action_rejected">チャットの変更を完了できませんでした。</string>
     <string name="chat_rename">チャットの名前を変更する</string>
     <string name="chat_pin">チャットをピン留めする</string>
@@ -67,6 +63,7 @@
     <string name="chat_project_name">プロジェクト名</string>
     <string name="chat_project_create">新しいプロジェクト</string>
     <string name="chat_project_create_confirm">作成</string>
+    <string name="chat_project_create_and_move">作成して移動</string>
     <string name="chat_project_creating">作成中…</string>
     <string name="chat_project_checking">確認中…</string>
     <string name="chat_project_create_checking_status">プロジェクトの作成結果を確認中</string>
@@ -76,8 +73,6 @@
     <string name="chat_project_rename_save">保存</string>
     <string name="chat_project_rename_pending">プロジェクト名を変更中…</string>
     <string name="chat_move_project">チャットを移動</string>
-    <string name="chat_move_project_outside">プロジェクト外に移動</string>
-    <string name="chat_move_project_named">%1$s に移動</string>
     <string name="chat_project_outside">プロジェクト外</string>
     <string name="chat_project_archive">プロジェクトをアーカイブ</string>
     <string name="chat_project_restore">プロジェクトを復元</string>
@@ -87,17 +82,16 @@
     <string name="chat_project_delete">プロジェクトを削除</string>
     <string name="chat_project_delete_title">プロジェクトを削除しますか？</string>
     <string name="chat_project_delete_description">「%1$s」内のチャットはプロジェクト外に移動します。実行中のタスクは続行されます。</string>
-    <string name="chat_project_delete_pending">プロジェクトを削除しています…</string>
-    <string name="chat_delete_pending">削除中…</string>
     <string name="chat_project_delete_rejected">プロジェクトを削除できませんでした。</string>
     <string name="chat_row_action_rejected_named">「%1$s」を完了できませんでした。</string>
     <string name="chat_row_action_offline_named">「%1$s」を完了できませんでした。接続を確認してから、もう一度お試しください。</string>
     <string name="chat_rename_save_failed">保存できませんでした。変更内容は保持されています。</string>
-    <string name="chat_rename_check_result">結果を確認</string>
     <string name="chat_rename_required">名前を入力してください。</string>
     <string name="inline_image_loading">画像を読み込み中…</string>
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_unavailable">画像を表示できません</string>
+    <string name="inline_video_loading">動画を読み込み中…</string>
+    <string name="inline_video_unavailable">動画を表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
     <string name="chat_list_sync_failed">チャットを同期できませんでした。</string>

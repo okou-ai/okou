@@ -1,4 +1,5 @@
 import { personalProjectAccess$ } from "./projects";
+import { workspaceDesktopConnectionExists$ } from "./chat-threads-workspace";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { clerk$ } from "../external/clerk";
 import { db$ } from "../external/db";
@@ -291,7 +292,7 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       eventId: body.data.eventId,
       selectedModel: pin.selectedModel,
       modelSettings: effort.modelSettings,
-      cloudBrowserEnabled: defaults.cloudBrowserEnabled,
+      workspace: body.data.workspace,
       codexServiceTier,
       committedThread: await get(committedClientThread$),
       initialRemoteAccessOverrides,
@@ -334,6 +335,20 @@ const createWithProject$ = command(
         !(await get(projectById(auth, body.data.projectId))))
     ) {
       return notFound("Project not found");
+    }
+    if (
+      body.data.workspace !== undefined &&
+      !(await set(
+        workspaceDesktopConnectionExists$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          connectionId: body.data.workspace.connectionId,
+        },
+        signal,
+      ))
+    ) {
+      return notFound("Desktop connection not found");
     }
 
     const result = await settle(set(createInner$, signal), signal);

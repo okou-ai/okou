@@ -1,0 +1,878 @@
+package ai.okou.android.chat
+
+import ai.okou.android.BuildConfig
+import ai.okou.android.api.generated.ApiHeaders
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal data class ConversationActionContext(
+    val threadId: String,
+    val orgId: String? = null,
+    val userId: String? = null,
+)
+
+internal sealed interface ConversationActionBlock {
+    data class Handoff(
+        override val originalUrl: String,
+        val request: ConversationHandoff,
+    ) : ConversationActionBlock
+
+    val originalUrl: String
+
+    data class Unavailable(override val originalUrl: String) : ConversationActionBlock
+
+    data class Connector(
+        override val originalUrl: String,
+        val request: ConnectorConversationRequest,
+    ) : ConversationActionBlock
+
+    data class RemoteDevice(
+        override val originalUrl: String,
+        val request: RemoteDeviceRequest,
+    ) : ConversationActionBlock
+
+    data class RemoteAuthorization(
+        override val originalUrl: String,
+        val kind: RemoteAuthorizationKind,
+    ) : ConversationActionBlock
+
+    data class WorkspaceAction(
+        override val originalUrl: String,
+        val request: ConversationWorkspaceRequest,
+    ) : ConversationActionBlock
+}
+
+internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
+    ComputerUse("/computer-use/authorize/"),
+    DesktopShell("/computer-use/shell/authorize/"),
+    Ssh("/ssh/authorize/"),
+    Vnc("/vnc/authorize/"),
+}
+
+internal object TrustedPlatformUrls {
+    private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
+    private val appHostPattern = Regex("(^|-)app\\.")
+    private val serviceTargets = listOf("api", "www", "app", "platform")
+    private val previewDomains = listOf("vm6.ai", "vm7.ai")
+
+    val relativePrefixes =
+        listOf(
+            "/chats/",
+            "/connectors/",
+            "/mail/drafts/",
+            "/subscriptions/",
+            "/browser/actions/",
+            "/browser/authorize/",
+            "/browsers/",
+            "/computer-use/",
+            "/ssh/authorize/",
+            "/vnc/authorize/",
+            "/agents/",
+            "/?settings=billing&billingView=",
+            "/artifacts/",
+            "/f/",
+            "${ApiHeaders.CHAT_UPLOADED_FILE_PATH}?",
+        )
+
+    private val defaultWebOrigin: String
+        get() = BuildConfig.WEB_ORIGIN
+
+    private val defaultApiOrigin: String
+        get() = BuildConfig.API_ORIGIN
+
+    private val defaultPlatformOriginKeys: Set<String> by lazy {
+        computePlatformOriginKeys(defaultWebOrigin, defaultApiOrigin)
+    }
+
+    fun originKey(url: HttpUrl): String =
+        "${url.scheme.lowercase(Locale.ROOT)}://${url.host.lowercase(Locale.ROOT)}:${url.port}"
+
+    fun platformOriginKeys(
+        webOrigin: String = defaultWebOrigin,
+        apiOrigin: String = defaultApiOrigin,
+    ): Set<String> =
+        if (webOrigin == defaultWebOrigin && apiOrigin == defaultApiOrigin)
+            defaultPlatformOriginKeys
+        else computePlatformOriginKeys(webOrigin, apiOrigin)
+
+    private fun computePlatformOriginKeys(webOrigin: String, apiOrigin: String): Set<String> =
+        buildSet {
+            for (base in listOf(webOrigin, apiOrigin)) {
+                val parsed = base.toHttpUrlOrNull() ?: continue
+                add(originKey(parsed))
+                val host = parsed.host.lowercase(Locale.ROOT)
+                for (target in serviceTargets) {
+                    val rewritten = serviceHostPattern.replaceFirst(host, "$1$target.")
+                    add("${parsed.scheme.lowercase(Locale.ROOT)}://$rewritten:${parsed.port}")
+                }
+            }
+        }
+
+    fun isTrustedPlatformHostname(hostname: String): Boolean {
+        val normalized = hostname.lowercase(Locale.ROOT)
+        if (normalized == "app.okou.ai") return true
+        return previewDomains.any { domain ->
+            (normalized == domain || normalized.endsWith(".$domain")) &&
+                serviceHostPattern.containsMatchIn(normalized)
+        }
+    }
+
+    fun isTrustedPlatformOrigin(
+        url: HttpUrl,
+        webOrigin: String = defaultWebOrigin,
+        apiOrigin: String = defaultApiOrigin,
+    ): Boolean {
+        if (
+            (url.scheme != "https" && url.scheme != "http") ||
+                url.username.isNotEmpty() ||
+                url.password.isNotEmpty()
+        ) {
+            return false
+        }
+        return originKey(url) in platformOriginKeys(webOrigin, apiOrigin) ||
+            (url.isHttps && url.port == 443 && isTrustedPlatformHostname(url.host))
+    }
+
+    fun isTrustedAppOrigin(
+        value: String,
+        url: HttpUrl,
+        webOrigin: String = defaultWebOrigin,
+    ): Boolean {
+        if (value.startsWith("/") && !value.startsWith("//")) return true
+        if (
+            (url.scheme != "https" && url.scheme != "http") ||
+                url.username.isNotEmpty() ||
+                url.password.isNotEmpty()
+        ) {
+            return false
+        }
+        val urlKey = originKey(url)
+        val parsedWeb = webOrigin.toHttpUrlOrNull()
+        if (parsedWeb != null) {
+            if (urlKey == originKey(parsedWeb)) return true
+            val rewrittenApp =
+                serviceHostPattern.replaceFirst(parsedWeb.host.lowercase(Locale.ROOT), "$1app.")
+            if (
+                urlKey ==
+                    "${parsedWeb.scheme.lowercase(Locale.ROOT)}://$rewrittenApp:${parsedWeb.port}"
+            ) {
+                return true
+            }
+        }
+        val normalizedHost = url.host.lowercase(Locale.ROOT)
+        return url.isHttps &&
+            url.port == 443 &&
+            (normalizedHost == "app.okou.ai" ||
+                previewDomains.any { domain ->
+                    (normalizedHost == domain || normalizedHost.endsWith(".$domain")) &&
+                        appHostPattern.containsMatchIn(normalizedHost)
+                })
+    }
+
+    fun isProductionOrigin(webOrigin: String = defaultWebOrigin): Boolean {
+        val host = webOrigin.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false
+        return host == "okou.ai" || host.endsWith(".okou.ai")
+    }
+
+    fun isTrustedPlatformRelativePath(value: String): Boolean {
+        if (!value.startsWith("/") || value.startsWith("//")) return false
+        if (value.any { it.isWhitespace() || it == '\\' }) return false
+        val pathOnly = value.substringBefore('#').substringBefore('?')
+        if (pathOnly.split('/').any { it == ".." }) return false
+        if (pathOnly == BankingAccessPath) return true
+        return relativePrefixes.any { value.startsWith(it) }
+    }
+
+    fun parseTrustedPlatformUrl(
+        value: String,
+        webOrigin: String = defaultWebOrigin,
+        apiOrigin: String = defaultApiOrigin,
+    ): HttpUrl? {
+        if (
+            value.isBlank() ||
+                value.any { it.isWhitespace() || it == '\\' } ||
+                value.startsWith("//")
+        ) {
+            return null
+        }
+        if (value.startsWith("/")) {
+            val pathOnly = value.substringBefore('#').substringBefore('?')
+            if (pathOnly.split('/').any { it == ".." }) return null
+            val base = webOrigin.toHttpUrlOrNull() ?: return null
+            val resolved = base.resolve(value) ?: return null
+            return resolved.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+        }
+        if (
+            (!value.startsWith("https://", ignoreCase = true) &&
+                !value.startsWith("http://", ignoreCase = true)) ||
+                value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@')
+        ) {
+            return null
+        }
+        val parsed = value.toHttpUrlOrNull() ?: return null
+        return parsed.takeIf { isTrustedPlatformOrigin(it, webOrigin, apiOrigin) }
+    }
+}
+
+private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
+private const val BareUrlExcludedDelimiters = "<>\"'（）【】《》「」『』“”‘’，。；：！？、"
+
+internal fun isBareUrlCharacter(value: Char): Boolean =
+    value != '\u0000' &&
+        value != '`' &&
+        !value.isWhitespace() &&
+        value !in BareUrlExcludedDelimiters
+
+internal class BareUrlBrackets {
+    private var parenthesisDepth = 0
+    private var squareDepth = 0
+    private var braceDepth = 0
+
+    fun accept(character: Char): Boolean {
+        when (character) {
+            '(' -> parenthesisDepth++
+            '[' -> squareDepth++
+            '{' -> braceDepth++
+            ')' -> {
+                if (parenthesisDepth == 0) return false
+                parenthesisDepth--
+            }
+            ']' -> {
+                if (squareDepth == 0) return false
+                squareDepth--
+            }
+            '}' -> {
+                if (braceDepth == 0) return false
+                braceDepth--
+            }
+        }
+        return true
+    }
+}
+
+private val relativeUrlHints =
+    (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
+        Regex.escape(it)
+    }
+private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|$relativeUrlHints")
+
+private val artifactHintRegex =
+    Regex(
+        "[\\[<]|[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|f)/|$escapedChatUploadedFilePath\\?",
+    )
+
+private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
+internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
+
+internal fun needsUrlBoundaryContext(codePoint: Int): Boolean =
+    codePoint == '*'.code ||
+        codePoint == '_'.code ||
+        codePoint in 0xE0061..0xE007F ||
+        isUrlGraphemeModifier(codePoint)
+
+private fun isUrlGraphemeModifier(codePoint: Int): Boolean =
+    when (Character.getType(codePoint).toByte()) {
+        Character.NON_SPACING_MARK,
+        Character.COMBINING_SPACING_MARK,
+        Character.ENCLOSING_MARK,
+        Character.MODIFIER_SYMBOL -> true
+        else -> false
+    }
+
+internal val bareUrlWrappers =
+    mapOf(
+        '(' to ')',
+        '（' to '）',
+        '[' to ']',
+        '{' to '}',
+        '<' to '>',
+        '【' to '】',
+        '《' to '》',
+        '「' to '」',
+        '『' to '』',
+        '“' to '”',
+        '‘' to '’',
+    )
+private val streamingUrlClosingWrappers = bareUrlWrappers.values.toSet()
+
+internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
+
+internal fun mayContainArtifactCandidate(source: String): Boolean =
+    artifactHintRegex.containsMatchIn(source)
+
+internal fun hasBareUrlBoundary(prefix: String): Boolean {
+    if (endsWithEmojiKeycapOrFlag(prefix, prefix.length)) return true
+    var cursor = prefix.length
+    while (cursor > 0) {
+        val codePoint = Character.codePointBefore(prefix, cursor)
+        cursor -= Character.charCount(codePoint)
+        if (isUrlGraphemeModifier(codePoint)) continue
+        return isBareUrlBoundary(codePoint)
+    }
+    return true
+}
+
+internal fun isBareUrlBoundary(codePoint: Int): Boolean {
+    if (codePoint <= 0 || Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)) {
+        return true
+    }
+    if (codePoint < 128 && codePoint.toChar() in EmbeddingDelimiters) return false
+    return when (Character.getType(codePoint).toByte()) {
+        Character.DASH_PUNCTUATION,
+        Character.END_PUNCTUATION,
+        Character.FINAL_QUOTE_PUNCTUATION,
+        Character.INITIAL_QUOTE_PUNCTUATION,
+        Character.OTHER_PUNCTUATION,
+        Character.START_PUNCTUATION,
+        Character.MATH_SYMBOL,
+        Character.OTHER_SYMBOL -> true
+        else -> false
+    }
+}
+
+private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
+    if (end <= 0) return false
+    val last = Character.codePointBefore(source, end)
+    val lastStart = end - Character.charCount(last)
+    // Keycap sequence: [#*0-9]\uFE0F?\u20E3
+    if (last == 0x20E3 && lastStart > 0) {
+        var prev = Character.codePointBefore(source, lastStart)
+        var prevStart = lastStart - Character.charCount(prev)
+        if (prev == 0xFE0F && prevStart > 0) {
+            prev = Character.codePointBefore(source, prevStart)
+        }
+        return prev == '#'.code || prev == '*'.code || prev in '0'.code..'9'.code
+    }
+    // Subdivision flag: U+1F3F4 [U+E0061..U+E007A]+ U+E007F
+    if (last == 0xE007F && lastStart > 0) {
+        var cursor = lastStart
+        var tags = 0
+        while (cursor > 0) {
+            val cp = Character.codePointBefore(source, cursor)
+            cursor -= Character.charCount(cp)
+            if (cp in 0xE0061..0xE007A) {
+                tags++
+            } else {
+                return tags > 0 && cp == 0x1F3F4
+            }
+        }
+    }
+    return false
+}
+
+internal fun isImmediateStreamingUrlBoundary(character: Char): Boolean =
+    character.isWhitespace() || character in streamingUrlClosingWrappers
+
+internal fun isStreamingUrlPunctuation(character: Char): Boolean = character in ".,，。；;:：!！?？"
+
+internal fun hasStreamingUrlBoundary(
+    source: String,
+    end: Int,
+    allowTableSeparator: Boolean = false,
+): Boolean {
+    if (end >= source.length) return false
+    if (
+        isImmediateStreamingUrlBoundary(source[end]) || (allowTableSeparator && source[end] == '|')
+    ) {
+        return true
+    }
+    var cursor = end
+    while (cursor < source.length && isStreamingUrlPunctuation(source[cursor])) {
+        cursor++
+    }
+    return cursor > end &&
+        cursor < source.length &&
+        (source[cursor].isWhitespace() || (allowTableSeparator && source[cursor] == '|'))
+}
+
+internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {
+    val rawQuery = encodedQuery ?: return this
+    if ('+' !in rawQuery) return this
+    return newBuilder().encodedQuery(rawQuery.replace("+", "%20")).build()
+}
+
+internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
+    val path = url.encodedPath
+    return remoteDeviceApprovalPath.matches(path) &&
+        url.withFormQuerySpaces().queryParameterNames.contains("remoteDeviceApproval")
+}
+
+private val strictUuidPattern =
+    Regex(
+        "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+    )
+private val connectorSlugPattern = Regex("^[a-z0-9][a-z0-9-]*$")
+private val customConnectorSlugPattern = Regex("^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$")
+private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
+private val browserAuthorizationPath =
+    Regex("^/browser/authorize/(vm0_browser_authorization_request_[A-Za-z0-9_-]{43})$")
+private val connectorActionPath =
+    Regex("^/connectors/([^/]+)/(authorize|connect|reconnect/([^/]+))$")
+private val connectorAccountActionPath =
+    Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
+private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)$")
+private val computerUseAuthorizationToken =
+    Regex("^vm0_computer_use_authorization_request_[A-Za-z0-9_-]{43}$")
+private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
+private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
+private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
+private val permissionBatchAllowedParams =
+    setOf("items", "action", "expiresIn", "threadId", "callbackPrompt", "orgId", "userId")
+private val invalidPercentPattern = Regex("%(?![0-9a-fA-F]{2})")
+private val percentRunPattern = Regex("(?:%[0-9a-fA-F]{2})+")
+private val strictJson = Json { ignoreUnknownKeys = false }
+
+private const val PermissionSinglePath = "/connectors/permissions"
+private const val PermissionBatchPath = "/connectors/permissions/batch"
+internal const val BankingAccessPath = "/banking/access"
+private const val MailDraftBatchPath = "/mail/drafts/batch"
+private const val MaxPermissionBatchUrlBytes = 8192
+private const val MaxPermissionBatchItems = 20
+private const val MaxMailDraftBatchItems = 20
+private const val MaxMailDraftBatchTitleLength = 120
+private const val MaxConnectorSlugLength = 64
+private const val MaxPermissionLength = 128
+private const val MaxReasonLength = 500
+private const val MaxBrowserCallbackPromptLength = 200
+
+internal fun isMailDraftBatchUrl(
+    value: String,
+    webOrigin: String = BuildConfig.WEB_ORIGIN,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): Boolean {
+    val url =
+        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return false
+    if (url.encodedPath != MailDraftBatchPath || url.fragment != null) return false
+    val searchUrl = url.withFormQuerySpaces()
+    val idsParams = searchUrl.queryParameterValues("ids")
+    val titles = searchUrl.queryParameterValues("title")
+    if (idsParams.size != 1 || titles.size > 1) return false
+    val rawIds = idsParams[0] ?: return false
+    val ids = rawIds.split(',')
+    if (ids.size !in 1..MaxMailDraftBatchItems || !ids.all(::isStrictUuid)) return false
+    val title = titles.singleOrNull()
+    return title == null || title.trim().length in 1..MaxMailDraftBatchTitleLength
+}
+
+private fun isStrictUuid(value: String?): Boolean =
+    value != null && strictUuidPattern.matches(value)
+
+private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Boolean =
+    isStrictUuid(claimedId) &&
+        isStrictUuid(authoritativeId) &&
+        claimedId!!.lowercase(Locale.ROOT) == authoritativeId.lowercase(Locale.ROOT)
+
+private fun isValidConnectorSlug(value: String?): Boolean =
+    value != null &&
+        value.length in 1..MaxConnectorSlugLength &&
+        connectorSlugPattern.matches(value)
+
+private fun isValidOptionalCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
+    if ("callbackPrompt" !in url.queryParameterNames && "threadId" !in url.queryParameterNames) {
+        return true
+    }
+    val callbackPrompt = url.queryParameter("callbackPrompt")
+    val threadId = url.queryParameter("threadId")
+    return callbackPrompt != null &&
+        callbackPrompt.isNotBlank() &&
+        threadId != null &&
+        chatActionIdMatches(threadId, context.threadId)
+}
+
+private fun isValidRequiredCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
+    val callbackPrompt = url.queryParameter("callbackPrompt")
+    val threadId = url.queryParameter("threadId")
+    return callbackPrompt != null &&
+        callbackPrompt.isNotBlank() &&
+        threadId != null &&
+        chatActionIdMatches(threadId, context.threadId)
+}
+
+private fun isValidMemberOwner(url: HttpUrl, context: ConversationActionContext): Boolean {
+    val orgIds = url.queryParameterValues("orgId")
+    val userIds = url.queryParameterValues("userId")
+    if (orgIds.size != 1 || userIds.size != 1) return false
+    val orgId = orgIds[0] ?: return false
+    val userId = userIds[0] ?: return false
+    if (orgId.isEmpty() || orgId != orgId.trim() || userId.isEmpty() || userId != userId.trim()) {
+        return false
+    }
+    return orgId == context.orgId && userId == context.userId
+}
+
+/**
+ * Classifies native conversation actions and keeps malformed, retired, or mismatched claims inert.
+ * Valid actions handled by the browser can remain ordinary links.
+ */
+internal fun classifyConversationActionUrl(
+    value: String,
+    context: ConversationActionContext?,
+    webOrigin: String = BuildConfig.WEB_ORIGIN,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): ConversationActionBlock? {
+    if (context == null) return null
+    parseWalletHandoff(value, context.threadId)?.let {
+        return ConversationActionBlock.Handoff(value, it)
+    }
+    val url =
+        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    val searchUrl = url.withFormQuerySpaces()
+    val path = url.encodedPath
+    if (
+        path == "/" &&
+            TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin) &&
+            searchUrl.queryParameterValues("settings") == listOf("billing") &&
+            searchUrl.queryParameterValues("billingView") == listOf("plans") &&
+            "presentationPaywallRun" !in searchUrl.queryParameterNames
+    ) {
+        return ConversationActionBlock.Handoff(value, ConversationHandoff.Plan(url.toString()))
+    }
+    val invalid = ConversationActionBlock.Unavailable(value)
+    fun connector(action: ConnectorConversationAction) =
+        ConversationActionBlock.Connector(
+            value,
+            ConnectorConversationRequest(
+                context.threadId.lowercase(Locale.ROOT),
+                searchUrl.queryParameter("callbackPrompt"),
+                action,
+            ),
+        )
+
+    subscriptionResetPath.matchEntire(path)?.let { match ->
+        val accountId = match.groupValues[1]
+        val keys = searchUrl.queryParameterValues("idempotencyKey")
+        if (
+            url.fragment != null ||
+                !isStrictUuid(accountId) ||
+                searchUrl.querySize != 1 ||
+                keys.size != 1 ||
+                !isStrictUuid(keys[0])
+        )
+            return invalid
+        return ConversationActionBlock.WorkspaceAction(
+            value,
+            ConversationWorkspaceRequest.Reset(
+                accountId.lowercase(Locale.ROOT),
+                checkNotNull(keys[0]).lowercase(Locale.ROOT),
+            ),
+        )
+    }
+
+    if (path.startsWith("/browser/authorize/")) {
+        val token =
+            browserAuthorizationPath.matchEntire(path)?.groupValues?.get(1) ?: return invalid
+        if (
+            url.fragment != null ||
+                searchUrl.querySize != searchUrl.queryParameterNames.size ||
+                searchUrl.queryParameterNames.any { it != "threadId" && it != "callbackPrompt" } ||
+                !isValidOptionalCallback(searchUrl, context)
+        )
+            return invalid
+        return ConversationActionBlock.WorkspaceAction(
+            value,
+            ConversationWorkspaceRequest.Browser(
+                token,
+                context.threadId,
+                searchUrl.queryParameter("callbackPrompt"),
+            ),
+        )
+    }
+
+    connectorAccountActionPath.matchEntire(path)?.let { match ->
+        if (match.groupValues[2] != "member-approval") return invalid
+        val connectionId = match.groupValues[1]
+        val kind = searchUrl.queryParameter("kind")
+        val connectorSlug = searchUrl.queryParameter("connectorSlug")
+        val customConnectorId = searchUrl.queryParameter("customConnectorId")
+        val validTarget =
+            when (kind) {
+                "builtin" -> isValidConnectorSlug(connectorSlug) && customConnectorId == null
+                "custom" -> isStrictUuid(customConnectorId) && connectorSlug == null
+                else -> false
+            }
+        val requestId = searchUrl.queryParameter("requestId")
+        val valid =
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                isStrictUuid(connectionId) &&
+                validTarget &&
+                isStrictUuid(requestId) &&
+                isValidRequiredCallback(searchUrl, context)
+        if (!valid) return invalid
+        return connector(
+            ConnectorConversationAction.MemberApproval(
+                checkNotNull(connectorSlug ?: customConnectorId).lowercase(Locale.ROOT),
+                kind == "custom",
+                connectionId.lowercase(Locale.ROOT),
+                checkNotNull(requestId).lowercase(Locale.ROOT),
+            ),
+        )
+    }
+
+    connectorActionPath.matchEntire(path)?.let { match ->
+        if (!TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin)) return null
+        val slug = match.groupValues[1].lowercase(Locale.ROOT)
+        val action = match.groupValues[2]
+        val connectionId = match.groupValues[3].takeIf { it.isNotEmpty() }
+        val threadId = searchUrl.queryParameter("threadId")
+        val validCallback =
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                threadId != null &&
+                chatActionIdMatches(threadId, context.threadId) &&
+                (!searchUrl.queryParameterNames.contains("callbackPrompt") ||
+                    isValidRequiredCallback(searchUrl, context))
+        if (!validCallback) return invalid
+        val valid =
+            if (connectionId != null) {
+                val customId = slug.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
+                isStrictUuid(connectionId) && (isStrictUuid(customId) || isValidConnectorSlug(slug))
+            } else {
+                isValidConnectorSlug(slug) ||
+                    (action == "connect" && customConnectorSlugPattern.matches(slug))
+            }
+        if (!valid) return invalid
+        return connector(
+            if (isValidConnectorSlug(slug))
+                ConnectorConversationAction.Authorize(slug, connectionId?.lowercase(Locale.ROOT))
+            else ConnectorConversationAction.Browser,
+        )
+    }
+
+    if (isRemoteDeviceApprovalUrl(url)) {
+        val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
+        val deviceId = searchUrl.queryParameter("remoteDeviceApproval") ?: return invalid
+        val actionId = searchUrl.queryParameter("actionId") ?: return invalid
+        val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val valid =
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                chatActionIdMatches(threadId, context.threadId) &&
+                isStrictUuid(deviceId) &&
+                isStrictUuid(actionId) &&
+                reason.length in 1..MaxReasonLength &&
+                isValidOptionalCallback(searchUrl, context)
+        if (!valid) return invalid
+        return ConversationActionBlock.RemoteDevice(
+            value,
+            RemoteDeviceRequest(
+                context.threadId.lowercase(Locale.ROOT),
+                deviceId.lowercase(Locale.ROOT),
+                actionId.lowercase(Locale.ROOT),
+                reason,
+                searchUrl.queryParameter("callbackPrompt"),
+            ),
+        )
+    }
+
+    RemoteAuthorizationKind.entries
+        .firstOrNull { path.startsWith(it.pathPrefix) }
+        ?.let { kind ->
+            val id = path.removePrefix(kind.pathPrefix)
+            val validId =
+                if (kind == RemoteAuthorizationKind.ComputerUse)
+                    computerUseAuthorizationToken.matches(id)
+                else isStrictUuid(id)
+            return if (
+                validId &&
+                    searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                    isValidOptionalCallback(searchUrl, context)
+            )
+                ConversationActionBlock.RemoteAuthorization(value, kind)
+            else invalid
+        }
+
+    if (path == PermissionBatchPath) {
+        if (!isValidPermissionBatchUrl(value, url, searchUrl, context)) return invalid
+        val items = permissionBatchItems(searchUrl.queryParameter("items")) ?: return invalid
+        return connector(
+            ConnectorConversationAction.Permissions(
+                items,
+                allow = true,
+                duration = permissionDuration(searchUrl.queryParameter("expiresIn")),
+                batch = true,
+            ),
+        )
+    }
+
+    if (path == PermissionSinglePath) {
+        // Historical persisted permission messages emitted before CLI 9.270.1 use `ref` instead
+        // of `connectorSlug` (mirrors Web `permission-action-block.ts`). Surface: historical
+        // messages -> new Android client. Remove together with Web once pre-9.270.1 transcripts
+        // are migrated or retired.
+        val connectorSlug =
+            searchUrl.queryParameter("connectorSlug") ?: searchUrl.queryParameter("ref")
+        val permission = searchUrl.queryParameter("permission")
+        val action = searchUrl.queryParameter("action") ?: "allow"
+        val expiresIn = searchUrl.queryParameter("expiresIn")
+        val validExpiresIn =
+            when (action) {
+                "allow" -> expiresIn == null || expiresIn in permissionExpiresInValues
+                "deny" -> expiresIn == null
+                else -> false
+            }
+        val valid =
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                isValidMemberOwner(searchUrl, context) &&
+                isValidConnectorSlug(connectorSlug) &&
+                permission != null &&
+                permission.length in 1..MaxPermissionLength &&
+                validExpiresIn &&
+                isValidOptionalCallback(searchUrl, context)
+        if (!valid) return invalid
+        return connector(
+            ConnectorConversationAction.Permissions(
+                listOf(Permission(checkNotNull(connectorSlug), checkNotNull(permission))),
+                allow = action == "allow",
+                duration = permissionDuration(expiresIn),
+                batch = false,
+                method = searchUrl.queryParameter("method"),
+                path = searchUrl.queryParameter("path"),
+                reason = searchUrl.queryParameter("reason"),
+            ),
+        )
+    }
+
+    if (path == BankingAccessPath) {
+        val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val valid =
+            reason.length in 1..MaxReasonLength && isValidRequiredCallback(searchUrl, context)
+        return if (valid) null else invalid
+    }
+
+    if (path.startsWith("/browser/actions/")) {
+        val token = browserUserActionPath.matchEntire(path)?.groupValues?.get(1) ?: return invalid
+        val queryNames = searchUrl.queryParameterNames
+        val threadIds = searchUrl.queryParameterValues("threadId")
+        val prompts = searchUrl.queryParameterValues("callbackPrompt")
+        val prompt = prompts.singleOrNull().orEmpty()
+        val valid =
+            url.fragment == null &&
+                browserUserActionTokenPattern.matches(token) &&
+                queryNames == setOf("threadId", "callbackPrompt") &&
+                threadIds.size == 1 &&
+                prompts.size == 1 &&
+                chatActionIdMatches(threadIds[0], context.threadId) &&
+                prompt.isNotBlank() &&
+                prompt.length <= MaxBrowserCallbackPromptLength
+        return if (valid) null else invalid
+    }
+
+    return null
+}
+
+private val linkScopes =
+    setOf("payment_methods.agentic", "userinfo:read", "financial_insights.transactions.read")
+
+private val walletApprovalPath = Regex("^/(?:activity/)?approve(?:/|$)")
+private val stripeVerificationPath = Regex("^/(?:redirect/authenticate|3d_secure_2/hosted)(?:/|$)")
+private val walletHosts = setOf("login.link.com", "app.link.com", "hooks.stripe.com")
+
+private fun parseWalletHandoff(value: String, threadId: String): ConversationHandoff? {
+    if (
+        !value.startsWith("https://", ignoreCase = true) ||
+            value.length > 8192 ||
+            value.any { it.isWhitespace() || it.isISOControl() || it == '\\' }
+    )
+        return null
+    val authority = value.substringAfter("://").takeWhile { it !in "/?#" }.lowercase(Locale.ROOT)
+    if (authority !in walletHosts || !hasValidPercentEncoding(value)) return null
+    val url = value.toHttpUrlOrNull()?.takeIf { it.host == authority } ?: return null
+    return when {
+        authority == "login.link.com" && url.encodedPath == "/auth" -> {
+            val query = url.withFormQuerySpaces()
+            val scope = query.queryParameterValues("scope").singleOrNull() ?: return null
+            if (scope.split(Regex("\\s+")).none { it in linkScopes }) return null
+            val state =
+                query.queryParameterValues("state").singleOrNull()?.takeIf { it.length in 43..128 }
+                    ?: return null
+            ConversationHandoff.Consent(value, threadId, state)
+        }
+        authority == "app.link.com" && walletApprovalPath.containsMatchIn(url.encodedPath) ->
+            ConversationHandoff.Spend(value, threadId)
+        authority == "app.link.com" ||
+            authority == "hooks.stripe.com" &&
+                stripeVerificationPath.containsMatchIn(url.encodedPath) ->
+            ConversationHandoff.Hosted(value)
+        else -> null
+    }
+}
+
+private fun isValidPermissionBatchUrl(
+    value: String,
+    url: HttpUrl,
+    searchUrl: HttpUrl,
+    context: ConversationActionContext,
+): Boolean {
+    if (
+        value.toByteArray(Charsets.UTF_8).size > MaxPermissionBatchUrlBytes ||
+            url.toString().toByteArray(Charsets.UTF_8).size > MaxPermissionBatchUrlBytes ||
+            value.trim() != value ||
+            value.any { it.code < 0x20 || it.code == 0x7F } ||
+            url.fragment != null ||
+            url.username.isNotEmpty() ||
+            url.password.isNotEmpty() ||
+            !hasValidPercentEncoding(value)
+    ) {
+        return false
+    }
+    val seen = mutableSetOf<String>()
+    for (index in 0 until searchUrl.querySize) {
+        val key = searchUrl.queryParameterName(index)
+        if (key !in permissionBatchAllowedParams || !seen.add(key)) return false
+    }
+    if (!isValidMemberOwner(searchUrl, context)) return false
+    if (searchUrl.queryParameter("action") != "allow") return false
+    val expiresIn = searchUrl.queryParameter("expiresIn")
+    if (expiresIn != null && expiresIn !in permissionExpiresInValues) return false
+    if (!isValidOptionalCallback(searchUrl, context)) return false
+    return true
+}
+
+private fun permissionDuration(raw: String?) =
+    PermissionDuration.entries.find { it.wireValue == raw } ?: PermissionDuration.Hour
+
+private fun hasValidPercentEncoding(value: String): Boolean {
+    if (invalidPercentPattern.containsMatchIn(value)) return false
+    val decoder =
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+    for (match in percentRunPattern.findAll(value)) {
+        val raw = match.value
+        val bytes = ByteArray(raw.length / 3)
+        for (index in bytes.indices) {
+            bytes[index] = raw.substring(index * 3 + 1, index * 3 + 3).toInt(16).toByte()
+        }
+        try {
+            val decoded = decoder.decode(ByteBuffer.wrap(bytes)).toString()
+            if (!decoded.toByteArray(Charsets.UTF_8).contentEquals(bytes)) return false
+        } catch (_: CharacterCodingException) {
+            return false
+        }
+    }
+    return true
+}
+
+private fun permissionBatchItems(raw: String?): List<Permission>? {
+    if (raw == null) return null
+    val element =
+        runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
+    if (element.isEmpty() || element.size > MaxPermissionBatchItems) return null
+    val items = element.map { row ->
+        val obj = row as? JsonObject ?: return null
+        if (obj.keys != setOf("connectorSlug", "permission")) return null
+        val slug = (obj["connectorSlug"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        val permission =
+            (obj["permission"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        if (!isValidConnectorSlug(slug)) return null
+        if (permission == null || permission.length !in 1..MaxPermissionLength) return null
+        Permission(checkNotNull(slug), permission)
+    }
+    return items.takeIf { it.toSet().size == it.size }
+}

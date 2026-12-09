@@ -185,6 +185,7 @@ private final class SidebarDraftFixture: Sendable {
     http = ChatHTTPFixture { request in
       switch request.url!.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         let title = state.values.withLock { $0.title }
         return ChatHTTPResponse(
           body: """
@@ -221,8 +222,8 @@ private final class SidebarDraftFixture: Sendable {
         let draft = state.values.withLock { $0.draft }
         return try ChatHTTPResponse(
           json: draft)
-      case "/api/chat-threads/\(threadID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+      case "/api/chat-threads/\(threadID)" where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(threadID)/event-snapshot":
         return ChatHTTPResponse(
           status: 404,

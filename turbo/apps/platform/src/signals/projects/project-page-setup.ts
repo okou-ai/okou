@@ -18,7 +18,7 @@ import { setTalkDraft$ } from "../okou-page/chat-draft.ts";
 import { resetChatPageModelSelection$ } from "../okou-page/chat-page.ts";
 import { updatePage$ } from "../react-router.ts";
 import { selectedProjectId$ } from "./project-navigation.ts";
-import { hydrateProjects$, projects$ } from "./projects.ts";
+import { resolveProject$ } from "./projects.ts";
 
 /**
  * The Project composer opens the workspace draft and starts new chats in this Project.
@@ -40,11 +40,11 @@ export const setupProjectPage$ = command(
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
 
-    await set(hydrateProjects$, signal);
+    const [project] = await Promise.all([
+      set(resolveProject$, projectId, signal),
+      set(workspaceDraft.load$, signal),
+    ]);
     signal.throwIfAborted();
-    const project = get(projects$).find((item) => {
-      return item.id === projectId;
-    });
     if (!project) {
       toast.error(
         i18n.t(($) => {
@@ -55,6 +55,5 @@ export const setupProjectPage$ = command(
       return;
     }
     set(updateDocumentTitle$, project.name);
-    await set(workspaceDraft.load$, signal);
   },
 );

@@ -42,6 +42,7 @@ public struct ChatRemoteDevices: Sendable {
     let id: UUID
     let displayName: String
   }
+  private struct Rename: Encodable { let displayName: String }
   private struct Approval: Encodable { let deviceId: UUID }
   private let client: APIClient
 
@@ -57,18 +58,22 @@ public struct ChatRemoteDevices: Sendable {
       body: JSONEncoder().encode(Create(id: id, displayName: displayName)))
   }
 
+  public func rename(deviceID: UUID, displayName: String) async throws {
+    try await client.data(
+      "/api/remote-devices/\(deviceID.uuidString.lowercased())", method: "PATCH",
+      body: JSONEncoder().encode(Rename(displayName: displayName)))
+  }
+
+  /// Deletes the device together with every connection it holds.
+  public func delete(deviceID: UUID) async throws {
+    try await client.data(
+      "/api/remote-devices/\(deviceID.uuidString.lowercased())", method: "DELETE")
+  }
+
   public func setPolicy(_ policy: Policy, deviceID: UUID) async throws {
     try await client.data(
       "/api/remote-devices/\(deviceID.uuidString.lowercased())/access", method: "PUT",
       body: JSONEncoder().encode(policy.body))
-  }
-
-  public func move(_ connection: ChatRemoteDevice.Connection, to deviceID: UUID) async throws {
-    let destination = deviceID.uuidString.lowercased()
-    let connectionID = connection.id.uuidString.lowercased()
-    try await client.data(
-      "/api/remote-devices/\(destination)/connections/\(connection.kind.rawValue)/\(connectionID)",
-      method: "PUT")
   }
 
   public func approve(deviceID: UUID, threadID: UUID) async throws {

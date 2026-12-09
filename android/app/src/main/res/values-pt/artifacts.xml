@@ -5,7 +5,7 @@
     <string name="chat_resources_back">Voltar aos recursos da conversa</string>
     <string name="artifact_title">Artefatos</string>
     <string name="artifact_search">Buscar artefatos</string>
-    <string name="artifact_return_workspace">Voltar ao espaço de trabalho</string>
+    <string name="artifact_type_filter">Filtrar por tipo de artefato</string>
     <string name="artifact_return_list">Voltar aos artefatos</string>
     <string name="artifact_return_preview">Voltar à prévia</string>
     <string name="artifact_all">Todos</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">Download indisponível</string>
     <string name="artifact_save_failed">Não foi possível salvar o arquivo</string>
     <string name="artifact_open_website">Abrir no navegador</string>
-    <string name="artifact_browser_unavailable">Não foi possível abrir o navegador</string>
     <string name="artifact_play_media">Reprodução de mídia</string>
     <string name="artifact_play">Reproduzir</string>
     <string name="artifact_catalog_access_denied">Você não tem acesso a este catálogo de artefatos</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">Verificando acesso…</string>
     <string name="artifact_link_unavailable">O acesso ao link está indisponível</string>
     <string name="artifact_link_load_failed">Não foi possível verificar o acesso ao link</string>
-    <string name="artifact_link_save_failed">Não foi possível salvar o acesso. Tente novamente.</string>
-    <string name="artifact_link_verifying">Verificando o acesso atual…</string>
-    <string name="artifact_link_verify_failed">Não foi possível confirmar o salvamento. Verifique o resultado antes de salvar novamente.</string>
+    <string name="artifact_link_save_failed">Não foi possível salvar o acesso. Suas alterações foram mantidas.</string>
     <string name="artifact_link_handoff_failed">Não foi possível abrir o painel de compartilhamento do Android</string>
     <string name="artifact_link_who_can_view">Quem pode visualizar</string>
     <string name="artifact_workspace_link_hint">Os membros de %1$s podem abrir este link.</string>

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
 use std::time::{Duration, Instant};
 
@@ -230,9 +230,8 @@ impl IdlePool {
         profile_name: &str,
         device_rate_limits: &Option<DeviceRateLimits>,
     ) -> bool {
-        self.exact_entries.get(reuse_key).is_some_and(|entry| {
-            entry.profile_name() == profile_name && entry.device_rate_limits() == device_rate_limits
-        })
+        self.compatible_exact_entry(reuse_key, profile_name, device_rate_limits)
+            .is_ok()
     }
 
     pub fn reserve_reusable(
@@ -244,9 +243,7 @@ impl IdlePool {
         if !self.has_reusable(reuse_key, profile_name, device_rate_limits) {
             return None;
         }
-        let entry = self.exact_entries.remove(reuse_key)?;
-        self.bump_revision();
-        Some(ReservedIdleSandbox::parked(entry))
+        self.take_reserved(reuse_key)
     }
 
     /// Verify the producing Run and reserve from the same exclusive observation.
@@ -291,28 +288,36 @@ impl IdlePool {
         source_run_id: RunId,
         native_generation_run_id: Option<RunId>,
     ) -> Result<ReservedIdleSandbox, ExactIdleReservationMiss> {
-        let entry = match self.exact_entries.entry(reuse_key.to_owned()) {
-            Entry::Vacant(_) => return Err(ExactIdleReservationMiss::Absent),
-            Entry::Occupied(entry) => {
-                if entry.get().profile_name() != profile_name {
-                    return Err(ExactIdleReservationMiss::ProfileMismatch);
-                }
-                if entry.get().device_rate_limits() != device_rate_limits {
-                    return Err(ExactIdleReservationMiss::DeviceLimitMismatch);
-                }
-                if entry.get().metadata.source_run_id != Some(source_run_id) {
-                    return Err(ExactIdleReservationMiss::SourceMismatch);
-                }
-                if native_generation_run_id.is_some()
-                    && entry.get().metadata.native_generation_run_id != native_generation_run_id
-                {
-                    return Err(ExactIdleReservationMiss::NativeGenerationMismatch);
-                }
-                entry.remove()
-            }
-        };
-        self.bump_revision();
-        Ok(ReservedIdleSandbox::parked(entry))
+        let entry = self.compatible_exact_entry(reuse_key, profile_name, device_rate_limits)?;
+        if entry.metadata.source_run_id != Some(source_run_id) {
+            return Err(ExactIdleReservationMiss::SourceMismatch);
+        }
+        if native_generation_run_id.is_some()
+            && entry.metadata.native_generation_run_id != native_generation_run_id
+        {
+            return Err(ExactIdleReservationMiss::NativeGenerationMismatch);
+        }
+        self.take_reserved(reuse_key)
+            .ok_or(ExactIdleReservationMiss::Absent)
+    }
+
+    fn compatible_exact_entry(
+        &self,
+        reuse_key: &str,
+        profile_name: &str,
+        device_rate_limits: &Option<DeviceRateLimits>,
+    ) -> Result<&IdleEntry, ExactIdleReservationMiss> {
+        let entry = self
+            .exact_entries
+            .get(reuse_key)
+            .ok_or(ExactIdleReservationMiss::Absent)?;
+        if entry.profile_name() != profile_name {
+            return Err(ExactIdleReservationMiss::ProfileMismatch);
+        }
+        if entry.device_rate_limits() != device_rate_limits {
+            return Err(ExactIdleReservationMiss::DeviceLimitMismatch);
+        }
+        Ok(entry)
     }
 
     /// Reserve a matching idle entry before pressure eviction begins.

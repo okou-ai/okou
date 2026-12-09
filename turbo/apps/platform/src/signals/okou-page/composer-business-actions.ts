@@ -15,6 +15,7 @@ import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import type { ComposerConnectorSignals } from "./connectors.ts";
 import { loadCustomTemplateCatalog$ } from "./custom-template-library.ts";
 
+import { createComposerQuickActions } from "./composer-quick-actions.ts";
 import { registerComposerConnectHost$ } from "./composer-connect-hosts.ts";
 import { withCleanup } from "../utils.ts";
 
@@ -137,9 +138,14 @@ export function createComposerDraftActions(
   };
 }
 
-export function createComposerConnectorCompletion(
+export function createConnectorCompletion(
   connector: ComposerConnectorSignals,
+  editor: { readonly insertText$: Command<void, [string]> },
 ) {
+  const quickActions = createComposerQuickActions(
+    connector,
+    editor.insertText$,
+  );
   const refreshConnectors$ = command(({ set }) => {
     set(connector.resources.reloadConnected$);
     set(connector.chatAccess.reload$);
@@ -153,11 +159,13 @@ export function createComposerConnectorCompletion(
       {
         connector,
         refreshConnectors$,
+        builtinConnected$: quickActions.connected$,
       },
       signal,
     );
   });
   return {
+    quickActions,
     refreshConnectors$,
     connectHostKey,
     registerConnectHost$,

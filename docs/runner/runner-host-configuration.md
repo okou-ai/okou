@@ -284,9 +284,9 @@ and live bytes, then captured as small identity/source/hash/size-only evidence i
 `/home/user/.vm0/home-cache/session-history-proof.json`; it has no body. Missing
 or invalid evidence clears stale proof and never manufactures a verified history.
 The helper captures finalized history facts in memory, removes completed managed
-runtime children and managed `.codex/auth.json`, then inspects home capacity. A
-home below the byte or inode reserve gets one reclamation attempt using the same
-fixed npm/pip cache allowlist as bootstrap disk recovery. Healthy homes retain
+runtime children and the managed Codex and Antigravity login files, then inspects
+home capacity. A home below the byte or inode reserve gets one reclamation attempt
+using the same fixed npm/pip cache allowlist as bootstrap disk recovery. Healthy homes retain
 package caches; ordinary user files, histories, catalogs and installed environments
 remain preserved. Proof persistence follows reclamation, and reported capacity
 includes those writes. Idle preparation shares this pressure-only reclamation
@@ -314,9 +314,10 @@ policy, not a measured optimum or a latency promise.
 ### Managed terminal private-state inventory
 
 These paths are relative to `/home/user/.vm0/guest-agent/runs/<run-id>` except
-Codex auth and the surviving proof. This is the first-party managed inventory,
-not an arbitrary-user-file privacy audit. [Runtime paths](../../crates/guest-contracts/src/runtime_paths.rs)
-and [private-input contracts](../../crates/guest-contracts/src/env.rs) own the names.
+the framework login files and the surviving proof. The inventory covers first-party
+managed state. The Guest derives these paths from the [runtime paths](../../crates/guest-contracts/src/runtime_paths.rs),
+[private-input contracts](../../crates/guest-contracts/src/env.rs) and
+[Guest paths](../../crates/guest-agent/src/paths.rs).
 
 | Managed state / destination                                     | Writer and required reader lifetime                                                                                                                                                             |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -328,6 +329,7 @@ and [private-input contracts](../../crates/guest-contracts/src/env.rs) own the n
 | `finalization-error`, `failure-diagnostic.json`                 | Guest failure handling; executor diagnostics finish before finalization                                                                                                                         |
 | `logs/`, `telemetry/`                                           | Guest producers/final uploader, executor stdout drain and post-job copying finish before cleanup; host logs have independent lifetimes                                                          |
 | `/home/user/.codex/auth.json`                                   | Current Guest auth reconciliation and CLI readers; terminal cleanup scrubs after containment excludes other workloads                                                                           |
+| `/home/user/.gemini/antigravity-cli/antigravity-oauth-token`    | Guest writes the firewall placeholder for the native CLI. Idle and terminal preparation remove it after containment excludes other workloads.                                                   |
 | `/home/user/.vm0/home-cache/session-history-proof.json`         | Bounded terminal source/live-byte verification; survives runtime cleanup, bound to the same committed image generation; the next Run must reverify after current preparation and at consumption |
 
 Direct [supervisor finalization](../../crates/runner-supervisor/src/sandbox_finalization.rs)

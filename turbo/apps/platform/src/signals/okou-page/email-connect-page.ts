@@ -17,16 +17,11 @@ import { detach, Reason } from "../utils.ts";
 import { replacePathSilently$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { setupWorksPage$ } from "../works-page/works-page-setup.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 export const setupEmailConnectPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const enabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.EmailIntegration
-    ];
     signal.throwIfAborted();
-    if (enabled && get(emailConnectParams$) === null) {
+    if (get(emailConnectParams$) === null) {
       set(replacePathSilently$, ROUTES.works);
       await set(setupWorksPage$, signal);
       const status = await get(emailLinkStatus$);
@@ -42,7 +37,7 @@ export const setupEmailConnectPage$ = command(
         return $.works.email.title;
       }),
     );
-    await set(watchEmailConnection$, signal);
+    set(watchEmailConnection$, signal);
     const connection = set(connectEmailFromLink$, signal);
     // The route owns continuation; the request loadable presents its result.
     detach(

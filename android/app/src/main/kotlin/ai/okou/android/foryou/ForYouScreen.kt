@@ -1,18 +1,23 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.ContentEmpty
-import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LocalWorkspacePaneInteractive
+import ai.okou.android.OkouActionButton
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
+import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatAttachmentPicker
+import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
@@ -20,12 +25,14 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationContentMaxWidth
+import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
@@ -56,20 +63,17 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,6 +111,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -161,13 +167,21 @@ internal fun ForYouScreen(
     composer: ChatComposerModel,
     attachmentPicker: ChatAttachmentPicker?,
     cardPositions: RecentPageState,
+    editorState: RecentPageState,
     wide: Boolean,
     compactEditor: Boolean,
+    stopPlacement: ConversationStopPlacement,
+    appBarHeight: Dp,
+    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
+    attachmentImages: InlineArtifactImages?,
 ) {
     // Reading here keeps detail updates in this screen's recomposition scope.
-    val state = stateInput.value
+    val interactive = LocalWorkspacePaneInteractive.current
+    val state = retainWorkspacePageValue(interactive, stateInput.value)
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
+    var feedbackInOptions by remember(model) { mutableStateOf(false) }
+    WorkspaceFeedbackTimeout(snackbar)
     val inset = if (wide) 32.dp else 20.dp
     val cardWidth = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
     val resumed =
@@ -182,8 +196,8 @@ internal fun ForYouScreen(
                     .distinct()
             else emptyList()
         }
-    LaunchedEffect(card?.id, sourceIds, resumed) {
-        if (resumed) sourceIds.forEach(model::checkSource)
+    LaunchedEffect(card?.id, sourceIds, resumed, interactive) {
+        if (resumed && interactive) sourceIds.forEach(model::checkSource)
     }
     val cardNotice = state.notice?.takeUnless { state.feedbackOpen && it.value.inPanel }
     val readError =
@@ -214,31 +228,50 @@ internal fun ForYouScreen(
                 } else {
                     ForYouCardPages(model, state, card) { page, active ->
                         cardPositions.Content(page.id) {
-                            ForYouCardBody(model, state, page, composer, cardWidth, active)
+                            ForYouCardBody(
+                                model,
+                                state,
+                                page,
+                                composer,
+                                cardWidth,
+                                active && interactive,
+                            )
                         }
                     }
                 }
-                if (state.busy)
-                    LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
-                Box(Modifier.align(Alignment.BottomCenter)) {
-                    WorkspaceFeedbackHost(snackbar, Modifier)
+                ContentReadProgress(
+                    R.string.for_you_action_processing,
+                    visible = state.busy && !(state.feedbackOpen && card is ForYouCard.Suggestion),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                if (!feedbackInOptions) {
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
+                    }
                 }
             }
             val direction = state.direction?.takeIf { it.cardId == card?.id }
             if (direction != null) {
-                ForYouDirectionEditor(
-                    model,
-                    state,
-                    composer,
-                    attachmentPicker,
-                    direction,
-                    Modifier.widthIn(max = ConversationContentMaxWidth)
-                        .heightIn(max = editorHeight),
-                    snackbar,
-                    compactEditor,
-                )
+                editorState.Content(direction.cardId) {
+                    ForYouDirectionEditor(
+                        model,
+                        state,
+                        composer,
+                        attachmentPicker,
+                        direction,
+                        Modifier.widthIn(max = ConversationContentMaxWidth)
+                            .heightIn(max = editorHeight),
+                        snackbar,
+                        { feedbackInOptions = it },
+                        compactEditor,
+                        stopPlacement,
+                        appBarHeight,
+                        openUploadedAttachment,
+                        attachmentImages,
+                    )
+                }
             } else if (card != null) {
-                ForYouPager(model, state, card.id, cardWidth)
+                ForYouPager(model, state, card.id)
             }
         }
     }
@@ -313,8 +346,10 @@ private fun ForYouReadState(state: ForYouState, modifier: Modifier) {
             state.readFailed ->
                 ContentReadFailure(
                     R.string.for_you_read_failed,
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    failureLayout = ContentIllustrationLayout.Section,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = maxHeight),
                 )
             state.cards != null ->
                 ContentEmpty(
@@ -519,20 +554,10 @@ private fun SuggestionActions(
     val attempt = composerState.entry(ComposerTarget(suggestionId = card.id))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in card.content.options) {
-            if (option.threadId in state.unavailableSources) {
-                if (
-                    attempt.suggestionDraftThreadId != null &&
-                        attempt.suggestionOption == option.id &&
-                        state.notice?.value?.retry !is ForYouAction.Choose
-                )
-                    TextButton(
-                        onClick = { model.act(card.id, ForYouAction.Choose(option)) },
-                        enabled = !state.busy,
-                    ) {
-                        Text(stringResource(R.string.retry))
-                    }
+            if (
+                option.threadId in state.unavailableSources && attempt.suggestionOption != option.id
+            )
                 continue
-            }
             val actionLabel =
                 stringResource(
                     if (option.threadId == null) R.string.for_you_new_option
@@ -606,14 +631,14 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
     ForYouActionRow {
-        Button(
+        val enable = stringResource(R.string.for_you_enable)
+        val working = stringResource(R.string.for_you_action_processing)
+        OkouActionButton(
+            label = if (state.busy) working else enable,
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
-        ) {
-            val label =
-                if (state.busy) R.string.for_you_action_processing else R.string.for_you_enable
-            Text(stringResource(label))
-        }
+            layoutLabels = listOf(enable, working),
+        )
         TextButton(
             onClick = { model.act(card.id, ForYouAction.DismissEvent) },
             enabled = !state.busy,
@@ -638,7 +663,12 @@ private fun ForYouDirectionEditor(
     direction: ForYouDirection,
     modifier: Modifier,
     snackbar: SnackbarHostState,
+    onOptionsFeedbackInOverlay: (Boolean) -> Unit,
     compact: Boolean,
+    stopPlacement: ConversationStopPlacement,
+    appBarHeight: Dp,
+    openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
+    attachmentImages: InlineArtifactImages?,
 ) {
     val composerState by composer.uiState.collectAsStateWithLifecycle()
     val target = ComposerTarget(threadId = direction.chat?.id, suggestionId = direction.cardId)
@@ -677,8 +707,13 @@ private fun ForYouDirectionEditor(
             target,
             modifier = Modifier.weight(1f, fill = false),
             sendAvailable = !state.busy && !entry.text.isBlankWebDraft(),
-            attachmentPicker = attachmentPicker.takeUnless { state.busy || pending },
+            attachmentPicker = attachmentPicker,
+            openUploadedAttachment = openUploadedAttachment,
+            attachmentImages = attachmentImages,
+            stopPlacement = stopPlacement,
+            appBarHeight = appBarHeight,
             conversationSnackbar = snackbar,
+            onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
             inputLabel = R.string.for_you_note,
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
@@ -700,40 +735,55 @@ private fun ForYouPager(
     model: ForYouModel,
     state: ForYouState,
     cardId: String,
-    modifier: Modifier,
 ) {
     val count = state.cards.orEmpty().size
     val position = state.position + 1
     val positionDescription = stringResource(R.string.for_you_position_description, position, count)
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().testTag("for_you_pager"),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(
-            onClick = { model.browse(cardId, -1) },
-            enabled = position > 1 && !state.pagingLocked,
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(
+            Modifier.widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painterResource(R.drawable.ic_arrow_back),
-                stringResource(R.string.for_you_previous),
-            )
-        }
-        Badge(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.clearAndSetSemantics { contentDescription = positionDescription },
-        ) {
-            Text(stringResource(R.string.for_you_position, position, count))
-        }
-        IconButton(
-            onClick = { model.browse(cardId, 1) },
-            enabled = position < count && !state.pagingLocked,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_arrow_forward),
-                stringResource(R.string.for_you_next),
-            )
+            IconButton(
+                onClick = { model.browse(cardId, -1) },
+                enabled = position > 1 && !state.pagingLocked,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_left),
+                    stringResource(R.string.for_you_previous),
+                )
+            }
+            Box(
+                Modifier.weight(1f, fill = false).clearAndSetSemantics {
+                    contentDescription = positionDescription
+                },
+            ) {
+                Text(
+                    stringResource(R.string.for_you_position, position, count),
+                    Modifier.testTag("for_you_pager_position"),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            IconButton(
+                onClick = { model.browse(cardId, 1) },
+                enabled = position < count && !state.pagingLocked,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_right),
+                    stringResource(R.string.for_you_next),
+                )
+            }
         }
     }
 }
@@ -786,12 +836,13 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
     SettingsSheet(
         title = stringResource(R.string.for_you_feedback_title),
         onDismiss = dismiss,
-        scroll = SettingsSheetScroll.Panel,
+        pinActions = true,
+        fullScreenInShortWindow = true,
         dismissible = !state.busy,
-        progress =
-            if (state.busy) {
-                { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            } else null,
+        feedback = SettingsSheetFeedback(snackbar),
+        progress = {
+            ContentReadProgress(R.string.for_you_action_processing, visible = state.busy)
+        },
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = dismiss, enabled = !state.busy) {
@@ -817,7 +868,6 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
                 }
             }
         }
-        WorkspaceFeedbackHost(snackbar, Modifier)
     }
 }
 
@@ -828,12 +878,9 @@ private fun ForYouFeedbackMessage(
     receipt: FeedbackReceipt<ForYouNotice>?,
 ) {
     if (receipt == null) return
-    val notice = receipt.value
-    val message = stringResource(notice.message)
-    val retry = notice.retry?.let { stringResource(R.string.retry) }
+    val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
-        val result = host.showSnackbar(message, retry, duration = SnackbarDuration.Indefinite)
-        if (result == SnackbarResult.ActionPerformed) model.retry(receipt)
-        else model.dismissNotice(receipt)
+        host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        model.dismissNotice(receipt)
     }
 }

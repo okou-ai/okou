@@ -8,6 +8,8 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.ForYouReceiptSnapshot
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.AttachmentSkip
 import ai.okou.android.chat.ChatComposerModel
@@ -39,7 +41,6 @@ internal data class ForYouDirection(val cardId: String, val chat: ChatThreadMeta
 
 internal data class ForYouNotice(
     val message: Int,
-    val retry: ForYouAction? = null,
     val inPanel: Boolean = false,
     val isFailure: Boolean = false,
     val cardId: String? = null,
@@ -159,7 +160,10 @@ internal constructor(
                 summaryDirty = false
                 try {
                     composerReady.await()
-                    val unread = service.unreadCount()
+                    val unread =
+                        readWithBoundedRetry({ foreground && authorized() }) {
+                            service.unreadCount()
+                        }
                     requireCurrent()
                     mutable.update { it.copy(unreadCount = unread) }
                 } catch (cancelled: CancellationException) {
@@ -302,7 +306,7 @@ internal constructor(
         viewModelScope.launch {
             if (id in checkedSources || id in sourceReads) return@launch
             try {
-                source(id)
+                source(id, ::canReadDeck)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -329,12 +333,6 @@ internal constructor(
 
     internal fun dismissRefreshFailure(failure: FeedbackReceipt<Int>) {
         mutable.update { if (it.refreshFailure === failure) it.copy(refreshFailure = null) else it }
-    }
-
-    internal fun retry(notice: FeedbackReceipt<ForYouNotice>) {
-        val action = notice.value.retry ?: return
-        val cardId = notice.value.cardId ?: return
-        if (mutable.value.notice === notice) act(cardId, action)
     }
 
     internal fun takeOpenChat(id: String) {
@@ -466,7 +464,6 @@ internal constructor(
                         }
                     announce(
                         message,
-                        retry = action.takeUnless { creditAcknowledgement },
                         inPanel = action is ForYouAction.Respond && action.inPanel,
                         cardId = card.id,
                     )
@@ -578,12 +575,15 @@ internal constructor(
         }
     }
 
-    private suspend fun source(id: String): ChatThreadMetadata? {
+    private suspend fun source(
+        id: String,
+        canRead: () -> Boolean = authorized,
+    ): ChatThreadMetadata? {
         val job = currentCoroutineContext().job
         // An action replaces the background lookup before publishing fresh metadata.
         sourceReads.put(id, job)?.cancel()
         try {
-            val result = service.source(id)
+            val result = readWithBoundedRetry(canRead) { service.source(id) }
             requireCurrent()
             checkedSources += id
             mutable.update {
@@ -645,7 +645,6 @@ internal constructor(
 
     private fun announce(
         message: Int,
-        retry: ForYouAction? = null,
         inPanel: Boolean = false,
         cardId: String? = null,
     ) {
@@ -656,8 +655,7 @@ internal constructor(
                         FeedbackReceipt(
                             ForYouNotice(
                                 message,
-                                retry,
-                                inPanel,
+                                inPanel = inPanel,
                                 isFailure = true,
                                 cardId = cardId,
                             ),
@@ -675,13 +673,7 @@ internal constructor(
     }
 
     private fun report(error: Exception) {
-        if (
-            authorized() &&
-                (error is ApiFailure.Unauthenticated ||
-                    error is ApiFailure.UpdateRequired ||
-                    error is ApiFailure.Http && error.status == 401)
-        )
-            sessionFailure(error)
+        if (authorized() && (error.isWorkspaceSessionFailure())) sessionFailure(error)
     }
 
     private suspend fun requireCurrent() {

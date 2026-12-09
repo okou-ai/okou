@@ -6,6 +6,87 @@ import XCTest
 
 @MainActor
 final class ChatHTTPFixtureTests: XCTestCase {
+  func testOnlyAnOwnedFileQueryCanAdvanceTheFixture() async throws {
+    let served = Mutex(0)
+    let rejected = Mutex(0)
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      handler: { request in
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url", query: ["file_id": "owned"])
+        else { throw URLError(.unsupportedURL) }
+        served.withLock { $0 += 1 }
+        return ChatHTTPResponse(body: "owned file")
+      })
+    let path = "/api/web/file-url?file_id=owned"
+    let invalid = [
+      ("POST", path), ("GET", "/other?file_id=owned"),
+      ("GET", "/api/web/file-url?file_id=sibling"), ("GET", path + "&file_id=owned")
+    ]
+    for (method, target) in invalid {
+      let url = try XCTUnwrap(URL(string: target, relativeTo: fixture.baseURL)?.absoluteURL)
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      do {
+        _ = try await fixture.session.data(for: request)
+        XCTFail("Unexpected response to \(method) \(target)")
+      } catch let error as URLError { XCTAssertEqual(error.code, .unsupportedURL) }
+    }
+    XCTAssertEqual(rejected.withLock { $0 }, invalid.count)
+    XCTAssertEqual(served.withLock { $0 }, 0)
+    let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
+    let (data, _) = try await fixture.session.data(from: url)
+    XCTAssertEqual(data, Data("owned file".utf8))
+    XCTAssertEqual(served.withLock { $0 }, 1)
+  }
+
+  func testPermissionHistoryRejectsAnUnpairedCursorBeforeRecordingTheRequest() async throws {
+    let rejected = Mutex(0)
+    let observed = Mutex(0)
+    let fixture = PermissionBatchHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      beforeRequest: { _ in observed.withLock { $0 += 1 } })
+    let path = "/api/chat-threads/\(PermissionBatchHTTPFixture.threadID)/event-rows"
+    let invalid = try XCTUnwrap(
+      URL(string: path + "?sinceSeqId=1&limit=50", relativeTo: fixture.http.baseURL)?.absoluteURL)
+    do {
+      _ = try await fixture.http.session.data(from: invalid)
+      XCTFail("Accepted a continuation without its event ID")
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .unsupportedURL)
+    }
+    XCTAssertEqual(rejected.withLock { $0 }, 1)
+    XCTAssertEqual(observed.withLock { $0 }, 0)
+    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
+
+    let coldStart = try XCTUnwrap(
+      URL(string: path + "?sinceSeqId=0", relativeTo: fixture.http.baseURL)?.absoluteURL)
+    let (data, _) = try await fixture.http.session.data(from: coldStart)
+    struct Page: Decodable {
+      struct Cursor: Decodable { let lastEventId: String }
+      let cursor: Cursor
+    }
+    XCTAssertEqual(
+      try JSONDecoder().decode(Page.self, from: data).cursor.lastEventId,
+      PermissionHTTPFixture.messageID)
+    XCTAssertEqual(observed.withLock { $0 }, 1)
+    XCTAssertEqual(fixture.state.withLock { $0.requests.map(\.url) }, [coldStart])
+  }
+
+  func testRunUsageFixtureRejectsAnotherThreadOrRun() throws {
+    let base = try XCTUnwrap(URL(string: "https://fixture.example.invalid"))
+    var request = URLRequest(url: base.appending(path: "api/chat-threads/owned/usage"))
+    request.httpMethod = "POST"
+    request.httpBody = Data(#"{"runIds":["first"]}"#.utf8)
+    try requireRunUsageRequest(request, threadID: "owned", runIDs: ["first"])
+    for (thread, run) in [("other", "first"), ("owned", "second")] {
+      XCTAssertThrowsError(try requireRunUsageRequest(request, threadID: thread, runIDs: [run])) {
+        XCTAssertEqual(($0 as? URLError)?.code, .unsupportedURL)
+      }
+    }
+  }
+
   func testReturnedClientKeepsItsExternalFixtureAliveForRequests() async throws {
     func makeClient() -> APIClient {
       ChatHTTPFixture { request in

@@ -62,3 +62,17 @@ export function formatRelativeTimestamp(
   }
   return format.format(-Math.floor(elapsedMs / WEEK_MS), "week");
 }
+
+function padTwo(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** Static local `yyyy-MM-dd HH:mm` timestamp for access expiry labels that do not tick. */
+export function formatLocalDateTime(value: string): string {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) {
+    throw new RangeError(`Invalid timestamp: ${value}`);
+  }
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())} ${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;
+}

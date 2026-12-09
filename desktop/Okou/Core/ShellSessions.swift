@@ -16,6 +16,7 @@ public actor ShellSessions {
     let terminal: Int32
     let metadata: Int32
     let directory: URL
+    let agentDesktopHome: URL
     let initialCwd: String
     var cwd: String
     var phase = "starting"
@@ -27,7 +28,7 @@ public actor ShellSessions {
     var output = Data()
     var endCursor = 0
     var events = Data()
-    var activity: ContinuousClock.Instant
+    var closedAt: ContinuousClock.Instant?
     var lastOutput: ContinuousClock.Instant
     var finished: ContinuousClock.Instant?
     var observing = false
@@ -37,16 +38,16 @@ public actor ShellSessions {
     var terminalEndedAt: ContinuousClock.Instant?
     var sources: [Int32: DispatchSourceRead] = [:]
     init(
-      pid: pid_t, terminal: Int32, metadata: Int32, directory: URL, cwd: String,
-      now: ContinuousClock.Instant
+      pid: pid_t, terminal: Int32, metadata: Int32, directory: URL, agentDesktopHome: URL,
+      cwd: String, now: ContinuousClock.Instant
     ) {
       self.pid = pid
       self.terminal = terminal
       self.metadata = metadata
       self.directory = directory
+      self.agentDesktopHome = agentDesktopHome
       initialCwd = cwd
       self.cwd = cwd
-      activity = now
       lastOutput = now
     }
     var live: Bool { closeReason == nil }
@@ -55,6 +56,7 @@ public actor ShellSessions {
         okou_shell_stop(pid, terminalOpen ? terminal : -1, reaped ? 1 : 0)
         for source in sources.values { source.cancel() }
         try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.removeItem(at: agentDesktopHome)
       }
     }
   }
@@ -63,20 +65,23 @@ public actor ShellSessions {
   private var permissionId: String?
   private var configurationRevision = -1
   private var reaper: Task<Void, Never>?
-  private let idleTimeout: Duration
   private let now: @Sendable () -> ContinuousClock.Instant
   private let home: URL
+  private let helpersDirectory: URL?
+  private let onLifecycle: (@Sendable (ShellSessionLifecycleEvent) -> Void)?
   private let maximumOutput = 1024 * 1024
   private let maximumRead = 32 * 1024
 
   public init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
-    idleTimeout: Duration = .seconds(900),
-    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    helpersDirectory: URL? = nil,
+    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+    onLifecycle: (@Sendable (ShellSessionLifecycleEvent) -> Void)? = nil
   ) {
     self.home = home
-    self.idleTimeout = idleTimeout
+    self.helpersDirectory = helpersDirectory
     self.now = now
+    self.onLifecycle = onLifecycle
   }
 
   /// A fresh permission identity prevents pre-disable queued input from reviving.
@@ -104,7 +109,7 @@ public actor ShellSessions {
     do {
       guard enabled, let permissionId, payload.shellPermissionId == permissionId else {
         throw DesktopFailure(
-          "permission_denied", "Shell Access is disabled or its permission changed")
+          "permission_denied", "Shell is unavailable or its permission changed")
       }
       reap()
       switch kind {
@@ -187,11 +192,7 @@ public actor ShellSessions {
         "shell_busy", "A command is active; send --input/--key or observe without a new command")
     }
     session.observing = true
-    session.activity = now()
-    defer {
-      session.observing = false
-      session.activity = now()
-    }
+    defer { session.observing = false }
     let wait = min(
       30, max(0, payload.waitMs.map { Double($0) / 1000 } ?? 10), max(0, budget - 0.25))
     let deadline = started.advanced(by: .seconds(wait))
@@ -226,9 +227,11 @@ public actor ShellSessions {
       session.exitCode = nil
       session.finished = nil
       try await send(Data("builtin source '\(file.path)'\n".utf8), to: session, deadline: deadline)
+      onLifecycle?(.activity(shellSessionId: session.id))
     } else if let input {
       prepareInput(session)
       try await send(Data(input.utf8), to: session, deadline: deadline)
+      onLifecycle?(.activity(shellSessionId: session.id))
     } else if let key {
       let keys: [String: UInt8] = [
         "Ctrl+C": 3, "Ctrl+D": 4, "Ctrl+Z": 26, "Enter": 13, "Escape": 27, "Tab": 9,
@@ -238,6 +241,7 @@ public actor ShellSessions {
       }
       prepareInput(session)
       try await send(Data([byte]), to: session, deadline: deadline)
+      onLifecycle?(.activity(shellSessionId: session.id))
     }
     while session.live && now() < deadline {
       try Task.checkCancellation()
@@ -287,8 +291,19 @@ public actor ShellSessions {
     }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
       "okou-shell-\(UUID().uuidString)")
+    let rawAgentDesktopHome = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "okou-agent-desktop-\(UUID().uuidString)")
     try FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    do {
+      try FileManager.default.createDirectory(
+        at: rawAgentDesktopHome, withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
+    let agentDesktopHome = AgentDesktopStateReader.canonicalDirectoryURL(rawAgentDesktopHome)
     do {
       // Load the user's interactive configuration, then install explicit metadata
       // hooks on a separate FD. Terminal output never grants permission.
@@ -299,9 +314,14 @@ public actor ShellSessions {
         if [[ -r "$OKOU_SHELL_HOME/.zshrc" ]]; then
           ZDOTDIR="$OKOU_SHELL_HOME" source "$OKOU_SHELL_HOME/.zshrc"
         fi
+        # Prepend bundled Desktop helpers (such as agent-desktop) after loading
+        # user shell configuration so signed bundle binaries stay first on PATH.
+        if [[ -n "${OKOU_HELPERS_DIR:-}" && -d "$OKOU_HELPERS_DIR" ]]; then
+          export PATH="$OKOU_HELPERS_DIR:$PATH"
+        fi
         # This headless PTY receives complete command files, not a visual editor.
         # Keep wrapper paths out of terminal output and the user's shell history.
-        unset HISTFILE ZDOTDIR OKOU_SHELL_HOME
+        unset HISTFILE ZDOTDIR OKOU_SHELL_HOME OKOU_HELPERS_DIR
         unsetopt ZLE
         /bin/stty -echo
         zmodload zsh/parameter
@@ -323,12 +343,16 @@ public actor ShellSessions {
         """#
       try rc.write(
         to: directory.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
-      let environment = [
+      var environment = [
         "HOME=\(home.path)", "OKOU_SHELL_HOME=\(home.path)", "ZDOTDIR=\(directory.path)",
+        "AGENT_DESKTOP_HOME=\(agentDesktopHome.path)",
         "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         "TERM=xterm-256color", "LANG=en_US.UTF-8", "SHELL=/bin/zsh",
         "USER=\(NSUserName())", "LOGNAME=\(NSUserName())",
       ]
+      if let helpersDirectory {
+        environment.append("OKOU_HELPERS_DIR=\(helpersDirectory.path)")
+      }
       let allocated = environment.map { strdup($0) }
       defer { for pointer in allocated { free(pointer) } }
       var pointers = allocated + [nil]
@@ -341,9 +365,10 @@ public actor ShellSessions {
       }
       guard pid > 0 else { throw DesktopFailure("shell_unavailable", "Unable to create a PTY") }
       let session = Session(
-        pid: pid, terminal: terminal, metadata: metadata, directory: directory, cwd: working.path,
-        now: now())
+        pid: pid, terminal: terminal, metadata: metadata, directory: directory,
+        agentDesktopHome: agentDesktopHome, cwd: working.path, now: now())
       sessions[session.id] = session
+      onLifecycle?(.opened(shellSessionId: session.id, agentDesktopHome: agentDesktopHome))
       for fd in [terminal, metadata] {
         let source = DispatchSource.makeReadSource(
           fileDescriptor: fd, queue: .global(qos: .utility))
@@ -364,6 +389,7 @@ public actor ShellSessions {
       return session
     } catch {
       try? FileManager.default.removeItem(at: directory)
+      try? FileManager.default.removeItem(at: agentDesktopHome)
       throw error
     }
   }
@@ -419,9 +445,9 @@ public actor ShellSessions {
     }
     return (result, false)
   }
-  private func drain(_ session: Session) {
-    guard session.live else { return }
-    let output = session.terminalOpen ? read(session.terminal) : (data: Data(), ended: false)
+  private func drainTerminal(_ session: Session) {
+    guard session.terminalOpen else { return }
+    let output = read(session.terminal)
     if !output.data.isEmpty {
       session.output.append(output.data)
       session.endCursor += output.data.count
@@ -435,6 +461,10 @@ public actor ShellSessions {
       session.terminalEndedAt = now()
       session.sources.removeValue(forKey: session.terminal)?.cancel()
     }
+  }
+  private func drain(_ session: Session) {
+    guard session.live else { return }
+    drainTerminal(session)
     if session.metadataOpen {
       let metadata = read(session.metadata)
       session.events.append(metadata.data)
@@ -459,6 +489,7 @@ public actor ShellSessions {
           session.commandState = phase == "ready" ? "completed" : "unknown"
           session.exitCode = phase == "ready" ? exit : nil
           session.finished = phase == "ready" ? now() : nil
+          onLifecycle?(.activity(shellSessionId: session.id))
         }
         // Command files are private to one serialized foreground command.
         if let files = try? FileManager.default.contentsOfDirectory(
@@ -473,6 +504,7 @@ public actor ShellSessions {
         session.commandState = "running"
         session.exitCode = nil
         session.finished = nil
+        onLifecycle?(.activity(shellSessionId: session.id))
       } else {
         session.commandState = "unknown"
       }
@@ -497,6 +529,8 @@ public actor ShellSessions {
     var signal: Int32 = 0
     let exited = okou_shell_exit(session.pid, &code, &signal)
     if exited != 0 {
+      // The shell can write and exit after the read above; keep that output.
+      drainTerminal(session)
       session.reaped = true
       session.shellExitSignal = signal == 0 ? nil : Int(signal)
       session.shellExitCode = exited < 0 || code < 0 ? nil : Int(code)
@@ -505,22 +539,18 @@ public actor ShellSessions {
       close(session, reason: "terminal_closed")
     }
   }
+  /// Live sessions stay open until closed, the shell exits, or the host retires
+  /// them. Closed sessions keep their final output briefly for observation.
   private func reap() {
     let instant = now()
-    for session in sessions.values where session.live {
-      drain(session)
-      if !session.observing, session.activity.duration(to: instant) >= idleTimeout {
-        close(session, reason: "idle_timeout")
-      }
+    for session in sessions.values where session.live { drain(session) }
+    let closed = sessions.values.compactMap { session in
+      session.closedAt.map { (id: session.id, at: $0) }
     }
     let retained = Set(
-      sessions.values.filter { !$0.live }
-        .sorted { $0.activity > $1.activity }.prefix(16).map(\.id))
-    sessions = sessions.filter { id, session in
-      session.live
-        || (retained.contains(id)
-          && session.activity.duration(to: instant) < idleTimeout + .seconds(300))
-    }
+      closed.filter { $0.at.duration(to: instant) < .seconds(1200) }
+        .sorted { $0.at > $1.at }.prefix(16).map(\.id))
+    sessions = sessions.filter { id, session in session.live || retained.contains(id) }
     if sessions.isEmpty {
       reaper?.cancel()
       reaper = nil
@@ -532,6 +562,7 @@ public actor ShellSessions {
   private func close(_ session: Session, reason: String) {
     guard session.live else { return }
     session.closeReason = reason
+    session.closedAt = now()
     session.phase = "closed"
     if session.commandState == "running" { session.commandState = "unknown" }
     okou_shell_stop(
@@ -540,6 +571,13 @@ public actor ShellSessions {
     for source in session.sources.values { source.cancel() }
     session.sources.removeAll()
     try? FileManager.default.removeItem(at: session.directory)
+    if let onLifecycle {
+      onLifecycle(
+        .closed(
+          shellSessionId: session.id, agentDesktopHome: session.agentDesktopHome, reason: reason))
+    } else {
+      try? FileManager.default.removeItem(at: session.agentDesktopHome)
+    }
   }
   private func info(_ session: Session) -> ComputerUseShellResult.Session {
     .init(
@@ -548,10 +586,7 @@ public actor ShellSessions {
       commandState: .init(rawValue: session.commandState), exitCode: session.exitCode,
       shellExitCode: session.shellExitCode, shellExitSignal: session.shellExitSignal,
       closeReason: session.closeReason, oldestCursor: session.endCursor - session.output.count,
-      endCursor: session.endCursor,
-      idleRemainingSeconds: session.live
-        ? max(0, (idleTimeout - session.activity.duration(to: now())).seconds) : 0,
-      cols: 120, rows: 40)
+      endCursor: session.endCursor, cols: 120, rows: 40)
   }
   private func reply(_ session: Session, cursor requested: Int?, reason: String) throws -> JSONValue
   {

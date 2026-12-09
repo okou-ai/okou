@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { hostedSitePreviewGrantSchema } from "@okouai/api-contracts/contracts/hosted-site-access";
-import { PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS } from "../../lib/presigned-urls";
 import { db$, writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import {

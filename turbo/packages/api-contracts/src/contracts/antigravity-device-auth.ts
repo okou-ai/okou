@@ -76,6 +76,7 @@ export const antigravityDeviceAuthContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      409: apiErrorSchema,
       503: apiErrorSchema,
     },
     summary:

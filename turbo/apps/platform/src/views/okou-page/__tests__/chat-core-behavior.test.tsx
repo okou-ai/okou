@@ -53,7 +53,7 @@ test("A new message keeps its attachment, text, and selected model together", as
   });
   await setupPage({ context, path: NEW_CHAT_PATH });
   await readyChat();
-  const models = await openModelPanel("Auto");
+  const models = await openModelPanel("Okou");
   click(await findModelOption("GPT 6 Luna", models));
   await closeModelPanel();
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');

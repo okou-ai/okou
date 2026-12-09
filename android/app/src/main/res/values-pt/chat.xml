@@ -1,8 +1,6 @@
 <resources>
     <string name="chat_syncing">Sincronizando conversas…</string>
     <string name="workspace_workflows">Fluxos de trabalho</string>
-    <string name="workspace_connectors">Conectores</string>
-    <string name="workspace_artifacts">Artefatos</string>
     <string name="chat_undo_archived">Conversa arquivada</string>
     <string name="chat_undo_unarchived">Conversa desarquivada</string>
     <string name="chat_undo_marked_read">Conversa marcada como lida</string>
@@ -12,7 +10,6 @@
     <string name="chat_feedback_dismiss">Fechar</string>
     <string name="chat_list_first_load_failed">Temporariamente indisponível para carregar</string>
     <string name="chat_list_title">Conversas</string>
-    <string name="chat_refresh">Atualizar conversas</string>
     <string name="chat_loading">Carregando conversas…</string>
     <string name="chat_refresh_failed">Não foi possível atualizar o estado de leitura.</string>
     <string name="chat_cache_unavailable">O armazenamento offline está indisponível. Estas conversas podem não estar disponíveis após reiniciar.</string>
@@ -49,7 +46,6 @@
     <string name="chat_swipe_archive">Arquivar</string>
     <string name="chat_swipe_restore">Restaurar</string>
     <string name="chat_row_action_pending">Atualizando o chat…</string>
-    <string name="chat_row_action_failed">Não foi possível confirmar a alteração no chat.</string>
     <string name="chat_row_action_rejected">Não foi possível concluir a alteração no chat.</string>
     <string name="chat_rename">Renomear conversa</string>
     <string name="chat_pin">Fixar</string>
@@ -67,6 +63,7 @@
     <string name="chat_project_name">Nome do projeto</string>
     <string name="chat_project_create">Novo projeto</string>
     <string name="chat_project_create_confirm">Criar</string>
+    <string name="chat_project_create_and_move">Criar e mover</string>
     <string name="chat_project_creating">Criando…</string>
     <string name="chat_project_checking">Verificando…</string>
     <string name="chat_project_create_checking_status">Verificando se o projeto foi criado</string>
@@ -76,8 +73,6 @@
     <string name="chat_project_rename_save">Salvar</string>
     <string name="chat_project_rename_pending">Renomeando projeto…</string>
     <string name="chat_move_project">Mover conversa</string>
-    <string name="chat_move_project_outside">Mover para fora dos projetos</string>
-    <string name="chat_move_project_named">Mover para %1$s</string>
     <string name="chat_project_outside">Fora dos projetos</string>
     <string name="chat_project_archive">Arquivar projeto</string>
     <string name="chat_project_restore">Restaurar projeto</string>
@@ -87,17 +82,16 @@
     <string name="chat_project_delete">Excluir projeto</string>
     <string name="chat_project_delete_title">Excluir projeto?</string>
     <string name="chat_project_delete_description">As conversas de “%1$s” serão movidas para fora dos projetos. As tarefas em execução continuarão.</string>
-    <string name="chat_project_delete_pending">Excluindo projeto…</string>
-    <string name="chat_delete_pending">Excluindo…</string>
     <string name="chat_project_delete_rejected">Não foi possível excluir o projeto.</string>
     <string name="chat_row_action_rejected_named">Não foi possível concluir “%1$s”.</string>
     <string name="chat_row_action_offline_named">Não foi possível concluir “%1$s”. Verifique sua conexão e tente novamente.</string>
     <string name="chat_rename_save_failed">Não foi possível salvar. Suas alterações foram mantidas.</string>
-    <string name="chat_rename_check_result">Verificar resultado</string>
     <string name="chat_rename_required">Insira um nome.</string>
     <string name="inline_image_loading">Carregando imagem…</string>
     <string name="inline_image_no_thumbnail">Miniatura indisponível</string>
     <string name="inline_image_unavailable">Imagem indisponível</string>
+    <string name="inline_video_loading">Carregando vídeo…</string>
+    <string name="inline_video_unavailable">Vídeo indisponível</string>
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir link</string>
     <string name="chat_list_sync_failed">Não foi possível sincronizar as conversas.</string>

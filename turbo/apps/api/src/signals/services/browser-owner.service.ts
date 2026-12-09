@@ -96,7 +96,6 @@ function browserAuthorityThread(owner: BrowserPublicAuthority) {
   return and(
     eq(chatThreads.id, owner.chatThreadId),
     eq(chatThreads.userId, owner.userId),
-    eq(chatThreads.cloudBrowserEnabled, true),
     eq(chatThreads.orgId, owner.orgId),
     owner.runId
       ? exists(

@@ -82,7 +82,8 @@ final class ConversationRunUsageTests: XCTestCase {
   func testHidingUsageCancelsOldReadBeforeSameRunIsShownAgain() async throws {
     let gate = UsageResponseGate(owner: self)
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      try requireRunUsageRequest(request, threadID: "thread", runIDs: [Self.runID])
       let count = reads.withLock {
         $0 += 1
         return $0
@@ -220,7 +221,8 @@ final class ConversationRunUsageTests: XCTestCase {
 
   func testClosingScopeRejectsLateResponseAndOtherScopeKeepsItsOwnTotal() async throws {
     let gate = UsageResponseGate(owner: self)
-    let old = ChatHTTPFixture { _ in
+    let old = ChatHTTPFixture { request in
+      try requireRunUsageRequest(request, threadID: "old-thread", runIDs: [Self.runID])
       await gate.wait()
       return Self.response(999)
     }
@@ -232,7 +234,10 @@ final class ConversationRunUsageTests: XCTestCase {
     store.update(runIDs: [Self.runID], events: [Self.runID: "event"])
     try await gate.started()
     store.close()
-    let other = ChatHTTPFixture { _ in Self.response(3) }
+    let other = ChatHTTPFixture { request in
+      try requireRunUsageRequest(request, threadID: "new-thread", runIDs: [Self.runID])
+      return Self.response(3)
+    }
     let next = ConversationRunUsageStore(
       sync: ChatSync(client: other.client), threadID: "new-thread",
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
@@ -248,7 +253,8 @@ final class ConversationRunUsageTests: XCTestCase {
     let first = UsageResponseGate(owner: self)
     let second = UsageResponseGate(owner: self)
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      try requireRunUsageRequest(request, threadID: "thread", runIDs: [Self.runID])
       let count = reads.withLock {
         $0 += 1
         return $0
@@ -298,7 +304,8 @@ final class ConversationRunUsageTests: XCTestCase {
   func testIndependentUsageConsumersShareAReadAndDetachingOneKeepsTheOtherAlive() async throws {
     let gate = UsageResponseGate(owner: self)
     let reads = Mutex(0)
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      try requireRunUsageRequest(request, threadID: "shared-thread", runIDs: [Self.runID])
       reads.withLock { $0 += 1 }
       await gate.wait()
       return Self.response(7)

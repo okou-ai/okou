@@ -17,7 +17,7 @@
 use std::panic::AssertUnwindSafe;
 use std::time::Instant;
 
-use crate::job_lifecycle::completion_failure_reason;
+use crate::job_lifecycle::report_pre_executor_failure;
 use futures_util::FutureExt;
 use tokio::task::JoinSet;
 use tracing::info;
@@ -56,7 +56,7 @@ use crate::telemetry::JobTelemetry;
 use runner_provider::ExecutionJob;
 use runner_provider::RunCancellationRegistration;
 use runner_types::ids::RunId;
-use runner_types::types::{CompleteRequest, SandboxReuseResult};
+use runner_types::types::SandboxReuseResult;
 
 pub(super) struct FinalizingActivationRequest {
     pub(super) job: ExecutionJob,
@@ -549,18 +549,13 @@ async fn complete_without_sandbox(
         diagnostics.record(&mut telemetry);
         telemetry
     });
-    ctx.provider
-        .complete(
-            CompleteRequest {
-                run_id: context.run_id,
-                exit_code: failure.exit_code,
-                failure_reason: completion_failure_reason(failure.exit_code, false, Some(&failure)),
-                error: Some(failure.error),
-                sandbox_id: None,
-            },
-            completion_auth,
-        )
-        .await;
+    report_pre_executor_failure(
+        ctx.provider.as_ref(),
+        context.run_id,
+        completion_auth,
+        failure,
+    )
+    .await;
     if let Some(telemetry) = telemetry {
         telemetry.flush().await;
     }

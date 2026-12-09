@@ -17,7 +17,7 @@ final class ChatThreadPreviewTests: XCTestCase {
             """)
       })
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.list.refresh()
     workspace.newChatDraft = "Keep this draft"
 
@@ -41,7 +41,7 @@ final class ChatThreadPreviewTests: XCTestCase {
   func testPreviewKeepsAnUnansweredPromptInsteadOfPairingItWithAnOlderReply() async throws {
     let fixture = ConversationHistoryFixture(count: 3)
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.list.refresh()
     workspace.previewChat(ConversationHistoryFixture.threadID)
     let preview = try XCTUnwrap(workspace.threadPreview)

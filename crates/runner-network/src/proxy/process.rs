@@ -18,6 +18,7 @@ use super::managed_process::ManagedMitmdump;
 use super::registry::{ProxyRegistryHandle, SandboxRegistration, write_empty_registry};
 use super::runtime::{CANONICAL_RUNTIME_MARKER_ENV, MitmdumpRuntime};
 use super::stderr::log_mitmdump_stderr_line;
+use super::subscription_usage::SubscriptionUsageSink;
 use crate::error::{RunnerError, RunnerResult};
 
 /// Includes startup probes and catalog warmup (5s framing + 11s completion).
@@ -173,17 +174,27 @@ where
 {
     let mut reader = tokio::io::BufReader::new(stderr);
     let mut port_in_use = false;
+    let mut subscription_usage = SubscriptionUsageSink::from_env();
     while let Ok(Some(record)) = read_mitmdump_log_record(&mut reader).await {
         match record {
             MitmdumpLogRecord::Line(line) if !line.is_empty() => {
-                port_in_use |= mitmdump_stderr_reports_port_in_use(&line, port);
-                log_mitmdump_stderr_line(&line);
+                if let Some(record) = SubscriptionUsageSink::strip_envelope(&line) {
+                    if let Some(sink) = subscription_usage.as_mut() {
+                        sink.enqueue(record);
+                    }
+                } else {
+                    port_in_use |= mitmdump_stderr_reports_port_in_use(&line, port);
+                    log_mitmdump_stderr_line(&line);
+                }
             }
             MitmdumpLogRecord::Line(_) => {}
             MitmdumpLogRecord::Oversized { observed_bytes } => {
                 log_oversized_mitmdump_record("stderr", observed_bytes);
             }
         }
+    }
+    if let Some(sink) = subscription_usage {
+        sink.shutdown().await;
     }
     port_in_use
 }

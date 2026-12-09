@@ -4,9 +4,26 @@ import {
   isProviderResponseError,
 } from "@okouai/connectors/auth-providers/provider-error";
 
+export const OAUTH_REFRESH_TIMEOUT_MS = 15_000;
+
 export function isFetchNetworkError(error: unknown): boolean {
   return (
     error instanceof TypeError && error.message.toLowerCase().includes("fetch")
+  );
+}
+
+export function isRetryableOAuthRefreshResponse(error: unknown): boolean {
+  if (
+    !isOAuthProviderHttpError(error) ||
+    error.oauthError === "invalid_grant" ||
+    error.status === 429
+  ) {
+    return false;
+  }
+  return (
+    (error.status >= 500 && error.status < 600) ||
+    error.oauthError === "server_error" ||
+    error.oauthError === "temporarily_unavailable"
   );
 }
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_model_changed">Model changed to %1$s</string>
+    <string name="conversation_next_model">Next run will use %1$s</string>
+    <string name="conversation_speed_changed">Speed changed to %1$s</string>
+    <string name="conversation_fast_on">Fast mode on</string>
+    <string name="conversation_fast_off">Fast mode off</string>
+    <string name="conversation_fast_will_be_on">Fast mode will be on</string>
+    <string name="conversation_fast_will_be_off">Fast mode will be off</string>
+    <string name="conversation_model_fast">%1$s Fast</string>
+    <string name="conversation_model_ultrafast">%1$s · Ultrafast</string>
+    <string name="conversation_speed_ultrafast">Ultrafast</string>
+    <string name="conversation_speed_fast">Fast</string>
+    <string name="conversation_speed_standard">Standard</string>
+</resources>

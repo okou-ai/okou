@@ -28,15 +28,6 @@ const routes = [
     dialect: "openai-responses",
     transport: "sse",
   },
-  {
-    provider: "openai-codex",
-    baseUrl: "https://chatgpt.com/backend-api",
-    model: "gpt-6-luna",
-    apiKey: "synthetic-token",
-    accountId: "synthetic-account",
-    dialect: "openai-codex-responses",
-    transport: "sse",
-  },
 ] as const;
 const server = setupServer();
 beforeAll(() => {

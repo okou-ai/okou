@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_search_workspace">Cerca nell’area di lavoro</string>
+    <string name="chat_search_chats">Cerca chat</string>
+    <string name="chat_search_messages_hint">Cerca messaggi</string>
     <string name="chat_search_clear">Cancella ricerca</string>
     <string name="chat_search_recent">Chat recenti</string>
     <string name="chat_search_empty">Nessuna chat corrispondente</string>
@@ -15,21 +17,31 @@
     <string name="chat_search_all_types">Cerca in tutti i tipi</string>
     <string name="chat_search_no_results">Nessun risultato corrispondente</string>
     <string name="chat_search_no_messages">Nessun messaggio corrispondente</string>
-    <string name="chat_search_no_workflows">Nessun workflow corrispondente</string>
-    <string name="chat_search_no_artifacts">Nessun artefatto corrispondente</string>
     <string name="chat_search_unavailable">Impossibile caricare alcuni risultati</string>
     <string name="chat_search_message_unavailable">Questo messaggio non è più disponibile</string>
-    <string name="chat_search_workflow_add_draft">Aggiungi alla bozza di una nuova chat</string>
-    <string name="chat_search_workflow_opening_draft">Apertura della bozza di una nuova chat…</string>
-    <string name="chat_search_workflow_details">Visualizza i dettagli del workflow</string>
-    <string name="chat_search_workflow_shadowed">Un workflow privato usa questo comando</string>
     <string name="chat_search_preview_scope">Risultati della ricerca</string>
     <string name="chat_search_close_artifact_preview">Chiudi anteprima dell’artefatto</string>
     <string name="chat_search_short">Cerca</string>
     <string name="chat_search_saved_chats">Impossibile aggiornare. Vengono mostrate le chat salvate.</string>
     <string name="chat_search_messages_failed">Impossibile cercare nei messaggi</string>
-    <string name="chat_search_workflows_failed">Impossibile cercare i workflow</string>
-    <string name="chat_search_artifacts_failed">Impossibile cercare gli artefatti</string>
     <string name="chat_search_loading">Ricerca in corso…</string>
     <string name="chat_search_chats_failed">Impossibile caricare le chat al momento</string>
+    <string name="chat_search_directory_workflows">Tuoi e condivisi</string>
+    <string name="chat_search_directory_connectors">App e MCP</string>
+    <string name="chat_search_directory_artifacts">File e siti</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="one">%d workflow</item>
+        <item quantity="many">%d workflow</item>
+        <item quantity="other">%d workflow</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="one">%d connesso</item>
+        <item quantity="many">%d connessi</item>
+        <item quantity="other">%d connessi</item>
+    </plurals>
+    <string name="chat_search_top_match">Migliore corrispondenza</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="chat_search_connector_match">Connettore</string>
+    <string name="chat_search_count">Risultati: %1$s</string>
+    <string name="chat_search_count_at_least">Almeno %1$s risultati</string>
 </resources>

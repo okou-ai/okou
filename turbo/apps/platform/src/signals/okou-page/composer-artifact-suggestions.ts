@@ -14,9 +14,11 @@ import {
 } from "../projects/project-artifact-candidates.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
-import type {
-  ChatThreadSuggestionRange,
-  ComposerChatThreadSuggestion,
+import {
+  SUGGESTIONS_PER_SOURCE,
+  rankMentionMatches,
+  type ChatThreadSuggestionRange,
+  type ComposerChatThreadSuggestion,
 } from "./chat-thread-suggestion-domain.ts";
 
 interface ArtifactSuggestionSelection {
@@ -129,62 +131,74 @@ function createArtifactQueryChange(
   );
 }
 
+export interface ArtifactSuggestionRows {
+  readonly rows: readonly ComposerChatThreadSuggestion[];
+  /**
+   * A partial directory's search for this keyword has not answered yet (it
+   * waits for the typing pause), so the empty rows are not a result.
+   */
+  readonly pending: boolean;
+}
+
+function noArtifactRows(pending: boolean): ArtifactSuggestionRows {
+  return { rows: [], pending };
+}
+
 function createArtifactSuggestionRows(
   selection$: State<ArtifactSuggestionSelection | null>,
   scopeProjectId$: Computed<string | null>,
 ) {
-  return computed(
-    async (get): Promise<readonly ComposerChatThreadSuggestion[]> => {
-      const selection = get(selection$);
-      const features = await get(featureSwitches$);
-      if (
-        !selection ||
-        selection.entry.projectId !== get(scopeProjectId$) ||
-        selection.account !== get(authenticatedSessionKey$) ||
-        !features[FeatureSwitchKey.ProjectArtifactMentions]
-      ) {
-        return [];
+  return computed(async (get): Promise<ArtifactSuggestionRows> => {
+    const selection = get(selection$);
+    const features = await get(featureSwitches$);
+    if (
+      !selection ||
+      selection.entry.projectId !== get(scopeProjectId$) ||
+      selection.account !== get(authenticatedSessionKey$) ||
+      !features[FeatureSwitchKey.ProjectArtifactMentions]
+    ) {
+      return noArtifactRows(false);
+    }
+    const response = await get(selection.entry.candidates$);
+    if (response.status === "scope_changed") {
+      return noArtifactRows(false);
+    }
+    let data = response.data;
+    if (data.nextCursor !== null && selection.keyword) {
+      if (get(selection.entry.keyword$) !== selection.keyword) {
+        return noArtifactRows(true);
       }
-      const response = await get(selection.entry.candidates$);
-      if (response.status === "scope_changed") {
-        return [];
+      const search = await get(selection.entry.search$);
+      if (search.keyword !== selection.keyword) {
+        return noArtifactRows(true);
       }
-      let data = response.data;
-      if (data.nextCursor !== null && selection.keyword) {
-        if (get(selection.entry.keyword$) !== selection.keyword) {
-          return [];
-        }
-        const search = await get(selection.entry.search$);
-        if (
-          search.keyword !== selection.keyword ||
-          search.result.status === "scope_changed"
-        ) {
-          return [];
-        }
-        data = search.result.data;
+      if (search.result.status === "scope_changed") {
+        return noArtifactRows(false);
       }
-      if (
-        get(selection$) !== selection ||
-        selection.account !== get(authenticatedSessionKey$)
-      ) {
-        return [];
-      }
-      const keyword = selection.keyword.toLocaleLowerCase();
-      return data.artifacts
-        .filter((artifact) => {
-          return artifact.title.toLocaleLowerCase().includes(keyword);
-        })
-        .slice(0, 25)
-        .map((artifact) => {
-          return {
-            kind: "artifact" as const,
-            id: artifact.id,
-            title: artifact.title,
-            sourceChatThread: artifact.sourceChatThread,
-          };
-        });
-    },
-  );
+      data = search.result.data;
+    }
+    if (
+      get(selection$) !== selection ||
+      selection.account !== get(authenticatedSessionKey$)
+    ) {
+      return noArtifactRows(false);
+    }
+    return {
+      rows: rankMentionMatches(
+        data.artifacts,
+        selection.keyword,
+        SUGGESTIONS_PER_SOURCE,
+      ).map((artifact) => {
+        return {
+          kind: "artifact" as const,
+          id: artifact.id,
+          title: artifact.title,
+          sourceChatThread: artifact.sourceChatThread,
+        };
+      }),
+      pending: false,
+    };
+  });
 }
 
 export function createComposerArtifactSuggestions(
@@ -218,6 +232,15 @@ export function createComposerArtifactSuggestions(
       threadId,
     ),
     suggestions$: createArtifactSuggestionRows(selection$, scopeProjectId$),
+    /** The active @ query includes this Project's artifacts. */
+    active$: computed((get) => {
+      const selection = get(selection$);
+      return (
+        selection !== null &&
+        selection.entry.projectId === get(scopeProjectId$) &&
+        selection.account === get(authenticatedSessionKey$)
+      );
+    }),
     scopeKey$,
   };
 }

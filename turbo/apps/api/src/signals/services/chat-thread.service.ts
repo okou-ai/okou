@@ -16,6 +16,7 @@ import { command, computed, type Computed } from "ccstate";
 import {
   type ChatThreadDraft,
   type ChatThreadDetail,
+  type ChatThreadWorkspace,
   type CodexServiceTier,
   type PersistedAttachment,
   type UserMessageInputDocument,
@@ -64,7 +65,6 @@ import { now, nowDate, nowDateSql } from "../../lib/time";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
-import { cancellationRecoveryPendingForThread } from "./chat-active-run.service";
 import {
   prepareChatThreadInsert,
   createdChatThreadFromRow,
@@ -164,17 +164,14 @@ export function chatThreadDetail(args: {
   readonly userId: string;
 }): Computed<Promise<ChatThreadDetail | null>> {
   const thread$ = ownedChatThreadDetail(args.orgId, args.threadId, args.userId);
-  const recoveryPending$ = cancellationRecoveryPendingForThread(args);
   return computed(async (get): Promise<ChatThreadDetail | null> => {
     const thread = await get(thread$);
     if (!thread) {
       return null;
     }
-    const cancellationRecoveryPending = await get(recoveryPending$);
 
     return {
       lastReadAt: thread.lastReadAt?.toISOString() ?? null,
-      cancellationRecoveryPending,
     };
   });
 }
@@ -435,7 +432,7 @@ interface CreateChatThreadArgs {
   readonly eventId: string | undefined;
   readonly selectedModel: string | null;
   readonly modelSettings?: ModelSettings;
-  readonly cloudBrowserEnabled?: boolean;
+  readonly workspace?: ChatThreadWorkspace;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly committedThread?: ExistingChatThread;
   readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
@@ -461,7 +458,7 @@ function ordinaryChatThreadInsertPlan(args: CreateChatThreadArgs) {
     lastReadAt: sql`NOW()`,
     selectedModel: args.selectedModel,
     modelSettings: args.modelSettings,
-    cloudBrowserEnabled: args.cloudBrowserEnabled,
+    workspace: args.workspace ?? null,
     codexServiceTier: args.codexServiceTier,
   });
 }
@@ -470,7 +467,6 @@ function ordinaryInitializationRead(
   plan: ReturnType<typeof ordinaryChatThreadInsertPlan>,
 ) {
   const settings = plan.values.modelSettings;
-  const browser = plan.values.cloudBrowserEnabled;
   return {
     id: sql`gen_random_uuid()`.mapWith(chatThreads.id),
     at: sql`NOW()::timestamp`.mapWith(chatThreads.createdAt),
@@ -479,10 +475,6 @@ function ordinaryInitializationRead(
       ? settings
       : sql`${sql.param(settings, chatThreads.modelSettings)}::jsonb`
     ).mapWith(chatThreads.modelSettings),
-    cloudBrowserEnabled: (typeof browser === "boolean"
-      ? sql`${browser}::boolean`
-      : browser
-    ).mapWith(chatThreads.cloudBrowserEnabled),
   };
 }
 
@@ -494,7 +486,6 @@ function preparedOrdinaryThread(
     readonly at: Date;
     readonly atText: string;
     readonly modelSettings: ModelSettings;
-    readonly cloudBrowserEnabled: boolean;
   },
 ) {
   const thread = createdChatThreadFromRow({
@@ -505,8 +496,7 @@ function preparedOrdinaryThread(
     selectedModel: plan.values.selectedModel,
     modelSettings: read.modelSettings,
     codexServiceTier: args.codexServiceTier,
-    computerUseHostId: null,
-    cloudBrowserEnabled: read.cloudBrowserEnabled,
+    workspace: args.workspace ?? null,
     createdAt: read.at,
   });
   return {
@@ -515,7 +505,6 @@ function preparedOrdinaryThread(
       ...plan.values,
       id: thread.id,
       modelSettings: read.modelSettings,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled,
       lastReadAt: sql`${read.atText}::timestamp`,
       lastMessageAt: sql`${read.atText}::timestamp`,
       createdAt: sql`${read.atText}::timestamp`,

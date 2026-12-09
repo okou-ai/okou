@@ -72,11 +72,64 @@ test("browser-navigation-regression-02 delivers text to the active page before i
 });
 
 function openAddress(destination: string) {
-  const field = screen.getByRole("textbox", { name: "Address" });
+  const field = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Address",
+  });
   fireEvent.change(field, { target: { value: destination } });
-  click(screen.getByLabelText("Open address"));
+  fireEvent.submit(field.form!);
   return field;
 }
+
+test("the address field searches text and opens dotted addresses or completed names", async () => {
+  const { openPage, cdp } = arrangeNativePage(context);
+  await openPage();
+  await expectStreamingAt("https://example.com");
+  const address = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Address",
+  });
+  await userEvent.click(address);
+  for (const [input, keys, destination] of [
+    [
+      "quarterly sales",
+      "{Enter}",
+      "https://www.google.com/search?q=quarterly+sales",
+    ],
+    [
+      "site:example.com",
+      "{Enter}",
+      "https://www.google.com/search?q=site%3Aexample.com",
+    ],
+    ["report.pdf", "{Enter}", "http://report.pdf/"],
+    ["?report.pdf", "{Enter}", "https://www.google.com/search?q=report.pdf"],
+    ["portal", "{Control>}{Enter}{/Control}", "http://www.portal.com/"],
+    [
+      "例子.中国",
+      "{Control>}{Enter}{/Control}",
+      "http://xn--fsqu00a.xn--fiqs8s/",
+    ],
+  ] as const) {
+    fireEvent.change(address, { target: { value: input } });
+    await userEvent.keyboard(keys);
+    await expectStreamingAt(destination);
+    expect(cdp.targets[0]?.url).toBe(destination);
+  }
+});
+
+test.each([
+  "user:example-password@host.example",
+  String.raw`C:\folder\draft.txt`,
+])(
+  "the address field leaves a malformed address editable without searching for it (%s)",
+  async (draft) => {
+    const { openPage, cdp } = arrangeNativePage(context);
+    await openPage();
+    await expectStreamingAt("https://example.com");
+    const address = openAddress(draft);
+    await screen.findByRole("alert");
+    expect(address).toHaveValue(draft);
+    expect(cdp.targets[0]?.url).toBe("https://example.com");
+  },
+);
 
 test("browser-navigation-regression-04.01 opening a working URL dismisses the reload failure", async () => {
   const { openPage, cdp } = arrangeNativePage(context);

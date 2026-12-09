@@ -43,8 +43,6 @@ export interface SendInputChatEvent {
   readonly selectedModel?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
   readonly realAgentInPreview?: boolean;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
   readonly revokesEventId?: string;
   readonly source?: ChatRunSource;
   readonly onOptimisticSend?: () => void;
@@ -133,12 +131,6 @@ function createSendInputChatEvent({
               : {}),
             userMessage,
             ...(input.source ? { sourceRunId: input.source.runId } : {}),
-            ...(input.computerUseHostId === undefined
-              ? {}
-              : { computerUseHostId: input.computerUseHostId }),
-            ...(input.cloudBrowserEnabled === undefined
-              ? {}
-              : { cloudBrowserEnabled: input.cloudBrowserEnabled }),
             ...(input.revokesEventId === undefined
               ? {}
               : { revokesEventId: input.revokesEventId }),

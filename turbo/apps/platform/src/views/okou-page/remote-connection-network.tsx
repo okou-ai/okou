@@ -92,7 +92,7 @@ function NetworkOptions({
         }
         return (
           <SelectGroup key={group.mode} className="gap-0 pt-2">
-            <SelectLabel className="px-2 py-1 text-[13px] font-normal leading-5">
+            <SelectLabel className="px-2 py-1 text-xs font-normal leading-5">
               {group.label}
             </SelectLabel>
             {group.items.map((item) => {
@@ -176,7 +176,10 @@ export function RemoteConnectionNetwork({
   return (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor="remote-connection-network">
+        <label
+          htmlFor="remote-connection-network"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.remoteControlSetup.connectionMethod;
           })}

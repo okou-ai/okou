@@ -1,3 +1,4 @@
+import { connectorChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
 import {
   connectorAccountSelectionSchema,
   connectorAccountTargetKey,
@@ -12,7 +13,14 @@ import type {
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import { uuid } from "zod";
 
 import { accept } from "../../lib/accept.ts";
@@ -25,6 +33,7 @@ import {
 } from "../okou-page/connector-account-projection.ts";
 import type { ComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
+import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 import {
   chatActionCallbackFromUrl,
   runChatActionCallback$,
@@ -74,6 +83,7 @@ export interface ConnectorAccountActionSignals {
     Promise<void>,
     [grantConfirmed: boolean, signal: AbortSignal]
   >;
+  readonly subscribe$: Command<void, [AbortSignal]>;
 }
 
 type ConnectorAccountActionCardSignalsRegistry = CardSignalsRegistry<
@@ -186,9 +196,101 @@ function customActionConnector(
   });
 }
 
+function createConnectorAccountActionSubscription(
+  target: ConnectorAccountSelection["target"],
+  statusRevision$: State<number>,
+): Command<void, [AbortSignal]> {
+  const bumpStatus$ = command(({ set }) => {
+    set(statusRevision$, (revision) => {
+      return revision + 1;
+    });
+    return false;
+  });
+  const onConnectorChanged$ = command(({ set }, payload: unknown) => {
+    if (target.kind !== "builtin") {
+      return false;
+    }
+    const parsed = connectorChangedPayloadSchema.safeParse(payload);
+    if (parsed.success && parsed.data.connectorSlug === target.connectorSlug) {
+      set(bumpStatus$);
+    }
+    return false;
+  });
+  return command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyLoop$,
+      {
+        topic: "connectorAccountAccessChanged",
+        loopCommand$: bumpStatus$,
+      },
+      signal,
+    );
+    if (target.kind === "builtin") {
+      set(
+        setAblyPayloadLoop$,
+        {
+          topic: "connector:changed",
+          loopCommand$: onConnectorChanged$,
+        },
+        signal,
+      );
+    }
+  });
+}
+
+function createConnectorAccountActionStatus(
+  descriptor: ConnectorAccountActionDescriptor,
+  statusRevision$: State<number>,
+  accessRevision$: Computed<string> | undefined,
+): Computed<Promise<ConnectorAccountActionStatus>> {
+  const target = descriptor.selection.target;
+  return computed(async (get): Promise<ConnectorAccountActionStatus> => {
+    get(statusRevision$);
+    if (accessRevision$) {
+      get(accessRevision$);
+    }
+    get(
+      target.kind === "builtin"
+        ? builtinConnectorAccountProjectionVersion$
+        : customConnectorAccountProjectionVersion$,
+    );
+    const client = get(apiClient$);
+    const [account, access] = await Promise.all([
+      accept(
+        client(connectorAccountsContract).connection({
+          params: { connectionId: descriptor.selection.connectionId },
+          query: target,
+        }),
+        [200, 404],
+      ),
+      accept(
+        client(chatConnectorAccessContract).accountPolicies({
+          query: target,
+        }),
+        [200, 404],
+      ),
+    ]);
+    if (account.status === 404 || access.status === 404) {
+      return { kind: "unavailable" };
+    }
+    const policy = access.body.find(({ connectionId }) => {
+      return connectionId === account.body.id;
+    });
+    if (!policy) {
+      return { kind: "unavailable" };
+    }
+    return {
+      kind: "ready",
+      account: account.body,
+      allowed: policy.enabled,
+    };
+  });
+}
+
 export function createConnectorAccountActionSignals(
   descriptor: ConnectorAccountActionDescriptor,
   connector?: ComposerConnectorSignals,
+  answeredEventIds$?: Computed<ReadonlySet<string>>,
 ): ConnectorAccountActionSignals {
   const target = descriptor.selection.target;
   const { threadId, memberApprovalRequestId: requestId } = descriptor;
@@ -196,51 +298,19 @@ export function createConnectorAccountActionSignals(
     target.kind === "builtin"
       ? builtinActionConnector(target.connectorSlug)
       : customActionConnector(target.customConnectorId);
-  const continued$ = state(false);
+  const localContinued$ = state(false);
+  const continued$ = computed((get): boolean => {
+    return (
+      get(localContinued$) ||
+      (answeredEventIds$ ? get(answeredEventIds$).has(requestId) : false)
+    );
+  });
   const statusRevision$ = state(0);
   const accessRevision$ = connector?.chatAccess.targetRevision(target);
-  const status$ = computed(
-    async (get): Promise<ConnectorAccountActionStatus> => {
-      get(statusRevision$);
-      if (accessRevision$) {
-        get(accessRevision$);
-      }
-      get(
-        target.kind === "builtin"
-          ? builtinConnectorAccountProjectionVersion$
-          : customConnectorAccountProjectionVersion$,
-      );
-      const client = get(apiClient$);
-      const [account, access] = await Promise.all([
-        accept(
-          client(connectorAccountsContract).connection({
-            params: { connectionId: descriptor.selection.connectionId },
-            query: target,
-          }),
-          [200, 404],
-        ),
-        accept(
-          client(chatConnectorAccessContract).accountPolicies({
-            query: target,
-          }),
-          [200, 404],
-        ),
-      ]);
-      if (account.status === 404 || access.status === 404) {
-        return { kind: "unavailable" };
-      }
-      const policy = access.body.find(({ connectionId }) => {
-        return connectionId === account.body.id;
-      });
-      if (!policy) {
-        return { kind: "unavailable" };
-      }
-      return {
-        kind: "ready",
-        account: account.body,
-        allowed: policy.enabled,
-      };
-    },
+  const status$ = createConnectorAccountActionStatus(
+    descriptor,
+    statusRevision$,
+    accessRevision$,
   );
 
   const confirm$ = command(
@@ -263,7 +333,7 @@ export function createConnectorAccountActionSignals(
       );
       signal.throwIfAborted();
       if (receipt.body.status !== "unavailable") {
-        set(continued$, true);
+        set(localContinued$, true);
         return;
       }
       set(statusRevision$, (revision) => {
@@ -302,26 +372,37 @@ export function createConnectorAccountActionSignals(
         },
         signal,
       );
-      set(continued$, true);
+      set(localContinued$, true);
     },
+  );
+  const subscribe$ = createConnectorAccountActionSubscription(
+    target,
+    statusRevision$,
   );
   return {
     status$,
     connector$,
     confirm$,
-    continued$: computed((get) => {
-      return get(continued$);
-    }),
+    continued$,
+    subscribe$,
   };
 }
 
 export function createConnectorAccountActionCardSignalsRegistry(
   connector: ComposerConnectorSignals,
+  answeredEventIds$?: Computed<ReadonlySet<string>>,
 ): ConnectorAccountActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     connectorAccountActionResourceKey,
     (descriptor) => {
-      return createConnectorAccountActionSignals(descriptor, connector);
+      return createConnectorAccountActionSignals(
+        descriptor,
+        connector,
+        answeredEventIds$,
+      );
+    },
+    (signals) => {
+      return signals.subscribe$;
     },
   );
 }

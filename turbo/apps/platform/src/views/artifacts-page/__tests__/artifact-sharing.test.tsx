@@ -29,6 +29,7 @@ function permissions(
     artifactId: fileId,
     kind: "file",
     visibility,
+    audienceRole: "viewer",
     ownerUrl,
     shareUrl: sharedUrl,
     shortUrl: sharedUrl,
@@ -36,7 +37,7 @@ function permissions(
   };
 }
 
-async function openOwnerMenu(audience: "private" | "public", roles = false) {
+async function openOwnerMenu(audience: "private" | "public") {
   const file = "https://media.example.test/coast.png";
   context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
     return respond(200, {
@@ -50,10 +51,7 @@ async function openOwnerMenu(audience: "private" | "public", roles = false) {
     });
   });
   context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {
-    return respond(200, {
-      ...permissions(audience),
-      ...(roles ? { audienceRole: "viewer" as const } : {}),
-    });
+    return respond(200, permissions(audience));
   });
   await setupPage({
     context,
@@ -78,7 +76,7 @@ test("artifact-sharing-001 explains the three audiences to the private file owne
     expect(choice).toHaveAccessibleDescription(description);
     expect(choice).toHaveAttribute("aria-checked", checked);
   }
-  expect(screen.getByText("Only you and invited people")).toBeVisible();
+  expect(getButtonByName("Invitation role")).toHaveTextContent("Can view");
   expect(getButtonByName("Copy link")).toBeEnabled();
 });
 
@@ -182,7 +180,7 @@ test("an owner can paste an address, choose the invitation role and manage the r
       return respond(200, { removed: params.userId });
     },
   );
-  await openOwnerMenu("private", true);
+  await openOwnerMenu("private");
   const input = await screen.findByLabelText("Share with people");
   const role = getButtonByName("Invitation role");
   const user = userEvent.setup();
@@ -231,7 +229,7 @@ test("public links have one role and switching back restores the invitation cont
       });
     },
   );
-  const menu = within(await openOwnerMenu("private", true));
+  const menu = within(await openOwnerMenu("private"));
   const inviteRole = await screen.findByLabelText("Invitation role");
   const recipient = screen.getByLabelText("Share with people");
   expect(recipient).toBeVisible();

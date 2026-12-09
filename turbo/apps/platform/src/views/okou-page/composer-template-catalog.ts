@@ -1,20 +1,17 @@
 // Catalog selections shared by the composer's recommendations and detail previews.
-import type { DocumentTemplateItem } from "@okouai/core/document-template-items";
-import {
-  ILLUSTRATION_TEMPLATE_ITEMS,
-  type IllustrationTemplateItem,
-} from "@okouai/core/illustration-template-items";
-import type { PresentationTemplateItem } from "@okouai/core/presentation-template-items";
-import {
-  WEBSITE_TEMPLATE_ITEMS,
-  type WebsiteTemplateItem,
-} from "@okouai/core/website-template-items";
+import type {
+  BuiltinDocumentTemplateItem,
+  BuiltinIllustrationTemplateItem,
+  BuiltinPresentationTemplateItem,
+  BuiltinWebsiteTemplateItem,
+} from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
+import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 
 export function defaultPresentationTemplateThemeId(
-  item: PresentationTemplateItem,
+  item: BuiltinPresentationTemplateItem,
 ): string {
   return item.colorSystemId.replace("color-system:", "");
 }
@@ -24,7 +21,7 @@ export function presentationTemplateColorSystemId(themeId: string): string {
 }
 
 export function toPresentationGenerationTemplate(
-  item: PresentationTemplateItem,
+  item: BuiltinPresentationTemplateItem,
   colorSystemId = presentationTemplateColorSystemId(
     defaultPresentationTemplateThemeId(item),
   ),
@@ -40,7 +37,7 @@ export function toPresentationGenerationTemplate(
 }
 
 function toIllustrationGenerationTemplate(
-  item: IllustrationTemplateItem,
+  item: BuiltinIllustrationTemplateItem,
 ): GenerationTemplateRequest {
   return {
     type: "illustration",
@@ -51,7 +48,7 @@ function toIllustrationGenerationTemplate(
 }
 
 function toWebsiteGenerationTemplate(
-  item: WebsiteTemplateItem,
+  item: BuiltinWebsiteTemplateItem,
 ): GenerationTemplateRequest {
   return {
     type: "website",
@@ -60,7 +57,7 @@ function toWebsiteGenerationTemplate(
 }
 
 export function toDocumentGenerationTemplate(
-  item: DocumentTemplateItem,
+  item: BuiltinDocumentTemplateItem,
 ): GenerationTemplateRequest {
   return {
     type: "document",
@@ -76,10 +73,11 @@ interface ComposerTemplatePreview {
   readonly coverUrl: string;
   readonly template: GenerationTemplateRequest;
   readonly attachment: ComposerTemplateAttachment;
+  readonly websiteItem?: BuiltinWebsiteTemplateItem;
 }
 
 function illustrationPreview(
-  item: IllustrationTemplateItem,
+  item: BuiltinIllustrationTemplateItem,
 ): ComposerTemplatePreview {
   // Width-only preserves portrait artwork before the recommendation tile crops it.
   const cover = r2ImageTransformUrl(item.cardPreviewImage, { width: 416 });
@@ -97,7 +95,9 @@ function illustrationPreview(
   };
 }
 
-function websitePreview(item: WebsiteTemplateItem): ComposerTemplatePreview {
+function websitePreview(
+  item: BuiltinWebsiteTemplateItem,
+): ComposerTemplatePreview {
   return {
     slug: item.slug,
     title: item.title,
@@ -111,14 +111,19 @@ function websitePreview(item: WebsiteTemplateItem): ComposerTemplatePreview {
       title: item.title,
       category: "website",
     },
+    websiteItem: item,
   };
 }
 
 /** The complete recommendation shelf, in curated catalog order. */
 export function composerTemplatePreviews(
   category: ComposerTemplatePreviewCategory,
+  catalog: BuiltinTemplateCatalog | null,
 ): readonly ComposerTemplatePreview[] {
+  if (catalog === null) {
+    return [];
+  }
   return category === "illustration"
-    ? ILLUSTRATION_TEMPLATE_ITEMS.map(illustrationPreview)
-    : WEBSITE_TEMPLATE_ITEMS.map(websitePreview);
+    ? catalog.illustrations.map(illustrationPreview)
+    : catalog.websites.map(websitePreview);
 }

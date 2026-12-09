@@ -2,95 +2,10 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
-  runContextContract as OriginalRunContextContract,
-  runNetworkLogsContract as OriginalRunNetworkLogsContract,
-  runRunnerContract as OriginalRunRunnerContract,
-  runTelemetryEventsContract as OriginalRunTelemetryEventsContract,
-  runsByIdContract as OriginalRunsByIdContract,
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
 } from "../contracts/run-routes";
 import type { ClientDescriptor } from "./types";
-
-export const runContextContract: ClientDescriptor<
-  typeof OriginalRunContextContract
-> = {
-  getContext: {
-    method: "GET",
-    path: "/api/runs/:id/context",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
-
-export const runNetworkLogsContract: ClientDescriptor<
-  typeof OriginalRunNetworkLogsContract
-> = {
-  getNetworkLogs: {
-    method: "GET",
-    path: "/api/runs/:id/network",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
-
-export const runRunnerContract: ClientDescriptor<
-  typeof OriginalRunRunnerContract
-> = {
-  getRunner: {
-    method: "GET",
-    path: "/api/runs/:id/runner",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
-
-export const runTelemetryEventsContract: ClientDescriptor<
-  typeof OriginalRunTelemetryEventsContract
-> = {
-  getTelemetryEvents: {
-    method: "GET",
-    path: "/api/runs/:id/telemetry/events",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
-
-export const runsByIdContract: ClientDescriptor<
-  typeof OriginalRunsByIdContract
-> = {
-  getById: {
-    method: "GET",
-    path: "/api/runs/:id",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-};
 
 export const runsCancelContract: ClientDescriptor<
   typeof OriginalRunsCancelContract

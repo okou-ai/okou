@@ -1,7 +1,7 @@
 //! One isolated test process observes allocation requests across the public
 //! uploader and its real file/HTTP workers. Fixture generation is not measured.
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -126,61 +126,76 @@ enum Input {
     InvalidUtf8Suffix,
 }
 
-fn write_fixture(path: &Path, input: Input) -> io::Result<()> {
-    let mut file = BufWriter::new(std::fs::File::create(path)?);
-    writeln!(file, "{{\"sequence\":1}}")?;
+const FIXTURE_CHUNK_BYTES: usize = 64 * 1024;
+
+fn visit_padding(visit: &mut impl FnMut(&[u8]) -> io::Result<()>, byte: u8) -> io::Result<()> {
+    let block = [byte; FIXTURE_CHUNK_BYTES];
+    for _ in 0..(8 * 1024 * 1024 / block.len()) {
+        visit(&block)?;
+    }
+    Ok(())
+}
+
+fn visit_fixture_chunks(
+    input: Input,
+    mut visit: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    visit(b"{\"sequence\":1}\n")?;
     match input {
         Input::OversizedTree => {
-            file.write_all(b"{\"discarded\":[")?;
+            visit(b"{\"discarded\":[")?;
             let chunk = b"0,".repeat(4096);
             for _ in 0..1024 {
-                file.write_all(&chunk)?;
+                visit(&chunk)?;
             }
-            file.write_all(b"0]}\n")?;
+            visit(b"0]}\n")?;
         }
         Input::PaddedSmallRecord => {
-            io::copy(&mut io::repeat(b' ').take(8 * 1024 * 1024), &mut file)?;
-            file.write_all("\u{2003}{\"sequence\":2}\u{2028}".as_bytes())?;
-            io::copy(&mut io::repeat(b'\t').take(8 * 1024 * 1024), &mut file)?;
-            file.write_all(b"\r\n")?;
+            visit_padding(&mut visit, b' ')?;
+            visit("\u{2003}{\"sequence\":2}\u{2028}".as_bytes())?;
+            visit_padding(&mut visit, b'\t')?;
+            visit(b"\r\n")?;
         }
         Input::InvalidUtf8Suffix => {
-            file.write_all(b"\"")?;
-            io::copy(&mut io::repeat(b'x').take(8 * 1024 * 1024), &mut file)?;
-            file.write_all(&[0xff, b'"', b'\n'])?;
+            visit(b"\"")?;
+            visit_padding(&mut visit, b'x')?;
+            visit(&[0xff, b'"', b'\n'])?;
         }
     }
     // A complete final record without a newline remains uploadable.
-    file.write_all(b"{\"sequence\":3}")?;
+    visit(b"{\"sequence\":3}")
+}
+
+fn write_fixture(path: &Path, input: Input) -> io::Result<()> {
+    let mut file = BufWriter::new(std::fs::File::create(path)?);
+    visit_fixture_chunks(input, |chunk| file.write_all(chunk))?;
     file.flush()
 }
 
-fn assert_source_matches_snapshot(path: &Path, snapshot: &Path) -> io::Result<()> {
-    use std::io::BufRead;
+fn assert_source_matches_fixture(path: &Path, input: Input) -> io::Result<()> {
+    use std::io::{BufRead, Read};
 
-    let mut actual = io::BufReader::new(std::fs::File::open(path)?);
-    let mut expected = io::BufReader::new(std::fs::File::open(snapshot)?);
-    loop {
-        let actual_bytes = actual.fill_buf()?;
-        let expected_bytes = expected.fill_buf()?;
-        let count = actual_bytes.len().min(expected_bytes.len());
-        if count == 0 {
-            assert!(
-                actual_bytes.is_empty() && expected_bytes.is_empty(),
-                "source file length changed: {}",
-                path.display()
-            );
-            return Ok(());
-        }
-        assert_eq!(
-            actual_bytes.split_at(count).0,
-            expected_bytes.split_at(count).0,
+    let mut source = io::BufReader::new(std::fs::File::open(path)?);
+    let mut buffer = [0; FIXTURE_CHUNK_BYTES];
+    // The scenario supplies the expected bytes independently of the file on disk.
+    visit_fixture_chunks(input, |expected| {
+        let actual = buffer
+            .get_mut(..expected.len())
+            .ok_or_else(|| io::Error::other("fixture chunk exceeds comparison buffer"))?;
+        source.read_exact(actual)?;
+        assert!(
+            actual == expected,
             "source file content changed: {}",
             path.display()
         );
-        actual.consume(count);
-        expected.consume(count);
-    }
+        Ok(())
+    })?;
+    assert!(
+        source.fill_buf()?.is_empty(),
+        "source file length changed: {}",
+        path.display()
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -195,8 +210,6 @@ async fn public_uploader_bounds_discarded_input_and_preserves_admitted_records()
     ] {
         let path = dir.path().join(format!("{input:?}.jsonl"));
         write_fixture(&path, input)?;
-        let original = tempfile::NamedTempFile::new_in(dir.path())?;
-        std::fs::copy(&path, original.path())?;
         let server = MockServer::start_async().await;
         let batches = match input {
             Input::OversizedTree => vec![vec![json!({"sequence":1})], vec![json!({"sequence":3})]],
@@ -239,7 +252,7 @@ async fn public_uploader_bounds_discarded_input_and_preserves_admitted_records()
             }
         };
         assert_eq!(outcome, expected_outcome, "{input:?}");
-        assert_source_matches_snapshot(&path, original.path())?;
+        assert_source_matches_fixture(&path, input)?;
         eprintln!("{input:?}: largest allocation request = {largest} bytes");
         // These inputs contain only small admitted values. Their large skipped
         // or trimmed content must not allocate a full line or discarded Value.

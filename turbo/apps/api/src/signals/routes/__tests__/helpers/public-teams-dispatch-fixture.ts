@@ -12,7 +12,6 @@ import { server } from "../../../../mocks/server";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { teamsConnectRoutes } from "../../teams-connect";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
-import { createRunReadsApi } from "./api-bdd-run-reads";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { deleteFeatureSwitchesForUser } from "./feature-switches";
@@ -69,7 +68,6 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
   const owned: OwnedTeamsDispatch[] = [];
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
-  const reads = createRunReadsApi(context);
   const routes = createRouteMocks(context);
 
   function configureExternalMocks(fixture: OwnedTeamsDispatch): void {
@@ -130,19 +128,23 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
     for (const fixture of owned) {
       configureExternalMocks(fixture);
       await flushWaitUntilForTest();
-      const listed = await reads.requestListLogs(
-        fixture.actor,
-        { limit: 50 },
-        [200],
-      );
-      for (const run of listed.body.data) {
-        if (run.status === "pending" || run.status === "running") {
-          await runs.requestCancelRun(fixture.actor, run.id, [200]);
+      const runIds = new Set(fixture.sandboxTokens.keys());
+      const queue = await runs.readRunQueue(fixture.actor);
+      for (const task of queue.body.runningTasks) {
+        if (task.isOwner && task.runId) {
+          runIds.add(task.runId);
         }
-        const token = fixture.sandboxTokens.get(run.id);
-        if (token && !["completed", "failed", "timeout"].includes(run.status)) {
+      }
+      for (const runId of runIds) {
+        const cancel = await runs.requestCancelRun(
+          fixture.actor,
+          runId,
+          [200, 400, 404],
+        );
+        const token = fixture.sandboxTokens.get(runId);
+        if (token && cancel.status === 200) {
           await createWebhookCallbackApi(context).requestAgentComplete(
-            { runId: run.id, exitCode: 137, error: "Run cancelled" },
+            { runId, exitCode: 137, error: "Run cancelled" },
             { authorization: `Bearer ${token}` },
             [200],
           );

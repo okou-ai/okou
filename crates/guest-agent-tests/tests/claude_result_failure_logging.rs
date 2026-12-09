@@ -6,7 +6,6 @@
 use guest_agent_tests as common;
 
 use common::SystemLogOverrideGuard;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
 use shell_quote::quote_shell_arg;
 use std::time::Duration;
@@ -23,7 +22,6 @@ async fn claude_error_result_is_written_to_system_log() -> Result<(), Box<dyn st
     let mut runtime = common::guest_runtime_from_process_env()?;
 
     let _system_log = SystemLogOverrideGuard::set(&system_log_path);
-    let masker = SecretMasker::from_raw("");
     for (failure_message, expected_reason) in [
         (
             "Credit balance is too low",
@@ -73,7 +71,7 @@ async fn claude_error_result_is_written_to_system_log() -> Result<(), Box<dyn st
         runtime.config.prompt = format!("printf '%s' {}; exit 2", quote_shell_arg(failure_message));
         let cli_result = tokio::time::timeout(
             Duration::from_secs(5),
-            common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await
         .expect("execute_cli should return promptly")?;
@@ -125,7 +123,7 @@ async fn claude_error_result_is_written_to_system_log() -> Result<(), Box<dyn st
     runtime.config.prompt = "printf 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.'".to_string();
     let successful = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await??;
     assert_eq!(successful.exit_code, 0);

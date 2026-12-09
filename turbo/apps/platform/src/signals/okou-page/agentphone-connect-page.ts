@@ -9,10 +9,7 @@ import {
   reloadAgentPhoneConnectStatus$,
   isWhatsappConnectPage$,
 } from "./agentphone-connect-signals.ts";
-import {
-  reloadAgentPhoneLinkStatus$,
-  watchAgentPhoneConnection$,
-} from "./agentphone.ts";
+import { reloadAgentPhoneLinkStatus$ } from "./agentphone.ts";
 
 import {
   reloadWhatsappLinkStatus$,
@@ -37,10 +34,7 @@ export const setupAgentPhoneConnectPage$ = command(
     );
     await Promise.all([
       set(hideAppSkeleton$, signal),
-      set(
-        whatsapp ? watchWhatsappConnection$ : watchAgentPhoneConnection$,
-        signal,
-      ),
+      whatsapp ? set(watchWhatsappConnection$, signal) : undefined,
     ]);
   },
 );

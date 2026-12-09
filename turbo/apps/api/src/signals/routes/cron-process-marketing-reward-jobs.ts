@@ -2,10 +2,7 @@ import { cronProcessMarketingRewardJobsContract } from "@okouai/api-contracts/co
 import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
 import { captureMarketingInvitationAuthority$ } from "../services/marketing-invitation-observation.service";
-import {
-  deliverAtomWorkflowEvents$,
-  deliverMarketingRewardEvents$,
-} from "../services/marketing-reward-event-delivery.service";
+import { archiveLegacyRewardEvents$ } from "../services/get-started-task-facts.service";
 import { deliverMarketingRewardProjections$ } from "../services/marketing-reward-projection.service";
 import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
 
@@ -20,9 +17,7 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
     workSignal,
   );
   signal.throwIfAborted();
-  const rewardEvents = await set(deliverMarketingRewardEvents$, {}, workSignal);
-  signal.throwIfAborted();
-  const atomEvents = await set(deliverAtomWorkflowEvents$, {}, workSignal);
+  const rewardEvents = await set(archiveLegacyRewardEvents$, {}, workSignal);
   signal.throwIfAborted();
   const rewardProjections = await set(
     deliverMarketingRewardProjections$,
@@ -35,7 +30,6 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
       processed:
         invitationObservations.processed +
         rewardEvents.processed +
-        atomEvents.processed +
         rewardProjections,
     },
   };

@@ -7,6 +7,26 @@ import type { ClientDescriptor } from "./types";
 export const featureSwitchesContract: ClientDescriptor<
   typeof OriginalFeatureSwitchesContract
 > = {
+  enabled: {
+    method: "GET",
+    path: "/api/feature-switches/enabled",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      500: true,
+    },
+  },
+  lab: {
+    method: "GET",
+    path: "/api/feature-switches/lab",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      500: true,
+    },
+  },
   get: {
     method: "GET",
     path: "/api/feature-switches",

@@ -2371,7 +2371,6 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
         userId: prepared.userId,
         connectorSlug: prepared.runtimeMethod.connectorSlug,
         email: prepared.userInfo.email,
-        featureSwitchContext: prepared.featureSwitchContext,
       },
       signal,
     );

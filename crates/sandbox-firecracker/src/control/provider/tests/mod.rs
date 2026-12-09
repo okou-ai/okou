@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn remote_exec_result_maps_structured_result() {
     let result = remote_exec_result_from_result(ExecResult::Success {
-        termination: ExecTermination::Exited { exit_code: 7 },
+        termination: guest_control_proto::ExecTermination::Exited { exit_code: 7 },
         stdout: b"out".to_vec(),
         stderr: b"err".to_vec(),
         stdout_truncated: true,

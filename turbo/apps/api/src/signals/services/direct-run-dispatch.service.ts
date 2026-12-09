@@ -16,11 +16,13 @@ import { API_INVOCATION_MAX_DURATION_SECONDS } from "../../lib/invocation-budget
 import { monotonicNow, now, nowDate } from "../../lib/time";
 import { apiStartTime$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
+import type { RunnerDispatchWarmOrigin } from "../external/runner-dispatch-transport";
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
   reserveRunnerDispatch,
   runnerDispatchEncoding,
+  warmRunnerDispatchOrigin,
   type RunnerDispatchPreparationTiming,
 } from "../external/runner-ingress";
 import { failUnacceptedRun$ } from "./agent-run-terminal-transition.service";
@@ -41,9 +43,9 @@ import {
 import {
   rankDirectRunCandidates,
   readDirectRunCandidateSnapshot$,
+  type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
 import { joinAll, safeSync, settleIncludingAbort } from "../utils";
-import { scheduleIosLiveActivityUpdate$ } from "./ios-live-activities.service";
 import { recordRunContextSnapshot } from "./run-context-snapshot.service";
 
 type PlacementPreference = Extract<RunnerPreference, { kind: "preference" }>;
@@ -76,9 +78,42 @@ async function timedPreparation<T>(operation: () => Promise<T>) {
   return { value, startedAt, readyAt: monotonicNow() };
 }
 
+export const prepareDirectRunCandidates$ = command(
+  async (
+    { set },
+    input: DirectRunCandidateSnapshotInput,
+    createdAt: Date | null,
+    signal: AbortSignal,
+  ) => {
+    const snapshot = await timedPreparation(() => {
+      return set(readDirectRunCandidateSnapshot$, input, createdAt, signal);
+    });
+    signal.throwIfAborted();
+    const first = rankDirectRunCandidates(
+      snapshot.value,
+      {
+        predecessorRunId: input.predecessorRunId,
+        createdAt: createdAt ?? snapshot.value.observedAt,
+      },
+      snapshot.value.observedAt,
+    )[0];
+    return {
+      ...snapshot,
+      warmCandidate: first
+        ? warmRunnerDispatchOrigin(first.hostname)
+        : undefined,
+    };
+  },
+);
+
+export type DirectRunCandidateSnapshotRead = ReturnType<
+  (typeof prepareDirectRunCandidates$)["write"]
+>;
+
 interface DirectRunPreparationResources {
   readonly bundleUrls: ExecutionBundleUrlsRead;
   readonly resources: ExecutionRuntimeResources;
+  readonly candidateSnapshot?: DirectRunCandidateSnapshotRead;
 }
 
 /** Begin preparation without a durable Run or any delivery side effects. */
@@ -87,14 +122,13 @@ export const prepareDirectRunInputs$ = command(
     { set },
     input: DirectRunInput,
     createdAt: Date | null,
-    { bundleUrls, resources }: DirectRunPreparationResources,
+    { bundleUrls, resources, candidateSnapshot }: DirectRunPreparationResources,
     signal: AbortSignal,
   ) => {
     return settleIncludingAbort(
       joinAll([
-        timedPreparation(() => {
-          return set(readDirectRunCandidateSnapshot$, input, createdAt, signal);
-        }),
+        candidateSnapshot ??
+          set(prepareDirectRunCandidates$, input, createdAt, signal),
         timedPreparation(() => {
           return set(
             prepareDirectRunContext$,
@@ -145,14 +179,12 @@ export const prepareDirectRunDispatch$ = command(
       );
       // An empty early observation can miss a Runner becoming ready during commit.
       if (early && candidates.length === 0) {
-        placement = await timedPreparation(() => {
-          return set(
-            readDirectRunCandidateSnapshot$,
-            input,
-            input.createdAt,
-            signal,
-          );
-        });
+        placement = await set(
+          prepareDirectRunCandidates$,
+          input,
+          input.createdAt,
+          signal,
+        );
         signal.throwIfAborted();
         candidates = rankDirectRunCandidates(
           placement.value,
@@ -164,6 +196,7 @@ export const prepareDirectRunDispatch$ = command(
         input,
         ...completeDirectRunPreparation(input, context.value),
         candidates,
+        warmCandidate: placement.warmCandidate,
         preparationTiming: {
           candidateStartedAt: placement.startedAt,
           candidateReadyAt: placement.readyAt,
@@ -346,18 +379,38 @@ async function encodeDispatchOffer(
   };
 }
 
+function startFirstOfferEncoding(
+  body: SerializedDispatch,
+  preference: PlacementPreference | undefined,
+  window: DeliveryWindow,
+  firstOwner: boolean,
+): Promise<WireDispatchOffer> | undefined {
+  // Overlap ordinary first-owner gzip encoding with the DB write; start a timed Home wait after it.
+  if (!firstOwner || hasPreferredHomeWait(preference)) {
+    return undefined;
+  }
+  return encodeDispatchOffer(
+    createDispatchOffer(body, preference, window),
+    window,
+  );
+}
+
 function reserveFirstOffer(
   target: DirectRunTarget,
-  runId: string,
+  {
+    input,
+    warmCandidate,
+  }: Pick<PreparedRunDelivery, "input" | "warmCandidate">,
   bodyBytes: number,
   signal: AbortSignal,
 ) {
   safeSync(() => {
     reserveRunnerDispatch(
       target,
-      runId,
+      input.run.id,
       signal,
       runnerDispatchEncoding(bodyBytes),
+      warmCandidate,
     );
   });
 }
@@ -388,6 +441,7 @@ const offerToProcess$ = command(
       readonly token: string;
       readonly window: DeliveryWindow;
       readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
+      readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
       readonly resolveFirstPostHandoff: (() => void) | undefined;
     },
     signal: AbortSignal,
@@ -433,6 +487,7 @@ const offerToProcess$ = command(
           timeoutMs: Math.min(15_000, remaining),
           firstRankedTarget: args.preparationTiming !== undefined,
           preparationTiming,
+          warmCandidate: args.warmCandidate,
           resolveFirstPostHandoff: args.resolveFirstPostHandoff,
         },
         signal,
@@ -472,6 +527,7 @@ interface PreparedRunDelivery {
   readonly input: AdmittedRunLaunch;
   readonly executionContext: ExecutionContext;
   readonly candidates: DirectRunCandidates;
+  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly preparationTiming: Omit<
     RunnerDispatchPreparationTiming,
     "ownerWriteMs"
@@ -536,48 +592,36 @@ export const dispatchPreparedRun$ = command(
           executionContext,
         };
         const body = serializeDispatch(envelope);
-        if (body.bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES) {
+        if (
+          body.bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES ||
+          remainingDelivery(window) <= 0
+        ) {
           break;
         }
         const firstOwner = owner === null;
         if (firstOwner) {
-          reserveFirstOffer(target, input.run.id, body.bodyBytes, signal);
+          reserveFirstOffer(target, args, body.bodyBytes, signal);
         }
-        // Start a timed Home wait after the owner write.
-        const preparedFirstOffer =
-          firstOwner && !hasPreferredHomeWait(target.preference)
-            ? await encodeDispatchOffer(
-                createDispatchOffer(body, target.preference, window),
-                window,
-              )
-            : undefined;
-        if (preparedFirstOffer && remainingDelivery(window) <= 0) {
+        const [preparedFirstOffer, selected] = await joinAll([
+          startFirstOfferEncoding(body, target.preference, window, firstOwner),
+          timedPreparation(() => {
+            return set(
+              selectDirectRunOwner$,
+              {
+                runId: input.run.id,
+                userId: input.run.userId,
+                orgId: input.run.orgId,
+                target,
+                previous: owner,
+              },
+              signal,
+            );
+          }),
+        ]);
+        if (!selected.value) {
           break;
         }
-        const ownerWriteStartedAt = monotonicNow();
-        const selected = await set(
-          selectDirectRunOwner$,
-          {
-            runId: input.run.id,
-            userId: input.run.userId,
-            orgId: input.run.orgId,
-            target,
-            previous: owner,
-          },
-          signal,
-        );
-        if (!selected) {
-          break;
-        }
-        if (firstOwner) {
-          // The run now counts as working in a Live Activity that follows it.
-          set(scheduleIosLiveActivityUpdate$, {
-            userId: input.run.userId,
-            orgId: input.run.orgId,
-            threadId: input.run.chatThreadId,
-          });
-        }
-        const ownerWriteMs = monotonicNow() - ownerWriteStartedAt;
+        const ownerWriteMs = selected.readyAt - selected.startedAt;
         owner = target;
         const snapshot = firstOwner ? firstOwnerSnapshotScheduler(args) : null;
         // An exception after entering this command cannot prove non-acceptance.
@@ -595,6 +639,7 @@ export const dispatchPreparedRun$ = command(
             preparationTiming: firstOwner
               ? { ...args.preparationTiming, ownerWriteMs }
               : undefined,
+            warmCandidate: args.warmCandidate,
             resolveFirstPostHandoff:
               snapshot?.onPostHandoff ?? args.resolveFirstPostHandoff,
           },

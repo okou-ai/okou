@@ -11,12 +11,16 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant1Kind
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.WorkflowAutomationVariant3
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigEvent
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigProvider
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventType
+import ai.okou.android.api.generated.WorkflowAutomationVariant3Kind
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
-import ai.okou.android.api.generated.WorkflowRunHistory
-import ai.okou.android.api.generated.WorkflowRunHistoryEntry
-import ai.okou.android.api.generated.WorkflowRunHistoryEntryStatus
-import ai.okou.android.api.generated.WorkflowRunHistoryEntryTrigger
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.api.generated.WorkspaceWorkflowAutomations
@@ -31,6 +35,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,6 +48,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -52,23 +59,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class WorkflowModelTestFixture {
-    protected val recentRun =
-        WorkflowRunHistoryEntry(
-            id = "48da3630-376b-4a70-82ce-f1d8e17a4433",
-            createdAt = "2026-11-23T01:00:00.000Z",
-            status = WorkflowRunHistoryEntryStatus.RUNNING,
-            trigger = WorkflowRunHistoryEntryTrigger.SCHEDULE,
-            eventType = null,
-            chatThreadId = "80d3cd3c-76aa-477f-90de-bdf6d58705d6",
-        )
-    protected val earlierRun =
-        recentRun.copy(
-            id = "f84ea6d9-3243-450b-a58e-488fd5428130",
-            createdAt = "2026-11-22T01:00:00.000Z",
-            status = WorkflowRunHistoryEntryStatus.FAILED,
-            chatThreadId = null,
-        )
-
     protected fun check(action: suspend TestScope.(Service, WorkflowModel) -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val service = Service()
@@ -93,10 +83,6 @@ internal abstract class WorkflowModelTestFixture {
     }
 
     protected class Service : WorkflowService {
-        val historyCursors = mutableListOf<String?>()
-        var historyRead: suspend (String, String?) -> WorkflowRunHistory = { _, _ ->
-            WorkflowRunHistory(emptyList(), null)
-        }
         val summary =
             WorkflowSummary(
                 id = "a1111111-1111-4111-8111-111111111111",
@@ -139,10 +125,15 @@ internal abstract class WorkflowModelTestFixture {
         var toggle: suspend (String, Boolean) -> WorkflowAutomation = { _, _ ->
             error("Unexpected automation toggle")
         }
+        var createRule: suspend (String, CreateWorkflowAutomationRequest) -> WorkflowAutomation =
+            { _, _ ->
+                throw ApiFailure.Network(IOException("Automation response was lost"))
+            }
         var updateRule: suspend (String, UpdateWorkflowAutomationRequest) -> WorkflowAutomation =
             { _, _ ->
                 error("Unexpected automation update")
             }
+        var updateInstructions: (suspend (String, UpdateWorkflowRequest) -> WorkflowDetail)? = null
         val toggleRequests = mutableListOf<Pair<String, Boolean>>()
         val workflowUpdates = mutableListOf<UpdateWorkflowRequest>()
         var detailReads = 0
@@ -189,11 +180,6 @@ internal abstract class WorkflowModelTestFixture {
             return detailRead(id)
         }
 
-        override suspend fun workflowRunHistory(id: String, cursor: String?): WorkflowRunHistory {
-            historyCursors.add(cursor)
-            return historyRead(id, cursor)
-        }
-
         override suspend fun workflowAutomations(): WorkspaceWorkflowAutomations {
             ruleReads++
             return rulesRead()
@@ -209,6 +195,9 @@ internal abstract class WorkflowModelTestFixture {
             request: UpdateWorkflowRequest,
         ): WorkflowDetail {
             workflowUpdates += request
+            updateInstructions?.let {
+                return it(id, request)
+            }
             detail =
                 detail.copy(instruction = (request.instruction as CanonicalOptional.Present).value)
             return detail
@@ -217,9 +206,9 @@ internal abstract class WorkflowModelTestFixture {
         override suspend fun createAutomation(
             workflowId: String,
             request: CreateWorkflowAutomationRequest,
-        ): Nothing {
+        ): WorkflowAutomation {
             createAttempts++
-            throw ApiFailure.Network(IOException("Automation response was lost"))
+            return createRule(workflowId, request)
         }
 
         override suspend fun updateAutomation(
@@ -239,6 +228,87 @@ internal abstract class WorkflowModelTestFixture {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class WorkflowModelTest : WorkflowModelTestFixture() {
+    @Test
+    fun reopeningRevalidatesEachRangeAndOnlyShowsItsUnexpiredCache() = check { service, model ->
+        val rules = CompletableDeferred<WorkspaceWorkflowAutomations>()
+        val connections = CompletableDeferred<Set<String>>()
+        service.rulesRead = { rules.await() }
+        service.connectionsRead = { connections.await() }
+
+        fun reopen() {
+            model.visibilityChanged(false)
+            model.visibilityChanged(true)
+            runCurrent()
+        }
+
+        model.visibilityChanged(true)
+        runCurrent()
+        advanceTimeBy(1_000)
+        rules.complete(emptyList())
+        runCurrent()
+        advanceTimeBy(1_000)
+        connections.complete(setOf("gmail"))
+        runCurrent()
+        advanceTimeBy(1_000)
+        model.select(service.summary.id)
+        runCurrent()
+
+        val refresh = CompletableDeferred<Unit>()
+        service.catalogRead = {
+            refresh.await()
+            listOf(service.summary)
+        }
+        service.rulesRead = {
+            refresh.await()
+            emptyList()
+        }
+        service.connectionsRead = {
+            refresh.await()
+            setOf("gmail")
+        }
+        service.detailRead = {
+            refresh.await()
+            service.detail
+        }
+
+        reopen()
+        assertEquals(listOf(service.summary), model.state.value.catalog)
+        assertTrue(model.state.value.rules?.isEmpty() == true)
+        assertEquals(setOf("gmail"), model.state.value.connections)
+        assertEquals(service.detail, model.state.value.detail)
+        assertEquals(2, service.catalogReads)
+        assertEquals(2, service.ruleReads)
+        assertEquals(2, service.connectionReads)
+        assertEquals(2, service.detailReads)
+
+        advanceTimeBy(597_000)
+        assertEquals(listOf(service.summary), model.state.value.catalog)
+        reopen()
+        assertNull(model.state.value.catalog)
+        assertTrue(model.state.value.rules?.isEmpty() == true)
+        assertEquals(setOf("gmail"), model.state.value.connections)
+        assertEquals(service.detail, model.state.value.detail)
+
+        advanceTimeBy(1_000)
+        reopen()
+        assertNull(model.state.value.rules)
+        assertEquals(setOf("gmail"), model.state.value.connections)
+        assertEquals(service.detail, model.state.value.detail)
+
+        advanceTimeBy(1_000)
+        reopen()
+        assertNull(model.state.value.connections)
+        assertEquals(service.detail, model.state.value.detail)
+
+        advanceTimeBy(1_000)
+        reopen()
+        assertNull(model.state.value.detail)
+        refresh.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(service.summary), model.state.value.catalog)
+        assertEquals(service.detail, model.state.value.detail)
+    }
+
     @Test
     fun detailReadKeepsItsDispatchTimeThroughRetryAndResetsOnSelection() = check { service, model ->
         val firstId = service.summary.id
@@ -387,7 +457,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             assertEquals(3, service.detailReads)
             assertEquals(first, model.state.value.detail)
 
-            model.select(first.id, WorkflowTab.History)
+            model.select(first.id, WorkflowTab.Automations)
             runCurrent()
             assertEquals(3, service.detailReads)
 
@@ -966,6 +1036,87 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         runCurrent()
         assertEquals(1, service.createAttempts)
     }
+
+    @Test
+    fun savingEventRulesRecordsSavedRuleIdOnCreateAndUpdate() = check { service, model ->
+        val created =
+            WorkflowAutomationVariant3(
+                id = "gmail-created",
+                ownerUserId = service.summary.ownerUserId,
+                enabled = false,
+                chatThreadId = null,
+                nextRunAt = null,
+                lastRunAt = null,
+                official = null,
+                kind = WorkflowAutomationVariant3Kind.EVENT,
+                schedule = JsonNull,
+                scheduleSummary = JsonNull,
+                eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
+                eventConfig =
+                    WorkflowAutomationVariant3EventConfig(
+                        provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+                        event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+                        match =
+                            WorkflowAutomationVariant3EventConfigMatch(
+                                subject =
+                                    WorkflowAutomationVariant3EventConfigMatchSubject(
+                                        contains = "Release",
+                                    ),
+                            ),
+                    ),
+            )
+        val updated =
+            created.copy(
+                eventConfig =
+                    created.eventConfig.copy(
+                        match =
+                            WorkflowAutomationVariant3EventConfigMatch(
+                                subject =
+                                    WorkflowAutomationVariant3EventConfigMatchSubject(
+                                        contains = "Launch",
+                                    ),
+                            ),
+                    ),
+            )
+        service.connectionsRead = { setOf("gmail") }
+        service.createRule = { _, _ -> created }
+        service.updateRule = { id, _ ->
+            assertEquals(created.id, id)
+            updated
+        }
+
+        model.select(service.summary.id, WorkflowTab.Automations)
+        model.visibilityChanged(true)
+        runCurrent()
+
+        val createDraft =
+            WorkflowEdit.Rule(
+                id = null,
+                original =
+                    RuleFields(
+                        trigger = EditableTrigger.Gmail,
+                        timezone = "UTC",
+                        subject = "Release",
+                    ),
+            )
+        model.edit(createDraft)
+        model.save(createDraft)
+        runCurrent()
+
+        assertEquals(created.id, model.state.value.savedRuleId)
+        model.ruleSaveFocusRestored(created.id)
+        assertNull(model.state.value.savedRuleId)
+
+        val opened = checkNotNull(created.editableRule("UTC"))
+        val updateDraft = opened.copy(value = opened.value.copy(subject = "Launch"))
+        model.edit(updateDraft)
+        model.save(updateDraft)
+        runCurrent()
+
+        assertEquals(created.id, model.state.value.savedRuleId)
+        model.ruleSaveFocusRestored(created.id)
+        assertNull(model.state.value.savedRuleId)
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -1184,288 +1335,111 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertEquals(listOf(paused), model.state.value.detail?.automations)
             assertTrue(model.state.value.toggles.isEmpty())
         }
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal class WorkflowHistoryModelTest : WorkflowModelTestFixture() {
-    @Test
-    fun reopeningRevalidatesEachRangeAndOnlyShowsItsUnexpiredCache() = check { service, model ->
-        val rules = CompletableDeferred<WorkspaceWorkflowAutomations>()
-        val connections = CompletableDeferred<Set<String>>()
-        service.rulesRead = { rules.await() }
-        service.connectionsRead = { connections.await() }
-
-        fun reopen() {
-            model.visibilityChanged(false)
-            model.visibilityChanged(true)
-            runCurrent()
-        }
-
-        model.visibilityChanged(true)
-        runCurrent()
-        advanceTimeBy(1_000)
-        rules.complete(emptyList())
-        runCurrent()
-        advanceTimeBy(1_000)
-        connections.complete(setOf("gmail"))
-        runCurrent()
-        advanceTimeBy(1_000)
-        model.select(service.summary.id)
-        runCurrent()
-
-        val refresh = CompletableDeferred<Unit>()
-        service.catalogRead = {
-            refresh.await()
-            listOf(service.summary)
-        }
-        service.rulesRead = {
-            refresh.await()
-            emptyList()
-        }
-        service.connectionsRead = {
-            refresh.await()
-            setOf("gmail")
-        }
-        service.detailRead = {
-            refresh.await()
-            service.detail
-        }
-
-        reopen()
-        assertEquals(listOf(service.summary), model.state.value.catalog)
-        assertTrue(model.state.value.rules?.isEmpty() == true)
-        assertEquals(setOf("gmail"), model.state.value.connections)
-        assertEquals(service.detail, model.state.value.detail)
-        assertEquals(2, service.catalogReads)
-        assertEquals(2, service.ruleReads)
-        assertEquals(2, service.connectionReads)
-        assertEquals(2, service.detailReads)
-
-        advanceTimeBy(597_000)
-        assertEquals(listOf(service.summary), model.state.value.catalog)
-        reopen()
-        assertNull(model.state.value.catalog)
-        assertTrue(model.state.value.rules?.isEmpty() == true)
-        assertEquals(setOf("gmail"), model.state.value.connections)
-        assertEquals(service.detail, model.state.value.detail)
-
-        advanceTimeBy(1_000)
-        reopen()
-        assertNull(model.state.value.rules)
-        assertEquals(setOf("gmail"), model.state.value.connections)
-        assertEquals(service.detail, model.state.value.detail)
-
-        advanceTimeBy(1_000)
-        reopen()
-        assertNull(model.state.value.connections)
-        assertEquals(service.detail, model.state.value.detail)
-
-        advanceTimeBy(1_000)
-        reopen()
-        assertNull(model.state.value.detail)
-        refresh.complete(Unit)
-        runCurrent()
-        assertEquals(listOf(service.summary), model.state.value.catalog)
-        assertEquals(service.detail, model.state.value.detail)
-    }
 
     @Test
-    fun historyKeepsLoadedPagesDuringRefreshAndClearsExpiredCacheOnReturn() =
+    fun toggleRetriesUnexecuted429AndConnectionFailureAndStopsWhenLeavingWorkflow() =
         check { service, model ->
-            val id = service.summary.id
-            fun page(cursor: String?) =
-                if (cursor == null) WorkflowRunHistory(listOf(recentRun), "earlier")
-                else WorkflowRunHistory(listOf(earlierRun), null)
-            service.historyRead = { workflowId, cursor ->
-                assertEquals(id, workflowId)
-                page(cursor)
+            val active = openRule(service, model)
+            val paused = active.copy(enabled = false, nextRunAt = null)
+            val attemptTimes = mutableListOf<Long>()
+            val started = testScheduler.currentTime
+            service.toggle = { _, _ ->
+                attemptTimes += testScheduler.currentTime - started
+                when (attemptTimes.size) {
+                    1 -> throw ApiFailure.Http(429, null, null, 2L)
+                    2 -> throw ApiFailure.Network(ConnectException("Offline"))
+                    else -> paused
+                }
             }
-            model.visibilityChanged(true)
-            model.select(id)
-            runCurrent()
-            assertTrue(service.historyCursors.isEmpty())
 
-            model.select(id, WorkflowTab.History)
+            model.toggle(active)
             runCurrent()
-            assertEquals(listOf(recentRun), model.state.value.history?.runs)
-            model.loadEarlierRuns()
-            model.loadEarlierRuns()
-            runCurrent()
-            assertEquals(listOf(null, "earlier"), service.historyCursors)
-            assertEquals(listOf(recentRun, earlierRun), model.state.value.history?.runs)
-
-            val refresh = CompletableDeferred<Unit>()
-            service.historyRead = { _, cursor ->
-                refresh.await()
-                val page = page(cursor)
-                if (cursor == null)
-                    page.copy(
-                        runs =
-                            listOf(
-                                recentRun.copy(status = WorkflowRunHistoryEntryStatus.COMPLETED),
-                            ),
-                    )
-                else page
-            }
-            model.select(id)
-            model.select(id, WorkflowTab.History)
-            runCurrent()
-            assertEquals(listOf(recentRun, earlierRun), model.state.value.history?.runs)
-            advanceTimeBy(600_000)
-            assertEquals(listOf(recentRun, earlierRun), model.state.value.history?.runs)
-            model.visibilityChanged(false)
-            model.visibilityChanged(true)
-            assertNull(model.state.value.history)
-            refresh.complete(Unit)
-            runCurrent()
+            assertEquals(listOf(0L), attemptTimes)
             assertEquals(
-                listOf(
-                    WorkflowRunHistoryEntryStatus.COMPLETED,
-                    WorkflowRunHistoryEntryStatus.FAILED,
-                ),
-                model.state.value.history?.runs?.map { it.status },
+                WorkflowTogglePhase.Submitting,
+                model.state.value.toggles[active.id]?.phase,
             )
-            assertEquals(listOf(null, "earlier"), service.historyCursors.takeLast(2))
+            advanceTimeBy(1_999)
+            runCurrent()
+            assertEquals(listOf(0L), attemptTimes)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf(0L, 2_000L), attemptTimes)
+            advanceTimeBy(3_000)
+            runCurrent()
+
+            assertEquals(listOf(0L, 2_000L, 5_000L), attemptTimes)
+            assertEquals(listOf(paused), model.state.value.detail?.automations)
+            assertTrue(model.state.value.toggles.isEmpty())
+            assertNull(model.state.value.issue)
+
+            // Leaving the workflow preempts retry backoff immediately (without blocking writing)
+            // and never replays even when reentering before the Retry-After window elapses.
+            var secondAttempts = 0
+            service.detailRead = { service.detail.copy(automations = listOf(paused)) }
+            service.rulesRead = {
+                listOf(WorkspaceWorkflowAutomationsItem(service.summary, paused))
+            }
+            service.toggle = { _, _ ->
+                secondAttempts++
+                throw ApiFailure.Http(429, null, null, 60L)
+            }
+            model.toggle(paused)
+            runCurrent()
+            assertEquals(1, secondAttempts)
+            assertTrue(model.state.value.writing)
+            model.select(null)
+            runCurrent()
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
+            advanceTimeBy(2_000)
+            runCurrent()
+            model.select(service.summary.id, WorkflowTab.Automations)
+            runCurrent()
+            assertFalse(model.state.value.writing)
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(1, secondAttempts)
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
+
+            // Closing Workflows directly (visibilityChanged(false) without select(null)) also
+            // preempts retry backoff immediately so writing does not block catalog search or
+            // replay in the background.
+            var closedAttempts = 0
+            service.toggle = { _, _ ->
+                closedAttempts++
+                throw ApiFailure.Http(429, null, null, 60L)
+            }
+            model.toggle(paused)
+            runCurrent()
+            assertEquals(1, closedAttempts)
+            assertTrue(model.state.value.writing)
+            val closedAt = testScheduler.currentTime
+            model.visibilityChanged(false)
+            runCurrent()
+            assertEquals(closedAt, testScheduler.currentTime)
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
+            val catalogReadsBeforeSearch = service.catalogReads
+            model.searchVisibilityChanged(true)
+            runCurrent()
+            assertEquals(catalogReadsBeforeSearch + 1, service.catalogReads)
+            model.searchVisibilityChanged(false)
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(1, closedAttempts)
+            model.visibilityChanged(true)
+            runCurrent()
+
+            // Ambiguous timeout does not retry under retryUnexecutedWrite.
+            var timeoutAttempts = 0
+            service.toggle = { _, _ ->
+                timeoutAttempts++
+                throw ApiFailure.Network(SocketTimeoutException("Lost"))
+            }
+            model.toggle(paused)
+            runCurrent()
+            assertEquals(1, timeoutAttempts)
         }
-
-    @Test
-    fun historyRefreshPreservesTheBoundaryForLoadingEarlierRuns() = check { service, model ->
-        val id = service.summary.id
-        val olderRun =
-            earlierRun.copy(
-                id = "4af530dc-2f2d-4be2-9e85-8fd801a20828",
-                createdAt = "2026-11-21T01:00:00.000Z",
-            )
-        val oldestRun =
-            earlierRun.copy(
-                id = "ebce6d58-1225-4eeb-80fb-861035eeac7d",
-                createdAt = "2026-11-20T01:00:00.000Z",
-            )
-        val runs = mutableListOf(recentRun, earlierRun, olderRun, oldestRun)
-        service.historyRead = { _, cursor ->
-            val start = if (cursor == null) 0 else runs.indexOfFirst { it.id == cursor } + 1
-            val page = runs.drop(start).take(2)
-            WorkflowRunHistory(page, page.last().id.takeIf { start + page.size < runs.size })
-        }
-        model.visibilityChanged(true)
-        model.select(id, WorkflowTab.History)
-        runCurrent()
-        assertEquals(listOf(recentRun, earlierRun), model.state.value.history?.runs)
-
-        val newRun =
-            recentRun.copy(
-                id = "0fdf0291-fad4-4896-a33e-c7931f51a086",
-                createdAt = "2026-11-23T02:00:00.000Z",
-            )
-        runs.add(0, newRun)
-        model.select(id)
-        model.select(id, WorkflowTab.History)
-        runCurrent()
-        assertEquals(listOf(newRun, recentRun, earlierRun), model.state.value.history?.runs)
-
-        val newestRun =
-            newRun.copy(
-                id = "c98de40b-6ac1-429d-989d-2b5be0b330f3",
-                createdAt = "2026-11-23T03:00:00.000Z",
-            )
-        runs.add(0, newestRun)
-        model.select(id)
-        model.select(id, WorkflowTab.History)
-        runCurrent()
-        assertEquals(
-            listOf(newestRun, newRun, recentRun, earlierRun),
-            model.state.value.history?.runs,
-        )
-        assertEquals(listOf(null, null, recentRun.id, null, newRun.id), service.historyCursors)
-
-        model.loadEarlierRuns()
-        runCurrent()
-        assertEquals(earlierRun.id, service.historyCursors.last())
-        assertEquals(runs, model.state.value.history?.runs)
-        assertNull(model.state.value.history?.nextCursor)
-    }
-
-    @Test
-    fun revokedHistoryClearsTheCachedRange() = check { service, model ->
-        val id = service.summary.id
-        model.visibilityChanged(true)
-        model.select(id, WorkflowTab.History)
-        runCurrent()
-        assertNotNull(model.state.value.history)
-        service.historyRead = { _, _ -> throw ApiFailure.Http(404, null, null, null) }
-        model.select(id)
-        model.select(id, WorkflowTab.History)
-        assertNotNull(model.state.value.history)
-        runCurrent()
-        assertNull(model.state.value.history)
-        assertEquals(WorkflowReadFailure.Unavailable, model.state.value.historyFailure)
-        model.select(id)
-        model.select(id, WorkflowTab.History)
-        assertNull(model.state.value.history)
-    }
-
-    @Test
-    fun restoringWorkflowAccessReloadsTheSelectedHistory() = check { service, model ->
-        val id = service.summary.id
-        model.visibilityChanged(true)
-        model.select(id, WorkflowTab.History)
-        runCurrent()
-        assertNotNull(model.state.value.history)
-
-        service.catalogRead = { emptyList() }
-        service.detailRead = { throw ApiFailure.Http(404, null, null, null) }
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
-        assertEquals(WorkflowReadFailure.Unavailable, model.state.value.detailFailure)
-        assertNull(model.state.value.history)
-
-        val restored = CompletableDeferred<WorkflowDetail>()
-        service.catalogRead = { listOf(service.summary) }
-        service.detailRead = { restored.await() }
-        model.foregroundChanged(false)
-        val historyReads = service.historyCursors.size
-        model.foregroundChanged(true)
-        runCurrent()
-        assertEquals(historyReads, service.historyCursors.size)
-
-        restored.complete(service.detail)
-        runCurrent()
-        assertNull(model.state.value.detailFailure)
-        assertNotNull(model.state.value.history)
-        assertEquals(historyReads + 1, service.historyCursors.size)
-    }
-
-    @Test
-    fun foregroundingResumesTheRequestedEarlierHistoryPage() = check { service, model ->
-        var reachable = true
-        service.historyRead = { _, cursor ->
-            if (!reachable) throw ApiFailure.Network(IOException())
-            if (cursor == null) WorkflowRunHistory(listOf(recentRun), "earlier")
-            else WorkflowRunHistory(listOf(earlierRun), null)
-        }
-        model.visibilityChanged(true)
-        model.select(service.summary.id, WorkflowTab.History)
-        runCurrent()
-
-        reachable = false
-        model.loadEarlierRuns()
-        runCurrent()
-        assertNull(model.state.value.historyFailure)
-        advanceTimeBy(6_000)
-        runCurrent()
-        assertTrue(model.state.value.historyFailure is WorkflowReadFailure.Failed)
-        assertEquals(listOf(recentRun), model.state.value.history?.runs)
-
-        reachable = true
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
-        assertNull(model.state.value.historyFailure)
-        assertEquals(
-            listOf(null, "earlier", "earlier", "earlier", "earlier"),
-            service.historyCursors,
-        )
-        assertEquals(listOf(recentRun, earlierRun), model.state.value.history?.runs)
-    }
 }

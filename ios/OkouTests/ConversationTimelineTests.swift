@@ -21,7 +21,7 @@ final class ConversationTimelineTests: XCTestCase {
         ChatEvent(id: "done-2", runId: "next", createdAt: early, eventType: .runCompleted),
         answer("delayed-answer", run: "first", at: early),
         ChatEvent(id: "done-1", runId: "first", createdAt: early, eventType: .runCompleted)
-      ], recovering: false)
+      ])
     let conversation = ConversationHistoryFixture(count: 0).conversation()
     defer { conversation.close() }
     let projection = ConversationProjection(store: conversation.graph)
@@ -42,7 +42,7 @@ final class ConversationTimelineTests: XCTestCase {
     XCTAssertEqual(rows[start - 1].content, .dateDivider(before: newest.id, label: "Today"))
     XCTAssertTrue(
       rows.contains {
-        if case .finished(let label, nil, false) = $0.content {
+        if case .finished(let label, false) = $0.content {
           return label.contains("Delivered at")
         }
         return false

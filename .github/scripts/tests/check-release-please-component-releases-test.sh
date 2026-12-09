@@ -4,7 +4,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK_RELEASES="${SCRIPT_DIR}/checks/check-release-please-component-releases.sh"
 TEST_ROOT="$(mktemp -d)"
-trap 'rm -rf "$TEST_ROOT"' EXIT
+BG_PIDS=()
+BG_LOGS=()
+cleanup() {
+  if (( ${#BG_PIDS[@]} > 0 )); then
+    kill "${BG_PIDS[@]}" 2>/dev/null || true
+    wait "${BG_PIDS[@]}" 2>/dev/null || true
+  fi
+  rm -rf "$TEST_ROOT"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail() {
   echo "FAIL: $1" >&2
@@ -46,9 +57,9 @@ expect_failure() {
   assert_contains "$output" "$expected"
 }
 
-setup_repo() {
-  local name=$1
-  REPO="${TEST_ROOT}/${name}"
+init_template_repo() {
+  TEMPLATE_REPO="${TEST_ROOT}/_template"
+  local REPO="$TEMPLATE_REPO"
   mkdir -p \
     "${REPO}/native/helper/src" \
     "${REPO}/native/runner/mitm-addon/src" \
@@ -126,9 +137,19 @@ setup_repo() {
   git -C "$REPO" init -q -b main
   git -C "$REPO" config user.email test@example.com
   git -C "$REPO" config user.name Test
+  git -C "$REPO" config maintenance.auto false
   git -C "$REPO" add --all
   git -C "$REPO" commit -qm "baseline"
-  BASE=$(git -C "$REPO" rev-parse HEAD)
+  TEMPLATE_BASE=$(git -C "$REPO" rev-parse HEAD)
+}
+
+init_template_repo
+
+setup_repo() {
+  local name=$1
+  REPO="${TEST_ROOT}/${name}"
+  cp -a "$TEMPLATE_REPO" "$REPO"
+  BASE="$TEMPLATE_BASE"
 }
 
 update_manifest() {
@@ -159,6 +180,68 @@ create_merge_head() {
   git -C "$repo" rev-parse HEAD
 }
 
+expect_missing_app_release() {
+  local repo=$1 merge_base=$2 release_head=$3 source=$4
+  local merge_head
+
+  merge_head=$(
+    create_merge_head "$repo" merge-api "$merge_base" '.["turbo/apps/api"] = "1.0.1"'
+  )
+  expect_failure \
+    "$repo" "$merge_base" "$merge_head" "$release_head" \
+    "turbo/apps/app has intervening source changes in ${source} but no new release"
+}
+
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+MAX_JOBS="$(resolve_internal_jobs)"
+
+drain_oldest_batch() {
+  local pid="${BG_PIDS[0]}"
+  local log="${BG_LOGS[0]}"
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  BG_PIDS=("${BG_PIDS[@]:1}")
+  BG_LOGS=("${BG_LOGS[@]:1}")
+}
+
+run_batch() {
+  local name=$1
+  shift
+  local log="${TEST_ROOT}/batch-${name}.log"
+  ("$@") >"$log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("$log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_batch
+  fi
+}
+
+wait_batches() {
+  while (( ${#BG_PIDS[@]} > 0 )); do
+    drain_oldest_batch
+  done
+}
+
+batch_core_dependencies() {
 setup_repo "missing-runner-release"
 release_head=$(
   create_release_head \
@@ -332,7 +415,9 @@ expect_failure \
   "$merge_head" \
   "$release_head" \
   "native/runner has intervening source changes in native/helper"
+}
 
+batch_node_and_colocated() {
 setup_repo "dynamic-node-dependency"
 release_head=$(
   create_release_head \
@@ -480,19 +565,9 @@ merge_head=$(
   create_merge_head "$REPO" merge-runner "$merge_base" '.["native/runner"] = "1.0.1"'
 )
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
-
-expect_missing_app_release() {
-  local repo=$1 merge_base=$2 release_head=$3 source=$4
-  local merge_head
-
-  merge_head=$(
-    create_merge_head "$repo" merge-api "$merge_base" '.["turbo/apps/api"] = "1.0.1"'
-  )
-  expect_failure \
-    "$repo" "$merge_base" "$merge_head" "$release_head" \
-    "turbo/apps/app has intervening source changes in ${source} but no new release"
 }
 
+batch_source_and_transitions() {
 # A test: subject does not exempt source. Names resembling tests, resources,
 # and helpers remain protected, including files inside __tests__.
 for source_path in \
@@ -572,7 +647,9 @@ merge_head=$(
     '.["turbo/apps/api"] = "1.0.1" | .["turbo/apps/app"] = "1.0.1"'
 )
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
+}
 
+batch_edge_and_standalone() {
 setup_repo "non-source-change"
 release_head=$(
   create_release_head \
@@ -838,5 +915,12 @@ release_head=$(create_release_head "$REPO" release-both ".[\"turbo/apps/api\"] =
 merge_head=$(create_merge_head "$REPO" merge-both "$merge_base" ".[\"turbo/apps/api\"] = \"1.0.1\" | .$component = \"0.1.1\"")
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
 done
+}
+
+run_batch core batch_core_dependencies
+run_batch node batch_node_and_colocated
+run_batch source batch_source_and_transitions
+run_batch edge batch_edge_and_standalone
+wait_batches
 
 echo "check-release-please-component-releases-test: ok"

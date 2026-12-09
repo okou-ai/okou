@@ -537,7 +537,8 @@ composer variant. They are not a supported API for a new surface; reach for
 Every popup list draws one row height: 36px, the same figure `Button` ships as
 its default size and `IconButton` ships as its square. `MENU_ROW_HEIGHT_CLASS`
 in `components/ui/menu-row.ts` is its single owner — `min-h-9 py-1.5 text-sm` —
-and `DropdownMenuItem`, `DropdownMenuSubTrigger` and `SelectItem` compose it. It
+and `DropdownMenuItem`, `DropdownMenuSubTrigger`, `PopoverItem` and `SelectItem`
+compose it. It
 is a floor rather than a fixed height so a row whose label wraps or whose child
 is taller than the line box grows instead of clipping, and a floor rather than
 padding alone because padding expresses the height only in terms of the line
@@ -552,6 +553,12 @@ Callers do not restate the height. `py-*` and `h-*` on one of those components
 fork the row. `ccstate/menu-row-height` fails the build on those utilities;
 `min-h-*` stays available to raise the floor for a deliberate touch target,
 and the chat thread header's actions keep `min-h-11` on that basis.
+
+A popover that cannot be a menu, because it also hosts a field, a scroller or
+in-place steps, still draws menu rows: `PopoverItem`, `PopoverLabel` and
+`PopoverSeparator` inside `PopoverContent` at `p-1`, not hand-rolled buttons.
+`PopoverItem` paints keyboard focus with the hover fill, as a menu paints its
+highlighted item, instead of the native outline.
 
 Two-line rows are a different control, not a taller menu row. The model picker's
 type rail and its current-model rows pair a label with a summary line and state
@@ -792,11 +799,35 @@ configured exemption.
 
 ### Chat scrollbars
 
-`ScrollBar` from `@okouai/ui` owns the shadcn Base UI scrollbar styling shared
-by the chat sidebar and message pane. Compose it with Base UI's
-`ScrollArea.Root`, `ScrollArea.Viewport`, and `ScrollArea.Content`. The vertical
-track is 10px wide with 1px padding, a transparent left border, and a flexible
-rounded `bg-border` thumb. Base UI hides it when content does not overflow.
+Compose `ScrollArea.Root`, `ScrollArea.Viewport`, `ScrollArea.Content`, and
+`ScrollBar` from `@okouai/ui`. `ScrollArea.Root` paints the 2px inset focus
+ring on an `::after` overlay above the viewport whenever a focus-ring-enabled,
+tabbable viewport matches `:focus-visible`. Painting on the root rather than
+using a negative `outline-offset` on the scrolling viewport keeps WebKit's
+composited scroll contents (WebKit bug 227061) and viewport edge masks from
+covering or clipping the ring.
+
+Decide whether the viewport is a focus target before deciding its ring; never
+change `tabIndex` only to hide or show the ring. Any `tabindex`, including
+`-1`, lets a pointer press focus the viewport, so `-1` keeps focus there
+without an indicator:
+
+- **Interactive lists** (sidebar chat list, artifact category tabs, model
+  panel, capability tray, Get Started pickers, template filmstrip and theme
+  list): pass `focusable={false}`. The viewport has no `tabindex` and no focus
+  ring; keyboard users move and scroll through the items, and a pointer press
+  on empty space leaves the viewport unfocused.
+- **Non-interactive overflowing content** (Markdown tables and fenced code
+  blocks): pass `focusable="native"`. The viewport omits `tabindex` so pointer
+  clicks and text selection never focus it, while browsers with native
+  keyboard-focusable scrollers (Chrome 132+, Firefox) still allow Tab focus and
+  show the root's overlay ring.
+- **Programmatic full-pane scrollers** (chat transcript, `PageScrollArea`):
+  keep `tabIndex={-1}` with no container focus ring.
+
+The vertical track is 10px wide with 1px padding, a transparent left
+border, and a flexible rounded `bg-border` thumb. Base UI hides it when content
+does not overflow.
 
 Visibility follows [Base UI's official Tailwind example](https://github.com/mui/base-ui/blob/v1.7.0/docs/src/app/%28docs%29/react/components/scroll-area/demos/hero/tailwind/index.tsx):
 idle scrollbars are transparent and ignore pointer events; `data-hovering` or
@@ -1208,11 +1239,6 @@ value such as `bg-[rgb(255_255_255_/_0.18)]` or
 `bg-[linear-gradient(to_top,#bdf9ff,#ffffff)]` when a specific value is part of
 the design.
 
-The mic starting spinner sets `[transform:rotate(0deg)_translateZ(0)]` for the
-same reason the running indicator does: its keyframes animate `transform`, and
-Tailwind's `rotate-*` utility sets the individual `rotate` property, which would
-compose with the animation rather than be replaced by it.
-
 ### Ancestor state without the hover media query
 
 Tailwind wraps `hover:` and `group-hover:` in `@media (hover: hover)`, so a
@@ -1286,15 +1312,15 @@ Choose the existing layout that owns the page structure. Route setup selects
 `pageLayout$`; the Router's `LayoutHost` supplies `SidebarLayout` or
 `StandaloneLayout`, and the page supplies the content inside it.
 
-| Component                                         | Use it for                                                                                               | Placement                                    |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `SidebarLayout`                                   | Workspace pages with navigation and a workspace pane                                                     | Selected by the router's `sidebar` layout    |
-| `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization, browser sessions, and redemption | Selected by the router's `standalone` layout |
-| `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer                            | The onboarding page's outer layout           |
-| `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                                  | The connection page's outer layout           |
-| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card                      | Content inside `StandaloneLayout`            |
-| `DetailPageShell`                                 | A detail page's flex and scroll container                                                                | Content inside an existing workspace layout  |
-| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                                      | Content inside an existing workspace layout  |
+| Component                                         | Use it for                                                                                  | Placement                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `SidebarLayout`                                   | Workspace pages with navigation and a workspace pane                                        | Selected by the router's `sidebar` layout    |
+| `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization and browser sessions | Selected by the router's `standalone` layout |
+| `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer               | The onboarding page's outer layout           |
+| `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                     | The connection page's outer layout           |
+| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card         | Content inside `StandaloneLayout`            |
+| `DetailPageShell`                                 | A detail page's flex and scroll container                                                   | Content inside an existing workspace layout  |
+| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                         | Content inside an existing workspace layout  |
 
 Pages rendered inside a shared layout reuse that layout's outer container.
 Independent pages that already own their structure, such as `ExportPage`, keep
@@ -1507,10 +1533,8 @@ matches a canvas whose gradient is sized to the whole pane.
 ### Chat message bubbles
 
 A Markdown frame inside a bubble asks for the bubble's block treatment by name:
-pass `chatBubble` to `MarkdownEventBody`. Do not respell the treatment at a call
-site, and do not drop an `!` from the class string below — every one of them is
-load-bearing, for the cascade reasons this section records. The bubbles
-themselves are ordinary utilities.
+pass `chatBubble` to `MarkdownEventBody` to reuse the treatment and its spacing
+resets. The bubbles themselves are ordinary utilities.
 
 The user bubble writes `bg-gray-200 text-foreground`; the assistant bubble
 writes `bg-transparent border-none border-current`. The color utility is there
@@ -1532,20 +1556,12 @@ onto the frame it already owns:
 [&_hr:not(:where([data-markdown-ui]_*))]:hidden
 ```
 
-Every margin there is important, and the four resets exist only because of it.
-The competitor for the paragraphs is the App's own unlayered `.wmde-markdown p`
-rule, which a utility in `@layer utilities` cannot outrank without one; a
-layered important declaration does. The card slot carries a `my-1.5` utility of
-its own, which the important declaration outranks from inside the same layer, so
-both halves land on the bubble's 8px. The vendored
-`.wmde-markdown > *:first-child` / `> *:last-child` resets carry `!important`
-and therefore beat every unlayered rule whatever the source order is, so
-restating them at the same tier is what keeps the frame's own edge paragraphs
-flush.
-
-The vendored `blockquote > :first-child` / `:last-child` pair is a different
-case, and source order decides it: the scoped vendor import precedes the App
-adapter in `index.css`, so the App block wins every tie.
+The important paragraph margin overrides the App's unlayered
+`.wmde-markdown p` rule and the card slot's `my-1.5` utility. The vendored
+direct-child resets are also important. Inside the vendor scope they win
+because important declarations reverse the layer order. For embedded cards
+outside that scope, the bubble's own direct-child utilities flush the frame
+edges.
 
 A blockquote here declares `padding: 0 1em` and a left border only, so a first
 or last child's block margin has no block padding or border to stop it and
@@ -1555,12 +1571,10 @@ bubble's top and bottom rather than as spacing inside the quote.
 it is both visible and contained, and `[&_blockquote>*:first-child]:mt-0!` with
 its `mb-0!` sibling keeps the inner margins from adding a second, escaping copy.
 
-The padding needs its important for a sharper reason than the margins do:
-`.wmde-markdown blockquote` declares `padding: 0 1em` unlayered, and an
-unlayered normal declaration outranks a layered one whatever its specificity, so
-a non-important `[&_blockquote]:py-2` compiles and matches but changes nothing.
-`[&_hr]:hidden` needs no important, because nothing unlayered declares `display`
-on a Markdown rule.
+The vendor's normal defaults are in `markdown-vendor`, below `utilities`.
+This lets renderers such as `MarkdownTable` set layout and presentation with
+ordinary utilities. The App's remaining unlayered Markdown rules still take
+precedence over normal utilities.
 
 The card slot is addressed through `data-slot="markdown-card"`. The paragraph,
 quote and rule variants exclude descendants of `data-markdown-ui` so they
@@ -1583,7 +1597,7 @@ only its duration, through `[animation-duration:1.4s]` beside
 `will-change-transform`. Keyframes stay in the stylesheet, because keyframes are
 not class selectors.
 
-`ShimmerText` in `chat-thread-page.tsx` owns the shimmer treatment.
+`ShimmerText` in `shimmer-text.tsx` owns the shimmer treatment.
 `--background-image-shimmer-text` is an `@theme inline` entry, so
 `bg-shimmer-text` emits the gradient with its `--muted-foreground` and
 `--foreground` references intact and each theme resolves them on the element;
@@ -1895,7 +1909,7 @@ Clerk controls for visual parity with an application-owned form.
 Clerk's styles sit between base styles and application components/utilities:
 
 ```css
-@layer theme, base, clerk, components, utilities;
+@layer theme, base, clerk, components, markdown-vendor, utilities;
 ```
 
 This layer order lets Tailwind classes supplied through public Clerk slots win

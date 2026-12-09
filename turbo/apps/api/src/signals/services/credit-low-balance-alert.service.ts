@@ -1,9 +1,8 @@
 import { command } from "ccstate";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import { emailSuppressions } from "@okouai/db/schema/email-suppression";
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { users } from "@okouai/db/schema/user";
+import { users } from "@okouai/db/runtime/user";
 import { and, count, eq, gte, inArray, not, sql } from "drizzle-orm";
 
 import { env } from "../../lib/env";
@@ -19,11 +18,11 @@ import { nowDate } from "../../lib/time";
 import type { CreditLowBalanceAlertArgs } from "./credit-low-balance-threshold";
 import {
   buildOneClickUnsubscribeUrl,
-  buildTeamFromAddress,
   buildUnsubscribeHeaders,
   buildUnsubscribeUrl,
   CREDIT_LOW_BALANCE_EMAIL_SUBJECT,
   getUserEmail$,
+  sendEmail$,
   type EmailTemplate,
 } from "./email-common.service";
 
@@ -290,33 +289,31 @@ export const enqueueCreditLowBalanceAlert$ = command(
     signal.throwIfAborted();
     const billingUrl = billingCreditsUrl();
 
-    await db.insert(emailOutbox).values(
-      deliverableRecipients.map((recipient) => {
-        const unsubscribeUrl = buildUnsubscribeUrl(recipient.userId);
-        const template = {
-          template: "credit-low-balance",
-          props: {
-            orgName,
-            remainingCredits: args.remainingCredits,
-            thresholdCredits: args.thresholdCredits,
-            billingUrl,
-            unsubscribeUrl,
-          },
-        } satisfies EmailTemplate;
-        return {
-          fromAddress: buildTeamFromAddress(),
-          toAddresses: recipient.email,
-          ccAddresses: null,
+    for (const recipient of deliverableRecipients) {
+      const unsubscribeUrl = buildUnsubscribeUrl(recipient.userId);
+      const template = {
+        template: "credit-low-balance",
+        props: {
+          orgName,
+          remainingCredits: args.remainingCredits,
+          thresholdCredits: args.thresholdCredits,
+          billingUrl,
+          unsubscribeUrl,
+        },
+      } satisfies EmailTemplate;
+      await set(
+        sendEmail$,
+        {
+          to: recipient.email,
           subject: CREDIT_LOW_BALANCE_EMAIL_SUBJECT,
-          replyTo: null,
           headers: buildUnsubscribeHeaders(
             buildOneClickUnsubscribeUrl(recipient.userId),
           ),
           template,
-          status: "pending",
-          attempts: 0,
-        } as const;
-      }),
-    );
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
   },
 );

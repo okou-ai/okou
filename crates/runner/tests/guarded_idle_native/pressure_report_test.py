@@ -15,6 +15,7 @@ import report
 from report_test import (
     prepare_snapshot_record,
     pressure_policy_fixture,
+    serialize_pressure_policy_fixture,
     witness_receipt,
     write_paired_report_fixture,
 )
@@ -30,14 +31,14 @@ class PressureReportTests(unittest.TestCase):
     def prepare(self, kind):
         gib = 1024**3
         self.policy = pressure_policy_fixture()
-        raw_policy = json.dumps(self.policy)
+        raw_policy, digest = serialize_pressure_policy_fixture(self.policy)
         self.artifacts = {
             "source_sha": "a"*40, "test_binary_sha256": "b"*64,
             "firecracker_sha256": "c"*64, "kernel_sha256": "d"*64,
             "rootfs_sha256": "e"*64, "snapshot_id": "native-pressure-fixture",
             "snapshot_files": {name: "f"*64 for name in (
                 "snapshot.bin", "memory.bin", "cow.img", "cow.img.bitmap", ".snapshot-complete")},
-            "policy_sha256": hashlib.sha256(raw_policy.encode()).hexdigest(),
+            "policy_sha256": digest,
             "profile": dict(report.NATIVE_PROFILE),
             "required_fixture_tail_bytes": 64*1024**2,
         }

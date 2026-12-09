@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -82,18 +83,76 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun reopeningDocumentRetriesAnUnavailableEmbeddedImage() {
+    fun reopeningAResizedDocumentOpensItsPreviouslyUnavailableImage() {
         val images = InlineImageFixture(app.fixture).apply { readyReferenceDenied = true }
         val fixture = openDocument(images)
         awaitUnavailableImage()
 
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         images.readyReferenceDenied = false
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            RuntimeEnvironment.setQualifiers("+xhdpi")
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText(fixture.summary.title).performClick()
+            val image = hasContentDescription("Launch measurement")
+            compose.waitUntilExactlyOneExists(image and hasClickAction(), 10_000)
+            compose.onNode(image and hasClickAction()).performClick()
+            compose.waitUntilExactlyOneExists(
+                image and hasTestTag("artifact_image_transform"),
+                10_000,
+            )
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun sourceChatDetourPreservesExpandedPreviewAndChatListSelectionExitsHub() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val previousEvents = app.fixture.events
+        app.fixture.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
+                jsonResponse(
+                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Second chat")}],"hasMore":false}""",
+                )
+            } else {
+                previousEvents(request)
+            }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
-        compose.waitUntilExactlyOneExists(
-            hasContentDescription("Launch measurement") and hasClickAction(),
-            10_000,
-        )
+        awaitSource()
+
+        compose.onNodeWithContentDescription("Expand preview").performClick()
+        compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
+
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithTag("chat_search").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+
+        compose.waitUntilExactlyOneExists(hasContentDescription("Collapse preview"), 10_000)
+        compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+
+        compose.onNodeWithText(fixture.checklist.title).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Expand preview"), 10_000)
+        compose.onNodeWithContentDescription("Collapse preview").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithText("Second chat").performClick()
+        compose.onNodeWithTag("chat_search").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to artifact preview").assertDoesNotExist()
     }
 
     private fun awaitUnavailableImage() {
@@ -134,7 +193,7 @@ internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
         }
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
         return fixture

@@ -19,10 +19,11 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import {
   Button,
   Input,
+  RailViewport,
+  ScrollArea,
   ScrollBar,
   SegmentControl,
   SegmentControlItem,
@@ -54,6 +55,8 @@ import {
   artifactCatalogContent$,
   artifactCatalogContentCollection$,
   artifactCatalogContentIdentity$,
+  artifactCatalogFirstPage$,
+  artifactCatalogIsSearchQuery$,
   artifactCatalogPagingState$,
   artifactCatalogQueryIdentity$,
   artifactLibraryResults$,
@@ -61,6 +64,7 @@ import {
   artifactCatalogSearch$,
   artifactCatalogDirection$,
   artifactLibraryCollection$,
+  clearArtifactLibraryFilters$,
   closeArtifactCatalogPreview$,
   setArtifactLibraryCollection$,
   loadMoreArtifactCatalog$,
@@ -85,6 +89,7 @@ import type {
   CatalogArtifactSignal,
 } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
+import { chatThreadSidebarWidths$ } from "../../signals/chat-page/chat-thread-sidebar-layout.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import {
@@ -315,6 +320,7 @@ interface ArtifactLibraryItemProps {
   readonly artifact: CatalogArtifact;
   readonly selected: boolean;
   readonly scrollIntoView: boolean;
+  readonly renderDetails: boolean;
 }
 
 function ArtifactLibraryCard({
@@ -322,6 +328,7 @@ function ArtifactLibraryCard({
   artifact,
   selected,
   scrollIntoView,
+  renderDetails,
 }: ArtifactLibraryItemProps) {
   const preview = useArtifactPreview(artifact);
   const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
@@ -340,7 +347,13 @@ function ArtifactLibraryCard({
           selected && TEMPLATE_TILE_SELECTED,
         )}
       >
-        <ArtifactCatalogCover artifact={artifact} />
+        {renderDetails ? (
+          <ArtifactCatalogCover artifact={artifact} />
+        ) : (
+          <span
+            className={cn("block aspect-[16/10] w-full", TEMPLATE_TILE_MEDIA)}
+          />
+        )}
       </span>
       <span
         className={cn(
@@ -389,18 +402,26 @@ function ArtifactLibraryCard({
         </button>
       )}
       <div className="col-start-2 row-start-2">
-        <ArtifactCatalogRowActions
-          artifact={artifact}
-          favorited$={entry.favorited$}
-          verifyOwnership={entry.favoritedAt !== undefined}
-        />
+        {renderDetails && (
+          <ArtifactCatalogRowActions
+            artifact={artifact}
+            favorited$={entry.favorited$}
+            verifyOwnership={entry.favoritedAt !== undefined}
+          />
+        )}
       </div>
       <div className="col-span-2 row-start-3 mx-2 mb-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <span className="truncate">{kindLabel}</span>
-        <span aria-hidden="true">·</span>
-        <span className="shrink-0">
-          <ArtifactTimestamp value={entry.favoritedAt ?? artifact.createdAt} />
-        </span>
+        {renderDetails && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">
+              <ArtifactTimestamp
+                value={entry.favoritedAt ?? artifact.createdAt}
+              />
+            </span>
+          </>
+        )}
       </div>
     </article>
   );
@@ -411,6 +432,7 @@ function ArtifactLibraryRow({
   artifact,
   selected,
   scrollIntoView,
+  renderDetails,
 }: ArtifactLibraryItemProps) {
   const preview = useArtifactPreview(artifact);
   const scrollTargetRef = useSet(scrollArtifactCardIntoViewRef$);
@@ -432,7 +454,7 @@ function ArtifactLibraryRow({
         {/* Below @3xl the date and type columns leave; the row keeps both. */}
         <span className="truncate text-xs text-muted-foreground @3xl:hidden">
           {kindLabel}
-          {dateFormat
+          {dateFormat && renderDetails
             ? ` · ${dateFormat.format(new Date(entry.favoritedAt ?? artifact.createdAt))}`
             : null}
         </span>
@@ -495,7 +517,9 @@ function ArtifactLibraryRow({
           "hidden px-3 py-0 text-xs text-muted-foreground @3xl:table-cell",
         )}
       >
-        <ArtifactTimestamp value={entry.favoritedAt ?? artifact.createdAt} />
+        {renderDetails && (
+          <ArtifactTimestamp value={entry.favoritedAt ?? artifact.createdAt} />
+        )}
       </TableCell>
       <TableCell
         className={cn(
@@ -514,11 +538,13 @@ function ArtifactLibraryRow({
           event.stopPropagation();
         }}
       >
-        <ArtifactCatalogRowActions
-          artifact={artifact}
-          favorited$={entry.favorited$}
-          verifyOwnership={entry.favoritedAt !== undefined}
-        />
+        {renderDetails && (
+          <ArtifactCatalogRowActions
+            artifact={artifact}
+            favorited$={entry.favorited$}
+            verifyOwnership={entry.favoritedAt !== undefined}
+          />
+        )}
       </TableCell>
     </TableRow>
   );
@@ -526,11 +552,13 @@ function ArtifactLibraryRow({
 
 function ArtifactLibrarySearch() {
   const { t } = useTranslation();
-  const loading = useLoadableState(artifactCatalog$) === "loading";
+  const isSearchQuery = useGet(artifactCatalogIsSearchQuery$);
+  const loading = useLoadableState(artifactCatalogFirstPage$) === "loading";
+  const searching = isSearchQuery && loading;
   const search = useGet(artifactCatalogSearch$);
   const setSearch = useSet(setArtifactCatalogSearch$);
   const signal = useGet(pageSignal$);
-  const SearchIcon = loading ? Loader2 : Search;
+  const SearchIcon = searching ? Loader2 : Search;
   const updateSearch = (value: string) => {
     detach(
       setSearch(value, signal),
@@ -539,9 +567,6 @@ function ArtifactLibrarySearch() {
     );
   };
   return (
-    // The workflow list's search field, with a spinner in the icon's place
-    // while the server query runs. Sharing the row with the scope control, it
-    // keeps a fixed, narrower width.
     <div
       data-artifact-search
       className="relative min-w-0 flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
@@ -551,7 +576,7 @@ function ArtifactLibrarySearch() {
         aria-hidden="true"
         className={cn(
           "pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground",
-          loading && "animate-spin",
+          searching && "animate-spin",
         )}
       />
       <Input
@@ -686,59 +711,57 @@ function ArtifactLibraryCollectionToggle() {
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const collection = useGet(artifactLibraryCollection$);
   const setCollection = useSet(setArtifactLibraryCollection$);
-  if (enabled.state === "loading") {
-    // Hold the row while the switch resolves so the tabs and results below
-    // do not drop by a row once it arrives.
-    return <div aria-hidden="true" className="h-9" />;
-  }
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
+  const label = t(($) => {
+    return $.artifacts.favorites.title;
+  });
   return (
-    <SegmentControl<"all" | "favorites">
-      value={collection}
-      className="shrink-0"
-      aria-label={t(($) => {
-        return $.artifacts.favorites.collections;
-      })}
-      onValueChange={(next) => {
-        setCollection(next);
+    <Button
+      type="button"
+      variant="neutral"
+      className={cn(
+        PAGE_TOOLBAR_TRIGGER_CLASS,
+        "aria-pressed:bg-state-selected",
+      )}
+      aria-label={label}
+      aria-pressed={collection === "favorites"}
+      onClick={() => {
+        setCollection(collection === "favorites" ? "all" : "favorites");
       }}
     >
-      <SegmentControlItem value="all">
-        {t(($) => {
-          return $.artifacts.favorites.yourArtifacts;
-        })}
-      </SegmentControlItem>
-      <SegmentControlItem value="favorites">
-        <Star aria-hidden="true" />
-        {t(($) => {
-          return $.artifacts.favorites.title;
-        })}
-      </SegmentControlItem>
-    </SegmentControl>
+      <Star aria-hidden="true" />
+      <span className={PAGE_TOOLBAR_LABEL_CLASS}>{label}</span>
+    </Button>
   );
 }
 
 function UnavailableFavorite({
   artifactId,
   view,
+  renderDetails,
 }: {
   readonly artifactId: string;
   readonly view: LibraryView;
+  readonly renderDetails: boolean;
 }) {
   const { t } = useTranslation();
   const title = t(($) => {
     return $.artifacts.favorites.unavailable;
   });
-  const actions = (
+  const actions = renderDetails && (
     <ArtifactDeleteMoreMenu>
       <ArtifactFavoriteMenuItem artifactId={artifactId} favorited />
     </ArtifactDeleteMoreMenu>
   );
   if (view === "list") {
     return (
-      <TableRow aria-label={title} className="border-0 hover:bg-transparent">
+      <TableRow
+        data-artifact-id={artifactId}
+        aria-label={title}
+        className="border-0 hover:bg-transparent"
+      >
         <TableCell
           className={cn(
             LIBRARY_ROW_CELL_CLASS_NAME,
@@ -773,7 +796,11 @@ function UnavailableFavorite({
     );
   }
   return (
-    <article aria-label={title} className="min-w-0">
+    <article
+      data-artifact-id={artifactId}
+      aria-label={title}
+      className="min-w-0"
+    >
       <div
         className={cn(
           TEMPLATE_TILE_MEDIA,
@@ -799,10 +826,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   return (
     // The header and toolbar stand above the scroll region instead of being
     // pinned inside it, so they paint no fill over the workspace canvas. Both
-    // follow the connectors page's 900px column and title block. The scope
-    // control leads the toolbar row with search and the view controls at its
-    // end, and drops above them once the column is too narrow to hold all
-    // three.
+    // follow the connectors page's 900px column and title block.
     <>
       <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10">
         <div className="mx-auto w-full max-w-[900px]">
@@ -823,28 +847,24 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
       </div>
       <div className="shrink-0 px-4 pt-6 sm:px-6">
         <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
-          <div className="flex flex-col items-start gap-3 @3xl:flex-row @3xl:items-center">
-            <ArtifactLibraryCollectionToggle />
-            {/* The workflow list's toolbar: search first, controls at the
-                end. */}
-            <div className="flex w-full items-center gap-2 @3xl:ml-auto @3xl:w-auto">
-              <ArtifactLibrarySearch />
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <ArtifactLibraryViewToggle view={view} />
-                {/* Stays in the row for Favorites, which keep their own
-                    order, so switching collections never slides the search. */}
-                <ArtifactLibrarySort disabled={collection === "favorites"} />
-              </div>
+          <div className="flex items-center gap-2">
+            <ArtifactLibrarySearch />
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <ArtifactLibraryViewToggle view={view} />
+              {/* Favorites keep their own order. Keep the sort control in place
+                  so switching collections never slides the search. */}
+              <ArtifactLibrarySort disabled={collection === "favorites"} />
+              <ArtifactLibraryCollectionToggle />
             </div>
           </div>
           {/* An overlaid scrollbar: a native one would add its own height to the
           band whenever the tabs overflow, and draw a permanent gray bar. */}
           <ScrollArea.Root className="overflow-clip">
             <ScrollArea.Viewport
-              data-slot="scroll-area-viewport"
+              focusable={false}
               // Fade whichever edge still has tabs past it: the overlaid bar is
               // hidden at rest, and a cleanly cut last tab reads as the end.
-              className="focus:outline-none data-has-overflow-x:overscroll-x-contain data-overflow-x-start:mask-l-from-[calc(100%-2.5rem)] data-overflow-x-end:mask-r-from-[calc(100%-2.5rem)]"
+              className="data-has-overflow-x:overscroll-x-contain data-overflow-x-start:mask-l-from-[calc(100%-2.5rem)] data-overflow-x-end:mask-r-from-[calc(100%-2.5rem)]"
             >
               <ScrollArea.Content>
                 <TabsList
@@ -882,33 +902,38 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   );
 }
 
-interface ArtifactLibraryLayout {
-  readonly view: LibraryView;
-  readonly selectedId: string | null;
-  readonly scrollTargetId?: string | null;
-}
-
 function ArtifactLibraryItem({
   entry,
-  layout,
-}: {
-  readonly entry: CatalogArtifactSignal;
-  readonly layout: ArtifactLibraryLayout;
+  view,
+  ...state
+}: Omit<ArtifactLibraryItemProps, "artifact" | "renderDetails"> & {
+  readonly view: LibraryView;
 }) {
+  const renderDetails = useGet(entry.renderDetails$);
   const { artifact } = entry;
   if (!artifact) {
-    return <UnavailableFavorite artifactId={entry.id} view={layout.view} />;
+    return (
+      <UnavailableFavorite
+        artifactId={entry.id}
+        view={view}
+        renderDetails={renderDetails}
+      />
+    );
   }
-  const props: ArtifactLibraryItemProps = {
-    entry,
-    artifact,
-    selected: layout.selectedId === entry.id,
-    scrollIntoView: layout.scrollTargetId === entry.id,
-  };
-  return layout.view === "grid" ? (
-    <ArtifactLibraryCard {...props} />
+  return view === "grid" ? (
+    <ArtifactLibraryCard
+      entry={entry}
+      artifact={artifact}
+      {...state}
+      renderDetails={renderDetails}
+    />
   ) : (
-    <ArtifactLibraryRow {...props} />
+    <ArtifactLibraryRow
+      entry={entry}
+      artifact={artifact}
+      {...state}
+      renderDetails={renderDetails}
+    />
   );
 }
 
@@ -1007,10 +1032,9 @@ function ArtifactLibraryEmpty() {
   const category = useGet(selectedArtifactCatalogCategory$);
   const kind = useGet(selectedArtifactCatalogKind$);
   const search = useGet(artifactCatalogSearch$);
-  const setCategory = useSet(setArtifactCatalogCategory$);
-  const setSearch = useSet(setArtifactCatalogSearch$);
+  const clearFilters = useSet(clearArtifactLibraryFilters$);
   const signal = useGet(pageSignal$);
-  const collection = useGet(artifactLibraryCollection$);
+  const favorites = useGet(artifactLibraryCollection$) === "favorites";
   const filtered = Boolean(category || kind || search);
   return (
     // The workflow list's empty state: a page surface with the product's empty
@@ -1029,7 +1053,7 @@ function ArtifactLibraryEmpty() {
       />
       <h2 className="mt-3 text-sm font-medium text-foreground">
         {t(($) => {
-          return collection === "favorites"
+          return favorites
             ? $.artifacts.favorites.emptyTitle
             : $.artifacts.library.emptyTitle;
         })}
@@ -1040,7 +1064,7 @@ function ArtifactLibraryEmpty() {
               return $.artifacts.library.emptyDescription;
             })
           : t(($) => {
-              return collection === "favorites"
+              return favorites
                 ? $.artifacts.favorites.emptyDescription
                 : $.artifacts.catalog.emptyDescription;
             })}
@@ -1051,9 +1075,8 @@ function ArtifactLibraryEmpty() {
           size="sm"
           className="mt-4"
           onClick={() => {
-            setCategory(null);
             detach(
-              setSearch("", signal),
+              clearFilters(signal),
               Reason.DomCallback,
               "clear artifact library filters",
             );
@@ -1177,19 +1200,36 @@ function ArtifactLibraryArtifacts({
   const contentRef = useSet(
     results?.contentRef$ ?? emptyArtifactLibraryContentRef$,
   );
+  const onContentCommit = useSet(
+    results?.contentCommitted$ ?? emptyArtifactLibraryContentRef$,
+  );
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
   const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
+  const previewWidth = useGet(chatThreadSidebarWidths$).artifacts;
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
   if (!results || !calendarDayFormat || !dateLabelFormat) {
     return null;
   }
   const { artifacts } = results;
-  const layout: ArtifactLibraryLayout = {
+  const contentRevision = JSON.stringify([
+    artifacts.at(-1)?.renderDetails$.id,
     view,
-    selectedId:
-      open && detail.state === "hasData" ? (detail.data?.id ?? null) : null,
-    scrollTargetId,
+    open,
+    open ? previewWidth : null,
+  ]);
+  const selectedId =
+    open && detail.state === "hasData" ? detail.data?.id : undefined;
+  const renderItem = (entry: CatalogArtifactSignal) => {
+    return (
+      <ArtifactLibraryItem
+        key={entry.id}
+        entry={entry}
+        view={view}
+        selected={selectedId === entry.id}
+        scrollIntoView={scrollTargetId === entry.id}
+      />
+    );
   };
   const hasFavoriteStatus = artifacts.some((entry) => {
     return entry.hasFavoriteStatus;
@@ -1202,8 +1242,10 @@ function ArtifactLibraryArtifacts({
   ) {
     return (
       <TooltipProvider delay={300}>
-        <div
-          ref={contentRef}
+        <RailViewport
+          contentRevision={contentRevision}
+          onViewportMount={contentRef}
+          onContentCommit={onContentCommit}
           data-artifact-library-results={view}
           data-artifact-scroll-target={scrollTargetId ?? undefined}
         >
@@ -1212,25 +1254,19 @@ function ArtifactLibraryArtifacts({
             favorites
             hasFavoriteStatus={hasFavoriteStatus}
           >
-            {artifacts.map((entry) => {
-              return (
-                <ArtifactLibraryItem
-                  key={entry.id}
-                  entry={entry}
-                  layout={layout}
-                />
-              );
-            })}
+            {artifacts.map(renderItem)}
           </ArtifactLibraryItems>
-        </div>
+        </RailViewport>
       </TooltipProvider>
     );
   }
   const today = calendarDay(new Date(now()), calendarDayFormat);
   return (
     <TooltipProvider delay={300}>
-      <div
-        ref={contentRef}
+      <RailViewport
+        contentRevision={contentRevision}
+        onViewportMount={contentRef}
+        onContentCommit={onContentCommit}
         data-artifact-library-results={view}
         data-artifact-scroll-target={scrollTargetId ?? undefined}
         className="space-y-6"
@@ -1255,20 +1291,12 @@ function ArtifactLibraryArtifacts({
                 view={view}
                 hasFavoriteStatus={hasFavoriteStatus}
               >
-                {group.artifacts.map((entry) => {
-                  return (
-                    <ArtifactLibraryItem
-                      key={entry.id}
-                      entry={entry}
-                      layout={layout}
-                    />
-                  );
-                })}
+                {group.artifacts.map(renderItem)}
               </ArtifactLibraryItems>
             </section>
           );
         })}
-      </div>
+      </RailViewport>
     </TooltipProvider>
   );
 }

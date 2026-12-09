@@ -307,17 +307,16 @@ final class ConversationStore {
     composer.addFeedback(selection)
   }
 
-  /// A first send carries the selection acknowledged by thread creation. It must not
-  /// wait for the new detail view's independent metadata read to become sendable.
+  /// A first send follows thread creation, which already saved the chat's model settings. It
+  /// must not wait for the new detail view's independent metadata read to become sendable.
   func send(
-    initialMessage: PendingMessage? = nil,
-    initialSelection: ChatModelSelection? = nil, initialComputerAccess: ChatComputerAccess? = nil,
+    initialMessage: PendingMessage? = nil, initialComputerAccess: ChatComputerAccess? = nil,
     willSend: (@MainActor (String) -> Void)? = nil
   ) async {
     guard composer.hasContent, composer.canSend, attachmentDraft.isReady,
       !isSending, !isRecoveringFailure, !closed, !needsUpgrade, !Task.isCancelled
     else { return }
-    guard initialSelection != nil || modelSelection?.canSend != false else { return }
+    guard initialMessage != nil || modelSelection?.canSend != false else { return }
     let messageID = initialMessage?.id ?? UUID().uuidString.lowercased()
     willSend?(messageID)
     // Resigning can commit marked text. Capture the message after native editing ends.
@@ -329,14 +328,6 @@ final class ConversationStore {
         id: messageID, text: text, createdAt: Date(),
         attachments: attachmentDraft.uploaded,
         document: composer.value.draftUserMessage?.trimmingWhitespace())
-    if let initialSelection {
-      message.modelSelection = initialSelection
-      message.reasoningEffort = modelSelection?.models.configuration?.requestedEffort(
-        for: initialSelection)
-    } else if modelSelection?.models.configuration != nil {
-      message.modelSelection = modelSelection?.selection
-      message.reasoningEffort = modelSelection?.requestedEffort
-    }
     message.computerAccess = initialComputerAccess
     pending.append(message)
     reconcileProjection()
@@ -375,8 +366,7 @@ final class ConversationStore {
         _ = try await commands.send(
           thread: thread, text: message.text, attachments: message.attachments,
           document: message.document,
-          clientEventID: message.id, modelSelection: message.modelSelection,
-          reasoningEffort: message.reasoningEffort, computerAccess: message.computerAccess)
+          clientEventID: message.id, computerAccess: message.computerAccess)
         try Task.checkCancellation()
         guard !closed else { return false }
         workflowSource?.recordUse(workflowIDs)

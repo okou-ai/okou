@@ -49,7 +49,15 @@ import { and, eq, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
-import { createRunConnectorCatalogCapture } from "./connector-catalog-entries.service";
+import {
+  bootstrapConnectorCatalogEntriesColumn,
+  bootstrapConnectorCatalogIdentityColumn,
+  bootstrapConnectorCatalogIdentityCte,
+  bootstrapMemberCatalogSlugsCte,
+  createRunConnectorCatalogCapture,
+  currentRunCatalogBootstrapCapture,
+} from "./connector-catalog-entries.service";
+import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { createAuthorizedConnectors } from "./authorized-connectors.service";
@@ -68,11 +76,12 @@ import {
   contextJsonRows,
   contextProjectionSchema,
 } from "./context-rowset";
+import type { ExecutionSnapshotTimingObserver } from "./execution-global-model-context.service";
 import {
-  createGlobalModelContext,
-  type GlobalModelCatalogTimingObserver,
-} from "./execution-global-model-context.service";
-import { createExecutionPackageSources } from "./execution-package-sources";
+  createExecutionPackageSources,
+  executionPackageSourcesSchema,
+  executionPackageSourcesSql,
+} from "./execution-package-sources";
 import { createExecutionOrgMemberContext } from "./execution-org-member-context.signals";
 import type { ExecutionMemberMetadata } from "./execution-member-metadata.service";
 import {
@@ -111,8 +120,13 @@ type ChatRunContextIdentity = Pick<
   "userId" | "orgId" | "chatThreadId"
 >;
 
+const globalModelOwner = Symbol("agentRunGlobalModelOwner");
+
 /** The only cross-graph read-only signal interface; no state or commands. */
 export interface AgentRunContextSignals {
+  readonly [globalModelOwner]: ReturnType<
+    typeof createExecutionOrgMemberContext
+  >["globalModels"];
   readonly userId: string;
   readonly orgId: string;
   readonly chatThreadId: string;
@@ -254,7 +268,7 @@ interface RunContextRequestInputs {
   readonly requireVisibleThread?: boolean;
   readonly presentationIds: readonly string[];
   readonly userTemplateIds: readonly string[];
-  readonly observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver;
+  readonly observeExecutionSnapshotTiming?: ExecutionSnapshotTimingObserver;
 }
 
 /** Compose the authoritative read definitions once per execution identity. */
@@ -266,23 +280,7 @@ export function createAgentRunContextSignals(
     ...identity,
     chatThreadId: identity.chatThreadId.toLowerCase(),
   };
-  const memberContext = createExecutionOrgMemberContext(
-    scope,
-    true,
-    requestInputs.newThread ? undefined : scope.chatThreadId,
-    requestInputs.requireVisibleThread,
-  );
-  const context = createIdentityContext(
-    scope,
-    undefined,
-    requestInputs,
-    memberContext,
-  );
-  return {
-    context,
-    existingThread$: memberContext.existingThread$,
-    globalModelCatalog$: context[globalModelOwner].catalog$,
-  };
+  return createIdentityContext(scope, undefined, requestInputs);
 }
 
 /** Reuse by each group's authority key before wiring dependent computeds. */
@@ -299,18 +297,8 @@ export function matchAgentRunContextSignals(
   ) {
     return supplied;
   }
-  return createIdentityContext({ userId, orgId, chatThreadId }, supplied);
-}
-
-// Private graph ownership metadata; no package cache or public interface change.
-const globalModelOwner = Symbol("agentRunGlobalModelOwner");
-type OwnedAgentRunContext = AgentRunContextSignals & {
-  readonly [globalModelOwner]: ReturnType<typeof createGlobalModelContext>;
-};
-function hasGlobalModelOwner(
-  context: AgentRunContextSignals,
-): context is OwnedAgentRunContext {
-  return globalModelOwner in context;
+  return createIdentityContext({ userId, orgId, chatThreadId }, supplied)
+    .context;
 }
 
 function capturedFeatureSwitchContext(
@@ -327,40 +315,38 @@ function capturedFeatureSwitchContext(
 }
 
 function createOrgContextReferences(
-  scope: { readonly orgId: string; readonly userId: string },
-  supplied: AgentRunContextSignals | undefined,
-  observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver,
+  scope: ChatRunContextIdentity,
+  supplied?: AgentRunContextSignals,
+  requestInputs?: RunContextRequestInputs,
 ) {
-  const sharedOrg = supplied?.orgId === scope.orgId ? supplied : undefined;
-  const sharedMember =
-    sharedOrg?.userId === scope.userId ? sharedOrg : undefined;
-  const globalReferences = supplied
-    ? hasGlobalModelOwner(supplied)
-      ? supplied[globalModelOwner]
-      : undefined
-    : createGlobalModelContext(observeGlobalModelCatalogTiming);
-  if (!globalReferences) {
-    throw new Error("Agent run context has no global reference owner");
-  }
-  return { sharedOrg, sharedMember, globalReferences };
+  const { orgId, userId } = scope;
+  const sharedOrg = supplied?.orgId === orgId ? supplied : undefined;
+  const sharedMember = sharedOrg?.userId === userId ? sharedOrg : undefined;
+  const memberContext = createExecutionOrgMemberContext(scope, {
+    includeOrg: sharedOrg === undefined,
+    sharedGlobalModels: supplied?.[globalModelOwner],
+    existingThreadId:
+      requestInputs && !requestInputs.newThread
+        ? scope.chatThreadId
+        : undefined,
+    requireVisibleThread: requestInputs?.requireVisibleThread,
+    observeTiming: requestInputs?.observeExecutionSnapshotTiming,
+  });
+  return { sharedOrg, sharedMember, memberContext };
 }
 
 function createOrgContext(
-  orgId: string,
-  userId: string,
+  scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
-  memberContext = createExecutionOrgMemberContext(
-    { userId, orgId },
-    supplied?.orgId !== orgId,
-  ),
-  observeGlobalModelCatalogTiming?: GlobalModelCatalogTimingObserver,
+  requestInputs?: RunContextRequestInputs,
 ) {
-  const { sharedOrg, sharedMember, globalReferences } =
-    createOrgContextReferences(
-      { orgId, userId },
-      supplied,
-      observeGlobalModelCatalogTiming,
-    );
+  const { orgId } = scope;
+  const { sharedOrg, sharedMember, memberContext } = createOrgContextReferences(
+    scope,
+    supplied,
+    requestInputs,
+  );
+  const globalReferences = memberContext.globalModels;
   // Unshared member sources ride on the member statement read before enqueue.
   const providers = sharedMember ?? {
     memberModels$: memberContext.memberModels$,
@@ -431,6 +417,7 @@ function createOrgContext(
     });
   return {
     memberContext,
+    sharedMember,
     orgRows$,
     orgMetadata$,
     plan$,
@@ -488,11 +475,10 @@ function createIdentityContext(
   scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
   requestInputs?: RunContextRequestInputs,
-  preparedMemberContext?: ReturnType<typeof createExecutionOrgMemberContext>,
-): OwnedAgentRunContext {
-  const { userId, orgId } = scope;
+) {
   const {
     memberContext,
+    sharedMember,
     orgRows$,
     orgMetadata$,
     plan$,
@@ -501,17 +487,7 @@ function createIdentityContext(
     globalReferences,
     memberModels$,
     modelSources,
-  } = createOrgContext(
-    orgId,
-    userId,
-    supplied,
-    preparedMemberContext,
-    requestInputs?.observeGlobalModelCatalogTiming,
-  );
-  const sharedMember =
-    supplied?.orgId === orgId && supplied.userId === userId
-      ? supplied
-      : undefined;
+  } = createOrgContext(scope, supplied, requestInputs);
   const requestSources = createRequestInputSources(
     scope,
     requestInputs,
@@ -538,13 +514,15 @@ function createIdentityContext(
         ]);
         return capturedFeatureSwitchContext(scope, member, overrides);
       });
-  const connectorContext = createConnectorContext(
-    scope,
-    requestInputs?.newThread ?? false,
-  );
+  const { foldedExecutionPackageSources$, ...connectorContext } =
+    createConnectorContext(
+      scope,
+      requestInputs?.newThread ?? false,
+      requestInputs !== undefined,
+    );
   const disabledPaidTools$ =
     sharedMember?.disabledPaidTools$ ?? memberContext.disabledPaidTools$;
-  return {
+  const context: AgentRunContextSignals = {
     [globalModelOwner]: globalReferences,
     ...scope,
     orgRows$,
@@ -559,10 +537,16 @@ function createIdentityContext(
     ...requestSources,
     executionPackageSources$:
       sharedMember?.executionPackageSources$ ??
+      foldedExecutionPackageSources$ ??
       createExecutionPackageSources(scope),
     ...connectorContext,
     featureSwitches$: featureSwitchContext$,
     disabledPaidTools$,
+  };
+  return {
+    context,
+    existingThread$: memberContext.existingThread$,
+    globalModelCatalog$: globalReferences.catalog$,
   };
 }
 
@@ -571,14 +555,32 @@ function createIdentityContext(
  * Cached failures remain authoritative.
  */
 export const preloadAgentRunContext$ = command(
-  ({ get }, signals: AgentRunContextSignals, signal: AbortSignal): void => {
+  (
+    { get, set },
+    signals: AgentRunContextSignals,
+    signal: AbortSignal,
+  ): void => {
     signal.throwIfAborted();
-    // Start the org/member and global model reads before launch-only prefetches.
+    // Start the execution snapshot before launch-only prefetches.
     // Normal sends have already captured the organization/member and Chat row.
     // All nodes start in this turn; the starter awaits none of them.
+    waitUntil(settle(get(signals.modelFacts$)));
+    const catalogRead = get(signals.catalog$);
+    waitUntil(
+      settle(
+        (async () => {
+          const catalog = await catalogRead;
+          if (catalog !== null) {
+            const { schemaVersion, catalogDigest } = catalog.catalogIdentity;
+            await set(warmRunCatalogSnapshot$, {
+              schemaVersion,
+              hash: catalogDigest,
+            });
+          }
+        })(),
+      ),
+    );
     const nodes: readonly Computed<Promise<unknown>>[] = [
-      signals.modelFacts$,
-      signals.catalog$,
       signals.authorizedConnectors$,
       signals.connectors$,
       signals.requestTemplateSources$,
@@ -771,15 +773,19 @@ function bootstrapConnectorAccountRows(
 function createAgentEnvironment(
   member: ChatRunContextIdentity,
   newThread: boolean,
+  includeExecutionPackages: boolean,
 ) {
   return computed(async (get) => {
     const { userId, orgId } = member;
     const db = get(db$);
+    const catalogBootstrap = currentRunCatalogBootstrapCapture();
     const variableRows = bootstrapVariableRows(userId, orgId);
     const variableSnapshot = bootstrapVariableSnapshot(variableRows);
     const connectorVariableSnapshot =
       bootstrapConnectorVariableSnapshot(variableRows);
     const credentialSnapshot = bootstrapCredentialSnapshot(userId, orgId);
+    const catalogIdentity = bootstrapConnectorCatalogIdentityCte();
+    const catalogSlugs = bootstrapMemberCatalogSlugsCte(member);
     const accountRows = bootstrapConnectorAccountRows(
       userId,
       orgId,
@@ -794,6 +800,8 @@ function createAgentEnvironment(
         variableSnapshot,
         connectorVariableSnapshot,
         credentialSnapshot,
+        catalogIdentity,
+        catalogSlugs,
       )
       .select({
         variableValues: variableSnapshot.values,
@@ -801,7 +809,20 @@ function createAgentEnvironment(
           bootstrapAccountRowsDecoder,
         ),
         ...memberConnectorContextColumns(member, nowDate()),
+        executionPackages: (includeExecutionPackages
+          ? executionPackageSourcesSql(member)
+          : sql`NULL`
+        ).mapWith(
+          zodDriverValueDecoder(executionPackageSourcesSchema.nullable()),
+        ),
         threadSources: threadConnectorSourcesColumn(member, newThread),
+        catalogIdentity:
+          bootstrapConnectorCatalogIdentityColumn(catalogIdentity),
+        catalogEntries: bootstrapConnectorCatalogEntriesColumn({
+          catalogIdentity,
+          candidateSlugs: catalogSlugs,
+          capture: catalogBootstrap,
+        }),
       })
       .from(variableSnapshot);
     const acquisitionCapture: PgPoolAcquisitionCapture = { acquisitions: [] };
@@ -848,8 +869,12 @@ function createAgentEnvironment(
     return {
       ...snapshot,
       custom: first.custom,
+      executionPackages: first.executionPackages,
       permissions: first.permissions,
       threadSources: first.threadSources,
+      catalogIdentity: first.catalogIdentity,
+      catalogEntries: first.catalogEntries,
+      catalogBootstrap,
       observation: bootstrapEnvironmentObservation({
         query,
         materialize,
@@ -957,8 +982,29 @@ function bootstrapCredentialSnapshot(userId: string, orgId: string) {
 function createConnectorContext(
   member: ChatRunContextIdentity,
   newThread: boolean,
+  includeExecutionPackages: boolean,
 ) {
-  const environmentSnapshot$ = createAgentEnvironment(member, newThread);
+  const environmentSnapshot$ = createAgentEnvironment(
+    member,
+    newThread,
+    includeExecutionPackages,
+  );
+  const foldedExecutionPackageSources$ = includeExecutionPackages
+    ? computed(async (get) => {
+        const snapshot = await get(environmentSnapshot$);
+        if (snapshot.executionPackages === null) {
+          throw new Error(
+            "Normal send environment is missing execution packages",
+          );
+        }
+        return {
+          result: { ok: true as const, value: snapshot.executionPackages },
+          // The environment observation owns the SQL and pool acquisition.
+          durationMs: 0,
+          finishedAt: snapshot.observation?.query?.finishedAt ?? now(),
+        };
+      })
+    : undefined;
   const threadConnectorSources$ = computed(async (get) => {
     return (await get(environmentSnapshot$)).threadSources;
   });
@@ -980,7 +1026,10 @@ function createConnectorContext(
     return bootstrapConnectorSnapshot(userId, orgId, snapshot, definitions);
   });
   const requested$ = computed(async (get) => {
-    const selection = await get(connectorSelection$);
+    const [snapshot, selection] = await Promise.all([
+      get(environmentSnapshot$),
+      get(connectorSelection$),
+    ]);
     const { scope } = selection;
     if (
       scope.allowedConnectorSlugs.length === 0 &&
@@ -991,6 +1040,11 @@ function createConnectorContext(
     return {
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
+      capturedCatalog: snapshot.catalogIdentity,
+      prefetchedCatalog: {
+        ...snapshot.catalogBootstrap,
+        rows: snapshot.catalogEntries,
+      },
     };
   });
   const catalogCapture$ = createRunConnectorCatalogCapture(requested$);
@@ -1019,6 +1073,7 @@ function createConnectorContext(
   });
   return {
     threadConnectorSources$,
+    foldedExecutionPackageSources$,
     runVariables$,
     memberConnectorSelection$: connectorSelection$,
     authorizedConnectors$,

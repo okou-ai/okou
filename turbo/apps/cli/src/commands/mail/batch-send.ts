@@ -5,19 +5,19 @@ import { Command } from "commander";
 import { array, string, uuid } from "zod";
 import {
   MAIL_DRAFT_BATCH_DEFAULT_TITLE,
-  MAIL_DRAFT_BATCH_LIMIT,
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
   mailDraftBatchSchema,
-  mailDraftBatchUrl,
 } from "@okouai/core/mail-draft-batch";
 
 import {
   getClientConfig,
   handleError,
 } from "../../lib/api/core/client-factory";
-import { linkMailDraft } from "../../lib/api/domains/mail";
+import {
+  createMailDraftBatch,
+  linkMailDraft,
+} from "../../lib/api/domains/mail";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { getPlatformOrigin } from "../../lib/platform-url";
 import { currentChatThreadId, parseMailProvider } from "./shared";
 
 interface BatchSendOptions {
@@ -26,9 +26,7 @@ interface BatchSendOptions {
   readonly json?: boolean;
 }
 
-const inputIdsSchema = array(string().trim().min(1))
-  .min(1)
-  .max(MAIL_DRAFT_BATCH_LIMIT);
+const inputIdsSchema = array(string().trim().min(1)).min(1);
 const titleSchema = string().trim().min(1).max(MAIL_DRAFT_BATCH_TITLE_LIMIT);
 
 export const batchSendCommand = new Command()
@@ -62,7 +60,8 @@ Examples:
   okou mail batch-send <outlook-draft-id-1> <outlook-draft-id-2> --provider outlook --json
 
 Notes:
-  - Accepts 1–20 drafts. Duplicates are removed in their original order.
+  - Pass all drafts for one review together. More rows appear as the reviewer scrolls. Selection includes drafts throughout the batch.
+  - Duplicate draft IDs are removed in their original order.
   - Without --provider, every argument must be an existing Okou draft UUID.
   - With --provider, existing provider drafts are linked using the current Chat account.
   - Returns one review URL, not one link per email. Return it on its own line and end the turn.
@@ -77,7 +76,7 @@ Notes:
       const title = titleSchema.safeParse(opts.title);
       if (!input.success || !title.success) {
         throw new Error(
-          "Supply 1–20 nonempty draft IDs and a title of 1–120 characters.",
+          "Supply at least one nonempty draft ID and a title of 1–120 characters.",
         );
       }
       const provider =
@@ -98,20 +97,16 @@ Notes:
         featureSwitchesContract,
         await getClientConfig(),
       );
-      const features = await client.get({});
+      const features = await client.enabled({});
       if (features.status !== 200) {
         handleError(features, "Unable to verify batch email access.");
       }
-      if (
-        features.body.effectiveSwitches?.[FeatureSwitchKey.MailBatchSend] !==
-        true
-      ) {
+      if (!features.body.enabled.includes(FeatureSwitchKey.MailBatchSend)) {
         throw new Error(
           "Batch email review is not available for this account.",
         );
       }
       const resolvedIds: string[] = [];
-      let origin: string | undefined;
       for (const draftId of new Set(input.data)) {
         if (provider === undefined) {
           resolvedIds.push(draftId);
@@ -123,19 +118,20 @@ Notes:
             ? { provider, outlookMessageId: draftId }
             : { gmailDraftId: draftId }),
         });
-        origin ??= new URL(result.mailDraftUrl).origin;
         resolvedIds.push(result.mailDraftId);
       }
       const batch = mailDraftBatchSchema.parse({
         mailDraftIds: resolvedIds,
         title: title.data,
       });
-      const batchUrl = mailDraftBatchUrl(
-        origin ?? (await getPlatformOrigin()),
-        batch,
-      ).href;
+      // The stored batch keeps the URL short: an agent repeating every member
+      // ID in its reply can corrupt one and silently drop that email.
+      const { batchId, batchUrl } = await createMailDraftBatch({
+        threadId,
+        ...batch,
+      });
       if (opts.json) {
-        console.log(JSON.stringify({ batchUrl, ...batch }, null, 2));
+        console.log(JSON.stringify({ batchUrl, batchId, ...batch }, null, 2));
         return;
       }
       console.log(

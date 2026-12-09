@@ -1,6 +1,7 @@
+import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { usagePackCreditRefunds } from "@okouai/db/schema/usage-pack-credit-refund";
-import { sql, type SQL } from "drizzle-orm";
+import { eq, exists, sql } from "drizzle-orm";
 
 export interface InvoiceUsagePackCreditGrant {
   readonly orgId: string;
@@ -9,6 +10,7 @@ export interface InvoiceUsagePackCreditGrant {
   readonly idempotencyKey: string;
   readonly amount: number;
   readonly expiresAt: Date;
+  readonly expectedCustomerId?: string;
   readonly refund?:
     | {
         readonly invoiceId: string;
@@ -24,25 +26,12 @@ export interface InvoiceUsagePackCreditGrant {
 /**
  * The command executes this statement and requires rowCount === 1. Conflict
  * updates retain every mutable grant/refund field; only identical immutable
- * payment identities return a row. A mismatch aborts the owning transaction.
+ * payment identities return a row. A mismatch returns no row without changing
+ * the financial state. Customer-gated writes retain the wallet lock through
+ * both the credit grant and its refund source in this single statement.
  */
 export function invoiceUsagePackCreditGrantSql(
   grant: InvoiceUsagePackCreditGrant,
-) {
-  return invoiceUsagePackCreditGrantStatement(grant);
-}
-
-/** A compound owner supplies its existing admission predicate, without a refund. */
-export function eligibleInvoiceUsagePackCreditGrantSql(
-  grant: Omit<InvoiceUsagePackCreditGrant, "refund">,
-  eligibility: SQL,
-) {
-  return invoiceUsagePackCreditGrantStatement(grant, eligibility);
-}
-
-function invoiceUsagePackCreditGrantStatement(
-  grant: InvoiceUsagePackCreditGrant,
-  eligibility?: SQL,
 ) {
   const refund = grant.refund;
   if (
@@ -54,12 +43,16 @@ function invoiceUsagePackCreditGrantStatement(
     throw new Error("Invalid usage pack refund source");
   }
   const values = sql`${grant.orgId}, ${grant.userId}, ${grant.grantType}, ${grant.idempotencyKey}, ${grant.amount}, ${grant.amount}, ${sql.param(grant.expiresAt, usagePackCreditGrants.expiresAt)}`;
-  const input = eligibility
-    ? sql`SELECT ${values} WHERE ${eligibility}`
-    : sql`VALUES (${values})`;
+  const source =
+    grant.expectedCustomerId === undefined
+      ? sql`VALUES (${values})`
+      : sql`SELECT ${values} WHERE ${exists(sql`(SELECT 1 FROM ${orgMetadata}
+          WHERE ${eq(orgMetadata.orgId, grant.orgId)}
+            AND ${eq(orgMetadata.stripeCustomerId, grant.expectedCustomerId)}
+          FOR UPDATE)`)}`;
   const credit = sql`INSERT INTO ${usagePackCreditGrants}
     (org_id, user_id, grant_type, idempotency_key, original_amount, remaining_amount, expires_at)
-    ${input}
+    ${source}
     ON CONFLICT (idempotency_key) DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key
     WHERE ${usagePackCreditGrants.orgId} = EXCLUDED.org_id
       AND ${usagePackCreditGrants.userId} = EXCLUDED.user_id

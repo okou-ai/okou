@@ -48,7 +48,7 @@ struct DesktopView: View {
                       in: RoundedRectangle(cornerRadius: 7))
                 }
                 if model.developerToolsAvailable && model.developerToolsEnabled {
-                  if model.shellAvailable { shellPanel }
+                  shellPanel
                   runtimePanel
                   commandPanel
                 }
@@ -154,27 +154,8 @@ struct DesktopView: View {
         title: "Accessibility", subtitle: "Read and interact with app controls.",
         granted: model.permissions["accessibility"].bool == true, screen: false)
       permissionRow(
-        title: "Screen Recording", subtitle: "Capture the app window for Computer Use.",
+        title: "Screen Recording", subtitle: "Capture app window screenshots for Computer Use.",
         granted: model.permissions["screenRecording"].bool == true, screen: true)
-      HStack {
-        VStack(alignment: .leading, spacing: 3) {
-          Text("Browser Automation").fontWeight(.semibold)
-          Text("Optional for browser control. Test only the browser you use.").font(
-            .system(size: 12)
-          ).foregroundStyle(muted)
-        }
-        Spacer()
-        ForEach(["chrome", "safari"], id: \.self) { browser in
-          VStack(spacing: 3) {
-            Button("Test " + browser.capitalized) { model.probeBrowser(browser) }
-            if let status = model.browserPermissions[browser]?["status"].string {
-              Text(status.replacingOccurrences(of: "_", with: " ")).font(.system(size: 10))
-                .foregroundStyle(muted)
-            }
-          }
-        }
-        Button("Settings") { model.openPermissionSettings("Automation") }
-      }.permissionRow()
       HStack {
         Toggle(isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })) {
           VStack(alignment: .leading, spacing: 3) {
@@ -273,20 +254,13 @@ struct DesktopView: View {
   }
   private var shellPanel: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Toggle(
-        "Shell Access",
-        isOn: Binding(
-          get: { model.shellEnabled }, set: { model.setShellAccess($0) })
-      )
-      .fontWeight(.semibold).disabled(model.busy)
+      Label("Shell", systemImage: "terminal").fontWeight(.semibold)
       Text(
-        "Allow Okou to run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and close after 15 minutes of inactivity."
+        "Okou can run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and stay open until closed."
       )
       .font(.system(size: 13)).foregroundStyle(muted)
       HStack {
-        Text(
-          "\(model.shellSessionCount) active sessions · \(model.shellEnabled ? "Enabled" : "Disabled")"
-        )
+        Text("\(model.shellSessionCount) active sessions")
         Spacer()
         Button("Stop all sessions", role: .destructive) { model.stopShellSessions() }
           .disabled(model.busy || !model.shellEnabled)
@@ -312,7 +286,7 @@ struct DesktopView: View {
           isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })
         ).toggleStyle(.checkbox)
         Spacer()
-        Button("Refresh status") { Task { try? await model.refreshPermissions() } }
+        Button("Refresh status") { Task { await model.refreshPermissions() } }
         Button("Error details") { model.showDiagnostics = true }
       }
     }.padding(18).card()

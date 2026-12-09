@@ -38,12 +38,29 @@ def task_remaining(stage):
         raise TimeoutError(stage + ": task fixture deadline expired")
     return remaining
 
-def wait_for_allocators(fd, count):
+def wait_readable(fd, wakeup_fd=None, stage=None):
+    readers = [fd] if wakeup_fd is None else [fd, wakeup_fd]
+    while True:
+        timeout = None if stage is None else task_remaining(stage)
+        readable = select.select(readers, [], [], timeout)[0]
+        if not readable:
+            return False
+        if wakeup_fd is not None and wakeup_fd in readable:
+            while True:
+                try:
+                    if not os.read(wakeup_fd, 64):
+                        break
+                except BlockingIOError:
+                    break
+            continue
+        return True
+
+def wait_for_allocators(fd, count, wakeup_fd=None):
     task_stage("await all resident allocators")
     with os.fdopen(fd, "rb", buffering=0) as reports:
         pending = count
         while pending:
-            if not select.select([reports], [], [], task_remaining("allocator readiness"))[0]:
+            if not wait_readable(reports, wakeup_fd, "allocator readiness"):
                 raise TimeoutError("allocator readiness: missing worker report")
             ready = os.read(reports.fileno(), pending)
             if not ready:
@@ -102,6 +119,7 @@ assert pathlib.Path("/proc/self/oom_score_adj").read_text().strip() == "1000"
 relative = pathlib.Path("/proc/self/cgroup").read_text().strip().removeprefix("0::")
 worker_bytes = int(os.environ["VM0_TEST_OOM_ALLOCATOR_BYTES"]) // 4
 ready_read, ready_write = os.pipe()
+wakeup_read = wakeup_write = None
 children = set()
 try:
     for _ in range(4):
@@ -136,11 +154,17 @@ try:
         signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
     os.close(ready_write)
     ready_write = None
-    wait_for_allocators(ready_read, 4)
+    # Register a non-blocking signal wakeup pipe after forking so workers never
+    # inherit it. Entering wait_for_allocators checks any earlier SIGINT.
+    wakeup_read, wakeup_write = os.pipe()
+    os.set_blocking(wakeup_read, False)
+    os.set_blocking(wakeup_write, False)
+    signal.set_wakeup_fd(wakeup_write, warn_on_full_buffer=False)
+    wait_for_allocators(ready_read, 4, wakeup_read)
     task_remaining("tool resident marker")
     pathlib.Path(os.environ["VM0_TEST_TOOL_OOM_CGROUP_MARKER"]).write_text(relative)
     task_stage("all four tool allocators resident; awaiting injection handoff")
-    if not select.select([sys.stdin], [], [], task_remaining("tool OOM arm"))[0]:
+    if not wait_readable(sys.stdin, wakeup_read, "tool OOM arm"):
         raise TimeoutError("tool OOM arm: missing injection handoff")
     if os.read(sys.stdin.fileno(), 1) != b"I":
         raise RuntimeError("tool OOM arm: invalid injection handoff")
@@ -158,10 +182,16 @@ try:
     # exit is expected after this handoff; retain the remaining payload until
     # the kernel kills us too. The Rust owner holds the pipe through injection
     # and enforces the original deadline. EOF releases cleanup if it disappears.
+    wait_readable(sys.stdin, wakeup_read)
     request = os.read(sys.stdin.fileno(), 1)
     raise RuntimeError("OOM control pipe closed before group termination" if not request
         else "unexpected OOM control input after injection handoff")
 finally:
+    if wakeup_write is not None:
+        signal.set_wakeup_fd(-1)
+        os.close(wakeup_write)
+    if wakeup_read is not None:
+        os.close(wakeup_read)
     if ready_write is not None:
         os.close(ready_write)
     # Every recorded child is still unreaped, including the observed exit, so

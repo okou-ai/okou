@@ -13,14 +13,11 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { providerUnavailable } from "../../lib/error";
 import { setTimeout as delay } from "node:timers/promises";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { DesktopShellRequest } from "@okouai/api-contracts/contracts/desktop-shell";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 
 import { command, computed, type Computed } from "ccstate";
-import { object, string, uuid } from "zod";
+import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -43,7 +40,7 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  DIRECT_APP_STATE_CAPABILITY,
+  desktopDirectoryKindSchema,
   desktopShellKindSchema,
   isExpiredScreenshotPointer,
   isStoredScreenshotPointer,
@@ -64,11 +61,6 @@ import {
 } from "@okouai/db/schema/computer-use-host";
 
 import { desktopMinimumSupportedVersion } from "../../lib/desktop-compatibility";
-import {
-  currentAppStateTransfer$,
-  signAppStateUpload,
-  selectAppStateTransfer$,
-} from "./computer-use-app-state-transfer.service";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -77,6 +69,7 @@ import { db$, writeDb$ } from "../external/db";
 import {
   publishUserSignal,
   computerUseHostIsPresent,
+  publishComputerUseAccessRevokedSafely,
   publishComputerUseCommandsChangedSafely,
   publishComputerUseCommandsChanged,
   publishComputerUseResultChangedSafely,
@@ -84,16 +77,20 @@ import {
 import { putS3Object$, signPresignedGetUrl$ } from "../external/s3";
 import { joinAll, settle, settleIncludingAbort, tapError } from "../utils";
 import {
-  verifyClerkComputerUseSession,
   clerkRateLimit,
   clerkReadUnavailable,
+  verifyClerkComputerUseMembership,
 } from "../external/clerk";
 import {
   computerUseHostAuthorityCondition,
+  gatewayHostSessionId,
+  generateGatewayHostCredential,
   resolveComputerUseHost$,
+  verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
+import { remoteDevices } from "@okouai/db/schema/remote-device";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -116,6 +113,7 @@ const COMPUTER_USE_COMMANDS = [
   ...COMPUTER_USE_READ_COMMANDS,
   ...COMPUTER_USE_WRITE_COMMANDS,
   ...desktopShellKindSchema.options,
+  ...desktopDirectoryKindSchema.options,
 ] as const satisfies readonly ComputerUseCommandKind[];
 const DEFAULT_COMPUTER_USE_AUTOMATION_PERMISSIONS = {
   chrome: {
@@ -151,6 +149,7 @@ interface ComputerUseCommandPayload extends Partial<
   readonly text?: string;
   readonly key?: string;
   readonly action?: string;
+  readonly path?: string;
 }
 
 type CreateComputerUseCommandResult =
@@ -158,10 +157,10 @@ type CreateComputerUseCommandResult =
       readonly status: "created";
       readonly commandId: string;
       readonly commandStatus: "queued";
-      readonly directAppState?: true;
       readonly notifyHosts: readonly ComputerUseCommandNotificationHost[];
     }
   | { readonly status: "no_host" }
+  | { readonly status: "device_access_required" }
   | { readonly status: "host_ambiguous" }
   | { readonly status: "host_offline" }
   | { readonly status: "host_unsupported" }
@@ -212,9 +211,7 @@ type ClaimNextComputerUseHostCommandResult =
   | { readonly status: "idle" }
   | {
       readonly status: "command";
-      readonly command: ReturnType<typeof serializeCommand> & {
-        appStateUpload?: ReturnType<typeof signAppStateUpload>;
-      };
+      readonly command: ReturnType<typeof serializeCommand>;
     };
 
 type CompleteComputerUseHostCommandParams = ComputerUseHostAuthority &
@@ -451,11 +448,15 @@ async function publishComputerUseHostsChanged(userId: string): Promise<void> {
   await publishUserSignal([userId], COMPUTER_USE_HOSTS_CHANGED_TOPIC);
 }
 
-function isComputerUseWriteCommandKind(
-  kind: string,
-): kind is ComputerUseWriteCommandKind {
-  return COMPUTER_USE_WRITE_COMMANDS.includes(
-    kind as ComputerUseWriteCommandKind,
+function isAuditableComputerUseCommandKind(kind: string): boolean {
+  return (
+    COMPUTER_USE_WRITE_COMMANDS.includes(kind as ComputerUseWriteCommandKind) ||
+    desktopShellKindSchema.options.includes(
+      kind as (typeof desktopShellKindSchema.options)[number],
+    ) ||
+    desktopDirectoryKindSchema.options.includes(
+      kind as (typeof desktopDirectoryKindSchema.options)[number],
+    )
   );
 }
 
@@ -470,12 +471,6 @@ function hostSupportsCommand(params: {
     );
   }
   return params.host.supportedCapabilities.includes(params.kind);
-}
-
-function candidateShellSupport(capabilities: readonly string[]): boolean {
-  return capabilities.some((kind) => {
-    return kind.startsWith("shell.");
-  });
 }
 
 function shellPermissionId(
@@ -533,6 +528,9 @@ function commandPayload(
   }
   if (params.action) {
     payload.action = params.action.trim();
+  }
+  if (params.path) {
+    payload.path = params.path.trim();
   }
   for (const key of [
     "sessionId",
@@ -771,6 +769,7 @@ function redactedResultForAudit(
     "app",
     "button",
     "clickCount",
+    "closed",
     "direction",
     "dispatchMode",
     "dispatchTarget",
@@ -778,7 +777,11 @@ function redactedResultForAudit(
     "elementIndex",
     "inputRisk",
     "key",
+    "lostBytes",
+    "moreAvailable",
     "pages",
+    "path",
+    "reason",
     "role",
     "summary",
     "x",
@@ -792,6 +795,19 @@ function redactedResultForAudit(
     ) {
       redacted[key] = value;
     }
+  }
+  if (typeof result.outputBase64 === "string") {
+    redacted.outputBytes = Buffer.from(result.outputBase64, "base64").length;
+  }
+  const session = scalarRecordForAudit(result.session);
+  if (session) {
+    redacted.session = session;
+  }
+  if (Array.isArray(result.sessions)) {
+    redacted.sessionCount = result.sessions.length;
+  }
+  if (Array.isArray(result.directories)) {
+    redacted.directoryCount = result.directories.length;
   }
   if (typeof result.appState === "string") {
     redacted.appStateLength = result.appState.length;
@@ -954,7 +970,7 @@ const insertComputerUseCommandAuditEvent$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!isComputerUseWriteCommandKind(params.command.kind)) {
+    if (!isAuditableComputerUseCommandKind(params.command.kind)) {
       return;
     }
     const redactedResult = redactedResultForAudit(params.result);
@@ -1112,7 +1128,7 @@ export const startComputerUseHost$ = command(
         ? "presence-only"
         : "presence"
       : "heartbeat";
-    if (!(await verifyClerkComputerUseSession(params, signal))) {
+    if (!(await set(verifyComputerUseHostSession$, params, signal))) {
       return { status: "invalid_session" };
     }
     const minimum = desktopMinimumSupportedVersion();
@@ -1203,6 +1219,418 @@ export const startComputerUseHost$ = command(
       connectionGeneration: host.connectionGeneration,
       livenessMode,
     };
+  },
+);
+
+/**
+ * Enrolls an okou-gateway host via an interactive Clerk OAuth Device Flow token
+ * and issues a per-host credential hash bound strictly to that single host row.
+ */
+interface EnrollGatewayHostParams {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly installationId: string;
+  readonly livenessMode?: "presence";
+  readonly presenceOnly?: boolean;
+  readonly hostName: string;
+  readonly appVersion: string;
+  readonly osVersion: string;
+  readonly supportedCapabilities: readonly string[];
+  readonly permissions: ComputerUseHostRow["permissions"];
+}
+
+type EnrollGatewayHostResult =
+  | {
+      readonly status: "enrolled";
+      readonly hostId: string;
+      readonly hostCredential: string;
+    }
+  | DesktopUpgradeRequired
+  | { readonly status: "invalid_session" };
+
+export const enrollGatewayComputerUseHost$ = command(
+  async (
+    { set },
+    params: EnrollGatewayHostParams,
+    signal: AbortSignal,
+  ): Promise<EnrollGatewayHostResult> => {
+    signal.throwIfAborted();
+    if (!(await verifyClerkComputerUseMembership(params, signal))) {
+      return { status: "invalid_session" };
+    }
+    const minimum = desktopMinimumSupportedVersion();
+    if (
+      minimum !== null &&
+      !desktopVersionIsSupported(params.appVersion, minimum)
+    ) {
+      return { status: "upgrade_required", minimumSupportedVersion: minimum };
+    }
+
+    const db = set(writeDb$);
+    const displayName = normalizeHostName(params.hostName);
+    const appVersion = normalizeVersion(params.appVersion);
+    const osVersion = normalizeOsVersion(params.osVersion);
+    const supportedCapabilities = normalizeCapabilities(
+      params.supportedCapabilities,
+    );
+    const now = nowDate();
+    const livenessMode = params.livenessMode
+      ? params.presenceOnly
+        ? "presence-only"
+        : "presence"
+      : "presence-only";
+    const { credential, hash } = generateGatewayHostCredential();
+    const candidateHostId = randomUUID();
+    const candidateDeviceId = randomUUID();
+
+    const paired = db.$with("enrolled_gateway_host").as(
+      db
+        .insert(computerUseHosts)
+        .values({
+          id: candidateHostId,
+          orgId: params.orgId,
+          userId: params.userId,
+          installationId: params.installationId,
+          displayName,
+          remoteDeviceId: candidateDeviceId,
+          sessionId: gatewayHostSessionId(candidateHostId),
+          sessionValidatedAt: now,
+          gatewayCredentialHash: hash,
+          connectionGeneration: 0,
+          appVersion,
+          osVersion,
+          supportedCapabilities,
+          permissions: params.permissions,
+          livenessMode,
+          status: "offline",
+          lastSeenAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [
+            computerUseHosts.orgId,
+            computerUseHosts.userId,
+            computerUseHosts.installationId,
+          ],
+          targetWhere: and(
+            isNotNull(computerUseHosts.installationId),
+            isNull(computerUseHosts.revokedAt),
+          ),
+          set: {
+            displayName,
+            sessionId: sql`'gateway:' || ${computerUseHosts.id}::text`,
+            sessionValidatedAt: now,
+            gatewayCredentialHash: hash,
+            connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
+            appVersion,
+            osVersion,
+            supportedCapabilities,
+            permissions: params.permissions,
+            livenessMode,
+            status: "offline",
+            lastSeenAt: now,
+            updatedAt: now,
+          },
+        })
+        .returning({
+          id: computerUseHosts.id,
+          remoteDeviceId: computerUseHosts.remoteDeviceId,
+          orgId: computerUseHosts.orgId,
+          userId: computerUseHosts.userId,
+        }),
+    );
+    const device = publishRemoteConnectionDevice(
+      db,
+      paired,
+      displayName,
+      candidateDeviceId,
+    );
+    const [host] = await db
+      .with(paired, device)
+      .select({ id: paired.id })
+      .from(paired);
+    signal.throwIfAborted();
+    if (!host) {
+      throw new Error("Failed to enroll gateway host");
+    }
+    await publishComputerUseHostsChanged(params.userId);
+    signal.throwIfAborted();
+    return {
+      status: "enrolled",
+      hostId: host.id,
+      hostCredential: credential,
+    };
+  },
+);
+
+/**
+ * Starts an already-enrolled okou-gateway host authenticated by its per-host
+ * credential. Never inserts a new row, so deleted or revoked hosts cannot resurrect.
+ */
+export const startGatewayComputerUseHost$ = command(
+  async (
+    { set },
+    params: {
+      readonly hostId: string;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly credentialHash: string;
+      readonly livenessMode?: "presence";
+      readonly presenceOnly?: boolean;
+      readonly hostName: string;
+      readonly appVersion: string;
+      readonly osVersion: string;
+      readonly supportedCapabilities: readonly string[];
+      readonly permissions: ComputerUseHostRow["permissions"];
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | StartComputerUseHostResult
+    | DesktopUpgradeRequired
+    | { readonly status: "invalid_session" }
+  > => {
+    signal.throwIfAborted();
+    if (!(await verifyClerkComputerUseMembership(params, signal))) {
+      return { status: "invalid_session" };
+    }
+    const minimum = desktopMinimumSupportedVersion();
+    if (
+      minimum !== null &&
+      !desktopVersionIsSupported(params.appVersion, minimum)
+    ) {
+      return { status: "upgrade_required", minimumSupportedVersion: minimum };
+    }
+    const db = set(writeDb$);
+    const displayName = normalizeHostName(params.hostName);
+    const appVersion = normalizeVersion(params.appVersion);
+    const osVersion = normalizeOsVersion(params.osVersion);
+    const supportedCapabilities = normalizeCapabilities(
+      params.supportedCapabilities,
+    );
+    const now = nowDate();
+    const livenessMode = params.livenessMode
+      ? params.presenceOnly
+        ? "presence-only"
+        : "presence"
+      : "heartbeat";
+
+    const [host] = await db
+      .update(computerUseHosts)
+      .set({
+        displayName,
+        sessionId: gatewayHostSessionId(params.hostId),
+        sessionValidatedAt: now,
+        connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
+        appVersion,
+        osVersion,
+        supportedCapabilities,
+        permissions: params.permissions,
+        livenessMode,
+        status: "online",
+        lastSeenAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.orgId, params.orgId),
+          eq(computerUseHosts.userId, params.userId),
+          eq(computerUseHosts.gatewayCredentialHash, params.credentialHash),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      )
+      .returning({
+        id: computerUseHosts.id,
+        connectionGeneration: computerUseHosts.connectionGeneration,
+      });
+    signal.throwIfAborted();
+    if (!host) {
+      return { status: "invalid_session" };
+    }
+    await publishComputerUseHostsChanged(params.userId);
+    signal.throwIfAborted();
+    return {
+      status: "started",
+      hostId: host.id,
+      connectionGeneration: host.connectionGeneration,
+      livenessMode,
+    };
+  },
+);
+
+/**
+ * Permanently revokes a gateway host's per-host credential, takes it offline,
+ * and signals any live connection to retire active shells and pipes.
+ */
+export const revokeGatewayComputerUseHost$ = command(
+  async (
+    { set },
+    params: {
+      readonly hostId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly credentialHash?: string;
+      readonly sessionId?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<StopComputerUseHostResult> => {
+    const db = set(writeDb$);
+    const now = nowDate();
+    const [revoked] = await db
+      .update(computerUseHosts)
+      .set({
+        status: "offline",
+        revokedAt: now,
+        gatewayCredentialHash: null,
+        connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(computerUseHosts.id, params.hostId),
+          eq(computerUseHosts.orgId, params.orgId),
+          eq(computerUseHosts.userId, params.userId),
+          isNull(computerUseHosts.revokedAt),
+          params.credentialHash
+            ? eq(computerUseHosts.gatewayCredentialHash, params.credentialHash)
+            : params.sessionId
+              ? eq(computerUseHosts.sessionId, params.sessionId)
+              : undefined,
+        ),
+      )
+      .returning({
+        id: computerUseHosts.id,
+        userId: computerUseHosts.userId,
+        orgId: computerUseHosts.orgId,
+        connectionGeneration: computerUseHosts.connectionGeneration,
+      });
+    signal.throwIfAborted();
+    if (!revoked) {
+      return { status: "invalid_connection" };
+    }
+    publishComputerUseAccessRevokedSafely({
+      userId: revoked.userId,
+      orgId: revoked.orgId,
+      hostId: revoked.id,
+      connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
+    });
+    await publishComputerUseHostsChanged(revoked.userId);
+    signal.throwIfAborted();
+    return { status: "stopped", hostId: revoked.id };
+  },
+);
+
+/**
+ * Verifies that the target host currently has active Shell / Remote Device
+ * authorization before minting a pipe grant, returning the remaining TTL in
+ * seconds so a pipe never outlives its approval window.
+ */
+export const resolvePipeGrantAccess$ = command(
+  async (
+    { get, set },
+    params: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId: string;
+      readonly deviceMode: boolean;
+      readonly targetHostId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly status: "allowed"; readonly maxTtlSeconds?: number }
+    | { readonly status: "not_authorized" }
+    | { readonly status: "host_offline" }
+  > => {
+    const now = nowDate();
+    const { hasHosts, onlineHosts } = await set(
+      availableCommandHosts$,
+      {
+        orgId: params.orgId,
+        userId: params.userId,
+        runId: params.runId,
+        deviceMode: params.deviceMode,
+        targetHostId: params.targetHostId,
+      },
+      now,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!hasHosts) {
+      return { status: "not_authorized" };
+    }
+    const host = onlineHosts.find((candidate) => {
+      return candidate.id === params.targetHostId;
+    });
+    if (!host) {
+      return { status: "host_offline" };
+    }
+    if (!hostSupportsCommand({ host, kind: "shell.cmd" })) {
+      return { status: "not_authorized" };
+    }
+    if (params.deviceMode) {
+      const [device] = await get(db$)
+        .select({
+          accessAllowed: remoteDevices.accessAllowed,
+          accessExpiresAt: remoteDevices.accessExpiresAt,
+        })
+        .from(remoteDevices)
+        .where(
+          and(
+            eq(remoteDevices.id, host.remoteDeviceId),
+            eq(remoteDevices.orgId, params.orgId),
+            eq(remoteDevices.userId, params.userId),
+            eq(remoteDevices.accessAllowed, true),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (!device) {
+        return { status: "not_authorized" };
+      }
+      if (device.accessExpiresAt !== null) {
+        const remainingSeconds = Math.floor(
+          (device.accessExpiresAt.getTime() - now.getTime()) / 1000,
+        );
+        if (remainingSeconds <= 0) {
+          return { status: "not_authorized" };
+        }
+        return { status: "allowed", maxTtlSeconds: remainingSeconds };
+      }
+      return { status: "allowed" };
+    }
+
+    const [grant] = await get(db$)
+      .select({ grantExpiresAt: desktopShellAuthorizations.grantExpiresAt })
+      .from(desktopShellAuthorizations)
+      .innerJoin(
+        agentRuns,
+        eq(agentRuns.chatThreadId, desktopShellAuthorizations.chatThreadId),
+      )
+      .where(
+        and(
+          eq(agentRuns.id, params.runId),
+          eq(agentRuns.orgId, params.orgId),
+          eq(agentRuns.userId, params.userId),
+          eq(desktopShellAuthorizations.orgId, params.orgId),
+          eq(desktopShellAuthorizations.userId, params.userId),
+          eq(desktopShellAuthorizations.computerUseHostId, params.targetHostId),
+          eq(desktopShellAuthorizations.status, "approved"),
+          gt(desktopShellAuthorizations.grantExpiresAt, now),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!grant?.grantExpiresAt) {
+      return { status: "not_authorized" };
+    }
+    const remainingSeconds = Math.floor(
+      (grant.grantExpiresAt.getTime() - now.getTime()) / 1000,
+    );
+    if (remainingSeconds <= 0) {
+      return { status: "not_authorized" };
+    }
+    return { status: "allowed", maxTtlSeconds: remainingSeconds };
   },
 );
 
@@ -1365,6 +1793,7 @@ export const waitForComputerUseHostCommands$ = command(
                 return hostSupportsCommand({ host, kind });
               }),
             ),
+            computerUseRunCommandAllowed(computerUseCommands),
           ),
         )
         .limit(1);
@@ -1577,6 +2006,7 @@ const availableCommandHosts$ = command(
       readonly userId: string;
       readonly runId?: string;
       readonly deviceMode?: boolean;
+      readonly requireDeviceAccess?: boolean;
       readonly targetHostId?: string;
     },
     now: Date,
@@ -1597,7 +2027,12 @@ const availableCommandHosts$ = command(
                 remoteDeviceRunActive(params, params.runId),
                 remoteDeviceAllowed(computerUseHosts),
               )
-            : undefined,
+            : params.requireDeviceAccess && params.targetHostId
+              ? and(
+                  eq(computerUseHosts.id, params.targetHostId),
+                  remoteDeviceAllowed(computerUseHosts),
+                )
+              : undefined,
         ),
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
@@ -1622,10 +2057,7 @@ interface CreateComputerUseCommandInput {
   readonly userId: string;
   readonly runId?: string;
   readonly deviceMode?: boolean;
-  readonly appStateRunner?: {
-    readonly runnerId: string;
-    readonly heartbeatGeneration: number;
-  };
+  readonly requireDeviceAccess?: boolean;
   readonly targetHostId?: string;
   readonly kind: ComputerUseCommandKind;
   readonly payload: ComputerUseCommandPayload;
@@ -1659,7 +2091,7 @@ const publishComputerUseCommand$ = command(
       payload,
       timeoutMs: params.timeoutMs,
     };
-    if (!legacyShell && !deviceRun) {
+    if (!legacyShell && !deviceRun && !params.requireDeviceAccess) {
       const [row] = await db
         .insert(computerUseCommands)
         .values({ ...values, createdAt: at, updatedAt: at })
@@ -1694,7 +2126,9 @@ const publishComputerUseCommand$ = command(
       ? sql`${remoteDeviceMode(params)}
           AND ${remoteDeviceRunActive(params, deviceRun)}
           AND ${computerUseHostDeviceAllowed(params, hostId)}`
-      : not(remoteDeviceMode(params));
+      : params.requireDeviceAccess
+        ? computerUseHostDeviceAllowed(params, hostId)
+        : not(remoteDeviceMode(params));
     const [row] = parseRawRows(
       object({ id: uuid() }),
       await db.execute(sql`
@@ -1727,17 +2161,6 @@ export const createComputerUseCommand$ = command(
       return { status: "no_host" };
     }
 
-    if (params.kind.startsWith("shell.")) {
-      const context = await set(
-        loadUserFeatureSwitchContext$,
-        params.orgId,
-        params.userId,
-        signal,
-      );
-      if (!isFeatureEnabled(FeatureSwitchKey.DesktopShell, context)) {
-        return { status: "host_unsupported" };
-      }
-    }
     const now = nowDate();
     const { hasHosts, onlineHosts } = await set(
       availableCommandHosts$,
@@ -1759,23 +2182,10 @@ export const createComputerUseCommand$ = command(
       return target;
     }
 
-    const host = onlineHosts.find((candidate) => {
-      return candidate.id === target.targetHostId;
-    });
-    if (params.kind === "app.state" && params.appStateRunner) {
-      const transfer = await set(
-        selectAppStateTransfer$,
-        params,
-        host,
-        params.appStateRunner,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (transfer) {
-        payload.directAppState = transfer;
-      }
-    }
     if (params.kind.startsWith("shell.")) {
+      const host = onlineHosts.find((candidate) => {
+        return candidate.id === target.targetHostId;
+      });
       const permission = host && shellPermissionId(host);
       if (!permission) {
         return { status: "host_unsupported" };
@@ -1793,6 +2203,9 @@ export const createComputerUseCommand$ = command(
       if (params.deviceMode) {
         return { status: "no_host" };
       }
+      if (params.requireDeviceAccess) {
+        return { status: "device_access_required" };
+      }
       if (params.kind.startsWith("shell.")) {
         return { status: "shell_authorization_required" };
       }
@@ -1802,7 +2215,6 @@ export const createComputerUseCommand$ = command(
       status: "created",
       commandId: row.id,
       commandStatus: "queued",
-      ...(payload.directAppState ? { directAppState: true as const } : {}),
       notifyHosts: target.notifyHosts,
     };
   },
@@ -1856,6 +2268,8 @@ export const getComputerUseCommand$ = command(
       readonly commandId: string;
       readonly hostId?: string;
       readonly deviceRunId?: string;
+      readonly kind?: ComputerUseCommandKind;
+      readonly requireDeviceAccess?: boolean;
     },
     signal: AbortSignal,
   ) => {
@@ -1870,14 +2284,24 @@ export const getComputerUseCommand$ = command(
           eq(computerUseCommands.orgId, params.orgId),
           eq(computerUseCommands.userId, params.userId),
           eq(computerUseCommands.id, params.commandId),
-          inArray(computerUseCommands.kind, COMPUTER_USE_COMMANDS),
+          params.kind
+            ? eq(computerUseCommands.kind, params.kind)
+            : inArray(computerUseCommands.kind, COMPUTER_USE_COMMANDS),
           params.deviceRunId
             ? and(
                 eq(computerUseCommands.runId, params.deviceRunId),
                 remoteDeviceMode(params),
                 computerUseRunCommandAllowed(computerUseCommands),
               )
-            : undefined,
+            : params.requireDeviceAccess
+              ? and(
+                  isNull(computerUseCommands.runId),
+                  computerUseHostDeviceAllowed(
+                    params,
+                    computerUseCommands.hostId,
+                  ),
+                )
+              : undefined,
           ...(params.hostId
             ? [eq(computerUseCommands.hostId, params.hostId)]
             : []),
@@ -2064,57 +2488,6 @@ const refreshComputerUseClaimAdvertisement$ = command(
  * partial unique index on running commands per host is what keeps one host
  * from running two commands when two polls race.
  */
-const serializeClaimedComputerUseCommand$ = command(
-  async (
-    { set },
-    updated: ComputerUseCommandRow,
-    host: ComputerUseHostRow,
-    params: ComputerUseHostAuthority & {
-      readonly supportedCapabilities: readonly string[];
-    },
-    signal: AbortSignal,
-  ): Promise<ClaimNextComputerUseHostCommandResult> => {
-    const claimedCommand = serializeCommand(updated, host.displayName);
-    if (updated.payload.directAppState !== undefined) {
-      const grant =
-        updated.runId &&
-        params.supportedCapabilities.includes(DIRECT_APP_STATE_CAPABILITY)
-          ? await set(
-              currentAppStateTransfer$,
-              updated.runId,
-              updated.id,
-              signal,
-            )
-          : null;
-      signal.throwIfAborted();
-      if (!grant || !updated.runId) {
-        await set(
-          completeComputerUseHostCommand$,
-          {
-            ...params,
-            commandId: updated.id,
-            status: "failed",
-            error: {
-              code: "permission_denied",
-              message: "Direct app state delivery is unavailable",
-            },
-          },
-          signal,
-        );
-        return { status: "idle" };
-      }
-      return {
-        status: "command",
-        command: {
-          ...claimedCommand,
-          appStateUpload: signAppStateUpload(grant, updated.runId, updated.id),
-        },
-      };
-    }
-    return { status: "command", command: claimedCommand };
-  },
-);
-
 export const claimNextComputerUseHostCommand$ = command(
   async (
     { get, set },
@@ -2158,17 +2531,6 @@ export const claimNextComputerUseHostCommand$ = command(
       return { status: "idle" };
     }
 
-    const shellEnabled = candidateShellSupport(capabilities)
-      ? isFeatureEnabled(
-          FeatureSwitchKey.DesktopShell,
-          await set(
-            loadUserFeatureSwitchContext$,
-            host.orgId,
-            host.userId,
-            signal,
-          ),
-        )
-      : false;
     const candidateRows = await get(db$)
       .select()
       .from(computerUseCommands)
@@ -2188,13 +2550,10 @@ export const claimNextComputerUseHostCommand$ = command(
     signal.throwIfAborted();
 
     const row = candidateRows.find((candidate) => {
-      return (
-        (!candidate.kind.startsWith("shell.") || shellEnabled) &&
-        hostSupportsCommand({
-          host: { supportedCapabilities: capabilities },
-          kind: candidate.kind as ComputerUseCommandKind,
-        })
-      );
+      return hostSupportsCommand({
+        host: { supportedCapabilities: capabilities },
+        kind: candidate.kind as ComputerUseCommandKind,
+      });
     });
     if (!row) {
       return { status: "idle" };
@@ -2240,13 +2599,10 @@ export const claimNextComputerUseHostCommand$ = command(
     if (!updated) {
       return { status: "idle" };
     }
-    return set(
-      serializeClaimedComputerUseCommand$,
-      updated,
-      host,
-      params,
-      signal,
-    );
+    return {
+      status: "command",
+      command: serializeCommand(updated, host.displayName),
+    };
   },
 );
 
@@ -2360,62 +2716,6 @@ function logComputerUseCompletionSanitization(
   });
 }
 
-const prepareComputerUseCompletion$ = command(
-  async (
-    { set },
-    host: ComputerUseHostRow,
-    params: CompleteComputerUseHostCommandParams,
-    direct: boolean,
-    signal: AbortSignal,
-  ) => {
-    let nulCharacterCount = 0;
-    let keyCollisionCount = 0;
-    let storedResult: ComputerUseCommandResult | null = null;
-    let suppliedError: ComputerUseCommandError | null = null;
-    if (params.status === "succeeded" && direct) {
-      const receipt = object({
-        snapshotId: uuid(),
-        sha256: string().regex(/^[0-9a-f]{64}$/),
-      })
-        .strict()
-        .safeParse(params.result);
-      if (receipt.success) {
-        storedResult = receipt.data;
-      } else {
-        suppliedError = {
-          code: "invalid_arguments",
-          message: "Invalid direct app state receipt",
-        };
-      }
-    } else if (params.status === "succeeded") {
-      const sanitizedResult = sanitizeComputerUseJsonRecord(params.result);
-      nulCharacterCount = sanitizedResult.nulCharacterCount;
-      keyCollisionCount = sanitizedResult.keyCollisionCount;
-      storedResult = await set(
-        offloadScreenshotForResult$,
-        {
-          owner: host,
-          commandId: params.commandId,
-          result: sanitizedResult.value,
-        },
-        signal,
-      );
-    } else {
-      const sanitizedMessage = sanitizeComputerUseJsonString(
-        params.error.message,
-      );
-      nulCharacterCount = sanitizedMessage.nulCharacterCount;
-      suppliedError = { ...params.error, message: sanitizedMessage.value };
-    }
-    return {
-      storedResult,
-      suppliedError,
-      nulCharacterCount,
-      keyCollisionCount,
-    };
-  },
-);
-
 /**
  * Completion runs without a transaction or locks: plain reads of the host and
  * command, the S3 offload, then one compare-and-set on `status = 'running'`.
@@ -2435,10 +2735,7 @@ export const completeComputerUseHostCommand$ = command(
       return { status: "invalid_connection" };
     }
     const [commandRow] = await get(db$)
-      .select({
-        status: computerUseCommands.status,
-        payload: computerUseCommands.payload,
-      })
+      .select({ status: computerUseCommands.status })
       .from(computerUseCommands)
       .where(
         and(
@@ -2463,18 +2760,30 @@ export const completeComputerUseHostCommand$ = command(
       return { status: "not_running" };
     }
 
-    const {
-      storedResult,
-      suppliedError,
-      nulCharacterCount,
-      keyCollisionCount,
-    } = await set(
-      prepareComputerUseCompletion$,
-      host,
-      params,
-      commandRow.payload.directAppState !== undefined,
-      signal,
-    );
+    let nulCharacterCount = 0;
+    let keyCollisionCount = 0;
+    let storedResult: ComputerUseCommandResult | null = null;
+    let suppliedError: ComputerUseCommandError | null = null;
+    if (params.status === "succeeded") {
+      const sanitizedResult = sanitizeComputerUseJsonRecord(params.result);
+      nulCharacterCount = sanitizedResult.nulCharacterCount;
+      keyCollisionCount = sanitizedResult.keyCollisionCount;
+      storedResult = await set(
+        offloadScreenshotForResult$,
+        {
+          owner: host,
+          commandId: params.commandId,
+          result: sanitizedResult.value,
+        },
+        signal,
+      );
+    } else {
+      const sanitizedMessage = sanitizeComputerUseJsonString(
+        params.error.message,
+      );
+      nulCharacterCount = sanitizedMessage.nulCharacterCount;
+      suppliedError = { ...params.error, message: sanitizedMessage.value };
+    }
     signal.throwIfAborted();
     const storageError = commandErrorFromResult(storedResult);
     const completedAt = nowDate();

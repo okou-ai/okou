@@ -1,8 +1,9 @@
 # Database Development Guide
 
 This guide owns the shared database policy: concurrency, atomic SQL,
-transactions, external effects, recovery, and transaction lint. It describes
-engineering constraints, not a claim of source or production retirement completion.
+transactions, query shape, pooling, performance, external effects, recovery, and
+transaction lint. It describes engineering constraints, not a claim of source or
+production retirement completion.
 
 ## Select the Matching Guidance
 
@@ -180,6 +181,109 @@ external database adapter, keep handles local: do not pass `db` or `tx` through
 helpers, services, argument objects, injected contexts, callbacks, state, or
 escaping closures. Exchange ordinary inputs and committed results between
 commands; pure calculations and SQL builders accept ordinary values.
+
+## Query Shape, Pooling, and Performance
+
+Reduce database work by eliminating unnecessary queries first, keeping queries
+simple, and verifying plan assumptions against production-like data before
+shipping optimizations.
+
+### Subtract Work Before Tuning SQL
+
+Evaluate load-reduction options in order of leverage before rewriting SQL or
+adding indexes:
+
+1. **Skip work with no consumer.** Do not write search projections, sidebar
+   ordering events, or background follow-ups for hidden, unfunded, or unconsumed
+   records.
+2. **Bypass the database on hot read paths.** For high-frequency reads over
+   immutable or short-lived authorizations (such as hosted static assets,
+   conditional catalog refreshes, or immutable content bundles), prefer signed
+   short-lived tokens/cookies, weak ETag/digest checks, or prebuilt object-store
+   snapshots over per-request PostgreSQL lookups.
+3. **Reduce fan-out and polling frequency.** Coalesce bursty writes, throttle
+   realtime refresh triggers, and run low-urgency maintenance at hourly or
+   event-driven cadence rather than every minute.
+4. **Bound scans and simplify queries.** Only after eliminating unnecessary
+   traffic, narrow scans with watermarks and simplify query shapes or add
+   targeted indexes.
+
+### Keep Queries Simple and Bounded
+
+- **Prefer simple single-table indexed lookups in Drizzle.** When an operation
+  needs data from a few related tables, two or three small indexed Drizzle
+  queries are usually easier to reason about, plan reliably, and maintain than
+  a multi-table `LEFT JOIN`, correlated subquery, or handwritten raw SQL. Keep
+  single-statement atomic SQL where an invariant requires atomicity (see
+  [Choose the Smallest Atomic Operation](#choose-the-smallest-atomic-operation)).
+- **Bound scans on append-only tables.** Tables such as `chat_events` grow
+  continuously and retain historical rows with `run_id IS NULL` or unrevoked
+  history. Narrow queries with a persisted or derived watermark (`seq_id`,
+  `last_terminal_at`, or terminal cursor) rather than scanning an entire thread
+  or partition.
+- **Avoid ad-hoc application caches and cross-surface locks.** Do not add
+  in-memory or distributed caches merely to hide an unindexed or fixable query:
+  cache invalidation and consistency bugs cost more than a fast indexed lookup.
+  Reserve caching for immutable hash-addressed data or explicit short-lived
+  authorization grants. Avoid complex cross-tab or distributed locking schemes
+  unless their benefit clearly outweighs the coordination complexity.
+
+### Respect Serverless Connection Pools
+
+The Node/Vercel API uses a small per-instance `pg` pool (`min: 1`,
+`DB_POOL_MAX = 10`, `DB_POOL_IDLE_TIMEOUT_MS = 5000`, and `attachDatabasePool`
+in `turbo/apps/api/src/lib/db.ts` and `turbo/apps/api/src/lib/env-schema.ts`;
+Cloudflare Workers uses a per-request Hyperdrive pool with `min: 0` and
+`max: 4` in `turbo/apps/api/src/worker.ts`). A cold instance starts with zero
+connections, and a warm instance retains one idle connection across idle gaps
+while evicting burst connections above `min` before Fluid Compute suspends it.
+
+- **Do not raise pool `min` or `max` to optimize latency.** Connections at or
+  below `min` bypass `idleTimeoutMillis` and stay open across Fluid Compute
+  suspension, multiplying idle connections and stale-socket risks across
+  suspended instances and deployments. Raising `DB_POOL_MAX` shifts queueing
+  from the application instance onto PostgreSQL CPU and backend connections,
+  risking database saturation during traffic spikes. Fix latency by removing
+  unnecessary queries, batching N+1 lookups, and keeping indexed queries fast.
+- **Keep each HTTP request to one active database connection at a time.**
+  Reserve `DB_POOL_MAX` for concurrent HTTP requests sharing a Fluid Compute
+  instance rather than intra-request SQL fan-out. Execute a request's database
+  queries sequentially instead of fanning them out with `Promise.all` or
+  `Promise.allSettled`—including `Promise.all` across distinct SQL-backed
+  `ccstate` `computed` nodes (pure in-memory `computed` derivations and nodes
+  sharing one already-loaded source read do not consume extra connections).
+  With `min: 1`, `N` simultaneous queries in one request force `N - 1` cold
+  connections or queue behind `DB_POOL_MAX`.
+- **Default to serial execution (`concurrency = 1`) with fail-fast error
+  handling** in cron handlers, maintenance sweeps, and batch preloaders. Do not
+  fan out independent database handlers with `Promise.all` or
+  `Promise.allSettled` inside a minute cron: simultaneous queries exhaust
+  `DB_POOL_MAX`, trigger cold connection storms, and inflate pool acquisition
+  wait times.
+- **Do not mask real infrastructure failures with outer `try/catch` wrappers.**
+  Let individual handlers settle expected external I/O retries, and allow
+  database or ownership errors to surface immediately.
+- **Pre-fetch shared inputs in one batch** before fan-out work when multiple
+  items need the same lookup rows, rather than issuing N concurrent lookups.
+
+### Verify Performance Hypotheses Against Reality
+
+- **Separate real database CPU from false positives.** Before optimizing a
+  slow SQL span, distinguish:
+  - connection acquisition and new-connection latency vs server execution time;
+  - Node event-loop stalls (for example synchronous parsing/validation of large
+    snapshots stalling concurrent callbacks inside the same process) vs actual
+    PostgreSQL latency; and
+  - abusive traffic or runaway polling loops vs legitimate workload growth.
+- **Test index and query-plan changes on a short-lived Neon branch cloned from
+  production.** Execute the exact Drizzle/node-postgres parameterized query with
+  `EXPLAIN (ANALYZE, BUFFERS)` across representative edge cases (long threads,
+  empty matches, skewed statuses). Do not assume PostgreSQL will pick a generic
+  plan in production without observing the real driver's custom-vs-generic plan
+  behavior; drop the optimization if branch testing shows no material gain.
+- **Preserve user experience.** Do not trade away visible responsiveness
+  (such as stale foreground state after tab switch or jarring empty-state
+  flashes) for marginal database savings; document any UX tradeoff up front.
 
 ## External Effects and Recovery
 

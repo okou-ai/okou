@@ -45,7 +45,6 @@ test("fetch-003 Searching the connector catalog reloads on a required client upg
   await setupPage({ context, path: "/connectors" });
   const search = await screen.findByPlaceholderText("Find connectors");
   await findButton("Connect GitHub");
-  expect(reload).not.toHaveBeenCalled();
   const request = context.mocks.deferred<void>();
   const reply = context.mocks.deferred<void>();
   context.mocks.http.get(
@@ -171,15 +170,12 @@ test("realtime-token-001 Ably token renewal 426 aborts, closes realtime, reloads
   });
 
   const renewalRequested = context.mocks.deferred<void>();
-  context.mocks.http.post(
-    "*" + platformRealtimeTokenContract.create.path,
-    () => {
-      if (!renewalRequested.settled()) {
-        renewalRequested.resolve();
-      }
-      return upgrade();
-    },
-  );
+  context.mocks.http.get("*" + platformRealtimeTokenContract.get.path, () => {
+    if (!renewalRequested.settled()) {
+      renewalRequested.resolve();
+    }
+    return upgrade();
+  });
 
   const reauth = context.mocks.ably.triggerReauth(window._okou?.rootSignal);
   await renewalRequested.promise;

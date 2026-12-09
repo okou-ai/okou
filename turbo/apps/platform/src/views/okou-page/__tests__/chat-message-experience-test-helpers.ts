@@ -27,6 +27,14 @@ export function findFastControl(
   });
 }
 
+/** A radio is named by its wrapping label through aria-labelledby. */
+function radioLabel(role: string, candidate: HTMLElement): string | null {
+  const id =
+    role === "radio" ? candidate.getAttribute("aria-labelledby") : null;
+  const label = id ? document.getElementById(id) : null;
+  return label ? normalizedText(label) : null;
+}
+
 export function queryFastControl(
   role: "button" | "link" | "menuitem" | "radio" | "tab",
   name: string | RegExp,
@@ -34,7 +42,8 @@ export function queryFastControl(
 ): HTMLElement | null {
   return (
     queryAllByRoleFast(role, container).find((candidate) => {
-      const label = candidate.getAttribute("aria-label");
+      const label =
+        candidate.getAttribute("aria-label") ?? radioLabel(role, candidate);
       const text = normalizedText(candidate);
       return typeof name === "string"
         ? label === name || text === name

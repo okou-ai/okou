@@ -107,6 +107,39 @@ internal abstract class PersonalInstructionsModelTestFixture {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixture() {
     @Test
+    fun workspaceEvictionRetiresAnAttachedWindowsReadBeforeRecovery() =
+        check { service, store, create, _ ->
+            val window = create(false)
+            window.open()
+            runCurrent()
+            window.edit("Unsaved edit")
+
+            val oldResponse = CompletableDeferred<PersonalInstructions>()
+            service.read = { withContext(NonCancellable) { oldResponse.await() } }
+            try {
+                window.refresh()
+                runCurrent()
+                assertEquals(InstructionsRequest.Refreshing, window.uiState.value.request)
+                store.forgetConfirmed(identity)
+                assertNull(window.uiState.value.saved)
+                assertEquals("Unsaved edit", window.uiState.value.content)
+                assertFalse(window.uiState.value.busy)
+
+                service.read = { service.saved.copy(version = "recovered") }
+                window.refresh()
+                runCurrent()
+                assertEquals("recovered", window.uiState.value.saved?.version)
+                oldResponse.complete(service.saved)
+                runCurrent()
+                assertEquals("recovered", store.freshConfirmed(identity)?.version)
+                assertEquals("recovered", window.uiState.value.saved?.version)
+                assertEquals("Unsaved edit", window.uiState.value.content)
+            } finally {
+                oldResponse.complete(service.saved)
+            }
+        }
+
+    @Test
     fun freshReopenAndJoiningAnOpenPanelKeepContentButExpiredReopenLoads() =
         check { service, store, create, _ ->
             val model = create(false)

@@ -22,6 +22,7 @@ import {
   type ImageLoadSignals,
 } from "../image-load.ts";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
+import { isOfficeFilePreview } from "../../views/okou-page/office-file-preview.ts";
 
 export type ArtifactKind =
   | "image"
@@ -46,10 +47,24 @@ export interface ArtifactSignals
   extends ArtifactDescriptor, AttachmentPreviewSignals {
   readonly artifactReads?: MessageArtifactReads;
   readonly descriptor$: Computed<Promise<ArtifactDescriptor>>;
+  /** Whether the initial descriptor supports inline preview in chat. */
+  readonly previewSupported: boolean;
+  /** Resolved inline preview support after detail metadata loads. */
+  readonly previewSupported$: Computed<Promise<boolean>>;
   /** Load state of the card's presented image (the image itself, or a poster). */
   readonly previewImageLoad: ImageLoadSignals;
   readonly previewImageUrl$: Computed<Promise<string | undefined>>;
   readonly text$?: TextPreviewComputed;
+}
+
+/**
+ * Non-file kinds and Office documents render inline in the sidebar; ZIP
+ * archives and other unpreviewable `file` artifacts do not have inline preview.
+ */
+function isArtifactPreviewSupported(
+  descriptor: Pick<ArtifactDescriptor, "kind" | "filename">,
+): boolean {
+  return descriptor.kind !== "file" || isOfficeFilePreview(descriptor.filename);
 }
 
 export type ArtifactCardSignalsRegistry = CardSignalsRegistry<
@@ -58,6 +73,9 @@ export type ArtifactCardSignalsRegistry = CardSignalsRegistry<
 > & {
   readonly refresh$: Command<void, []>;
 };
+
+// 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] media card cover.
+const ARTIFACT_PREVIEW_COVER_SIZE = { width: 800, height: 500 } as const;
 
 export function createArtifactSignals(
   descriptor: ArtifactDescriptor,
@@ -84,6 +102,10 @@ export function createArtifactSignals(
       kind: kind === "website" || kind === "presentation-html" ? "html" : kind,
     };
   });
+  const previewSupported = isArtifactPreviewSupported(descriptor);
+  const previewSupported$ = computed(async (get): Promise<boolean> => {
+    return isArtifactPreviewSupported(await get(descriptor$));
+  });
   const previewImageLoad = createImageLoadSignals();
   const previewImageUrl$ = computed(async (get) => {
     const { kind } =
@@ -102,12 +124,18 @@ export function createArtifactSignals(
       }
     }
     return url
-      ? await get(createAttachmentPreviewSignals(url).thumbnailUrl$)
+      ? await get(
+          createAttachmentPreviewSignals(url, {
+            thumbnailSize: ARTIFACT_PREVIEW_COVER_SIZE,
+          }).thumbnailUrl$,
+        )
       : undefined;
   });
   return {
     ...descriptor,
     descriptor$,
+    previewSupported,
+    previewSupported$,
     artifactReads,
     previewImageLoad,
     previewImageUrl$,

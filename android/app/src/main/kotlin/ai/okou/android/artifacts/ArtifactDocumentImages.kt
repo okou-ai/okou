@@ -1,10 +1,11 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
+import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.lifecycle.Lifecycle
@@ -52,10 +53,12 @@ internal fun ArtifactDocumentLayers(
                     model.documentImageModel(visit)
                 }
             val back = { model.closeDocumentImages(opened) }
-            BackHandler(onBack = back)
-            LifecycleStartEffect(viewer) {
-                viewer.setActive(true, showCatalog = false)
-                onStopOrDispose { viewer.setActive(false) }
+            WorkspacePaneBackHandler(onBack = back)
+            if (LocalWorkspacePaneInteractive.current) {
+                LifecycleStartEffect(viewer) {
+                    viewer.setActive(true, showCatalog = false)
+                    onStopOrDispose { viewer.setActive(false) }
+                }
             }
             val page = rememberArtifactPageState()
             ArtifactPreviewSequence(
@@ -73,7 +76,10 @@ internal fun ArtifactDocumentLayers(
         val actions = documentId?.let { id ->
             ChatArtifactActions(
                 open = { _, focus ->
-                    if (model.openDocumentImages(id, focus)) onOpenImage()
+                    if (model.openDocumentImages(id, focus, autoPlay = false)) onOpenImage()
+                },
+                openInlineVideo = { _, focus ->
+                    if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                 },
                 restoreKey = open?.openingFocus,
                 restored = { model.restoreDocumentImageFocus(open) },

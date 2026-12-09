@@ -1,11 +1,24 @@
 import { command, computed } from "ccstate";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type McpConnector,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  connectorAccountTargetKey,
+  type ConnectorAccountTarget,
+} from "@okouai/api-contracts/contracts/connector-accounts";
+import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { and, eq } from "drizzle-orm";
 
-import { conflict } from "../../lib/error";
+import { conflict, notFound, resourceUnavailable } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
+import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { startCustomConnectorAutomaticOAuthReauthorization$ } from "../services/custom-connector-oauth2.service";
 import { db$ } from "../external/db";
@@ -14,6 +27,11 @@ import {
   chatConnectorExecutionFromRows,
 } from "../services/chat-connector-execution";
 import { runMcpConnectorList } from "../services/run-mcp-connectors.service";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  consumeMcpElicitation$,
+  createMcpElicitation$,
+} from "../services/mcp-elicitation.service";
 
 const runMcpAuth$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -72,6 +90,98 @@ const builtinMcpScope$ = computed(async (get) => {
 });
 const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
 const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
+
+const mcpElicitationFeatureContext$ =
+  createUserFeatureSwitchContext(runMcpAuth$);
+const mcpElicitationAccess$ = computed(async (get) => {
+  const context = await get(mcpElicitationFeatureContext$);
+  if (!isFeatureEnabled(FeatureSwitchKey.McpFormElicitation, context)) {
+    return { kind: "disabled" as const };
+  }
+  const { orgId, userId, runId } = get(runMcpAuth$);
+  const [run] = await get(db$)
+    .select({ chatThreadId: agentRuns.chatThreadId })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.id, runId),
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.userId, userId),
+        eq(agentRuns.status, "running"),
+      ),
+    )
+    .limit(1);
+  if (!run?.chatThreadId) {
+    return { kind: "unavailable" as const };
+  }
+  return {
+    kind: "available" as const,
+    owner: { orgId, userId, chatThreadId: run.chatThreadId },
+    connectors: await get(runMcpConnectors$),
+  };
+});
+
+function canUseElicitationConnector(
+  connectors: readonly McpConnector[],
+  binding: {
+    readonly connectorTarget: ConnectorAccountTarget;
+    readonly connectionId: string;
+    readonly endpoint: string;
+  },
+) {
+  const targetKey = connectorAccountTargetKey(binding.connectorTarget);
+  return connectors.some((connector) => {
+    return (
+      connector.runtimeAvailable &&
+      connector.connectionId === binding.connectionId &&
+      connector.endpoint === binding.endpoint &&
+      connectorAccountTargetKey(connector.target) === targetKey
+    );
+  });
+}
+
+const saveMcpElicitationInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const body = await get(
+      bodyResultOf(mcpConnectorsContract.createElicitation),
+    );
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const access = await get(mcpElicitationAccess$);
+    signal.throwIfAborted();
+    if (access.kind === "disabled") {
+      return resourceUnavailable("MCP forms are not enabled for this account");
+    }
+    return access.kind === "available" &&
+      canUseElicitationConnector(access.connectors, body.data.invocation)
+      ? set(createMcpElicitation$, access.owner, body.data, signal)
+      : notFound("MCP tool is unavailable in this Chat");
+  },
+);
+
+const consumeMcpElicitationInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const body = await get(
+      bodyResultOf(mcpConnectorsContract.consumeElicitation),
+    );
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const access = await get(mcpElicitationAccess$);
+    signal.throwIfAborted();
+    if (access.kind === "disabled") {
+      return resourceUnavailable("MCP forms are not enabled for this account");
+    }
+    return access.kind === "available" &&
+      canUseElicitationConnector(access.connectors, body.data.binding)
+      ? set(consumeMcpElicitation$, access.owner, body.data, signal)
+      : notFound("MCP elicitation is unavailable in this Chat");
+  },
+);
 
 const listRunMcpConnectorsInner$ = computed(async (get) => {
   get(runMcpAuth$);
@@ -156,6 +266,38 @@ const reauthorizeMcpOAuthInner$ = command(
 );
 
 export const mcpConnectorsRoutes: readonly RouteEntry[] = [
+  {
+    route: mcpConnectorsContract.createElicitation,
+    requestBodyPolicy: {
+      maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES + 1024,
+      tooLargeMessage: "MCP elicitation request is too large",
+    },
+    handler: authRoute(
+      {
+        accept: ["agent"],
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:read",
+      },
+      saveMcpElicitationInner$,
+    ),
+  },
+  {
+    route: mcpConnectorsContract.consumeElicitation,
+    requestBodyPolicy: {
+      maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES,
+      tooLargeMessage: "MCP elicitation answer is too large",
+    },
+    handler: authRoute(
+      {
+        accept: ["agent"],
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:read",
+      },
+      consumeMcpElicitationInner$,
+    ),
+  },
   {
     route: mcpConnectorsContract.list,
     handler: authRoute(

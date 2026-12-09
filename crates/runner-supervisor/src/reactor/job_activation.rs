@@ -28,7 +28,7 @@ use crate::idle_lifecycle::SharedIdlePool;
 use crate::job_acceptance::{
     AcceptanceResources, SandboxAcceptedResource, rollback_sandbox_accepted_resource,
 };
-use crate::job_lifecycle::completion_failure_reason;
+use crate::job_lifecycle::report_pre_executor_failure;
 use crate::lifecycle::RunnerMode;
 use crate::resource_activation::{
     ActivationResources, ReservedActivation, ReservedActivationRequest, ReuseActivationRequest,
@@ -40,7 +40,6 @@ use crate::telemetry::JobTelemetry;
 use runner_provider::{ExecutionJob, JobCandidate};
 use runner_provider::{RunCancellationRegistration, RunCancellationRegistry};
 use runner_types::ids::RunId;
-use runner_types::types::CompleteRequest;
 
 pub(super) struct LocalJob {
     pub(super) candidate: JobCandidate,
@@ -622,18 +621,7 @@ async fn complete_execution_failure(
         diagnostics.blank_pool_selection,
         &ctx.exec_config,
     );
-    ctx.provider
-        .complete(
-            CompleteRequest {
-                run_id,
-                exit_code: failure.exit_code,
-                failure_reason: completion_failure_reason(failure.exit_code, false, Some(&failure)),
-                error: Some(failure.error),
-                sandbox_id: None,
-            },
-            completion_auth,
-        )
-        .await;
+    report_pre_executor_failure(ctx.provider.as_ref(), run_id, completion_auth, failure).await;
     cancellation.unregister().await;
     ActivationFailureCompletion { telemetry }
 }

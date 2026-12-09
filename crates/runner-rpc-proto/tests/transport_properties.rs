@@ -11,7 +11,8 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 use runner_rpc_proto::{
     Delivery, ErrorCode, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MAX_RESPONSE_STREAM_BYTES, Request,
-    Response, ResponseReader, ResponseWriter, parse_request, read_request, write_request,
+    Response, ResponseReader, ResponseWriter, parse_request, read_request, stream::Reader,
+    write_request,
 };
 use serde_json::{Value, json, value::RawValue};
 use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
@@ -109,12 +110,16 @@ proptest! {
         let header_bytes = header.to_be_bytes();
         let wire = &header_bytes[..prefix_len];
         let request = runtime().block_on(read_request(&mut Chunked::new(wire, chunks.clone())));
-        let mut reader = ResponseReader::new(Chunked::new(wire, chunks));
+        let mut reader = ResponseReader::new(Chunked::new(wire, chunks.clone()));
         let response = runtime().block_on(reader.next());
+        let mut stream_reader = Reader::responses(Chunked::new(wire, chunks));
+        let stream_response = runtime().block_on(stream_reader.next());
         let expected = if prefix_len == 0 { io::ErrorKind::InvalidData } else { io::ErrorKind::UnexpectedEof };
         prop_assert_eq!(request.err().unwrap().kind(), expected);
         prop_assert_eq!(response.err().unwrap().kind(), expected);
+        prop_assert_eq!(stream_response.err().unwrap().kind(), expected);
         prop_assert!(runtime().block_on(reader.next()).is_err());
+        prop_assert!(runtime().block_on(stream_reader.next()).is_err());
     }
 
     #[test]

@@ -11,7 +11,9 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
-use crate::{TERMINAL_BUDGET, connect_vsock, dispatch_request, publish_terminal};
+use crate::{
+    TERMINAL_BUDGET, connect_vsock, dispatch_request, publish_terminal, response_read_error,
+};
 
 pub async fn run() -> io::Result<bool> {
     run_with_io(tokio::io::stdin(), tokio::io::stdout(), connect_vsock).await
@@ -84,13 +86,7 @@ where
     let receive = async {
         let mut reader = Reader::responses(read);
         let mut terminal = None;
-        while let Some(frame) = reader.next().await.map_err(|error| {
-            if error.kind() == io::ErrorKind::InvalidData {
-                ErrorCode::Protocol
-            } else {
-                ErrorCode::Transport
-            }
-        })? {
+        while let Some(frame) = reader.next().await.map_err(response_read_error)? {
             match frame {
                 Frame::Control(response) if response.is_terminal() => terminal = Some(response),
                 frame => output

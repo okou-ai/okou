@@ -62,7 +62,13 @@ final class IdentityPresentationCacheTests: XCTestCase {
 
   func testDiskBudgetEvictsOlderImagesAndKeepsTheNewestUsable() async throws {
     let directory = temporaryDirectory()
-    let http = ChatHTTPFixture { _ in ChatHTTPResponse(body: "12345678") }
+    let http = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(request, method: "GET", path: "/first")
+          || matchesChatRequest(request, method: "GET", path: "/second")
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: "12345678")
+    }
     let cache = IdentityPresentationCache(
       environment: "one", userID: "user", directory: directory,
       session: http.session, maximumBytes: 12)

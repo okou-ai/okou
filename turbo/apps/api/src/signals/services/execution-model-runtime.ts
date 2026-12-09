@@ -1,7 +1,7 @@
 import {
   getSecretsForAuthMethod,
   MODEL_PROVIDER_TYPES,
-} from "@okouai/api-contracts/contracts/model-providers";
+} from "../../lib/model-provider-config";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
 export type ModelCredentialValues = Readonly<Record<string, string>>;

@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.ActivatedModelAccount
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBilling
 import ai.okou.android.api.generated.RecoverySubscriptions
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
@@ -17,6 +18,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +33,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -94,6 +98,106 @@ class WorkspaceSettingsModelTest {
                 runCurrent()
                 val nextFailure = checkNotNull(model.uiState.value.accounts.refreshFailure)
                 assertTrue(nextFailure !== failed.refreshFailure)
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun googleAiRemainsVisibleAndSwitchableWithoutPilotGate() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.googleAiLinked = true
+                val model = settings(store, api)
+                val primary = SettingsApiFixture.primaryGoogleAiAccount
+                val alternate = SettingsApiFixture.alternateGoogleAiAccount
+                model.visible(SettingsDestination.ModelAccounts)
+                val initial =
+                    model.uiState.first { state ->
+                        state.accounts.value.orEmpty().any { it.id == primary }
+                    }
+                val googleAi = initial.accounts.value.orEmpty().single { it.id == primary }
+                assertEquals("google-personal@example.com", googleAi.accountEmail)
+                assertEquals("pro", googleAi.planType)
+                assertEquals(
+                    listOf(QuotaPeriod.Short, QuotaPeriod.Week),
+                    googleAi.quotas().map { it.period },
+                )
+
+                model.activate(alternate)
+                assertEquals(
+                    alternate,
+                    model.uiState.value.switching[ModelAccountProvider.GoogleAi],
+                )
+                val switched =
+                    model.uiState.first { state ->
+                        state.accounts.value.orEmpty().any {
+                            it.id == alternate && it.isActive == true
+                        }
+                    }
+                assertEquals(
+                    setOf(
+                        SettingsApiFixture.primaryAccount,
+                        SettingsApiFixture.claudeAccount,
+                        alternate,
+                    ),
+                    switched.accounts.value
+                        .orEmpty()
+                        .filter { it.isActive == true }
+                        .map { it.id }
+                        .toSet(),
+                )
+                assertEquals(
+                    RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY,
+                    switched.accounts.value
+                        .orEmpty()
+                        .single { it.id == alternate && it.isActive == true }
+                        .type,
+                )
+                assertEquals(listOf(alternate), fixture.activations.toList())
+                assertEquals(0, fixture.featureSwitchReads.get())
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun coldOpenWithOnlyGoogleAiNeverFlashesEmptyAccounts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.onlyGoogleAi = true
+                val model = settings(store, api)
+                val observed = mutableListOf<List<String>?>()
+                val collector =
+                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                        model.uiState.collect { state ->
+                            observed += state.accounts.value?.map { it.id }
+                        }
+                    }
+                model.visible(SettingsDestination.ModelAccounts)
+                val loaded = model.uiState.first { it.accounts.value != null }
+                runCurrent()
+                collector.cancel()
+                assertEquals(
+                    listOf(
+                        SettingsApiFixture.primaryGoogleAiAccount,
+                        SettingsApiFixture.alternateGoogleAiAccount,
+                    ),
+                    loaded.accounts.value?.map { it.id },
+                )
+                assertFalse(
+                    "Cold open with only Google AI must not emit an empty account list",
+                    observed.any { it != null && it.isEmpty() },
+                )
+                assertEquals(0, fixture.featureSwitchReads.get())
             }
         } finally {
             closeOwners(store)
@@ -904,6 +1008,142 @@ class WorkspaceSettingsModelTest {
         }
     }
 
+    @Test
+    fun accountSwitchRetriesPreDispatchAnd429HonoringRetryAfterAndCancelsOnScopeLoss() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                SettingsApiFixture(api)
+                var attempts = 0
+                var authorized = true
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun activateModelAccount(
+                            accountId: String,
+                        ): ActivatedModelAccount {
+                            return when (++attempts) {
+                                1 -> throw ApiFailure.Http(429, null, null, 2L)
+                                2 -> throw ApiFailure.Network(ConnectException("Unreachable"))
+                                3 -> api.service.activateModelAccount(accountId)
+                                else -> throw ApiFailure.Http(429, null, null, 5L)
+                            }
+                        }
+                    }
+                val model =
+                    settings(
+                        store,
+                        api,
+                        service = service,
+                        authorized = { authorized },
+                        nowMillis = { testScheduler.currentTime },
+                    )
+                model.visible(SettingsDestination.ModelAccounts)
+                model.uiState.first { it.accounts.value != null }
+
+                model.activate(SettingsApiFixture.alternateAccount)
+                runCurrent()
+                assertEquals(1, attempts)
+                assertTrue(model.uiState.value.switching.isNotEmpty())
+                advanceTimeBy(1_999)
+                runCurrent()
+                assertEquals(1, attempts)
+
+                advanceTimeBy(1)
+                runCurrent()
+                assertEquals(2, attempts)
+                assertTrue(model.uiState.value.switching.isNotEmpty())
+                advanceTimeBy(2_999)
+                runCurrent()
+                assertEquals(2, attempts)
+
+                advanceTimeBy(1)
+                val confirmed = model.uiState.first { it.switching.isEmpty() }
+                assertEquals(3, attempts)
+                assertTrue(confirmed.actionFailures.isEmpty())
+                assertEquals(
+                    SettingsApiFixture.alternateAccount,
+                    confirmed.accounts.value!!.first { it.isActive == true }.id,
+                )
+
+                model.activate(SettingsApiFixture.primaryAccount)
+                runCurrent()
+                assertEquals(4, attempts)
+                authorized = false
+                advanceTimeBy(5_000)
+                runCurrent()
+                assertEquals(4, attempts)
+                assertTrue(model.uiState.value.actionFailures.isEmpty())
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
+    @Test
+    fun accountSwitchExhausts429BudgetAndDoesNotRetryAmbiguousFailures() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                SettingsApiFixture(api)
+                val attemptTimes = mutableListOf<Long>()
+                var failWithTimeout = false
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun activateModelAccount(
+                            accountId: String,
+                        ): ActivatedModelAccount {
+                            attemptTimes += testScheduler.currentTime
+                            if (failWithTimeout) {
+                                throw ApiFailure.Network(SocketTimeoutException("Timed out"))
+                            }
+                            throw ApiFailure.Http(429, null, null, 1L)
+                        }
+                    }
+                val model =
+                    settings(
+                        store,
+                        api,
+                        service = service,
+                        nowMillis = { testScheduler.currentTime },
+                    )
+                model.visible(SettingsDestination.ModelAccounts)
+                model.uiState.first { it.accounts.value != null }
+
+                val started = testScheduler.currentTime
+                model.activate(SettingsApiFixture.alternateAccount)
+                runCurrent()
+                advanceTimeBy(1_000)
+                runCurrent()
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertEquals(listOf(0L, 1_000L, 2_000L), attemptTimes.map { it - started })
+                assertTrue(model.uiState.value.switching.isEmpty())
+                assertEquals(
+                    SettingsNotice.ModelAccountSwitchFailed,
+                    model.uiState.value.actionFailures.single().value,
+                )
+                assertEquals(
+                    SettingsApiFixture.primaryAccount,
+                    model.uiState.value.accounts.value!!.first { it.isActive == true }.id,
+                )
+
+                attemptTimes.clear()
+                failWithTimeout = true
+                model.activate(SettingsApiFixture.alternateAccount)
+                runCurrent()
+                advanceTimeBy(10_000)
+                runCurrent()
+                assertEquals(1, attemptTimes.size)
+                assertTrue(model.uiState.value.switching.isEmpty())
+                assertEquals(2, model.uiState.value.actionFailures.size)
+            }
+        } finally {
+            closeOwners(store)
+        }
+    }
+
     private suspend fun closeOwners(vararg stores: ViewModelStore) {
         try {
             withContext(NonCancellable) {
@@ -922,6 +1162,7 @@ class WorkspaceSettingsModelTest {
         cache: WorkspaceSettingsCache? = null,
         service: WorkspaceSession = api.service,
         readWorkspaceAdmin: suspend () -> Boolean = { admin },
+        authorized: () -> Boolean = { true },
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
         ViewModelProvider(
@@ -940,7 +1181,7 @@ class WorkspaceSettingsModelTest {
                             defaultModelStore,
                             admin,
                             readWorkspaceAdmin,
-                            { true },
+                            authorized,
                             { throw it },
                             cache,
                             nowMillis,

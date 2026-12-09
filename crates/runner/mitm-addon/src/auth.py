@@ -27,6 +27,7 @@ import flow_metadata_keys as metadata_keys
 import http_local_responses
 import matching
 import request_probe_snapshot
+import subscription_usage
 from auth_base_forwarder import (
     AuthBaseForwardingSaturatedError,
     ForwardRequestPreSubmitRejectedError,
@@ -108,11 +109,17 @@ _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_CLIENT_ERROR_MIN = 400
 _HTTP_STATUS_SERVER_ERROR_MIN = 500
 _HTTP_STATUS_BAD_GATEWAY = 502
+_PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS: dict[tuple[str, str], str] = {
+    ("codex-oauth-token", "model-provider:codex-oauth-token"): "codex_oauth_reconnect_required",
+    ("antigravity", "model-provider:antigravity"): "antigravity_oauth_reconnect_required",
+}
 AUTH_BASE_FORWARDING_SATURATED_ERROR = "auth_base_forwarding_saturated"
 FIREWALL_AUTH_FETCH_SATURATED_ERROR = "firewall_auth_fetch_saturated"
 AWS_SIGV4_REQUEST_BODY_ADMISSION_SATURATED_ERROR = "aws_sigv4_request_body_admission_saturated"
 AWS_SIGV4_REQUEST_BODY_LENGTH_REQUIRED_ERROR = "aws_sigv4_request_body_length_required"
 AWS_SIGV4_REQUEST_BODY_TOO_LARGE_ERROR = "aws_sigv4_request_body_too_large"
+_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE = "auth.base request body too large"
+_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE = "AWS SigV4 request body too large"
 # Auth-base uses a separately named request-target policy because its forwarding
 # behavior can evolve independently, while the shared 64 KiB scale remains well
 # above ordinary connector request targets.
@@ -351,6 +358,7 @@ def _prepare_firewall_metadata(
     flow.metadata[metadata_keys.FIREWALL_API_ID] = api_id
     flow.metadata[metadata_keys.FIREWALL_SOURCE_ID] = api_entry.get("sourceId")
     flow.metadata[metadata_keys.FIREWALL_NAME] = allow.name
+    subscription_usage.record_attribution(flow, allow.name, sandbox_info)
     flow.metadata[metadata_keys.FIREWALL_PERMISSION] = allow.permission or ""
     flow.metadata[metadata_keys.FIREWALL_RULE_MATCH] = allow.rule or ""
     flow.metadata[metadata_keys.FIREWALL_PARAMS] = allow.params
@@ -998,13 +1006,16 @@ def _set_query_auth_limit_response(
     )
 
 
-def _log_auth_base_request_too_large(
+def _log_request_body_too_large(
     flow: http.HTTPFlow,
     *,
     proxy_log_path: str,
     firewall_base: str,
+    message: str,
+    limit_bytes: int,
     observed_size: int | None = None,
 ) -> None:
+    """Suppress body capture and record an oversized matched firewall request."""
     if observed_size is None:
         body = flow.request.raw_content
         observed_size = len(body) if body is not None else 0
@@ -1012,11 +1023,11 @@ def _log_auth_base_request_too_large(
     log_proxy_entry(
         proxy_log_path,
         "warn",
-        "auth.base request body too large",
+        message,
         type="firewall",
         firewall_base=firewall_base,
         request_body_size_bytes=observed_size,
-        request_body_limit_bytes=MAX_AUTH_BASE_REQUEST_BODY_BYTES,
+        request_body_limit_bytes=limit_bytes,
     )
 
 
@@ -1028,10 +1039,12 @@ def _set_auth_base_request_too_large(
     firewall_base: str,
     observed_size: int | None = None,
 ) -> None:
-    _log_auth_base_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=MAX_AUTH_BASE_REQUEST_BODY_BYTES,
         observed_size=observed_size,
     )
     _set_matched_firewall_failure_response(
@@ -1039,7 +1052,7 @@ def _set_auth_base_request_too_large(
         status=413,
         action="ALLOW",
         error_code="auth_base_request_body_too_large",
-        message="auth.base request body too large",
+        message=_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE,
         permission=allow.name,
     )
 
@@ -1052,10 +1065,12 @@ def mark_auth_base_request_too_large(
     observed_size: int,
 ) -> None:
     """Record an auth.base oversized-body failure before killing the flow."""
-    _log_auth_base_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AUTH_BASE_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=MAX_AUTH_BASE_REQUEST_BODY_BYTES,
         observed_size=observed_size,
     )
     _mark_matched_firewall_failure(
@@ -1090,28 +1105,6 @@ def mark_auth_base_request_length_required(
     )
 
 
-def _log_aws_sigv4_request_too_large(
-    flow: http.HTTPFlow,
-    *,
-    proxy_log_path: str,
-    firewall_base: str,
-    observed_size: int | None = None,
-) -> None:
-    if observed_size is None:
-        body = flow.request.raw_content
-        observed_size = len(body) if body is not None else 0
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
-    log_proxy_entry(
-        proxy_log_path,
-        "warn",
-        "AWS SigV4 request body too large",
-        type="firewall",
-        firewall_base=firewall_base,
-        request_body_size_bytes=observed_size,
-        request_body_limit_bytes=aws_sigv4_body_admission.MAX_AWS_SIGV4_REQUEST_BODY_BYTES,
-    )
-
-
 def _set_aws_sigv4_request_too_large(
     flow: http.HTTPFlow,
     *,
@@ -1119,17 +1112,19 @@ def _set_aws_sigv4_request_too_large(
     proxy_log_path: str,
     firewall_base: str,
 ) -> None:
-    _log_aws_sigv4_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=aws_sigv4_body_admission.MAX_AWS_SIGV4_REQUEST_BODY_BYTES,
     )
     _set_matched_firewall_failure_response(
         flow,
         status=413,
         action="ALLOW",
         error_code=AWS_SIGV4_REQUEST_BODY_TOO_LARGE_ERROR,
-        message="AWS SigV4 request body too large",
+        message=_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE,
         permission=allow.name,
     )
 
@@ -1143,10 +1138,12 @@ def mark_aws_sigv4_request_too_large(
     action: Literal["ALLOW", "BLOCK"] = "ALLOW",
 ) -> None:
     """Record an oversized body-dependent SigV4 request before killing it."""
-    _log_aws_sigv4_request_too_large(
+    _log_request_body_too_large(
         flow,
         proxy_log_path=proxy_log_path,
         firewall_base=firewall_base,
+        message=_AWS_SIGV4_REQUEST_BODY_TOO_LARGE_MESSAGE,
+        limit_bytes=aws_sigv4_body_admission.MAX_AWS_SIGV4_REQUEST_BODY_BYTES,
         observed_size=observed_size,
     )
     _mark_matched_firewall_failure(
@@ -1310,6 +1307,22 @@ def _preflight_firewall_auth(
     return None
 
 
+def _personal_provider_reconnect_diagnostic(
+    exc: FirewallAuthApiError,
+    firewall_name: str | None,
+) -> str | None:
+    if (
+        exc.status != _HTTP_STATUS_BAD_GATEWAY
+        or exc.code != "TOKEN_REFRESH_FAILED"
+        or exc.failure_reason != "reconnect_required"
+        or exc.connectors is None
+        or len(exc.connectors) != 1
+        or firewall_name is None
+    ):
+        return None
+    return _PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS.get((exc.connectors[0], firewall_name))
+
+
 def _set_firewall_auth_resolution_failure(
     flow: http.HTTPFlow,
     context: _FirewallAuthContext,
@@ -1406,16 +1419,12 @@ def _set_firewall_auth_resolution_failure(
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
     if isinstance(exc, FirewallAuthApiError):
-        codex_reconnect_required = (
-            exc.status == _HTTP_STATUS_BAD_GATEWAY
-            and exc.code == "TOKEN_REFRESH_FAILED"
-            and exc.failure_reason == "reconnect_required"
-            and exc.connectors == ["codex-oauth-token"]
-            and flow_metadata.firewall_name(flow.metadata) == "model-provider:codex-oauth-token"
+        reconnect_diagnostic = _personal_provider_reconnect_diagnostic(
+            exc, flow_metadata.firewall_name(flow.metadata)
         )
         log_proxy_entry(
             context.proxy_log_path,
-            "info" if codex_reconnect_required else "error",
+            "info" if reconnect_diagnostic is not None else "error",
             f"Firewall auth API failed for {context.firewall_base}: {exc.code}",
             type="firewall",
             firewall_base=context.firewall_base,
@@ -1434,11 +1443,10 @@ def _set_firewall_auth_resolution_failure(
             permission=context.allow.name,
             connectors=exc.connectors,
             failure_reason=exc.failure_reason,
-            # Codex drops the structured response during workspace discovery.
-            # Preserve the API-confirmed reconnect outcome in host diagnostics.
-            diagnostic_error_code=(
-                "codex_oauth_reconnect_required" if codex_reconnect_required else None
-            ),
+            # Personal provider CLIs can drop the structured response during
+            # discovery or bootstrap. Preserve the API-confirmed reconnect
+            # outcome in host diagnostics.
+            diagnostic_error_code=reconnect_diagnostic,
         )
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 

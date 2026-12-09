@@ -302,7 +302,10 @@ async fn explicit_rejection_and_failure_after_events_are_distinct_from_results()
 #[tokio::test]
 async fn duplicate_terminal_or_trailing_garbage_never_exposes_a_result() {
     let bytes = input("fixture.echo");
-    for trailing in [wire(&result()), vec![1]] {
+    for (trailing, code) in [
+        (wire(&result()), ErrorCode::Protocol),
+        (vec![1], ErrorCode::Transport),
+    ] {
         let (client, mut server) = UnixStream::pair().unwrap();
         let mut output = Vec::new();
         let helper =
@@ -318,7 +321,10 @@ async fn duplicate_terminal_or_trailing_garbage_never_exposes_a_result() {
         assert!(!result.unwrap());
         let responses = frames(&output);
         assert_eq!(responses.iter().filter(|r| r["type"] != "event").count(), 1);
-        assert!(!responses.iter().any(|r| r["type"] == "result"));
+        assert_eq!(
+            responses.last(),
+            Some(&expected_error(code, Delivery::Unknown))
+        );
     }
 }
 

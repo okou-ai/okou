@@ -297,7 +297,6 @@ final class ForYouStore {
       threadID: destination, text: document.text,
       attachments: (draft.draftAttachments ?? []).map(\.attachment),
       document: document, clientEventID: attempt.messageID, chatThreadSortEventID: attempt.sortID,
-      modelSelection: attempt.model, reasoningEffort: attempt.effort,
       computerAccess: attempt.computerAccess)
     workspace.requestRefresh(.threadList)
   }

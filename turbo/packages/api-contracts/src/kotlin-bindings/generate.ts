@@ -18,6 +18,7 @@ import {
   CLIENT_SESSION_ID_HEADER,
   CLIENT_REQUEST_ID_HEADER,
 } from "../contracts/client-headers";
+import { webFilesContract } from "../contracts/web-files";
 import {
   kotlinRouteBindings,
   kotlinTypeBindings,
@@ -168,6 +169,7 @@ export function renderKotlinFiles(
     VERSION_HEADER: CLIENT_VERSION_HEADER,
     SESSION_HEADER: CLIENT_SESSION_ID_HEADER,
     REQUEST_HEADER: CLIENT_REQUEST_ID_HEADER,
+    CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
   };
   const imports = new Set(["retrofit2.Response", "retrofit2.http.Header"]);
   for (const [index, { route, request }] of routes.entries()) {

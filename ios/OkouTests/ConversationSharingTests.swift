@@ -86,7 +86,7 @@ final class ConversationSharingTests: XCTestCase {
         ChatEvent(
           id: answerID, runId: "run", createdAt: .now, eventType: .outputMessage,
           payload: .init(content: "Answer"))
-      ], recovering: false)
+      ])
     let sharing = ConversationSharing(
       client: fixture.client, threadID: threadID, webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
@@ -115,7 +115,7 @@ final class ConversationSharingTests: XCTestCase {
         id: id, runId: "run", createdAt: .now, eventType: .inputPrompt,
         payload: .init(userMessage: .init(parts: [.init(type: "text", text: id)])))
     }
-    var history = try ChatEventProjection.history(rows: prompts, recovering: false)
+    var history = try ChatEventProjection.history(rows: prompts)
     let sharing = ConversationSharing(
       client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
@@ -126,7 +126,7 @@ final class ConversationSharingTests: XCTestCase {
       rows: prompts + [
         ChatEvent(
           id: "revoke", revokesEventId: "question", createdAt: .now, eventType: .controlRevoke)
-      ], recovering: false)
+      ])
     XCTAssertEqual(sharing.selectedIDs, ["context"])
     XCTAssertEqual(sharing.selectedCount, 1)
     sharing.toggle(try XCTUnwrap(sharing.groups.first))
@@ -151,7 +151,7 @@ final class ConversationSharingTests: XCTestCase {
         ChatEvent(
           id: "question", runId: "run", createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Question")])))
-      ], recovering: false)
+      ])
     let sharing = ConversationSharing(
       client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
@@ -196,7 +196,7 @@ final class ConversationSharingTests: XCTestCase {
         ChatEvent(
           id: "question", runId: "run", createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Question")])))
-      ], recovering: false)
+      ])
     let sharing = ConversationSharing(
       client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })
@@ -234,7 +234,7 @@ final class ConversationSharingTests: XCTestCase {
         ChatEvent(
           id: "answer", runId: "run", createdAt: .now, eventType: .outputMessage,
           payload: .init(content: "Answer"))
-      ], recovering: false)
+      ])
     let sharing = ConversationSharing(
       client: fixture.client, threadID: "thread", webURL: fixture.baseURL,
       lifecycleTasks: LifecycleTasks(), history: { history }, didFail: { _ in })

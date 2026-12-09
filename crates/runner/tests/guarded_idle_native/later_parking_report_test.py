@@ -2,8 +2,6 @@
 """Synthetic original-file/CLI regressions; these fixtures are not native proof."""
 
 import copy
-import hashlib
-import json
 import pathlib
 import subprocess
 import sys
@@ -20,10 +18,9 @@ from progress_report_fixture import foreground_heartbeat, joined_observer
 class LaterParkingReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare_status_failure(self)
-        raw = json.dumps(self.policy)
-        self.collector["metadata"].pop("native_status_failure_policy_json")
-        self.collector["metadata"]["native_later_parking_policy_json"] = raw
-        self.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+        report_test.move_pressure_policy_fixture(
+            self, "native_status_failure_policy_json", "native_later_parking_policy_json"
+        )
         original, sample = self.events[:6], self.samples[0]
         self.events, self.samples, self.witnesses = [], [], []
         for index, case in enumerate(sorted(later.CASES)):

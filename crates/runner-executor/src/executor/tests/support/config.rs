@@ -10,11 +10,30 @@ use crate::network_log_manager::NetworkLogManager;
 use crate::proxy;
 use crate::telemetry::JobTelemetry;
 use runner_host::paths::{HomePaths, LogPaths};
-use runner_provider::http::HttpClientConfig;
+use runner_provider::http::{HttpClient, HttpClientConfig};
 use runner_types::types::ExecutionContext;
+
+const TEST_API_URL: &str = "http://localhost:9999";
+
+pub(in crate::executor::tests) fn test_executor_http_client() -> HttpClient {
+    HttpClient::new(HttpClientConfig {
+        api_url: TEST_API_URL.into(),
+        vercel_bypass: None,
+        client_session_id: "runner-session-test".to_string(),
+        runner_version: env!("CARGO_PKG_VERSION"),
+    })
+    .unwrap()
+}
 
 /// Build a real `ExecutorConfig` backed by tempdir files.
 pub(in crate::executor::tests) async fn test_executor_config(dir: &Path) -> ExecutorConfig {
+    test_executor_config_with_http(dir, test_executor_http_client()).await
+}
+
+pub(in crate::executor::tests) async fn test_executor_config_with_http(
+    dir: &Path,
+    http: HttpClient,
+) -> ExecutorConfig {
     let registry_path = dir.join("proxy-registry.json");
     let lock_path = dir.join("proxy-registry.json.lock");
     tokio::fs::write(&registry_path, r#"{"sandboxes":{},"updatedAt":0}"#)
@@ -24,16 +43,10 @@ pub(in crate::executor::tests) async fn test_executor_config(dir: &Path) -> Exec
     tokio::fs::create_dir_all(&log_dir).await.unwrap();
 
     ExecutorConfig {
-        api_url: "http://localhost:9999".into(),
+        api_url: TEST_API_URL.into(),
         runner_hostname: None,
         registry: proxy::ProxyRegistryHandle::new(registry_path, lock_path),
-        http: runner_provider::http::HttpClient::new(HttpClientConfig {
-            api_url: "http://localhost:9999".into(),
-            vercel_bypass: None,
-            client_session_id: "runner-session-test".to_string(),
-            runner_version: env!("CARGO_PKG_VERSION"),
-        })
-        .unwrap(),
+        http,
         log_paths: LogPaths::new(log_dir),
         network_log_manager: NetworkLogManager::new(),
         network_log_drain: NetworkLogDrainCoordinator::noop(),
@@ -41,6 +54,7 @@ pub(in crate::executor::tests) async fn test_executor_config(dir: &Path) -> Exec
         mitm_jsonl_flush: None,
         connector_runtime_sync: None,
         guest_rpc: None,
+        run_context_mounts: None,
         active_runs: None,
         fresh_archive_delivery: crate::storage_cache::FreshArchiveDeliveryAdmission::new(),
         decoded_cache: crate::storage_cache::decoded::DecodedCache::new(HomePaths::with_root(

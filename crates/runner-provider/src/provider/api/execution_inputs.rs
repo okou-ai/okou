@@ -1,13 +1,14 @@
 //! Translate the API's publication protocol into normalized execution inputs.
 
-use api_contracts::generated::constants::runners::paths::{
-    CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR, CANONICAL_GUEST_HOME_DIR, PI_AGENT_DIR,
-};
+use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DIR;
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
 use guest_contracts::{
     agent_instructions::instruction_paths,
     env::{CliAgentTypeSelection, CliFramework},
-    storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount},
+    storage_manifest::{
+        CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
+        MEMORY_STORAGE_NAME, PI_SKILLS_ROOT, member_memory_mount,
+    },
 };
 use runner_types::{
     storage_manifest::{
@@ -108,6 +109,17 @@ struct TemplateBundle {
 }
 
 impl TemplateBundle {
+    fn owner_directory(&self) -> &'static str {
+        match self.owner_kind {
+            TemplateOwnerKind::UserTemplate => "user-template",
+            TemplateOwnerKind::PresentationTemplate => "presentation-template",
+        }
+    }
+
+    fn display_name(&self) -> String {
+        format!("{}/{}", self.owner_directory(), self.template_id)
+    }
+
     fn mount_path(&self) -> Result<String, String> {
         let id = self.template_id.as_bytes();
         if id.len() != 36
@@ -121,25 +133,28 @@ impl TemplateBundle {
         {
             return Err("Invalid template guidance owner ID".into());
         }
-        let directory = match self.owner_kind {
-            TemplateOwnerKind::UserTemplate => "user-template",
-            TemplateOwnerKind::PresentationTemplate => "presentation-template",
-        };
         Ok(format!(
-            "/home/user/workspace/generated/{directory}/{}",
+            "/home/user/workspace/generated/{}/{}",
+            self.owner_directory(),
             self.template_id
         ))
     }
 }
 
 impl BundleReference {
-    fn storage(self, name: &str, mount_path: String) -> Result<StorageEntry, String> {
-        self.storage_with_limit(name, mount_path, 32 * 1024 * 1024)
+    fn storage(
+        self,
+        name: impl Into<String>,
+        vas_storage_name: &str,
+        mount_path: String,
+    ) -> Result<StorageEntry, String> {
+        self.storage_with_limit(name, vas_storage_name, mount_path, 32 * 1024 * 1024)
     }
 
     fn storage_with_limit(
         self,
-        name: &str,
+        name: impl Into<String>,
+        vas_storage_name: &str,
         mount_path: String,
         max_bytes: u64,
     ) -> Result<StorageEntry, String> {
@@ -165,7 +180,7 @@ impl BundleReference {
             template_guidance: None,
             name: name.into(),
             mount_path,
-            vas_storage_name: name.into(),
+            vas_storage_name: vas_storage_name.into(),
             vas_version_id: self.sha256,
             archive_url: self.download_url,
             archive_size: Some(self.archive_bytes),
@@ -194,10 +209,11 @@ fn normalize(
     inputs: StartupInputs,
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
-    let config_dir = match framework.framework() {
-        CliFramework::ClaudeCode | CliFramework::Antigravity => CANONICAL_CLAUDE_CONFIG_DIR,
-        CliFramework::Codex => CANONICAL_CODEX_HOME_DIR,
-        CliFramework::Pi => PI_AGENT_DIR,
+    let skill_root = match framework.framework() {
+        CliFramework::ClaudeCode => CANONICAL_CLAUDE_SKILLS_DIR,
+        CliFramework::Codex => CANONICAL_CODEX_SKILLS_DIR,
+        CliFramework::Pi => PI_SKILLS_ROOT,
+        CliFramework::Antigravity => CANONICAL_ANTIGRAVITY_SKILLS_DIR,
     };
     let packages = inputs.content_bundles;
     let memory = inputs
@@ -212,16 +228,17 @@ fn normalize(
         storages: Vec::with_capacity(packages.skills.len() + 1 + packages.templates.len()),
         artifacts: memory.into_iter().collect(),
     };
-    let skill_prefix = format!("{config_dir}/skills/");
     for skill in packages.skills {
         validate_workflow_skill_name(&skill.name)?;
-        let mount_path = format!("{skill_prefix}{}", skill.name);
+        let mount_path = format!("{skill_root}/{}", skill.name);
         if !paths.insert(mount_path.clone()) {
             return Err("Conflicting content bundle mount".into());
         }
-        manifest
-            .storages
-            .push(skill.bundle.storage(WORKFLOW_STORAGE_NAME, mount_path)?);
+        manifest.storages.push(skill.bundle.storage(
+            skill.name,
+            WORKFLOW_STORAGE_NAME,
+            mount_path,
+        )?);
     }
     let instruction_file = {
         let mount = instruction_paths(
@@ -235,17 +252,18 @@ fn normalize(
         if !paths.insert(mount.clone()) {
             return Err("Conflicting content bundle mount".into());
         }
-        manifest.storages.push(
-            packages
-                .instructions
-                .storage(INSTRUCTION_STORAGE_NAME, mount.clone())?,
-        );
+        manifest.storages.push(packages.instructions.storage(
+            "instructions",
+            INSTRUCTION_STORAGE_NAME,
+            mount.clone(),
+        )?);
         Some(InstructionFile {
             storage_mount: mount,
         })
     };
     for template in packages.templates {
         let mount_path = template.mount_path()?;
+        let template_name = template.display_name();
         if paths
             .iter()
             .any(|path| Path::new(path) == Path::new(&mount_path))
@@ -263,6 +281,7 @@ fn normalize(
             download_url: template.download_url,
         }
         .storage_with_limit(
+            template_name,
             guest_contracts::storage_manifest::TEMPLATE_GUIDANCE_STORAGE_NAME,
             mount_path,
             guest_contracts::storage_manifest::MAX_TEMPLATE_ARCHIVE_BYTES,

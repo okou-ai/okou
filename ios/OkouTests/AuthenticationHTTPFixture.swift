@@ -35,8 +35,8 @@ final class AuthenticationHTTPFixture: Sendable {
   let clientReads = AuthenticationRequestGate()
   let api = ChatHTTPFixture { request in
     switch (request.httpMethod ?? "GET", request.url?.path ?? "") {
-    case ("GET", "/api/feature-switches"):
-      return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+    case ("GET", "/api/feature-switches/enabled"):
+      return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case ("GET", "/api/chat-threads/snapshot"):
       return ChatHTTPResponse(
         body: "{\"chatThreads\":[],\"latestEventId\":null,\"latestSeqId\":null}")
@@ -44,13 +44,9 @@ final class AuthenticationHTTPFixture: Sendable {
       return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
     case ("GET", "/api/indicators"):
       return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-    case ("GET", "/api/user-model-preference"):
-      return ChatHTTPResponse(body: "{}")
-    case ("GET", "/api/run-models"):
-      return runModelsResponse()
-    case ("GET", "/api/model-catalog"):
-      return modelCatalogResponse()
-    case ("POST", "/api/realtime/token"):
+    case ("GET", "/api/v2/models"):
+      return userModelsResponse()
+    case ("GET", "/api/realtime/token"):
       // Exercise startup without authorizing a connection to the external realtime service.
       return ChatHTTPResponse(
         status: 403, body: "{\"error\":{\"message\":\"No live updates in this fixture\"}}")
@@ -292,17 +288,17 @@ final class AuthenticationHTTPFixture: Sendable {
     case "/v1/client":
       await clientReads.enter()
       return try json(ClientEnvelope(response: client()))
-    case "/v1/me/organization_invitations":
+    case "/v1/me/organization_invitations" where request.httpMethod == "GET":
       let rows = state.withLock { $0.hasInvitation ? [UserOrganizationInvitation.mock] : [] }
       return try json(ResponseEnvelope(response: PageEnvelope(data: rows, totalCount: rows.count)))
-    case "/v1/me/organization_invitations/1/accept":
+    case "/v1/me/organization_invitations/1/accept" where request.httpMethod == "POST":
       let invitation = UserOrganizationInvitation.mock
       state.withLock {
         $0.hasInvitation = false
         $0.workspaceIDs.append(invitation.publicOrganizationData.id)
       }
       return try json(ResponseEnvelope(response: invitation))
-    case "/v1/organizations":
+    case "/v1/organizations" where request.httpMethod == "POST":
       var organization = Organization.mock
       organization.id = "org_created"
       state.withLock {
@@ -310,7 +306,7 @@ final class AuthenticationHTTPFixture: Sendable {
         $0.workspaceIDs.append(organization.id)
       }
       return try json(ResponseEnvelope(response: organization))
-    case "/v1/me/organization_memberships":
+    case "/v1/me/organization_memberships" where request.httpMethod == "GET":
       let snapshot = state.withLock { $0 }
       await memberships.enter()
       let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems

@@ -3,6 +3,23 @@ import XCTest
 
 @testable import OkouCore
 
+private actor SessionTestGate {
+  private var released = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func wait() async {
+    if released { return }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+
+  func release() {
+    released = true
+    let pending = waiters
+    waiters.removeAll()
+    for waiter in pending { waiter.resume() }
+  }
+}
+
 @MainActor
 private final class SessionBoundary: DesktopSessionSource {
   var snapshot: DesktopSessionSnapshot
@@ -111,11 +128,10 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
       ]))
   case "/api/org":
     connection.reply(.object(["id": .string(org), "name": .string("Loaded workspace")]))
-  case "/api/feature-switches":
+  case "/api/feature-switches/enabled":
     connection.reply(
       .object([
-        "switches": .object([:]),
-        "effectiveSwitches": .object(["_debug": .bool(org == "org_a")]),
+        "enabled": .array(org == "org_a" ? [.string("_debug")] : []),
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
   }
@@ -170,12 +186,12 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [renamed], timeout: 1)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/org"), 1)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 1)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 1)
     let currentToken = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(currentToken, "token-a")
     await coordinator.synchronize()
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 2)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 2)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
     XCTAssertTrue(SessionURLProtocol.boundary.captured.allSatisfy { $0.httpMethod == "GET" })
     await coordinator.stop()
   }
@@ -215,7 +231,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await foreground.value
     await wake.value
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 1)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 1)
     await coordinator.stop()
   }
 
@@ -254,7 +270,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let recovered = expectation(description: "Configuration recovers through bounded retry")
     let count = SessionRequestCount()
     SessionURLProtocol.boundary.set { connection in
-      if connection.request.url!.path == "/api/feature-switches", count.next() == 1 {
+      if connection.request.url!.path == "/api/feature-switches/enabled", count.next() == 1 {
         connection.reply(.object([:]), status: 503)
       } else {
         replySessionRequest(connection)
@@ -275,7 +291,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       ("recovered", { $0.developerToolsAvailable && $0.error == nil }, recovered)
     ]
     await fulfillment(of: [recovered], timeout: 4)
-    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches"), 2)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
     await coordinator.stop()
   }
 
@@ -400,26 +416,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
 
   @MainActor
   func testLocalSignOutDrainsClaimedWorkWithTheOriginalSession() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let helper = directory.appendingPathComponent("helper")
-    let release = directory.appendingPathComponent("release")
-    let script = """
-      #!/usr/bin/env python3
-      import json,sys,time,os
-      for line in sys.stdin:
-        request=json.loads(line)
-        if request['kind']=='permissions.state':
-          result={'accessibility':True,'screenRecording':True}
-        elif request['kind']=='apps.list':
-          while not os.path.exists(\(String(reflecting: release.path))): time.sleep(0.01)
-          result={'apps':[]}
-        else: result={}
-        print(json.dumps({'id':request['id'],'status':'succeeded','result':result}),flush=True)
-      """
-    try script.write(to: helper, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+    let releaseGate = SessionTestGate()
     let running = expectation(description: "Claimed command is executing")
     let stopping = expectation(description: "Sign-out closes command admission")
     let heartbeat = expectation(description: "Draining retains the original session heartbeat")
@@ -448,9 +445,10 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
             .object([
               "status": .string("command"),
               "command": .object([
-                "id": .string("00000000-0000-0000-0000-000000000002"), "kind": .string("apps.list"),
+                "id": .string("00000000-0000-0000-0000-000000000002"),
+                "kind": .string("directories.list"),
                 "status": .string("running"), "hostId": .null, "hostName": .null,
-                "payload": .object([:]), "timeoutMs": .number(30_000),
+                "payload": .object(["path": .string("~")]), "timeoutMs": .number(30_000),
                 "claimedAt": .string(timestamp), "createdAt": .string(timestamp),
                 "completedAt": .null,
               ]),
@@ -489,7 +487,11 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       source: source, api: api, stopHost: { await holder.host?.stop() }, onChange: view.apply)
     let hostView = SessionHostView(running: running, stopping: stopping)
     let runtime = HostRuntime(
-      api: api, executor: CommandExecutor(helper: NativeProcess(executable: helper)),
+      api: api,
+      executor: CommandExecutor(directoryLister: { _, _ in
+        await releaseGate.wait()
+        return .object(["status": .string("succeeded"), "result": .object(["directories": .array([])])])
+      }),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.2",
       notifications: SessionNotificationBoundary(),
       tokenProvider: { try await coordinator.token(forceRefresh: $0) },
@@ -507,7 +509,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     }
     await fulfillment(of: [stopping, heartbeat], timeout: 4)
     XCTAssertTrue(view.state.signedIn)
-    try Data().write(to: release)
+    await releaseGate.release()
     await fulfillment(of: [completed, action], timeout: 3, enforceOrder: true)
     try await transition.value
     XCTAssertFalse(view.state.signedIn)
@@ -594,7 +596,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   @MainActor
   func testForbiddenFeatureSwitchReadKeepsTheAccountAndHostAuthentication() async throws {
     SessionURLProtocol.boundary.set { connection in
-      if connection.request.url!.path == "/api/feature-switches" {
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
         connection.reply(.object([:]), status: 403)
       } else {
         replySessionRequest(connection)

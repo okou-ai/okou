@@ -26,6 +26,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         .iter()
         .find(|entry| entry.vas_storage_name == "instruction")
         .unwrap();
+    assert_eq!(instructions.name, "instructions");
     assert_eq!(instructions.vas_version_id, "a".repeat(64));
     assert_eq!(instructions.archive_size, Some(128));
     assert_eq!(
@@ -36,6 +37,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         .iter()
         .find(|entry| entry.vas_storage_name == "workflow")
         .unwrap();
+    assert_eq!(skill.name, "fixture-skill");
     assert_eq!(skill.vas_version_id, "b".repeat(64));
     assert_eq!(skill.archive_size, Some(256));
     assert_eq!(skill.mount_path, "/home/user/.codex/skills/fixture-skill");
@@ -71,10 +73,6 @@ fn complete_publication_preserves_canonical_execution_inputs() {
     assert_eq!(
         context.model_usage_long_context_min_total_input_tokens,
         Some(272_001)
-    );
-    assert_eq!(
-        context.secret_values.as_deref(),
-        Some(["fixture-secret-value-not-real".to_string()].as_slice())
     );
     assert!(context.local_secret_env_keys.is_none());
     assert_eq!(
@@ -195,7 +193,11 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
             "/home/user/.pi/agent/skills",
             "/home/user/.pi/agent/memory",
         ),
-        ("antigravity", "/home/user/.claude/skills", claude_memory),
+        (
+            "antigravity",
+            "/home/user/.gemini/skills",
+            "/home/user/.gemini/memory",
+        ),
     ] {
         let skill_path = format!("{skill_root}/fixture-skill");
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();

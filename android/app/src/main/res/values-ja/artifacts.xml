@@ -5,7 +5,7 @@
     <string name="chat_resources_back">チャットの資料に戻る</string>
     <string name="artifact_title">成果物</string>
     <string name="artifact_search">成果物を検索</string>
-    <string name="artifact_return_workspace">ワークスペースに戻る</string>
+    <string name="artifact_type_filter">成果物の種類で絞り込む</string>
     <string name="artifact_return_list">成果物一覧に戻る</string>
     <string name="artifact_return_preview">成果物のプレビューに戻る</string>
     <string name="artifact_all">すべて</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">ダウンロードできません</string>
     <string name="artifact_save_failed">ファイルを保存できませんでした</string>
     <string name="artifact_open_website">ブラウザで開く</string>
-    <string name="artifact_browser_unavailable">ブラウザを開けませんでした</string>
     <string name="artifact_play_media">メディア再生</string>
     <string name="artifact_play">再生</string>
     <string name="artifact_catalog_access_denied">この成果物カタログにアクセスする権限がありません</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">アクセス権を確認しています…</string>
     <string name="artifact_link_unavailable">リンクのアクセス権を利用できません</string>
     <string name="artifact_link_load_failed">リンクのアクセス権を確認できませんでした</string>
-    <string name="artifact_link_save_failed">アクセス権を保存できませんでした。もう一度お試しください。</string>
-    <string name="artifact_link_verifying">現在のアクセス権を確認しています…</string>
-    <string name="artifact_link_verify_failed">保存結果を確認できませんでした。再度保存する前に結果を確認してください。</string>
+    <string name="artifact_link_save_failed">アクセス権を保存できませんでした。変更内容は保持されています。</string>
     <string name="artifact_link_handoff_failed">Android の共有パネルを開けませんでした</string>
     <string name="artifact_link_who_can_view">閲覧できるユーザー</string>
     <string name="artifact_workspace_link_hint">%1$s のメンバーはこのリンクを開けます。</string>

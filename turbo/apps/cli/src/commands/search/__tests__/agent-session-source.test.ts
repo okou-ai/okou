@@ -13,7 +13,7 @@ describe("okou search --source agent-session", () => {
     mockConsoleLog.mockClear();
   });
 
-  it("prints both agent session locations and the analysis query", async () => {
+  it("prints local agent session locations and the analysis query", async () => {
     await searchCommand.parseAsync([
       "node",
       "okou",
@@ -28,8 +28,18 @@ describe("okou search --source agent-session", () => {
     );
     expect(output).toContain("/home/user/.codex/sessions/");
     expect(output).toContain(
-      "A single thread may use both Claude Code and Codex",
+      "/home/user/.gemini/antigravity-cli/conversations/<session-id>.db",
     );
+    expect(output).toContain(
+      "/home/user/.gemini/antigravity-cli/brain/<session-id>/.system_generated/logs/transcript.jsonl",
+    );
+    expect(output).toContain("Persisted SQLite conversation DB");
+    expect(output).toContain("Same-sandbox readable JSONL transcript");
+    expect(output).toContain(
+      "A single thread may use Claude Code, Codex, and Antigravity across turns.",
+    );
+    expect(output).toContain("not searched automatically");
+    expect(output).toContain("remote history is not fetched here");
     expect(output).toContain("find the failed tool call");
   });
 });

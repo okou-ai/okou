@@ -1,8 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.continuousRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
+import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,7 +24,7 @@ internal fun chatReadRetryDelayMillis(error: Exception, retries: Int): Long? =
                 continuousRetryDelayMillis(retries, error.retryAfterSeconds)
             else null
         // A fresh descriptor can replace a signed URL that expired or was removed.
-        is ChatSnapshotUnavailable ->
+        is SignedTransferHttpException ->
             if (error.status == 403 || error.status == 404 || retryableChatReadStatus(error.status))
                 continuousRetryDelayMillis(retries, error.retryAfterSeconds)
             else null
@@ -37,6 +40,7 @@ internal fun dependencyRetryDelayMillis(error: Exception, retries: Int): Long? =
 /** A post-write verification can take over without waiting for an older read's retry timer. */
 internal class ChatDependencyRetry(
     private val previousFailures: Int = 0,
+    private val previousRetryIndex: Int = 0,
     private val waitBeforeReadMillis: Long? = null,
 ) {
     class Superseded : CancellationException("Read superseded by write verification")
@@ -50,11 +54,11 @@ internal class ChatDependencyRetry(
     suspend fun <T> read(
         isCurrent: () -> Boolean,
         continuous: Boolean = false,
-        onRetry: (Int) -> Unit = {},
+        onRetry: (failures: Int, retryIndex: Int) -> Unit = { _, _ -> },
         fetch: suspend () -> T,
     ): T {
-        var retries = previousFailures.coerceAtMost(continuousRetryDelays.lastIndex)
-        fun canRetry() = isCurrent() && (retries < ChatDependencyRetryCount || continuous)
+        var failures = previousFailures
+        var retryIndex = previousRetryIndex
         if (waitBeforeReadMillis != null) {
             awaitRetry(waitBeforeReadMillis)
             if (!isCurrent()) throw CancellationException("Read no longer current")
@@ -66,12 +70,13 @@ internal class ChatDependencyRetry(
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (!canRetry()) throw error
-                val wait = dependencyRetryDelayMillis(error, retries) ?: throw error
-                onRetry(retries + 1)
+                if (!isCurrent() || !continuous && failures >= ChatDependencyRetryCount) throw error
+                val wait = dependencyRetryDelayMillis(error, retryIndex) ?: throw error
+                failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
+                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
+                onRetry(failures, retryIndex)
                 awaitRetry(wait)
-                if (!canRetry()) throw error
-                retries = (retries + 1).coerceAtMost(continuousRetryDelays.lastIndex)
+                if (!isCurrent()) throw error
             }
         }
     }

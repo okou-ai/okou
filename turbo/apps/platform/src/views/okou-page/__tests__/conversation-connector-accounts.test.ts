@@ -2,6 +2,7 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -110,6 +111,9 @@ async function openChat(
   await setupPage({
     context,
     path: options.path ?? "/chats/" + SCOUT_THREAD_ID,
+    ...(options.remoteHost
+      ? { featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false } }
+      : {}),
   });
 }
 const openConnectors = (root: ParentNode = document.body) => {
@@ -188,11 +192,6 @@ test("chat-composer-chat-connector-access-003 the same composer opens its enable
   await findFastControl("button", "Work access, Allow, Always", panel);
   await userEvent.keyboard("{Escape}");
   const menu = await screen.findByRole("dialog", { name: "Connectors" });
-  await expect(within(menu).findByText("Your computer")).resolves.toBeVisible();
-  await findFastControl("button", "Connect my computer", menu);
-  await expect(
-    within(menu).findByRole("switch", { name: /cloud browser/i }),
-  ).resolves.toBeChecked();
   click(await findFastControl("button", /^Remote access/, menu));
   const remote = await screen.findByRole("dialog", { name: "Remote access" });
   await expect(

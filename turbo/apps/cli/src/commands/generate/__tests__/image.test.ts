@@ -41,7 +41,7 @@ const IMAGE_RESULT = {
   size: 19,
   url: "http://localhost:3000/f/user-1/image-file-id/image-image-fi.png",
   creditsCharged: 65,
-  model: "gpt-image-1",
+  model: "gpt-image-2",
   provider: "fal",
   imageSize: "1024x1024",
   quality: "medium",
@@ -299,7 +299,7 @@ describe("okou generate image command", () => {
     expect(stdout).toContain("Compression: 50");
     expect(stdout).toContain("Moderation: low");
     expect(stdout).toContain("Credits charged: 65");
-    expect(stdout).toContain("Model: gpt-image-1");
+    expect(stdout).toContain("Model: gpt-image-2");
     expect(stdout).toContain("Provider: fal");
     expect(stdout).toContain(
       `[${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)`,

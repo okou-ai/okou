@@ -3,6 +3,7 @@
     <string name="recovery_loading">正在读取恢复选项…</string>
     <string name="recovery_read_failed">暂时无法读取恢复选项。</string>
     <string name="recovery_continue">继续</string>
+    <string name="recovery_retry">重试</string>
     <string name="recovery_reset">重置用量并继续</string>
     <string name="recovery_reset_confirmation">将使用 %1$s 的 1 次重置资格。</string>
     <string name="recovery_reset_unknown">原重置结果尚未确认。</string>
@@ -17,4 +18,6 @@
     <string name="recovery_account">模型账号</string>
     <string name="recovery_reset_time">用量恢复时间</string>
     <string name="recovery_reset_title">重置用量</string>
+    <string name="recovery_open_model_accounts">打开模型账号</string>
+    <string name="recovery_open_claude">打开 Claude</string>
 </resources>

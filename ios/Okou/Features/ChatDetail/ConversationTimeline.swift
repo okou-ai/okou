@@ -57,7 +57,7 @@ struct ConversationTimeline {
       case .failure(let message, _, true, _, _):
         setAvatar(index, for: message.runID)
         record(message.createdAt, at: index)
-      case .footer(_, true), .finished(_, _, true):
+      case .footer(_, true), .finished(_, true):
         avatar = index
       default: break
       }
@@ -98,14 +98,8 @@ struct ConversationTimeline {
     Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
   }
 
-  func finishedLabel(
-    _ completion: ChatRunCompletion, followups: ChatRecommendedFollowupSource?, finishedAt: Date?
-  ) -> String {
+  func finishedLabel(_ completion: ChatRunCompletion) -> String {
     let style = dateStyle.month(.abbreviated).day().hour().minute()
-    if followups != nil {
-      guard let finishedAt else { return String(localized: "Keep going", locale: locale) }
-      return String(localized: "Keep going · \(finishedAt.formatted(style))", locale: locale)
-    }
     let time = completion.createdAt.formatted(style)
     switch completion.phraseSeed % 8 {
     case 0: return String(localized: "Wrapped up at \(time)", locale: locale)

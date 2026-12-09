@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.54.36](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.35...sandbox-firecracker-v0.54.36) (2026-12-09)
+
+## [0.54.35](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.34...sandbox-firecracker-v0.54.35) (2026-12-09)
+
+## [0.54.34](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.33...sandbox-firecracker-v0.54.34) (2026-12-08)
+
+## [0.54.33](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.32...sandbox-firecracker-v0.54.33) (2026-12-08)
+
+
+### Refactoring
+
+* **sandbox-firecracker:** share host command failure reporting ([#54939](https://github.com/okou-ai/okou/issues/54939)) ([bbce48c](https://github.com/okou-ai/okou/commit/bbce48c1fe0497a7ad24aded71e6e51dd4d591ee)) [#54938](https://github.com/okou-ai/okou/issues/54938)
+
+## [0.54.32](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.31...sandbox-firecracker-v0.54.32) (2026-12-07)
+
+## [0.54.31](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.30...sandbox-firecracker-v0.54.31) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** share the binary exec termination codec ([#54871](https://github.com/okou-ai/okou/issues/54871)) ([a0b7467](https://github.com/okou-ai/okou/commit/a0b7467cb607fcdeb68ea0b0555c30c1c59276a8))
+
+## [0.54.30](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.29...sandbox-firecracker-v0.54.30) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
+## [0.54.29](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.28...sandbox-firecracker-v0.54.29) (2026-12-07)
+
+## [0.54.28](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.27...sandbox-firecracker-v0.54.28) (2026-12-07)
+
+## [0.54.27](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.26...sandbox-firecracker-v0.54.27) (2026-12-07)
+
+## [0.54.26](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.25...sandbox-firecracker-v0.54.26) (2026-12-06)
+
+## [0.54.25](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.24...sandbox-firecracker-v0.54.25) (2026-12-06)
+
+## [0.54.24](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.23...sandbox-firecracker-v0.54.24) (2026-12-06)
+
+## [0.54.23](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.22...sandbox-firecracker-v0.54.23) (2026-12-05)
+
+## [0.54.22](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.21...sandbox-firecracker-v0.54.22) (2026-12-05)
+
+## [0.54.21](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.20...sandbox-firecracker-v0.54.21) (2026-12-04)
+
+
+### Refactoring
+
+* **sandbox:** share the final exec parked outcome check ([#54352](https://github.com/okou-ai/okou/issues/54352)) ([40599eb](https://github.com/okou-ai/okou/commit/40599ebf291d2bf3dbdbcb0cf66af26df75c2403))
+
+## [0.54.20](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.19...sandbox-firecracker-v0.54.20) (2026-12-04)
+
+
+### Refactoring
+
+* **sandbox:** share balloon settlement reporting ([#54275](https://github.com/okou-ai/okou/issues/54275)) ([39bef11](https://github.com/okou-ai/okou/commit/39bef11f7d89cd7438c44c5d9069f6eee8e79826))
+
+## [0.54.19](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.18...sandbox-firecracker-v0.54.19) (2026-12-04)
+
+## [0.54.18](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.17...sandbox-firecracker-v0.54.18) (2026-12-04)
+
+## [0.54.17](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.16...sandbox-firecracker-v0.54.17) (2026-12-04)
+
+## [0.54.16](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.15...sandbox-firecracker-v0.54.16) (2026-12-04)
+
 ## [0.54.15](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.14...sandbox-firecracker-v0.54.15) (2026-12-03)
 
 ## [0.54.14](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.13...sandbox-firecracker-v0.54.14) (2026-12-03)

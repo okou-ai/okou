@@ -1,6 +1,8 @@
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { computerUseCommand } from "../index";
+import { waitForComputerUseCommand } from "../wait-for-command";
 import { server } from "../../../mocks/server";
 import {
   ablyRealtimeFake,
@@ -37,18 +39,39 @@ vi.spyOn(process, "exit").mockImplementation(() => {
 function response(status: "running" | "succeeded" | "failed") {
   return HttpResponse.json({
     id: commandId,
-    kind: "apps.list",
+    kind: "shell.cmd",
     status,
     hostId: "host",
     hostName: "Desktop",
-    payload: {},
+    payload: { command: "echo Chrome" },
     timeoutMs: 30_000,
     createdAt: "2026-10-10T00:00:00Z",
     claimedAt: "2026-10-10T00:00:01Z",
     completedAt: status === "running" ? null : "2026-10-10T00:00:02Z",
     ...(status === "succeeded"
       ? {
-          result: { apps: [{ name: "Chrome", bundleId: "com.google.Chrome" }] },
+          result: {
+            session: {
+              id: "00000000-0000-4000-8000-000000000001",
+              state: "open",
+              initialCwd: "/Users/test",
+              cwd: "/Users/test",
+              commandState: "completed",
+              exitCode: 0,
+              shellExitCode: null,
+              shellExitSignal: null,
+              closeReason: null,
+              oldestCursor: 0,
+              endCursor: 7,
+              cols: 120,
+              rows: 40,
+            },
+            nextCursor: 7,
+            lostBytes: 0,
+            moreAvailable: false,
+            reason: "command_completed",
+            outputBase64: Buffer.from("Chrome\n", "utf8").toString("base64"),
+          },
         }
       : {}),
     ...(status === "failed"
@@ -60,9 +83,10 @@ function response(status: "running" | "succeeded" | "failed") {
 function serveCreate(realtime = true) {
   let count = 0;
   server.use(
-    http.post(`${baseUrl}/commands`, async ({ request }) => {
+    http.post(`${baseUrl}/shell/commands`, async ({ request }) => {
       expect(await request.json()).toMatchObject({
-        kind: "apps.list",
+        kind: "shell.cmd",
+        command: "echo Chrome",
         realtime: true,
       });
       count++;
@@ -78,20 +102,22 @@ function serveCreate(realtime = true) {
   };
 }
 
-function run(timeout = "3") {
+function run(wait = "1") {
   return computerUseCommand.parseAsync([
     "node",
     "okou",
-    "list-apps",
-    "--timeout",
-    timeout,
+    "shell",
+    "cmd",
+    "echo Chrome",
+    "--wait",
+    wait,
   ]);
 }
 
 beforeEach(() => {
   ablyRealtimeFake.reset();
   server.use(ablyTokenExchangeHandler);
-  vi.stubEnv("OKOU_TOKEN", "sandbox-token");
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["computer-use:shell:write"]));
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   log.mockClear();
   error.mockClear();
@@ -311,7 +337,6 @@ describe("Computer Use result notifications", () => {
   });
 
   it("aborts a stalled status request at the command deadline and closes the subscription", async () => {
-    serveCreate();
     const aborted = deferred<void>();
     let reads = 0;
     server.use(
@@ -331,11 +356,17 @@ describe("Computer Use result notifications", () => {
         return response("running");
       }),
     );
-    await expect(run("1")).rejects.toThrow("process.exit called");
+    await expect(
+      waitForComputerUseCommand(
+        { commandId, status: "queued", realtime: subscription },
+        1,
+        async () => {
+          return "ok";
+        },
+        { progress: false },
+      ),
+    ).rejects.toThrow(`Computer-use command timed out: ${commandId}`);
     await aborted.promise;
-    expect(error.mock.calls.flat().join("\n")).toContain(
-      `Computer-use command timed out: ${commandId}`,
-    );
     expect(ablyRealtimeFake.clients[0]?.closed).toBe(true);
   });
 });

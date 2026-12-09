@@ -108,8 +108,6 @@ export interface MessageListSignals {
 export interface SendMessageOptions {
   readonly revokesEventId?: string;
   readonly includeDraftAttachments?: boolean;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
   readonly generationTemplate?: GenerationTemplateRequest;
   readonly editorDocument?: EditorDocumentSnapshot;
   readonly forward?: ChatForwardContext;
@@ -117,8 +115,6 @@ export interface SendMessageOptions {
 }
 
 export interface QueueMessageOptions {
-  readonly computerUseHostId: string | null | undefined;
-  readonly cloudBrowserEnabled: boolean | undefined;
   readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly editorDocument: EditorDocumentSnapshot;
   readonly forward?: ChatForwardContext;

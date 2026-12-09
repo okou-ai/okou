@@ -4,17 +4,20 @@ import SwiftUI
 /// workspace mark). Every graphic sits in the same 28 pt slot, so row text starts on one
 /// edge across a sheet and across the app, whatever the graphic's own size. A card led by a
 /// larger mark (the workspace in Settings) gives all its rows that mark's slot, so their text
-/// still shares one edge.
+/// still shares one edge. An optional detail line sits under the title in footnote supporting
+/// text, as under the account name in Settings.
 struct OkouRowLabel<Leading: View>: View {
   let title: Text
+  let detail: Text?
   let leading: Leading
   @ScaledMetric(relativeTo: .body) private var slot = OkouControl.rowLeadingSlot
 
   init(
-    _ title: Text, slot: CGFloat = OkouControl.rowLeadingSlot,
+    _ title: Text, detail: Text? = nil, slot: CGFloat = OkouControl.rowLeadingSlot,
     @ViewBuilder leading: () -> Leading
   ) {
     self.title = title
+    self.detail = detail
     self.leading = leading()
     _slot = ScaledMetric(wrappedValue: slot, relativeTo: .body)
   }
@@ -24,7 +27,16 @@ struct OkouRowLabel<Leading: View>: View {
       leading
         .frame(width: slot, height: slot)
         .accessibilityHidden(true)
-      title
+      if let detail {
+        VStack(alignment: .leading, spacing: OkouSpace.one) {
+          title
+          detail
+            .font(.okou(.footnote))
+            .foregroundStyle(OkouColor.mutedForeground)
+        }
+      } else {
+        title
+      }
     }
   }
 }

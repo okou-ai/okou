@@ -102,17 +102,14 @@ final class ConnectorExternalBrowserTests: XCTestCase {
       if path == "/api/connector-accounts/\(FixtureData.accountID)" {
         return ChatHTTPResponse(body: account)
       }
-      if path == "/api/connectors/github/oauth/start" {
-        struct Body: Decodable {
-          struct Account: Decodable {
-            let intent: String
-            let connectionId: String
-          }
-          let account: Account
-        }
-        let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
-        XCTAssertEqual(body.account.intent, "reconnect")
-        XCTAssertEqual(body.account.connectionId, FixtureData.accountID)
+      if request.httpMethod == "POST", path == "/api/connectors/github/oauth/start" {
+        let body =
+          try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any]
+        guard
+          body?["account"] as? [String: String] == [
+            "intent": "reconnect", "connectionId": FixtureData.accountID
+          ]
+        else { throw URLError(.unsupportedURL) }
         let index = starts.withLock { value in
           value += 1
           return value
@@ -123,12 +120,17 @@ final class ConnectorExternalBrowserTests: XCTestCase {
             "{\"authorizationUrl\":\"https://github.com/login/oauth/authorize?attempt=\(index)\",\"oauthAttemptId\":\"\(id)\",\"nativeCallbackUrl\":\"https://app.okou.ai/native/connector-authorization?attemptId=\(id)\"}"
         )
       }
-      if path.contains("oauth-completions") {
+      let issued = starts.withLock { $0 }
+      let activeID = issued == 1 ? FixtureData.attemptID : FixtureData.siblingID
+      if issued > 0,
+        FixtureData.matchesBuiltinRead(
+          request, path: "/api/connector-accounts/oauth-completions/\(activeID)", slug: "github")
+      {
         return connected.withLock { $0 }
           ? ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
           : ChatHTTPResponse(status: 404, body: "{}")
       }
-      throw APIClientError.invalidResponse
+      throw URLError(.unsupportedURL)
     }
     let store = ConnectorActionStore(
       service: ChatConnectorService(client: fixture.client), graph: makeTestWorkspaceGraph(),
@@ -187,17 +189,22 @@ final class ConnectorExternalBrowserTests: XCTestCase {
     let connected = Mutex(false)
     let continued = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path == "/api/connectors/slack/oauth/start" {
+      if request.httpMethod == "POST", request.url!.path == "/api/connectors/slack/oauth/start" {
         let index = attempts.withLock { value in
           value += 1
           return value
         }
+        let id = index == 1 ? FixtureData.attemptID : FixtureData.siblingID
         return ChatHTTPResponse(
           body:
-            "{\"authorizationUrl\":\"https://auth.example.invalid/start?attempt=\(index)\",\"oauthAttemptId\":\"\(FixtureData.attemptID)\"}"
+            "{\"authorizationUrl\":\"https://auth.example.invalid/start?attempt=\(index)\",\"oauthAttemptId\":\"\(id)\"}"
         )
       }
-      if request.url!.path.contains("oauth-completions") {
+      if attempts.withLock({ $0 }) == 2,
+        FixtureData.matchesBuiltinRead(
+          request, path: "/api/connector-accounts/oauth-completions/\(FixtureData.siblingID)",
+          slug: "slack")
+      {
         connected.withLock { $0 = true }
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
       }

@@ -664,4 +664,63 @@ class ChatCacheStoreTest {
                 )
             }
     }
+
+    @Test
+    fun loadProjectsReusesReplayedRowsAndHistoryAppendSlicesStrictlyNewerRows() = runTest {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val p1 = ConfirmedProject(CHAT_PROJECT, "Alpha", "2026-11-13T00:00:00Z", CHAT_DATE)
+        val p2 =
+            ConfirmedProject(
+                "99999999-9999-4999-8999-999999999999",
+                "Beta",
+                "2026-11-12T00:00:00Z",
+                CHAT_DATE,
+            )
+        val projects = ProjectCheckpoint(ProjectArchive(listOf(p1, p2), null, 0))
+        val historyRows =
+            (1L..10L).map { seq ->
+                HistoryEvent.decode(
+                    ai.okou.android.historyEventWire(
+                        id = "00000000-0000-4000-8000-${seq.toString().padStart(12, '0')}",
+                        seq = seq * 10,
+                    ),
+                )
+            }
+        store
+            .open(identity) { true }
+            .use { lease ->
+                assertTrue(lease.saveProjects(projects, 1_000))
+                val loadedProjects = checkNotNull(lease.loadProjects())
+                assertEquals(replayProjects(projects), loadedProjects.rows)
+
+                val initial =
+                    HistoryCheckpoint(
+                        CHAT_PERSONAL,
+                        historyRows.take(5),
+                        HistoryCursor(historyRows[4].id, historyRows[4].seqId),
+                        replaced = true,
+                    )
+                val firstSaved = checkNotNull(lease.saveHistory(initial, 1_000))
+                assertFalse(firstSaved.checkpoint.replaced)
+                // Re-saving at the same cursor writes zero rows cleanly.
+                val sameSaved =
+                    checkNotNull(lease.saveHistory(firstSaved.checkpoint, 1_500, firstSaved))
+                assertEquals(5, sameSaved.checkpoint.rows.size)
+
+                // Appending strictly newer rows writes only the tail suffix via binary search.
+                val appended =
+                    HistoryCheckpoint(
+                        CHAT_PERSONAL,
+                        historyRows,
+                        HistoryCursor(historyRows.last().id, historyRows.last().seqId),
+                    )
+                val secondSaved = checkNotNull(lease.saveHistory(appended, 2_000, sameSaved))
+                assertEquals(historyRows, secondSaved.checkpoint.rows)
+                assertEquals(
+                    historyRows,
+                    checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint.rows,
+                )
+            }
+    }
 }

@@ -6,11 +6,13 @@ import {
 } from "@okouai/core/browser-display";
 
 import {
-  BROWSER_INITIAL_SCREEN_HEIGHT,
-  BROWSER_SCREEN_WIDTH,
   browserExtensionSchema,
   type BrowserExtension,
 } from "@okouai/api-contracts/contracts/browser";
+import {
+  BROWSER_INITIAL_SCREEN_HEIGHT,
+  BROWSER_SCREEN_WIDTH,
+} from "../../lib/browser-constants";
 import {
   CdpConnectionError,
   OkouBrowserClient,

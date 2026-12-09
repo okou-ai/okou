@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.23.25](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.24...guest-control-proto-v0.23.25) (2026-12-09)
+
+## [0.23.24](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.23...guest-control-proto-v0.23.24) (2026-12-09)
+
+## [0.23.23](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.22...guest-control-proto-v0.23.23) (2026-12-08)
+
+## [0.23.22](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.21...guest-control-proto-v0.23.22) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** share the run context codec ([#54903](https://github.com/okou-ai/okou/issues/54903)) ([df2eab2](https://github.com/okou-ai/okou/commit/df2eab25837c95f78aded8f8fef38e6f25545b4c)) [#54900](https://github.com/okou-ai/okou/issues/54900)
+
+## [0.23.21](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.20...guest-control-proto-v0.23.21) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** share the binary exec termination codec ([#54871](https://github.com/okou-ai/okou/issues/54871)) ([a0b7467](https://github.com/okou-ai/okou/commit/a0b7467cb607fcdeb68ea0b0555c30c1c59276a8))
+
+## [0.23.20](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.19...guest-control-proto-v0.23.20) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
+## [0.23.19](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.18...guest-control-proto-v0.23.19) (2026-12-07)
+
+## [0.23.18](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.17...guest-control-proto-v0.23.18) (2026-12-07)
+
+## [0.23.17](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.16...guest-control-proto-v0.23.17) (2026-12-07)
+
+## [0.23.16](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.15...guest-control-proto-v0.23.16) (2026-12-06)
+
+## [0.23.15](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.14...guest-control-proto-v0.23.15) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-control-proto:** carry typed exec results through encoding ([#54623](https://github.com/okou-ai/okou/issues/54623)) ([59af4ff](https://github.com/okou-ai/okou/commit/59af4ffc0454d335db91dde548ea24f14bc58e32)) [#54621](https://github.com/okou-ai/okou/issues/54621)
+
+## [0.23.14](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.13...guest-control-proto-v0.23.14) (2026-12-06)
+
+## [0.23.13](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.12...guest-control-proto-v0.23.13) (2026-12-05)
+
+## [0.23.12](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.11...guest-control-proto-v0.23.12) (2026-12-04)
+
+## [0.23.11](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.10...guest-control-proto-v0.23.11) (2026-12-04)
+
 ## [0.23.10](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.9...guest-control-proto-v0.23.10) (2026-12-03)
 
 ## [0.23.9](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.8...guest-control-proto-v0.23.9) (2026-12-03)

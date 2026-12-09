@@ -9,6 +9,7 @@ import {
   CHAT_RUN_TRANSIENT_ERROR_MESSAGE,
   CHAT_RUN_USAGE_LIMIT_MESSAGE,
   CHAT_RUN_UNSUPPORTED_MODEL_MESSAGE,
+  GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
   formatReplacementSubscriptionRequiredMessage,
   formatRunErrorForExternalSurface,
   formatRunFailureForExternalSurface,
@@ -221,7 +222,7 @@ describe("formatRunErrorForExternalSurface", () => {
     expect(isGenericRunErrorForDisplay(error)).toBe(false);
   });
 
-  it.each(["Codex", "Claude"] as const)(
+  it.each(["Codex", "Claude", "Google AI"] as const)(
     "keeps the %s replacement subscription message actionable",
     (subscriptionLabel) => {
       const message = formatReplacementSubscriptionRequiredMessage({
@@ -230,7 +231,7 @@ describe("formatRunErrorForExternalSurface", () => {
         subscriptionLabel,
       });
       expect(message).toBe(
-        `GPT 5.6 Terra was replaced by GPT 6 Luna, which requires a ${subscriptionLabel} subscription. Select Auto or connect your ${subscriptionLabel} subscription.`,
+        `GPT 5.6 Terra was replaced by GPT 6 Luna, which requires a ${subscriptionLabel} subscription. Select Okou or connect your ${subscriptionLabel} subscription.`,
       );
       expect(isActionableRunError(message)).toBe(true);
     },
@@ -1086,6 +1087,66 @@ describe("structured Run failure presentation", () => {
       }),
     ).toBe(CHAT_RUN_UNSUPPORTED_MODEL_MESSAGE);
   });
+
+  it.each(["reconnect_required", "invalid_credentials"] as const)(
+    "formats actionable Google AI guidance for structured %s",
+    (failureReason) => {
+      const withUrl = formatRunFailureForExternalSurface({
+        failureReason,
+        modelProviderType: "antigravity",
+        claudeCodeCredentialRecovery: {
+          modelProviderType: "antigravity",
+          modelProvidersUrl: "https://app.example.test/?settings=model",
+        },
+      });
+      expect(withUrl).toBe(
+        `${GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE}\n\nReconnect Google AI: https://app.example.test/?settings=model`,
+      );
+      expect(isActionableRunError(GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE)).toBe(
+        true,
+      );
+      expect(
+        isGenericRunErrorForDisplay(GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE),
+      ).toBe(false);
+
+      expect(
+        formatRunFailureForExternalSurface({
+          failureReason,
+          modelProviderType: "antigravity",
+        }),
+      ).toBe(GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE);
+    },
+  );
+
+  it("formats actionable Google AI guidance for provider_overloaded", () => {
+    expect(
+      formatRunFailureForExternalSurface({
+        failureReason: "provider_overloaded",
+        framework: "antigravity",
+        modelProviderType: "antigravity",
+        selectedModelLabel: "Gemini 4 Neon",
+      }),
+    ).toBe(
+      "Gemini 4 Neon is overloaded. Please wait a few minutes and try again, or switch to another model.",
+    );
+    expect(
+      formatRunFailureForExternalSurface({
+        failureReason: "provider_overloaded",
+        framework: "claude-code",
+        modelProviderType: "antigravity",
+      }),
+    ).toBe(
+      "Google AI is overloaded. Please wait a few minutes and try again, or switch to another model.",
+    );
+    expect(
+      formatRunFailureForExternalSurface({
+        failureReason: "provider_overloaded",
+        modelProviderType: "antigravity",
+      }),
+    ).toBe(
+      "Google AI is overloaded. Please wait a few minutes and try again, or switch to another model.",
+    );
+  });
 });
 
 describe("personal subscription usage guidance for integrations", () => {
@@ -1097,6 +1158,10 @@ describe("personal subscription usage guidance for integrations", () => {
     {
       modelProviderType: "claude-code-oauth-token",
       label: "Claude",
+    },
+    {
+      modelProviderType: "antigravity",
+      label: "Google AI",
     },
   ] as const)(
     "generates structured subscription recovery for $label",
@@ -1116,7 +1181,7 @@ describe("personal subscription usage guidance for integrations", () => {
     },
   );
 
-  it("explains automatic continuation after switching subscription accounts", () => {
+  it("asks the member to continue after switching subscription accounts", () => {
     const result = formatPersonalSubscriptionUsageLimitForExternalSurface({
       failureReason: "usage_limit",
       modelProviderType: "codex-oauth-token",
@@ -1125,7 +1190,7 @@ describe("personal subscription usage guidance for integrations", () => {
     expect(result).toContain("Wait for your subscription allowance to reset");
     expect(result).toContain("switch to an available subscription account");
     expect(result).toContain(
-      "Switching accounts automatically continues this conversation.",
+      'After switching accounts or once the allowance resets, reply "continue" here.',
     );
     expect(result).not.toContain("choose a different model");
   });

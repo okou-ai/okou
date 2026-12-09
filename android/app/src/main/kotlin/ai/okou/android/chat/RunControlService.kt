@@ -80,7 +80,7 @@ internal class RunControlObservation(private val checkpoint: HistoryCheckpoint) 
                 when {
                     intent.targetId in replaced -> RunControlEvidence.TargetSettled
                     byId[intent.targetId]?.runId != null -> RunControlEvidence.TargetSettled
-                    intent.targetId in facts.revocableInputIds -> RunControlEvidence.Eligible
+                    intent.targetId in facts.skippableAutomationIds -> RunControlEvidence.Eligible
                     else -> RunControlEvidence.Unknown
                 }
         }

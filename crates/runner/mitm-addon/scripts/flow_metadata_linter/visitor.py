@@ -666,12 +666,18 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
         with self._lexical_alias_scope(shadowed, added, base_aliases):
             self.visit(expression)
 
-    def _visit_function_definition(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    def _visit_decorators_and_type_parameters(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    ) -> set[str]:
         for decorator in node.decorator_list:
             self._visit_definition_expression(decorator, set())
         type_param_names = _type_param_names(node)
         for type_param in _type_params(node):
             self._visit_deferred_expression(type_param, type_param_names)
+        return type_param_names
+
+    def _visit_function_definition(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        type_param_names = self._visit_decorators_and_type_parameters(node)
         metadata_defaults = self._visit_argument_defaults(node.args)
         for annotation in _argument_annotations(node.args):
             self._visit_deferred_expression(annotation, type_param_names)
@@ -723,11 +729,7 @@ class _MetadataKeyVisitor(ast.NodeVisitor):
             )
 
     def visit_ClassDef(self, node: ast.ClassDef) -> bool:
-        for decorator in node.decorator_list:
-            self._visit_definition_expression(decorator, set())
-        type_param_names = _type_param_names(node)
-        for type_param in _type_params(node):
-            self._visit_deferred_expression(type_param, type_param_names)
+        type_param_names = self._visit_decorators_and_type_parameters(node)
         for base in node.bases:
             self._visit_definition_expression(base, type_param_names)
         for keyword in node.keywords:

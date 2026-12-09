@@ -1,5 +1,534 @@
 # Changelog
 
+## [0.260.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.2...runner-rs-v0.260.3) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.260.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.1...runner-rs-v0.260.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **telemetry:** attribute Antigravity subscription LLM usage via run identity ([#55251](https://github.com/okou-ai/okou/issues/55251)) ([a3483c6](https://github.com/okou-ai/okou/commit/a3483c6adc5d6769768192040339045c7c703b3c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.260.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.0...runner-rs-v0.260.1) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.260.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.24...runner-rs-v0.260.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.23...runner-rs-v0.259.24) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.22...runner-rs-v0.259.23) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.21...runner-rs-v0.259.22) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.20...runner-rs-v0.259.21) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.19...runner-rs-v0.259.20) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.18...runner-rs-v0.259.19) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.17...runner-rs-v0.259.18) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share usage flush retry preparation ([#55097](https://github.com/okou-ai/okou/issues/55097)) ([b648d26](https://github.com/okou-ai/okou/commit/b648d26bd7508a2608b12889b73f25620e6e1455))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.16...runner-rs-v0.259.17) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.15...runner-rs-v0.259.16) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.14...runner-rs-v0.259.15) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.13...runner-rs-v0.259.14) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share json prefix probe member colon handling ([#55061](https://github.com/okou-ai/okou/issues/55061)) ([d149422](https://github.com/okou-ai/okou/commit/d149422a628a3f2e7def0ca5554bb2cb6e9175ec))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.12...runner-rs-v0.259.13) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.11...runner-rs-v0.259.12) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** centralize charged-memory window ownership checks ([#55033](https://github.com/okou-ai/okou/issues/55033)) ([932128d](https://github.com/okou-ai/okou/commit/932128d3abe1699d08c92cf8379c1e9d31e3859c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.10...runner-rs-v0.259.11) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share sse event completion at end of stream ([#55011](https://github.com/okou-ai/okou/issues/55011)) ([90edbbb](https://github.com/okou-ai/okou/commit/90edbbb84a65193dbe38c9c6004ab6a3a64209b5))
+
+## [0.259.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.9...runner-rs-v0.259.10) (2026-12-08)
+
+## [0.259.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.8...runner-rs-v0.259.9) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.7...runner-rs-v0.259.8) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.6...runner-rs-v0.259.7) (2026-12-08)
+
+## [0.259.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.5...runner-rs-v0.259.6) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** share guest preparation frame fixtures ([#54941](https://github.com/okou-ai/okou/issues/54941)) ([e4d3941](https://github.com/okou-ai/okou/commit/e4d3941bcf3f793fe3989345e9b951f356908474))
+* **runner:** share original guarded idle witness validation ([#54934](https://github.com/okou-ai/okou/issues/54934)) ([745106e](https://github.com/okou-ai/okou/commit/745106eac375a8c35193d70964be02a391a9667d))
+* **runner:** share service launch path validation ([#54931](https://github.com/okou-ai/okou/issues/54931)) ([8cd2287](https://github.com/okou-ai/okou/commit/8cd2287a6a46cbadd3d07ec977e0fcbba2a44c7a)) [#54930](https://github.com/okou-ai/okou/issues/54930)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.4...runner-rs-v0.259.5) (2026-12-07)
+
+
+### Refactoring
+
+* **python:** scope jsonl flush waiter pins ([#54912](https://github.com/okou-ai/okou/issues/54912)) ([3bd6445](https://github.com/okou-ai/okou/commit/3bd64452652da2b2c0268ddadbbb663402def003))
+* **runner:** bind serialized guarded idle fixture policies ([#54929](https://github.com/okou-ai/okou/issues/54929)) ([9aa9671](https://github.com/okou-ai/okou/commit/9aa96714d1b741353c36d9c82e0276ed549d6ba3))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.3...runner-rs-v0.259.4) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** reuse serialized policy across guarded idle fixtures ([#54885](https://github.com/okou-ai/okou/issues/54885)) ([b321e02](https://github.com/okou-ai/okou/commit/b321e02d2e683d10458b528e541b3a08fcc24afe))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.2...runner-rs-v0.259.3) (2026-12-07)
+
+
+### Refactoring
+
+* **python:** share network log body capture source selection ([#54864](https://github.com/okou-ai/okou/issues/54864)) ([6f4db96](https://github.com/okou-ai/okou/commit/6f4db96ae8980bb048a0f0be4ed1878a29d6f597))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.1...runner-rs-v0.259.2) (2026-12-07)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.0...runner-rs-v0.259.1) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** share strict held lock clock validation ([#54841](https://github.com/okou-ai/okou/issues/54841)) ([212629e](https://github.com/okou-ai/okou/commit/212629ef662dd61b62d5c1b76b8b41c49e1588e8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.2...runner-rs-v0.259.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.258.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.1...runner-rs-v0.258.2) (2026-12-07)
+
+## [0.258.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.0...runner-rs-v0.258.1) (2026-12-07)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.258.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.7...runner-rs-v0.258.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.6...runner-rs-v0.257.7) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+* **python:** own usage delivery shutdown in one place ([#54773](https://github.com/okou-ai/okou/issues/54773)) ([1f1c998](https://github.com/okou-ai/okou/commit/1f1c9985db26156ab15227902c4b3c3c13af14f5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.5...runner-rs-v0.257.6) (2026-12-07)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.4...runner-rs-v0.257.5) (2026-12-07)
+
+## [0.257.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.3...runner-rs-v0.257.4) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** share original parked status claims ([#54726](https://github.com/okou-ai/okou/issues/54726)) ([df1feb0](https://github.com/okou-ai/okou/commit/df1feb0446351acc9b1b2fa73df183942a7306e7))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.2...runner-rs-v0.257.3) (2026-12-07)
+
+
+### Refactoring
+
+* **python:** centralize websocket usage state acquisition ([#54706](https://github.com/okou-ai/okou/issues/54706)) ([0ecedb1](https://github.com/okou-ai/okou/commit/0ecedb1130728ee9ba1d959962df2d10813a5635))
+* **python:** share streaming zlib failure finalization ([#54711](https://github.com/okou-ai/okou/issues/54711)) ([2584cc1](https://github.com/okou-ai/okou/commit/2584cc17cd0986ce74973d11201cfb29055fb395))
+* **python:** share usage admission retry timer preparation ([#54702](https://github.com/okou-ai/okou/issues/54702)) ([1443f32](https://github.com/okou-ai/okou/commit/1443f328fb5c98b88eeb4612e0012a6498e7dce4))
+* **runner:** validate native recovery sample timelines once ([#54689](https://github.com/okou-ai/okou/issues/54689)) ([b741a3a](https://github.com/okou-ai/okou/commit/b741a3a014690a1d553742cf5db5894667e542a9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.1...runner-rs-v0.257.2) (2026-12-06)
+
+
+### Refactoring
+
+* **runner:** share native transition request capture validation ([#54675](https://github.com/okou-ai/okou/issues/54675)) ([2795c09](https://github.com/okou-ai/okou/commit/2795c09d2480f6b1edd0f4b64e6f7654af06a74e))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.0...runner-rs-v0.257.1) (2026-12-06)
+
+
+### Refactoring
+
+* **python:** share invalid websocket lifecycle handling ([#54620](https://github.com/okou-ai/okou/issues/54620)) ([766f819](https://github.com/okou-ai/okou/commit/766f819a4d07fed547c7560682b92263d20312a6))
+* **python:** share terminal http usage observation ([#54651](https://github.com/okou-ai/okou/issues/54651)) ([78e41e5](https://github.com/okou-ai/okou/commit/78e41e50415001da70fe2038b71c9d1827ba5949))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.257.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.11...runner-rs-v0.257.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+
+### Bug Fixes
+
+* **antigravity:** handle terminal tool_call events and stabilize behavior tests ([#54568](https://github.com/okou-ai/okou/issues/54568)) ([9c84167](https://github.com/okou-ai/okou/commit/9c84167183c57f85cc9c028ac87881c9497df25e))
+
+
+### Refactoring
+
+* **python:** centralize x ndjson row buffer consumption ([#54577](https://github.com/okou-ai/okou/issues/54577)) ([a6bb055](https://github.com/okou-ai/okou/commit/a6bb0552c8ef168823599c4e7cd3085103baebe3))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.10...runner-rs-v0.256.11) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+* **api:** align antigravity cloud code firewall rules with agy and mitm-addon ([#54464](https://github.com/okou-ai/okou/issues/54464)) ([fba3758](https://github.com/okou-ai/okou/commit/fba375860b33add56190eefb6a9160fde954547d))
+* **guest-agent:** enable antigravity background-task idle wakeup ([#54516](https://github.com/okou-ai/okou/issues/54516)) ([e6f1da9](https://github.com/okou-ai/okou/commit/e6f1da96fd09331cc5f05808e68765c6e96301c1))
+* **guest-agent:** harden antigravity terminal error detection and tool policy ([#54466](https://github.com/okou-ai/okou/issues/54466)) ([e56b880](https://github.com/okou-ai/okou/commit/e56b88039ecb3ebe89e8dbca8a802f29d92fa36b))
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
+
+### Refactoring
+
+* **python:** centralize codex catalog request bypass ([#54541](https://github.com/okou-ai/okou/issues/54541)) ([78ce81d](https://github.com/okou-ai/okou/commit/78ce81dcde79e6becc80d1cfb00b00fcd2b45817))
+* **python:** centralize sse control line buffer consumption ([#54550](https://github.com/okou-ai/okou/issues/54550)) ([1399d81](https://github.com/okou-ai/okou/commit/1399d813552a0787cac7d98adc432afaacedd220))
+* **python:** share completed platform read probe handling ([#54515](https://github.com/okou-ai/okou/issues/54515)) ([6355ce9](https://github.com/okou-ai/okou/commit/6355ce9015621124324fc279ee683884ab31e18a))
+* **python:** share oversized firewall request body diagnostics ([#54483](https://github.com/okou-ai/okou/issues/54483)) ([d817d02](https://github.com/okou-ai/okou/commit/d817d02f729aafbd0aebb7abea8d45ae62eb2ae9))
+* **python:** share request probe cleanup across hook exits ([#54498](https://github.com/okou-ai/okou/issues/54498)) ([162b923](https://github.com/okou-ai/okou/commit/162b92301e69a7e339572578bf1cc93532679a51))
+* **python:** share websocket message inspection cleanup ([#54527](https://github.com/okou-ai/okou/issues/54527)) ([6d27e73](https://github.com/okou-ai/okou/commit/6d27e73b7ef46137727a9c8d25e12724d9be035e))
+* **python:** unify generatecontent completion without usage ([#54560](https://github.com/okou-ai/okou/issues/54560)) ([31dfad0](https://github.com/okou-ai/okou/commit/31dfad0bccb11a44bb2d12639a7c12208a8eccdf))
+* **python:** use one release decision for pending report leases ([#54459](https://github.com/okou-ai/okou/issues/54459)) ([f5dc5cc](https://github.com/okou-ai/okou/commit/f5dc5cc93a7ad46f05b60ea2e21e7f30df8e1e73))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.9...runner-rs-v0.256.10) (2026-12-05)
+
+
+### Bug Fixes
+
+* **api,guest-agent:** move antigravity runtime overrides into api prompts ([#54415](https://github.com/okou-ai/okou/issues/54415)) ([4c690de](https://github.com/okou-ai/okou/commit/4c690def8f02efa7ffa0b06ec2e4c9e11f46629e))
+* **runner:** record antigravity cloud code token usage ([#54412](https://github.com/okou-ai/okou/issues/54412)) ([e9021c3](https://github.com/okou-ai/okou/commit/e9021c3ee9474e0218d2b877abe0cfd957d778ad))
+
+
+### Refactoring
+
+* **python:** resolve the generatecontent envelope once per input ([#54431](https://github.com/okou-ai/okou/issues/54431)) ([b6d1e07](https://github.com/okou-ai/okou/commit/b6d1e07842e7ab65e1b111952a3181f073659e72))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.8...runner-rs-v0.256.9) (2026-12-05)
+
+
+### Refactoring
+
+* **python:** keep retained usage counts together by log path ([#54407](https://github.com/okou-ai/okou/issues/54407)) ([f187ded](https://github.com/okou-ai/okou/commit/f187ded1f04135154ea01b19a6887ec6b1c2954e))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.7...runner-rs-v0.256.8) (2026-12-05)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.6...runner-rs-v0.256.7) (2026-12-05)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.5...runner-rs-v0.256.6) (2026-12-05)
+
+
+### Refactoring
+
+* **python:** carry usage batch destinations through delivery ([#54371](https://github.com/okou-ai/okou/issues/54371)) ([4ca29f5](https://github.com/okou-ai/okou/commit/4ca29f57ac59c33c80c2f5bddc7d94b780f62cae))
+* **python:** keep jsonl writer batches typed after dequeue ([#54389](https://github.com/okou-ai/okou/issues/54389)) ([2250d3d](https://github.com/okou-ai/okou/commit/2250d3d82940eeb93829faf59a686f79928cf9d2))
+* **runner:** return completion from the systemd reload coordinator ([#54381](https://github.com/okou-ai/okou/issues/54381)) ([ab2edcd](https://github.com/okou-ai/okou/commit/ab2edcd58f33825a72b3835c32b3130726182f9a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.4...runner-rs-v0.256.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **guest-agent:** fail runs on antigravity executor errors ([#54326](https://github.com/okou-ai/okou/issues/54326)) ([7d944b0](https://github.com/okou-ai/okou/commit/7d944b0489633f79cc806cbd6f12793982a0ef78))
+* **guest-agent:** keep antigravity system prompts scoped to the current run ([#54302](https://github.com/okou-ai/okou/issues/54302)) ([315ac91](https://github.com/okou-ai/okou/commit/315ac91c8aefb98278f21ad51ce24c0780a7b31c))
+
+
+### Refactoring
+
+* **python:** centralize request-body admission handoff ([#54364](https://github.com/okou-ai/okou/issues/54364)) ([7e19eaf](https://github.com/okou-ai/okou/commit/7e19eaf465b3bf044ceb0ccc2f09f53a32d6c7ba))
+* **python:** share pending usage flush selection ([#54340](https://github.com/okou-ai/okou/issues/54340)) ([056aa75](https://github.com/okou-ai/okou/commit/056aa75393f5dff80647647120bad1304de10667))
+* **python:** share retained usage batch logging ([#54321](https://github.com/okou-ai/okou/issues/54321)) ([31bb222](https://github.com/okou-ai/okou/commit/31bb222901956f0a48ddf4fbe63ebe258abe1876))
+* **python:** share usage batch destination ordering ([#54358](https://github.com/okou-ai/okou/issues/54358)) ([2da5ba1](https://github.com/okou-ai/okou/commit/2da5ba1121f487cdefbd70f817837f790416ffa8))
+
+## [0.256.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.3...runner-rs-v0.256.4) (2026-12-04)
+
+
+### Refactoring
+
+* **python:** share decorated definition entry traversal ([#54306](https://github.com/okou-ai/okou/issues/54306)) ([10114ef](https://github.com/okou-ai/okou/commit/10114efdbb8314cb05cf16cabf7fee224cc7c1b8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.2...runner-rs-v0.256.3) (2026-12-04)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.1...runner-rs-v0.256.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.0...runner-rs-v0.256.1) (2026-12-04)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.256.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.29...runner-rs-v0.256.0) (2026-12-04)
+
+
+### Features
+
+* **runner:** preinstall the official Google Workspace CLI ([#53402](https://github.com/okou-ai/okou/issues/53402)) ([ff81b4c](https://github.com/okou-ai/okou/commit/ff81b4cbceddd9953f2289be7df710bedcf7b733))
+
+
+### Refactoring
+
+* **python:** unify static mapping key projection ([#54197](https://github.com/okou-ai/okou/issues/54197)) ([e837163](https://github.com/okou-ai/okou/commit/e837163747b8cf4a5399fe9398d87710f61574f9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.29](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.28...runner-rs-v0.255.29) (2026-12-04)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.28](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.27...runner-rs-v0.255.28) (2026-12-04)
+
+
+### Bug Fixes
+
+* **billing:** classify underbilling alerts by charge eligibility ([#54146](https://github.com/okou-ai/okou/issues/54146)) ([3e28117](https://github.com/okou-ai/okou/commit/3e28117c9b3fa9a9ed558cbf9bf2bd556a990663))
+
+
+### Refactoring
+
+* **python:** reuse catalog bypass outcome for encoding rejection ([#54169](https://github.com/okou-ai/okou/issues/54169)) ([fe91e93](https://github.com/okou-ai/okou/commit/fe91e93a8a0776985299d203136ebe8f8483645a))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.27](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.26...runner-rs-v0.255.27) (2026-12-04)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.26](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.25...runner-rs-v0.255.26) (2026-12-04)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.255.25](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.24...runner-rs-v0.255.25) (2026-12-04)
+
+
+### Refactoring
+
+* **python:** share cooperative response inspector lookup ([#54133](https://github.com/okou-ai/okou/issues/54133)) ([1759e88](https://github.com/okou-ai/okou/commit/1759e88dcad96274cb1b225c3ae001613d794f31))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.255.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.255.23...runner-rs-v0.255.24) (2026-12-04)
 
 

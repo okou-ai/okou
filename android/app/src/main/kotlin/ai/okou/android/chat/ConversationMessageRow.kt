@@ -1,9 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
@@ -12,9 +16,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -30,12 +38,13 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,7 +67,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -66,19 +76,25 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
@@ -99,10 +115,18 @@ internal data class ConversationMessage(
     val failureEventIds: List<String> = emptyList(),
 ) : ConversationTimelineRow {
     override val key: String
-        get() = failureEventIds.firstOrNull() ?: earlier.firstOrNull()?.id ?: message.id
+        get() =
+            failureEventIds.firstOrNull()
+                ?: earlier.firstOrNull()?.id
+                ?: message.inputOriginId
+                ?: message.id
 
     fun includes(id: String?) =
-        message.id == id || id in failureEventIds || earlier.any { it.id == id }
+        id != null &&
+            (message.id == id ||
+                message.inputOriginId == id ||
+                id in failureEventIds ||
+                earlier.any { it.id == id })
 }
 
 @Composable
@@ -113,13 +137,13 @@ internal fun ConversationMessageRow(
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
+    actionContext: ConversationActionContext? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
-    failureContent: @Composable (HistoryMessage) -> Unit = {
-        AssistantFailureCard(it.failureReason)
-    },
+    motion: ConversationMotion = ConversationMotion.Immediate,
+    failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
     val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
@@ -148,6 +172,7 @@ internal fun ConversationMessageRow(
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
+                val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 ConversationReplyHeader(
                     message,
                     artifactActions,
@@ -165,13 +190,19 @@ internal fun ConversationMessageRow(
                     }
                     val returningReply =
                         imageFocusReply(artifactActions?.restoreKey ?: links?.restoreKey)
+                            ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
                         LaunchedEffect(returningReply, entry.earlier) {
                             if (entry.earlier.any { it.id == returningReply }) expanded = true
                         }
                     }
-                    ConversationReplySummary(entry.summary, entry.earlier.size, expanded) {
+                    ConversationReplySummary(
+                        entry.summary,
+                        entry.earlier.size,
+                        expanded,
+                        Modifier.conversationEntrance(belowHeader),
+                    ) {
                         beforeEarlierRepliesResize()
                         expanded = !expanded
                     }
@@ -191,6 +222,7 @@ internal fun ConversationMessageRow(
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
                                             code = codeActions,
+                                            actionContext = actionContext,
                                         )
                                     }
                                 }
@@ -200,6 +232,16 @@ internal fun ConversationMessageRow(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+                var restoreTurnCardOnLatest by
+                    remember(entry.key, artifactActions?.restoreKey) { mutableStateOf(false) }
+                val expectsEarlierTurnCard =
+                    artifactActions != null &&
+                        artifactActions.openPreview != null &&
+                        artifactActions.images != null &&
+                        artifactCardFocusTurn(artifactActions.restoreKey) == entry.key
+                if (expectsEarlierTurnCard && entry.earlier.isEmpty()) {
+                    LaunchedEffect(artifactActions.restoreKey) { restoreTurnCardOnLatest = true }
+                }
                 MessageBody(
                     message,
                     artifactActions = artifactActions,
@@ -207,9 +249,24 @@ internal fun ConversationMessageRow(
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
                     code = codeActions,
+                    actionContext = actionContext,
+                    restoreTurnCardFocus = restoreTurnCardOnLatest,
+                    modifier =
+                        Modifier.conversationEntrance(
+                            belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
+                            lift = belowHeader != null,
+                        ),
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
-                    EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
+                    EarlierReplyArtifacts(
+                        entry,
+                        artifactActions,
+                        interactiveLinks = links != null,
+                        actionContext = actionContext,
+                        onMissingRestoreFocus = {
+                            if (expectsEarlierTurnCard) restoreTurnCardOnLatest = true
+                        },
+                    )
                 }
             }
         else ->
@@ -219,8 +276,8 @@ internal fun ConversationMessageRow(
                     Spacer(Modifier.height(4.dp))
                 }
                 when (message.status) {
-                    "run.failed" -> failureContent(message)
-                    "output.error" -> LegacyFailureCard(message)
+                    "run.failed",
+                    "output.error" -> failureContent(message)
                     else -> {
                         MessageStatus(message, alignStoppedTail && message.blocks.isEmpty())
                         if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
@@ -249,10 +306,11 @@ private fun OutgoingMessageBubble(
             }
         val returnKey = artifactActions?.restoreKey
         val missingAttachment =
-            attachmentFocusMessage(returnKey) == message.id &&
+            attachmentFocusMessage(returnKey) == entry.key &&
                 attachments.withIndex().none { (index, attachment) ->
-                    attachment.matchesAttachmentFocus(returnKey, message.id, index)
+                    attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
+        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         val messageFocus = remember { FocusRequester() }
         Surface(
             modifier =
@@ -265,12 +323,13 @@ private fun OutgoingMessageBubble(
                     .then(
                         if (missingAttachment)
                             Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
-                                if (messageFocus.requestFocus()) artifactActions?.restored?.invoke()
+                                if (!keyboardMode || messageFocus.requestFocus())
+                                    artifactActions?.restored?.invoke()
                             }
                         else Modifier,
                     ),
             shape = RoundedCornerShape(16.dp),
-            color = colors.surfaceVariant,
+            color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
         ) {
             Column(
@@ -278,10 +337,14 @@ private fun OutgoingMessageBubble(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                    MessageBody(message, findHighlight = findHighlight)
+                    MessageBody(
+                        message,
+                        findHighlight = findHighlight,
+                        fillBubbleWidth = attachments.isNotEmpty(),
+                    )
                 if (attachments.isNotEmpty())
                     ChatMessageAttachments(
-                        message.id,
+                        entry.key,
                         attachments,
                         artifactActions,
                         entry.preview?.attachmentFiles.orEmpty(),
@@ -299,20 +362,56 @@ private fun OutgoingMessageBubble(
     }
 }
 
+private data class EarlierReplyLayoutInput(
+    val earlier: List<ReplyArtifact>,
+    val blocks: List<HistoryBlock>,
+    val interactiveLinks: Boolean,
+    val requireUrlTerminator: Boolean,
+    val actionContext: ConversationActionContext?,
+)
+
 @Composable
 private fun EarlierReplyArtifacts(
     entry: ConversationMessage,
     actions: ChatArtifactActions,
     interactiveLinks: Boolean,
+    actionContext: ConversationActionContext?,
+    onMissingRestoreFocus: () -> Unit = {},
 ) {
     // Reuse the earlier replies' parsed results across chunks of the latest reply.
     val candidates = remember(entry.earlier) { earlierReplyArtifacts(entry.earlier) }
-    if (candidates.isEmpty()) return
-    val group =
-        rememberMarkdownLayout(Triple(candidates, entry.message.blocks, interactiveLinks)) {
-            (earlier, blocks, links) ->
-            earlier.afterLatestReply(blocks, links)
+    val restoreKey = actions.restoreKey?.takeIf { it.startsWith("${entry.key}/artifact/") }
+    if (candidates.isEmpty()) {
+        if (restoreKey != null) {
+            LaunchedEffect(restoreKey) { onMissingRestoreFocus() }
         }
+        return
+    }
+    val (group, groupCurrent) =
+        rememberCurrentMarkdownLayout(
+            EarlierReplyLayoutInput(
+                candidates,
+                entry.message.blocks,
+                interactiveLinks,
+                entry.message.streaming,
+                actionContext,
+            ),
+        ) { input ->
+            input.earlier.afterLatestReply(
+                input.blocks,
+                input.interactiveLinks,
+                input.requireUrlTerminator,
+                input.actionContext,
+            )
+        }
+    if (restoreKey != null && groupCurrent) {
+        LaunchedEffect(restoreKey, group.cards) {
+            if (group.cards.none { "${entry.key}/artifact/${it.link.hashCode()}" == restoreKey }) {
+                onMissingRestoreFocus()
+            }
+        }
+    }
+    val renderedActions = if (groupCurrent) actions else actions.copy(restoreKey = null)
     if (group.cards.isNotEmpty()) {
         val spacing =
             if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
@@ -322,7 +421,7 @@ private fun EarlierReplyArtifacts(
         ) {
             for (card in group.cards) {
                 key(card.link) {
-                    MessageArtifactCard(card.title, card.link, entry.key, actions)
+                    MessageArtifactCard(card.title, card.link, entry.key, renderedActions)
                 }
             }
         }
@@ -451,7 +550,6 @@ private suspend fun HistoryMessage.copyText(
 }
 
 private val ActivityIndicatorSize = 16.dp
-private val ConversationMetaFontSize = 13.sp
 
 @Composable
 internal fun ConversationActivity(
@@ -465,6 +563,7 @@ internal fun ConversationActivity(
     alignTail: Boolean = false,
 ) {
     val color = MaterialTheme.colorScheme.primary
+    val metaFontSize = MaterialTheme.typography.bodySmall.fontSize
     val endSpace =
         if (alignTail) {
             // The circular Material symbols paint 800 of their 960 viewport units.
@@ -478,7 +577,7 @@ internal fun ConversationActivity(
                 }
             Modifier.layout { measurable, constraints ->
                 val row = measurable.measure(constraints)
-                val visibleHeight = maxOf(artworkHeight.toPx(), ConversationMetaFontSize.toPx())
+                val visibleHeight = maxOf(artworkHeight.toPx(), metaFontSize.toPx())
                 val belowContent = ((row.height - visibleHeight) / 2).roundToInt()
                 val space =
                     (ConversationTaskEndSpace.roundToPx() -
@@ -543,16 +642,13 @@ private fun ConversationMeta(
     text: String,
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Text(
         text,
         modifier,
-        style =
-            MaterialTheme.typography.bodySmall.copy(
-                fontSize = ConversationMetaFontSize,
-                lineHeight = 20.sp,
-            ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
@@ -561,6 +657,7 @@ private fun ConversationMeta(
 @Composable
 private fun MessageBody(
     message: HistoryMessage,
+    modifier: Modifier = Modifier,
     compact: Boolean = false,
     earlierReply: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
@@ -569,6 +666,9 @@ private fun MessageBody(
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
+    fillBubbleWidth: Boolean = false,
+    actionContext: ConversationActionContext? = null,
+    restoreTurnCardFocus: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -576,11 +676,13 @@ private fun MessageBody(
     val bodyHighlight = findHighlight.takeUnless { markdownHighlight != null }
     val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
+    val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
+    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var restoredReplyFocus by remember { mutableStateOf(false) }
     val restoreCodeReply: () -> Unit = {
-        if (code != null && codeRestore != null && replyFocus.requestFocus()) {
+        if (code != null && codeRestore != null && (!keyboardMode || replyFocus.requestFocus())) {
             code.restored(codeRestore)
         }
     }
@@ -593,13 +695,44 @@ private fun MessageBody(
                 restoreCodeReply()
         }
     }
+    val restoreLinkReply: () -> Unit = {
+        if (links != null && linkRestore && (!keyboardMode || replyFocus.requestFocus())) {
+            links.restored()
+        }
+    }
+    if (linkRestore) {
+        LaunchedEffect(links?.restoreKey, message.blocks) {
+            val section =
+                links
+                    ?.restoreKey
+                    ?.substringAfter("${message.id}/", "")
+                    ?.substringBefore('/')
+                    ?.toIntOrNull()
+            if (
+                section == null ||
+                    message.role != HistoryRole.Assistant ||
+                    message.blocks.getOrNull(section)?.kind != HistoryBlockKind.Text
+            ) {
+                restoreLinkReply()
+            }
+        }
+    }
+    if (restoreTurnCardFocus) {
+        LaunchedEffect(restoreTurnCardFocus, artifactActions?.restoreKey) {
+            if (
+                artifactActions?.restoreKey != null && (!keyboardMode || replyFocus.requestFocus())
+            ) {
+                artifactActions.restored()
+            }
+        }
+    }
     val returnActions =
         if (!imageRestore) artifactActions
         else
             artifactActions?.let { actions ->
                 actions.copy(
                     restoreReply = {
-                        if (replyFocus.requestFocus()) {
+                        if (!keyboardMode || replyFocus.requestFocus()) {
                             if (actions.restoreKey != null) actions.restored()
                             else links?.restored?.invoke()
                         }
@@ -617,27 +750,44 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var requestedImage by remember(message.id) { mutableStateOf<Pair<String, String>?>(null) }
+    var requestedImage by remember(message.id) { mutableStateOf<ReplyMediaOpen?>(null) }
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
         if (openPreview != null && images != null && message.role == HistoryRole.Assistant)
-            returnActions.copy(openInlineImage = { source, key -> requestedImage = source to key })
+            returnActions.copy(
+                openInlineImage = { source, key ->
+                    requestedImage = ReplyMediaOpen(source, key, autoPlay = false)
+                },
+                openInlineVideo = { source, key ->
+                    requestedImage = ReplyMediaOpen(source, key, autoPlay = true)
+                },
+            )
         else returnActions
     val imageRequest = requestedImage
     if (imageRequest != null && openPreview != null && images != null) {
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
         val showCode = code != null
-        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
-            val (source, key) = imageRequest
+        LaunchedEffect(
+            message,
+            imageRequest,
+            images,
+            threadId,
+            interactiveLinks,
+            showCode,
+            actionContext,
+        ) {
+            val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyPreviewPages(interactiveLinks, showCode)
+                    message.replyPreviewPages(interactiveLinks, showCode, actionContext)
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
-                focus == key || page.source !in unavailable
+                focus == key ||
+                    (page.source !in unavailable &&
+                        (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source
@@ -646,42 +796,55 @@ private fun MessageBody(
             if (start >= 0) {
                 val names = images.authorizedNames(threadId)
                 val gallery = pages.map { (_, page) ->
-                    page.copy(
-                        description = page.description.ifBlank { names[page.source].orEmpty() },
-                    )
+                    val description = page.description.ifBlank { names[page.source].orEmpty() }
+                    val item =
+                        if (page.item == null && images.isKnownVideo(threadId, page.source)) {
+                            ArtifactItem(page.source, description, ArtifactKind.Video, null)
+                        } else page.item
+                    page.copy(description = description, item = item)
                 }
-                openPreview(ArtifactPreviewVisit(threadId, gallery, start), key)
+                openPreview(
+                    ArtifactPreviewVisit(threadId, gallery, start, autoPlayInitial = autoPlay),
+                    key,
+                )
             }
         }
     }
+    val highlighted = bodyHighlight?.target?.highlighted == true
     val foreground =
         when {
-            bodyHighlight?.target?.highlighted == true -> colors.onSecondaryContainer
+            highlighted -> colors.onSecondaryContainer
             compact -> colors.onSurfaceVariant
             else -> colors.onSurface
         }
+    val mutedForeground = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val quoteBorderColor = if (highlighted) colors.onSecondaryContainer else colors.outlineVariant
     val style =
         when {
-            earlierReply ->
-                typography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                    color = colors.onSurfaceVariant,
-                )
+            earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
             compact -> typography.bodyMedium
-            else ->
-                typography.bodyLarge.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 28.sp,
-                    letterSpacing = 0.sp,
-                )
+            else -> typography.bodyLarge
         }
+    val multiQuoteSizing =
+        if (
+            message.role == HistoryRole.User &&
+                message.blocks.count { it.kind == HistoryBlockKind.Feedback } > 1
+        ) {
+            if (fillBubbleWidth) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
+        } else Modifier
     SelectionContainer {
         Column(
-            Modifier.conversationFindHighlight(bodyHighlight)
+            modifier
+                .then(multiQuoteSizing)
+                .conversationFindHighlight(bodyHighlight)
                 .then(
-                    if (imageRestore || codeRestore != null || restoredReplyFocus)
+                    if (
+                        imageRestore ||
+                            linkRestore ||
+                            restoreTurnCardFocus ||
+                            codeRestore != null ||
+                            restoredReplyFocus
+                    )
                         Modifier.focusRequester(replyFocus)
                             .onFocusChanged { restoredReplyFocus = it.isFocused }
                             .focusable()
@@ -689,51 +852,261 @@ private fun MessageBody(
                 ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            for ((index, block) in message.blocks.withIndex()) {
-                when (block.kind) {
-                    HistoryBlockKind.Unsupported ->
-                        ConversationMeta(stringResource(R.string.history_unsupported))
-                    HistoryBlockKind.Reference ->
-                        ConversationMeta(block.title ?: stringResource(R.string.history_reference))
-                    HistoryBlockKind.Attachment -> Unit
-                    HistoryBlockKind.Error -> Text(block.text, style = style, color = foreground)
-                    HistoryBlockKind.Text ->
-                        if (message.role == HistoryRole.Assistant)
-                            HistoryMarkdown(
-                                block.text,
-                                style,
-                                replyArtifacts,
-                                "${message.id}/$index",
-                                artifactTurnKey,
-                                markdownHighlight?.takeIf {
-                                    it.target.bodyIndex == null || it.target.bodyIndex == index
-                                },
-                                links,
-                                compactReply = earlierReply,
-                                beforeParsedLayout = beforeParsedLayout,
-                                code =
-                                    code?.let {
-                                        ConversationCodeBody(
-                                            it,
-                                            message.id,
-                                            index,
-                                            restoreCodeReply,
-                                        )
+            if (message.role == HistoryRole.User) {
+                UserMessageBlocks(
+                    blocks = message.blocks,
+                    style = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                    quoteBorderColor = quoteBorderColor,
+                    trigger = message.trigger,
+                )
+            } else {
+                for ((index, block) in message.blocks.withIndex()) {
+                    when (block.kind) {
+                        HistoryBlockKind.Unsupported ->
+                            ConversationMeta(
+                                stringResource(R.string.history_unsupported),
+                                color = mutedForeground,
+                            )
+                        HistoryBlockKind.Reference,
+                        HistoryBlockKind.Feedback ->
+                            ConversationMeta(
+                                block.title ?: stringResource(R.string.history_reference),
+                                color = mutedForeground,
+                            )
+                        HistoryBlockKind.Attachment -> Unit
+                        HistoryBlockKind.Error ->
+                            Text(block.text, style = style, color = foreground)
+                        HistoryBlockKind.Text ->
+                            if (message.role == HistoryRole.Assistant)
+                                HistoryMarkdown(
+                                    block.text,
+                                    style,
+                                    replyArtifacts,
+                                    "${message.id}/$index",
+                                    artifactTurnKey,
+                                    markdownHighlight?.takeIf {
+                                        it.target.bodyIndex == null || it.target.bodyIndex == index
                                     },
-                            )
-                        else if (message.trigger?.singleLine == true)
-                            ConversationTriggerBody(
-                                block.text,
-                                message.trigger.template,
-                                style,
-                                foreground,
-                            )
-                        else Text(block.text, style = style, color = foreground)
+                                    links,
+                                    compactReply = earlierReply,
+                                    beforeParsedLayout = beforeParsedLayout,
+                                    code =
+                                        code?.let {
+                                            ConversationCodeBody(
+                                                it,
+                                                message.id,
+                                                index,
+                                                restoreCodeReply,
+                                            )
+                                        },
+                                    requireUrlTerminator = message.streaming,
+                                    actionContext = actionContext,
+                                    restoreLinkReply = restoreLinkReply,
+                                )
+                            else Text(block.text, style = style, color = foreground)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun UserMessageBlocks(
+    blocks: List<HistoryBlock>,
+    style: TextStyle,
+    foreground: Color,
+    mutedForeground: Color,
+    quoteBorderColor: Color,
+    trigger: HistoryTrigger?,
+) {
+    // Attachments render together in ChatMessageAttachments below the text body, so omit them here
+    // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
+    val visible = blocks.filterNot { it.kind == HistoryBlockKind.Attachment }
+    var index = 0
+    while (index < visible.size) {
+        val block = visible[index]
+        when {
+            block.kind == HistoryBlockKind.Feedback -> {
+                val first = checkNotNull(block.feedback)
+                val group = mutableListOf(first)
+                var next = index + 1
+                while (next < visible.size) {
+                    val candidate =
+                        visible[next].takeIf { it.kind == HistoryBlockKind.Feedback }?.feedback
+                    if (
+                        candidate == null ||
+                            candidate.source != first.source ||
+                            candidate.forwardedChatTitle != first.forwardedChatTitle
+                    )
+                        break
+                    group += candidate
+                    next += 1
+                }
+                UserFeedbackGroup(
+                    items = group,
+                    bodyStyle = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                    borderColor = quoteBorderColor,
+                )
+                index = next
+            }
+            block.isInlineUserContent() -> {
+                val run = mutableListOf(block)
+                var next = index + 1
+                while (next < visible.size && visible[next].isInlineUserContent()) {
+                    run += visible[next]
+                    next += 1
+                }
+                if (
+                    trigger?.singleLine == true &&
+                        run.size == 1 &&
+                        run.single().kind == HistoryBlockKind.Text
+                ) {
+                    ConversationTriggerBody(
+                        run.single().text,
+                        trigger.template,
+                        style,
+                        foreground,
+                    )
+                } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
+                    Text(run.single().text, style = style, color = foreground)
+                } else {
+                    val inlineText =
+                        remember(run) {
+                            buildAnnotatedString {
+                                for (part in run) {
+                                    if (part.kind == HistoryBlockKind.Text) append(part.text)
+                                    else
+                                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
+                                            append(part.title.orEmpty())
+                                        }
+                                }
+                            }
+                        }
+                    Text(inlineText, style = style, color = foreground)
+                }
+                index = next
+            }
+            block.kind == HistoryBlockKind.Reference -> {
+                ConversationMeta(
+                    block.title ?: stringResource(R.string.history_reference),
+                    color = mutedForeground,
+                )
+                index += 1
+            }
+            block.kind == HistoryBlockKind.Unsupported -> {
+                ConversationMeta(
+                    stringResource(R.string.history_unsupported),
+                    color = mutedForeground,
+                )
+                index += 1
+            }
+            block.kind == HistoryBlockKind.Error -> {
+                Text(block.text, style = style, color = foreground)
+                index += 1
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserFeedbackGroup(
+    items: List<HistoryFeedback>,
+    bodyStyle: TextStyle,
+    foreground: Color,
+    mutedForeground: Color,
+    borderColor: Color,
+) {
+    val heading = feedbackGroupHeading(items)
+    val headingStyle = MaterialTheme.typography.bodySmall
+    val quoteStyle = MaterialTheme.typography.bodyMedium
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(heading, style = headingStyle, color = mutedForeground)
+        for ((index, item) in items.withIndex()) {
+            if (index > 0) HorizontalDivider(color = borderColor)
+            Box(
+                Modifier.drawBehind {
+                        val width = 2.dp.toPx()
+                        val x =
+                            if (layoutDirection == LayoutDirection.Ltr) width / 2f
+                            else size.width - width / 2f
+                        drawLine(borderColor, Offset(x, 0f), Offset(x, size.height), width)
+                    }
+                    .padding(start = 12.dp),
+            ) {
+                Text(item.displayQuote, style = quoteStyle, color = mutedForeground)
+            }
+            if (item.note.any { it.kind != HistoryBlockKind.Text || it.text.isNotEmpty() }) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UserMessageBlocks(
+                        blocks = item.note,
+                        style = bodyStyle,
+                        foreground = foreground,
+                        mutedForeground = mutedForeground,
+                        quoteBorderColor = borderColor,
+                        trigger = null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
+    val first = items.first()
+    val count = items.size
+    val forwarded = first.forwardedChatTitle
+    return when (val source = first.source) {
+        is HistoryFeedbackSource.Suggestion ->
+            stringResource(R.string.conversation_feedback_suggestion)
+        is HistoryFeedbackSource.Artifact ->
+            if (count == 1)
+                stringResource(R.string.conversation_feedback_source_one, source.filename)
+            else
+                pluralStringResource(
+                    R.plurals.conversation_feedback_source_many,
+                    count,
+                    count,
+                    source.filename,
+                )
+        is HistoryFeedbackSource.Mail -> {
+            if (forwarded != null) return forwardedFeedbackHeading(count, forwarded)
+            val description =
+                stringResource(
+                    when (source.status) {
+                        HistoryFeedbackSource.Mail.MailStatus.Draft ->
+                            R.string.conversation_feedback_email_draft
+                        HistoryFeedbackSource.Mail.MailStatus.Sent ->
+                            R.string.conversation_feedback_sent_email
+                    },
+                )
+            if (count == 1) stringResource(R.string.conversation_feedback_source_one, description)
+            else
+                pluralStringResource(
+                    R.plurals.conversation_feedback_source_many,
+                    count,
+                    count,
+                    description,
+                )
+        }
+        HistoryFeedbackSource.Reply ->
+            if (forwarded != null) forwardedFeedbackHeading(count, forwarded)
+            else if (count == 1) stringResource(R.string.conversation_feedback_reply_one)
+            else pluralStringResource(R.plurals.conversation_feedback_reply_many, count, count)
+    }
+}
+
+@Composable
+private fun forwardedFeedbackHeading(count: Int, title: String): String =
+    if (count == 1) stringResource(R.string.conversation_feedback_forward_one, title)
+    else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
+
+private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean)
 
 internal data class ConversationFindHighlight(
     val target: ConversationFindTarget,
@@ -802,60 +1175,76 @@ private fun MessageStatus(message: HistoryMessage, alignTail: Boolean = false) {
 }
 
 @Composable
-private fun LegacyFailureCard(message: HistoryMessage) {
+internal fun ConversationFailureCard(
+    message: HistoryMessage,
+    content: @Composable () -> Unit = {},
+) {
+    if (message.status == "output.error") LegacyFailureCard(message, content)
+    else AssistantFailureCard(message.failureReason, content)
+}
+
+@Composable
+private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
     val copy = message.failureReason?.let(::assistantRunFailureCopy)
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
-    FailureFeedbackCard(copy?.title ?: R.string.history_run_failed, description) {
+    FailureFeedbackCard(
+        title = copy?.title ?: R.string.history_run_failed,
+        description = description,
+    ) {
         if (message.blocks.isNotEmpty()) {
             Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
         }
+        content()
     }
 }
 
 @Composable
 private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() -> Unit)?) {
-    val interaction =
-        if (retry == null) Modifier.clearAndSetSemantics {}
-        else {
-            val label = stringResource(R.string.composer_retry)
-            Modifier.clickable(role = Role.Button, onClick = retry).semantics {
-                contentDescription = label
-            }
-        }
     Box(
-        modifier.size(16.dp).testTag("message_delivery_indicator").then(interaction),
+        modifier.size(16.dp).testTag("message_delivery_indicator"),
         contentAlignment = Alignment.Center,
     ) {
-        if (rejected)
-            Icon(
-                painterResource(R.drawable.ic_error_circle),
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.error,
-            )
-        else SendingProgress()
+        if (retry != null) {
+            val label = stringResource(R.string.composer_retry)
+            val interactions = remember { MutableInteractionSource() }
+            // Shift the hit area away from the bubble while leaving the glyph in its 16dp slot.
+            Box(
+                Modifier.offset(x = (-8).dp)
+                    .requiredSize(48.dp)
+                    .clickable(
+                        interactionSource = interactions,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = retry,
+                    )
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.offset(x = 8.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .indication(interactions, ripple(bounded = false)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RejectedDeliveryIcon()
+                }
+            }
+        } else {
+            Box(Modifier.clearAndSetSemantics {}) {
+                if (rejected) RejectedDeliveryIcon()
+                else OkouCircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            }
+        }
     }
 }
 
 @Composable
-private fun SendingProgress() {
-    val color = MaterialTheme.colorScheme.primary
-    val reducedMotion =
-        rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    if (reducedMotion) {
-        Canvas(Modifier.size(14.dp)) {
-            val inset = 1.dp.toPx()
-            drawArc(
-                color,
-                startAngle = -90f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - 2 * inset, size.height - 2 * inset),
-                style = Stroke(2.dp.toPx()),
-            )
-        }
-    } else {
-        CircularProgressIndicator(Modifier.size(14.dp), color = color, strokeWidth = 2.dp)
-    }
+private fun RejectedDeliveryIcon() {
+    Icon(
+        painterResource(R.drawable.ic_error),
+        contentDescription = null,
+        modifier = Modifier.size(14.dp),
+        tint = MaterialTheme.colorScheme.error,
+    )
 }

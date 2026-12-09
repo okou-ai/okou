@@ -25,7 +25,13 @@ final class AppLifecycleTests: XCTestCase {
     await workspace.store.newModelSelection.open()
     await workspace.store.projects.activate()
     await workspace.store.newComposer.synchronize()
-    let reads = fixture.history.requests.values.withLock { $0.filter { $0.hasPrefix("GET ") } }
+    // Activation also reconnects realtime, which this fixture keeps offline.
+    func workspaceReads() -> [String] {
+      fixture.history.requests.values.withLock { $0 }.filter {
+        $0.hasPrefix("GET ") && $0 != "GET /api/realtime/token"
+      }
+    }
+    let reads = workspaceReads()
 
     lifecycle.setPhase(.inactive)
     await lifecycle.setPhase(.active)?.value
@@ -33,8 +39,7 @@ final class AppLifecycleTests: XCTestCase {
     XCTAssertEqual(workspace.store.newModelSelection.selection.model, "codex-model")
     XCTAssertTrue(workspace.store.newModelSelection.canSend)
     XCTAssertEqual(workspace.store.list.threads.map(\.id), [ConversationHistoryFixture.threadID])
-    XCTAssertEqual(
-      fixture.history.requests.values.withLock { $0.filter { $0.hasPrefix("GET ") } }, reads)
+    XCTAssertEqual(workspaceReads(), reads)
   }
 
   func testInactiveScenePreservesAnInFlightMessageRefresh() async throws {
@@ -77,6 +82,9 @@ final class AppLifecycleTests: XCTestCase {
   }
 
   func testCancelledPresentationWaiterDoesNotRetireWorkspaceStartup() async throws {
+    // A process's first authenticated request resolves the installation distribution, a system
+    // lookup that can run to its 1 s timeout on a simulator. Settle it before the timed hold below.
+    _ = await InstallationDistribution.shared.current()
     let identity = try AuthenticationHTTPFixture()
     addTeardownBlock { await identity.close() }
     let authentication = try await identity.authentication()
@@ -377,21 +385,24 @@ private final class LifecycleHTTPFixture: Sendable {
       count: 2,
       beforeEventRows: beforeEventRows,
       additional: { request in
-        if let response = ModelHTTPFixtures.response(request.url!.path) { return response }
+        if let response = ModelHTTPFixtures.matchingResponse(request) { return response }
         switch request.url!.path {
-        case "/api/indicators":
+        case "/api/indicators" where request.httpMethod == "GET":
           let workspace = try Self.workspace(request)
           state.indicatorWorkspaces.withLock { $0.append(workspace) }
           await beforeIndicators?()
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-        case "/api/chat-thread-drafts":
+        case "/api/chat-thread-drafts" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
-        case "/api/projects/events":
+        case "/api/projects/events" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
-        case "/api/projects/snapshot":
+        case "/api/projects/snapshot" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"latestEventId":null,"latestSeqId":0,"projects":[]}"#)
         case "/api/chat-drafts/composer",
           "/api/chat-threads/\(ConversationHistoryFixture.threadID)/composer-draft":
+          guard request.httpMethod == "GET" || request.httpMethod == "PATCH" else {
+            throw URLError(.unsupportedURL)
+          }
           let key = try Self.workspace(request) + request.url!.path
           if request.httpMethod == "PATCH" {
             try state.drafts.withLock {
@@ -401,9 +412,9 @@ private final class LifecycleHTTPFixture: Sendable {
           return ChatHTTPResponse(
             body: state.drafts.withLock { $0[key] }
               ?? #"{"draftUserMessage":null,"draftAttachments":null}"#)
-        case "/api/ios-notifications/reconcile":
+        case "/api/ios-notifications/reconcile" where request.httpMethod == "POST":
           return ChatHTTPResponse(body: #"{"unreadCount":0,"badgeCount":0,"removeIdentifiers":[]}"#)
-        case "/api/realtime/token":
+        case "/api/realtime/token" where request.httpMethod == "GET":
           return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
         default: throw URLError(.unsupportedURL)
         }

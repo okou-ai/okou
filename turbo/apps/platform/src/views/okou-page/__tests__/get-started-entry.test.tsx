@@ -13,7 +13,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import {
   getStartedContract,
-  GET_STARTED_REWARDS,
   GET_STARTED_REWARDS_CHANGED_EVENT,
   type GetStartedStatus,
   type GetStartedQuestKey,
@@ -32,6 +31,15 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const clock = "2026-09-10T12:00:00.000Z";
+const TEST_GET_STARTED_REWARDS = {
+  connector: { amount: 100, limit: 10, target: "user" },
+  slack: { amount: 2000, limit: 1, target: "org" },
+  imessage: { amount: 1000, limit: 1, target: "user" },
+  workflow: { amount: 1000, limit: 1, target: "user" },
+  invite: { amount: 100, limit: 15, target: "user" },
+  checkin: { amount: 100, limit: null, target: "user" },
+} as const;
+
 function rewards(
   keys: GetStartedQuestKey[] = [
     "connector",
@@ -48,7 +56,7 @@ function rewards(
     checkinStreak: 0,
     recentGrants: [],
     quests: keys.map((key) => {
-      const rule = GET_STARTED_REWARDS[key];
+      const rule = TEST_GET_STARTED_REWARDS[key];
       const claimedCount = key === "connector" ? 3 : key === "invite" ? 1 : 0;
       return {
         key,
@@ -175,7 +183,9 @@ test("get-started-entry-003 a denied invitation link can be retried in the open 
   ).resolves.toBeEnabled();
 });
 test("get-started-entry-005 completed Slack and partially earned connector rewards remain distinguishable", async () => {
-  serve(rewards());
+  const data = rewards();
+  record(data, "connector").completedCount = 4;
+  serve(data);
   await home();
   const entry = await open();
   expect(entry).toHaveTextContent("3/5");
@@ -187,10 +197,10 @@ test("get-started-entry-005 completed Slack and partially earned connector rewar
   expect(within(slack).queryByText("Add", { exact: true })).toBeNull();
   const connector = await quest("connector");
   expect(connector).toHaveAttribute("role", "menuitem");
-  expect(connector).toHaveTextContent("3/10");
+  expect(connector).toHaveTextContent("4/10");
   expect(connector).toHaveTextContent("100");
 });
-test("get-started-entry-009 a granted workflow refreshes the open rewards panel", async () => {
+test("get-started-entry-009 workflow completion appears before payment and the paid invoice refreshes the panel", async () => {
   const data = rewards();
   const flow = record(data, "workflow");
   flow.pendingCount = 1;
@@ -201,17 +211,38 @@ test("get-started-entry-009 a granted workflow refreshes the open rewards panel"
   await expect(quest("workflow")).resolves.toHaveTextContent("In review");
   Object.assign(flow, {
     pendingCount: 0,
-    claimedCount: 1,
+    completedCount: 1,
     canEarnMore: false,
-    earnedCredits: 1000,
   });
   context.mocks.ably.trigger(GET_STARTED_REWARDS_CHANGED_EVENT, {});
   await waitFor(() => {
     expect(entry).toHaveTextContent("4/5");
   });
-  await expect(quest("workflow")).resolves.toBeVisible();
+  const row = await quest("workflow");
+  expect(row).toHaveTextContent("Done");
+  expect(row).not.toHaveTextContent("+1,000");
+  Object.assign(flow, { claimedCount: 1, earnedCredits: 1000 });
+  context.mocks.ably.trigger("billing:changed", {});
+  await waitFor(() => {
+    expect(row).toHaveTextContent("+1,000");
+  });
   await expect(quest("workflow")).resolves.not.toHaveTextContent("In review");
 });
+test.each([0, 137])(
+  "shows only the current invoice offer in the Slack task introduction (%i credits)",
+  async (amount) => {
+    const data = rewards(["slack"]);
+    Object.assign(record(data, "slack"), { rewardAmount: amount });
+    serve(data);
+    slackStatus({ installed: false, url: null });
+    await home();
+    await open();
+    const dialog = await intro("slack");
+    await findFastControl("button", "Add to Slack", dialog);
+    expect(within(dialog).queryByText("+0")).toBeNull();
+    expect(within(dialog).queryByText("+137") !== null).toBe(amount === 137);
+  },
+);
 function slackStatus(state: {
   installed: boolean;
   url: string | null;
@@ -449,6 +480,7 @@ function checkIn(
     pendingReview?: boolean;
     statusUnavailable?: boolean;
     retryClaim?: boolean;
+    completionReceipt?: boolean;
   } = {},
 ) {
   let confirmed = false;
@@ -495,6 +527,17 @@ function checkIn(
       earnedCredits: 100,
       canEarnMore: false,
     });
+    if (options.completionReceipt) {
+      return respond(202, {
+        status: "pending",
+        requestId: crypto.randomUUID(),
+        checkin: {
+          utcDay: "2026-09-10",
+          checkedInToday: true,
+          streak: data.checkinStreak,
+        },
+      });
+    }
     return respond(200, {
       id: crypto.randomUUID(),
       questKey: "checkin",
@@ -594,31 +637,35 @@ test("A member retries a rejected check-in and receives the credit confirmation"
   const receipt = await rewardReceipt();
   expect(receipt).toHaveTextContent("+100 credits");
 });
-test("Leaving an outstanding check-in keeps the reopened rewards menu usable after the claim settles", async () => {
-  const request = context.mocks.deferred<void>(),
-    finish = context.mocks.deferred<void>();
-  checkIn(rewards(["checkin", "workflow", "connector"]), {
-    claimGate: async () => {
-      request.resolve();
-      await finish.promise;
-    },
-  });
-  await home(false);
-  await open();
-  click(await quest("checkin"));
-  await request.promise;
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(screen.queryByRole("menu")).toBeNull();
-  });
-  await open();
-  finish.resolve();
-  const panel = await screen.findByRole("menu");
-  await within(panel).findByText("Checked in");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  click(await quest("workflow"));
-  await screen.findByRole("dialog");
-});
+test.each([false, true])(
+  "Leaving an outstanding check-in keeps the reopened rewards menu usable after the claim settles (completion receipt: %s)",
+  async (completionReceipt) => {
+    const request = context.mocks.deferred<void>(),
+      finish = context.mocks.deferred<void>();
+    checkIn(rewards(["checkin", "workflow", "connector"]), {
+      completionReceipt,
+      claimGate: async () => {
+        request.resolve();
+        await finish.promise;
+      },
+    });
+    await home(false);
+    await open();
+    click(await quest("checkin"));
+    await request.promise;
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    await open();
+    finish.resolve();
+    const panel = await screen.findByRole("menu");
+    await within(panel).findByText("Checked in");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click(await quest("workflow"));
+    await screen.findByRole("dialog");
+  },
+);
 test("The claim receipt can be dismissed after the rewards status becomes unavailable", async () => {
   checkIn(rewards(["checkin", "invite"]), { statusUnavailable: true });
   await home(false);
@@ -826,7 +873,7 @@ test("get-started-entry-042 A connector chosen in the rewards picker reveals the
   ).toBeVisible();
 });
 
-test("native check-in updates the row and streak with Marketing unavailable and no credit receipt", async () => {
+test("native check-in confirms completion with rewards unavailable and no credit receipt", async () => {
   context.mocks.api(getStartedContract.status, ({ respond }) => {
     return respond(503, {
       error: { code: "SERVICE_UNAVAILABLE", message: "Campaign unavailable" },
@@ -846,10 +893,62 @@ test("native check-in updates the row and streak with Marketing unavailable and 
   await home(false, true);
   await open();
   click(await quest("checkin"));
+  const confirmation = await rewardReceipt();
+  expect(confirmation).toHaveTextContent("5-day streak");
+  expect(confirmation).toHaveTextContent(
+    "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
+  );
+  expect(confirmation).not.toHaveTextContent("+100 credits");
+  click(await findFastControl("button", "Back to work", confirmation));
+  await waitFor(() => {
+    expect(confirmation).not.toBeInTheDocument();
+  });
+  await open();
   const done = await screen.findByText("Checked in", { exact: true });
   expect(done).toBeVisible();
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
-  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("check-in confirms its receipt before the status refresh when DailyCheckins is disabled", async () => {
+  const data = rewards(["connector", "checkin"]);
+  data.checkinStreak = 4;
+  const refresh = context.mocks.deferred<void>();
+  serve(data, () => {
+    return data.claimedToday ? refresh.promise : undefined;
+  });
+  context.mocks.api(getStartedContract.checkin, ({ respond }) => {
+    data.claimedToday = true;
+    data.checkinStreak = 5;
+    Object.assign(record(data, "checkin"), { canEarnMore: false });
+    return respond(202, {
+      status: "pending",
+      requestId: "e9ab3599-56e2-4ed9-ab59-590fa0401efd",
+      checkin: { utcDay: "2026-09-10", checkedInToday: true, streak: 5 },
+    });
+  });
+  await home(false, false);
+  const entry = await open();
+  expect(entry).toHaveTextContent("1/2");
+  click(await quest("checkin"));
+  const confirmation = await rewardReceipt();
+  expect(confirmation).toHaveTextContent("5-day streak");
+  expect(confirmation).toHaveTextContent(
+    "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
+  );
+  expect(confirmation).not.toHaveTextContent("+100 credits");
+  refresh.resolve();
+  click(await findFastControl("button", "Back to work", confirmation));
+  await waitFor(() => {
+    expect(confirmation).not.toBeInTheDocument();
+    expect(entry).toHaveFocus();
+  });
+  await open();
+  const done = await screen.findByText("Checked in", { exact: true });
+  expect(done).toBeVisible();
+  await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("2/2");
+  });
 });
 
 test("hides the invite quest on a limited-free workspace", async () => {

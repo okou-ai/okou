@@ -1,7 +1,7 @@
-use crate::scenario::{echo_session_id, parse_echo_jsonl};
+use crate::scenario::{EchoJsonl, parse_echo_jsonl};
 use crate::transcript::{
     JsonlTranscript, assistant_text_event, generate_session_id, init_event, result_event,
-    tool_use_event,
+    tool_use_event, write_session_history_lines,
 };
 use guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id;
 use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
@@ -27,7 +27,16 @@ const POST_RESULT_ACTIVITY_TWO_EVENT: &str = "claude_mock_post_result_activity_2
 const POST_RESULT_LIVENESS_EVENT: &str = "claude_mock_post_result_stale_deadline_survived";
 const POST_RESULT_RELEASE_ONE_SOCKET: &str = ".vm0-post-result-release-1.sock";
 const POST_RESULT_RELEASE_TWO_SOCKET: &str = ".vm0-post-result-release-2.sock";
-const TRANSCRIPT_FENCE_PADDING_BYTES: usize = 16 * 1024;
+const ECHO_OUTPUT_CONSUMED_EVENT: &str = "claude_mock_echo_output_consumed";
+/// `$HOME` file that receives one line per stdout fence after its write
+/// completes.
+const STDOUT_FENCE_FILE: &str = ".claude-mock-stdout-fences";
+/// Fence padding beyond the stdout pipe capacity. It must exceed the reader's
+/// user-space buffer so a completed write proves the reader resumed reading
+/// after it handled every preceding record.
+const STDOUT_FENCE_READER_MARGIN_BYTES: usize = 1024 * 1024;
+/// Linux default pipe capacity, used when stdout capacity cannot be queried.
+const DEFAULT_PIPE_CAPACITY_BYTES: usize = 64 * 1024;
 const STDOUT_STREAM_CHUNK_BYTES: usize = 8 * 1024;
 const OVERSIZED_RECORD_HEAD: &str =
     r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":""#;
@@ -160,7 +169,7 @@ pub(super) fn run_echo_jsonl_file_mode(path: &str) -> ExitCode {
 }
 
 pub(super) fn run_echo_jsonl_mode(payload: &str, hang_after_output: bool) -> ExitCode {
-    let events = match parse_echo_jsonl(payload) {
+    let EchoJsonl { lines, session_id } = match parse_echo_jsonl(payload) {
         Ok(events) => events,
         Err(msg) => {
             eprintln!("{msg}");
@@ -168,7 +177,6 @@ pub(super) fn run_echo_jsonl_mode(payload: &str, hang_after_output: bool) -> Exi
         }
     };
 
-    let session_id = echo_session_id(&events).map(str::to_owned);
     if let Some(session_id) = session_id.as_deref()
         && !is_valid_cli_agent_session_id(session_id)
     {
@@ -176,15 +184,15 @@ pub(super) fn run_echo_jsonl_mode(payload: &str, hang_after_output: bool) -> Exi
         return ExitCode::from(1);
     }
 
-    let mut transcript = JsonlTranscript::default();
-    for (line, _) in events {
-        transcript.emit_raw_line(line);
+    for line in &lines {
+        println!("{line}");
     }
     if let Some(session_id) = session_id.as_deref() {
-        transcript.write_session_history(session_id);
+        write_session_history_lines(session_id, lines);
     }
     let _ = std::io::stdout().flush();
     if hang_after_output {
+        emit_stream_event_fence(ECHO_OUTPUT_CONSUMED_EVENT);
         hang_until_reaped();
     }
     ExitCode::SUCCESS
@@ -241,21 +249,52 @@ fn emit_termination_ready_fence() {
     emit_stream_event_fence(TERMINATION_READY_EVENT);
 }
 
+/// Emit a mock-only consumption fence for integration tests.
+///
+/// A blocking write larger than the stdout pipe capacity plus the reader's
+/// buffer completes only after the reader has consumed most of the record. The
+/// reader handles stdout records in order, so the fence file entry written
+/// afterwards proves that every preceding record was ingested.
 fn emit_stream_event_fence(event_type: &str) {
-    // These mock-only events are consumption fences for integration tests.
-    // Keep each record larger than guest-agent's transcript buffer so seeing
-    // the marker on disk proves that all preceding events were ingested.
+    let padding = stdout_pipe_capacity().saturating_add(STDOUT_FENCE_READER_MARGIN_BYTES);
     println!(
         "{}",
         json!({
             "type": "stream_event",
             "event": {
                 "type": event_type,
-                "padding": "x".repeat(TRANSCRIPT_FENCE_PADDING_BYTES),
+                "padding": "x".repeat(padding),
             }
         })
     );
     let _ = std::io::stdout().flush();
+    if let Ok(home) = std::env::var("HOME") {
+        let fence_file = Path::new(&home).join(STDOUT_FENCE_FILE);
+        let appended = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&fence_file)
+            .and_then(|mut file| writeln!(file, "{event_type}"));
+        if let Err(error) = appended {
+            eprintln!("record stdout fence in {}: {error}", fence_file.display());
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn stdout_pipe_capacity() -> usize {
+    // SAFETY: F_GETPIPE_SZ only reads the capacity of the inherited stdout
+    // descriptor and does not retain or modify caller memory.
+    let capacity = unsafe { libc::fcntl(libc::STDOUT_FILENO, libc::F_GETPIPE_SZ) };
+    usize::try_from(capacity)
+        .ok()
+        .filter(|capacity| *capacity > 0)
+        .unwrap_or(DEFAULT_PIPE_CAPACITY_BYTES)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn stdout_pipe_capacity() -> usize {
+    DEFAULT_PIPE_CAPACITY_BYTES
 }
 
 fn emit_fence_and_wait_for_release(

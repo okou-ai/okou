@@ -4,7 +4,6 @@ use guest_agent_tests as common;
 
 use std::time::Duration;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason};
 
 #[test]
@@ -30,7 +29,6 @@ fn execution_timeout_terminates_an_unresponsive_turn_interrupt()
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw("");
     let active_turn_ready = tmp.path().join(common::MOCK_CODEX_ACTIVE_TURN_READY_FILE);
     let active_turn_ready = active_turn_ready
         .to_str()
@@ -64,7 +62,7 @@ fn execution_timeout_terminates_an_unresponsive_turn_interrupt()
         tokio::time::timeout(
             Duration::from_secs(15),
             common::execute_with_virtual_time_checkpoints(
-                common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+                common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
                 &checkpoints,
             ),
         )

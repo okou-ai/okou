@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/okou-ai/okou/compare/runner-rpc-proto-v0.5.1...runner-rpc-proto-v0.5.2) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-rpc-proto:** share frame length reads ([#54539](https://github.com/okou-ai/okou/issues/54539)) ([e4aee1e](https://github.com/okou-ai/okou/commit/e4aee1e936be0201d79a09422e5a4d1aedededf7))
+
 ## [0.5.1](https://github.com/okou-ai/okou/compare/runner-rpc-proto-v0.5.0...runner-rpc-proto-v0.5.1) (2026-12-02)
 
 

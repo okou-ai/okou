@@ -1,127 +1,206 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
 import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/ios-push-registrations";
-import { now } from "../../../lib/time";
-import { testContext, accept } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { describe, expect, it } from "vitest";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { iosPushRegistrationsRoutes } from "../ios-push-registrations";
-import { authenticateIosSession } from "./helpers/ios-push";
+import { createBddApi } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
+import {
+  authenticateIosSession,
+  createApnsFixture,
+  registerIosPush,
+} from "./helpers/ios-push";
 
 const context = testContext();
+const bdd = createBddApi(context);
+const chat = createChatFilesBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const client = () => {
+const push = () => {
   return setupApp({ context, routes: iosPushRegistrationsRoutes })(
     iosPushRegistrationsContract,
   );
 };
-const binding = () => {
+const rawPush = setupRawAppRequest({
+  context,
+  routes: iosPushRegistrationsRoutes,
+});
+
+function settleRetryDelaysImmediately() {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
+}
+
+function binding(installationId: string, revision: number, token = "ab") {
   return {
-    installationId: randomUUID(),
-    revision: 1,
-    deviceToken: "ab".repeat(32),
+    installationId,
+    revision,
+    deviceToken: token.repeat(32),
     environment: "production" as const,
   };
-};
+}
 
 describe("native iOS push registration", () => {
-  it("requires an active session and fences a late registration after unregister", async () => {
-    const actor = {
-      userId: `user_${randomUUID()}`,
-      orgId: `org_${randomUUID()}`,
-    };
-    const body = binding();
+  it("ios-push-registrations-001 requires an app session and fences a late registration after unregister", async () => {
+    const userId = `user_${randomUUID()}`;
+    const orgId = `org_${randomUUID()}`;
+    const installationId = randomUUID();
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: true,
       toAuth: () => {
-        return { ...actor, orgRole: "org:admin" };
+        return { userId, orgId, orgRole: "org:admin" };
       },
     });
-    const unavailable = await accept(
-      client().register({ headers, body }),
+
+    const sessionless = await accept(
+      push().register({ headers, body: binding(installationId, 1) }),
       [403],
     );
-    expect(unavailable.body.error.code).toBe("FORBIDDEN");
+    expect(sessionless.body.error.code).toBe("FORBIDDEN");
+
+    authenticateIosSession(context, userId, orgId);
+    await accept(
+      push().register({ headers, body: binding(installationId, 1) }),
+      [200],
+    );
+    await accept(
+      push().unregister({ headers, body: { installationId, revision: 3 } }),
+      [200],
+    );
+    await accept(
+      push().register({ headers, body: binding(installationId, 2) }),
+      [409],
+    );
+    await accept(
+      push().register({ headers, body: binding(installationId, 4) }),
+      [200],
+    );
+  });
+
+  it("ios-push-registrations-002 rebinds the installation and rejects stale requests from prior sessions", async () => {
+    const orgId = `org_${randomUUID()}`;
+    const first = `user_${randomUUID()}`;
+    const second = `user_${randomUUID()}`;
+    const installationId = randomUUID();
+    const secondSession = `sess_${randomUUID()}`;
+
+    authenticateIosSession(context, first, orgId);
+    await accept(
+      push().register({ headers, body: binding(installationId, 1) }),
+      [200],
+    );
+    authenticateIosSession(context, second, orgId, secondSession);
+    await accept(
+      push().register({ headers, body: binding(installationId, 2, "cd") }),
+      [200],
+    );
+
+    authenticateIosSession(context, first, orgId);
+    await accept(
+      push().unregister({ headers, body: { installationId, revision: 3 } }),
+      [409],
+    );
+    await accept(
+      push().register({ headers, body: binding(installationId, 1) }),
+      [409],
+    );
+
+    authenticateIosSession(context, second, orgId, secondSession);
+    const current = await accept(
+      push().register({ headers, body: binding(installationId, 3, "cd") }),
+      [200],
+    );
+    expect(current.body).toStrictEqual({ success: true });
+
+    authenticateIosSession(context, second, orgId, `sess_${randomUUID()}`);
+    await accept(
+      push().register({ headers, body: binding(installationId, 4, "cd") }),
+      [200],
+    );
+
+    authenticateIosSession(context, second, orgId, secondSession);
+    await accept(
+      push().unregister({ headers, body: { installationId, revision: 5 } }),
+      [409],
+    );
+  });
+
+  it("ios-push-registrations-003 returns 503 instead of 401 when Clerk session verification is unavailable", async () => {
+    settleRetryDelaysImmediately();
+    const userId = `user_${randomUUID()}`;
+    const orgId = `org_${randomUUID()}`;
+    const installationId = randomUUID();
+    authenticateIosSession(context, userId, orgId);
+    context.mocks.clerk.sessions.getSession.mockRejectedValue(
+      new ClerkTransportTestError(502, []),
+    );
+
+    const unavailable = await rawPush(
+      iosPushRegistrationsContract.register.path,
+      {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(binding(installationId, 1)),
+      },
+    );
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("cache-control")).toBe("no-store");
+    expect(unavailable.body).toStrictEqual({
+      error: {
+        code: "PROVIDER_UNAVAILABLE",
+        message: "Authentication provider is temporarily unavailable",
+      },
+    });
+    expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
+    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+
+    context.mocks.clerk.sessions.getSession.mockReset();
+    context.mocks.clerk.sessions.getSession.mockRejectedValue(
+      new ClerkTransportTestError(404, []),
+    );
+    const missing = await accept(
+      push().register({ headers, body: binding(installationId, 1) }),
+      [401],
+    );
+    expect(missing.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("ios-push-registrations-004 skips background badge sync without detached failure or disabling registration when Clerk is unavailable", async () => {
+    settleRetryDelaysImmediately();
+    const apns = await createApnsFixture(context);
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const user = bdd.user();
+    if (!user.orgId) {
+      throw new Error("Expected a user with an organization");
+    }
+    const actor = { ...user, orgId: user.orgId };
+    const thread = await chat.createThread(actor, {
+      title: "Badge sync outage check",
+      model: null,
+    });
+    const device = await registerIosPush(context, actor);
+
+    context.mocks.clerk.sessions.getSession.mockReset();
+    context.mocks.clerk.sessions.getSession.mockRejectedValue(
+      new ClerkTransportTestError(502, []),
+    );
+
+    await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
+    await flushWaitUntilForTest();
+    expect(apns.requests).toHaveLength(0);
+    expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
+
     authenticateIosSession(context, actor.userId, actor.orgId);
-    await accept(client().register({ headers, body }), [200]);
-    await accept(
-      client().unregister({ headers, body: { ...body, revision: 3 } }),
-      [200],
+    await chat.requestSetThreadArchived(actor, thread.id, false, [204]);
+    await flushWaitUntilForTest();
+    expect(apns.requests).toHaveLength(1);
+    expect(apns.requests[0]?.headers[":path"]).toBe(
+      `/3/device/${device.deviceToken}`,
     );
-    await accept(
-      client().register({ headers, body: { ...body, revision: 2 } }),
-      [409],
-    );
-    await accept(
-      client().register({ headers, body: { ...body, revision: 4 } }),
-      [200],
-    );
+    expect(apns.requests[0]?.payload).toStrictEqual({ aps: { badge: 0 } });
   });
-
-  it("atomically rebinds accounts and rejects stale sign-out and token updates from the prior session", async () => {
-    const first = {
-      userId: `user_${randomUUID()}`,
-      orgId: `org_${randomUUID()}`,
-    };
-    const second = { userId: `user_${randomUUID()}`, orgId: first.orgId };
-    const body = binding();
-    authenticateIosSession(context, first.userId, first.orgId);
-    await accept(client().register({ headers, body }), [200]);
-    authenticateIosSession(context, second.userId, second.orgId);
-    await accept(
-      client().register({
-        headers,
-        body: { ...body, revision: 2, deviceToken: "cd".repeat(32) },
-      }),
-      [200],
-    );
-    authenticateIosSession(context, first.userId, first.orgId);
-    await accept(
-      client().unregister({ headers, body: { ...body, revision: 3 } }),
-      [409],
-    );
-    await accept(client().register({ headers, body }), [409]);
-    authenticateIosSession(context, second.userId, second.orgId);
-    const response = await accept(
-      client().register({ headers, body: { ...body, revision: 3 } }),
-      [200],
-    );
-    expect(response.body.success).toBeTruthy();
-    authenticateIosSession(
-      context,
-      second.userId,
-      second.orgId,
-      "sess_replacement",
-    );
-    await accept(
-      client().register({ headers, body: { ...body, revision: 4 } }),
-      [200],
-    );
-    authenticateIosSession(context, second.userId, second.orgId);
-    await accept(
-      client().unregister({ headers, body: { ...body, revision: 5 } }),
-      [409],
-    );
-  });
-
-  it.each(["revoked", "expired"] as const)(
-    "rejects a %s session before creating a registration",
-    async (scenario) => {
-      const actor = {
-        userId: `user_${randomUUID()}`,
-        orgId: `org_${randomUUID()}`,
-      };
-      authenticateIosSession(context, actor.userId, actor.orgId);
-      context.mocks.clerk.sessions.getSession.mockResolvedValue({
-        id: `sess_${actor.userId}`,
-        userId: actor.userId,
-        status: scenario === "revoked" ? "revoked" : "active",
-        expireAt: scenario === "expired" ? 0 : now() + 86_400_000,
-      });
-      const rejected = await accept(
-        client().register({ headers, body: binding() }),
-        [401],
-      );
-      expect(rejected.body.error.code).toBe("UNAUTHORIZED");
-    },
-  );
 });

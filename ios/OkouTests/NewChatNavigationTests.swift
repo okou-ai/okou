@@ -11,7 +11,7 @@ final class NewChatNavigationTests: XCTestCase {
   func testSystemNewChatPreservesBothDraftsAndDoesNotReplayOnOrdinaryNavigation() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = try await fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     workspace.setPhase(.active)
     workspace.newChatDraft = "Keep the next chat's draft"
     workspace.selectChat(MentionNavigationFixture.thread(31))
@@ -49,7 +49,7 @@ final class NewChatNavigationTests: XCTestCase {
       directory: directory)
     let workspace = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     let requests = NewChatRequests.shared
     defer {
       if let id = requests.pendingID { requests.consume(id) }
@@ -92,10 +92,10 @@ final class NewChatNavigationTests: XCTestCase {
     XCTAssertEqual(creations.withLock { $0 }, 0)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
 
-    workspace.close()
+    await workspace.close().value
     let reopened = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer { reopened.close() }
+    defer { await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, saved + " 继续")
   }
@@ -103,7 +103,7 @@ final class NewChatNavigationTests: XCTestCase {
   func testPendingSystemNewChatOpensOnceTheWorkspaceComposerIsPrepared() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     workspace.setPhase(.active)
     let requests = NewChatRequests()
     // A cold launch delivers the request before the workspace composer is prepared.

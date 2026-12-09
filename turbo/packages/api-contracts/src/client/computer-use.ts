@@ -8,7 +8,6 @@ import type {
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
   computerUseWriteCommandContract as OriginalComputerUseWriteCommandContract,
-  runnerAppStateContract as OriginalRunnerAppStateContract,
 } from "../contracts/computer-use";
 import type { ClientDescriptor } from "./types";
 
@@ -125,6 +124,19 @@ export const computerUseHostsContract: ClientDescriptor<
 export const computerUseSessionHostsContract: ClientDescriptor<
   typeof OriginalComputerUseSessionHostsContract
 > = {
+  enroll: {
+    method: "POST",
+    path: "/api/computer-use/hosts/enroll",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      426: true,
+      429: true,
+      503: true,
+    },
+  },
   register: {
     method: "POST",
     path: "/api/computer-use/hosts/register",
@@ -210,6 +222,18 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
+  revoke: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/revoke",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
   next: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/commands/next",
@@ -253,22 +277,6 @@ export const computerUseWriteCommandContract: ClientDescriptor<
       404: true,
       409: true,
       503: true,
-    },
-  },
-};
-
-export const runnerAppStateContract: ClientDescriptor<
-  typeof OriginalRunnerAppStateContract
-> = {
-  check: {
-    method: "POST",
-    path: "/api/runners/runs/:runId/computer-use/commands/:commandId/check",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
     },
   },
 };

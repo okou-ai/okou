@@ -2069,13 +2069,13 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
       grant: {
         kind: "auth-code",
         callbackOrigin: "web",
-        outputNames: ["accessToken"],
+        outputNames: ["accessToken", "installationId"],
         startOptionNames: [],
       },
       access: {
-        kind: "static",
-        inputNames: [],
-        outputNames: [],
+        kind: "refresh-token",
+        inputNames: ["installationId"],
+        outputNames: ["accessToken"],
         platformSecrets: [],
       },
       revoke: {

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +21,7 @@ import {
 import {
   Button,
   cn,
+  ScrollArea,
   ScrollBar,
   SegmentControl,
   SegmentControlItem,
@@ -29,7 +29,6 @@ import {
   Tabs,
   TabsContent,
 } from "@okouai/ui";
-import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeCapability,
@@ -48,7 +47,6 @@ import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examp
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ComposerTaskTemplates } from "./composer-task-chips.tsx";
-import { localizedWorkflowTemplate } from "./workflow-template-copy.ts";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
   ComposerRail,
@@ -56,10 +54,16 @@ import {
   railItemEnterDelay,
 } from "./composer-rail.tsx";
 import {
-  CREATE_TASKS,
   WORKFLOW_KINDS,
   useComposerCapabilities,
+  useCreateTabs,
 } from "./composer-capabilities.ts";
+
+import {
+  QuickActionsBody,
+  QuickActionsToolbar,
+  useQuickActions,
+} from "./composer-quick-actions.tsx";
 
 const PEOPLE_SUGGESTIONS = [
   { id: "customers", Icon: Building2 },
@@ -187,6 +191,7 @@ function CapabilityTabs({
   readonly selected: ComposerTask;
 }) {
   const { t } = useTranslation();
+  const tabs = useCreateTabs();
   const copy = t(
     ($) => {
       return $.chat.capabilityHome;
@@ -240,7 +245,7 @@ function CapabilityTabs({
         detach(openTask(task, pageSignal), Reason.DomCallback);
       }}
     >
-      {CREATE_TASKS.map(({ task }) => {
+      {tabs.map(({ task }) => {
         return (
           <SegmentControlItem
             key={task}
@@ -283,6 +288,7 @@ export function CapabilityTray({
   const open = useSet(signals.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
   const group = capabilityGroup(selected);
+  const quickActions = useQuickActions(signals, selected === "quickActions");
   // The shared root and panel carry Base UI's tab semantics and keyboard
   // model; the list and its tabs are drawn here because the shared
   // `TabsList`/`TabsTrigger` are the segment-track skin, and these tabs are
@@ -291,6 +297,9 @@ export function CapabilityTray({
     <Tabs
       value={group}
       onValueChange={(value: HomeCapability) => {
+        if (value === "quickActions") {
+          quickActions.selectTool(null);
+        }
         detach(open(value, pageSignal), Reason.DomCallback);
       }}
       className={cn(
@@ -334,7 +343,9 @@ export function CapabilityTray({
                 brings the other set of types in with the choices under them,
                 while a type switch keeps the control and hands its selected
                 layer over. */}
-            {selected !== "quickActions" && (
+            {selected === "quickActions" ? (
+              <QuickActionsToolbar model={quickActions} />
+            ) : (
               <CapabilityTabs
                 key={group}
                 signals={signals}
@@ -352,11 +363,28 @@ export function CapabilityTray({
             kind={selected}
             headerAction={closeButton}
           />
+        ) : selected === "report" ? (
+          <p className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.chat.composer.create.reportPrompt;
+            })}
+          </p>
         ) : (
-          <CapabilityTrayBody key={selected}>
-            {/* Quick actions lists no actions yet; its window keeps the
-                tray's height. */}
-            {selected === "quickActions" ? null : selected === "workflow" ? (
+          <CapabilityTrayBody
+            key={
+              selected === "quickActions"
+                ? (quickActions.selected ?? selected)
+                : selected
+            }
+          >
+            {selected === "quickActions" ? (
+              quickActions.selected && (
+                <QuickActionsBody
+                  model={quickActions}
+                  tool={quickActions.selected}
+                />
+              )
+            ) : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />
@@ -381,20 +409,22 @@ export function CapabilityTray({
  * composer's edge, the way the page's own scroller does, rather than being cut
  * or faded short of it. The same padding sits inside the window instead, so a
  * window that fits, and one scrolled to its end, still stops its last row where
- * the tray's padding would.
+ * the tray's padding would. `ScrollArea.Root` stops at the top of that bottom
+ * padding (`h-61`, 244px) while the viewport extends 40px past it (`h-71`,
+ * 284px), so the overlay scrollbar track stays above the composer without any
+ * per-caller offset override.
  *
  * The window also bleeds through the tray's side padding and puts it back
  * inside, so the overlay scrollbar sits in the tray's gutter rather than over
  * the covers. The 4px at the top is the room a card's focus ring needs, kept
- * inside the clip; rows snap to their tops, and the window keeps its scroll to
- * itself at either end.
+ * inside the clip, and the window keeps its scroll to itself at either end.
  */
 function CapabilityTrayBody({ children }: { readonly children: ReactNode }) {
   return (
-    <ScrollArea.Root className="relative -mx-4 -mt-1 -mb-10 sm:-mx-5">
+    <ScrollArea.Root className="relative -mx-4 -mt-1 h-61 sm:-mx-5">
       <ScrollArea.Viewport
-        data-slot="scroll-area-viewport"
-        className="h-71 snap-y snap-proximity scroll-pt-1 overscroll-contain px-4 pt-1 pb-10 focus:outline-none sm:px-5"
+        focusable={false}
+        className="h-71 overscroll-contain px-4 pt-1 pb-10 sm:px-5"
       >
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
@@ -560,9 +590,10 @@ function HomeWorkflowSuggestions({
         onSelect={() => {
           prepare({
             template: item.templateId
-              ? localizedWorkflowTemplate(
-                  findWorkflowTemplateItem(item.templateId)!,
-                )
+              ? {
+                  id: item.templateId,
+                  title: recommendations[item.id].templateTitle,
+                }
               : null,
             prompt: recommendations[item.id].prompt,
           });

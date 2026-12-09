@@ -39,7 +39,6 @@ import {
   retrieveOpenAiImageResponse,
   submitOpenAiImageResponse,
 } from "./openai-image-response";
-import { completeRunBuiltInAdmission$ } from "./run-built-in-admission.service";
 import { resolveProviderReferenceUrls$ } from "./provider-reference-url.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
 import { processUsageEventKeys$ } from "./credit-usage.service";
@@ -106,19 +105,6 @@ const storedImageSchema = object({ creditsCharged: number() }).catchall(
   zUnknown(),
 );
 
-const finishAdmission$ = command(
-  async (
-    { set },
-    args: { job: BuiltInGenerationWebhookJob; status: "completed" | "failed" },
-  ) => {
-    const internal = readBuiltInGenerationRequestInternal(args.job.request);
-    await set(completeRunBuiltInAdmission$, {
-      admission: internal.admissionId ? { id: internal.admissionId } : null,
-      status: args.status,
-    });
-  },
-);
-
 const failJob$ = command(
   async (
     { set },
@@ -128,8 +114,6 @@ const failJob$ = command(
     },
     signal: AbortSignal,
   ) => {
-    await set(finishAdmission$, { job: args.job, status: "failed" });
-    signal.throwIfAborted();
     await set(
       failBuiltInGenerationJob$,
       { generationId: args.job.id, error: args.error },
@@ -343,8 +327,6 @@ const settleStoredOpenAiImageJob$ = command(
             );
           }, 0)
         : 0;
-    await set(finishAdmission$, { job, status: "completed" });
-    signal.throwIfAborted();
     await set(
       completeBuiltInGenerationJob$,
       {

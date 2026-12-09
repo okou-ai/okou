@@ -15,10 +15,9 @@
 //!   and then delivers accepted active-input frames. The stdout loop routes
 //!   `response` records into the writer's bounded response channel without
 //!   waiting for capacity.
-//! - The stdout loop owns child stdout. It retains each ordinary raw record in
-//!   the best-effort local agent transcript, projects supported records into
+//! - The stdout loop owns child stdout. It projects supported records into
 //!   the existing public event shape, and passes projected events through
-//!   normalization, secret masking, sequencing, bounded FIFO delivery, and the
+//!   normalization, sequencing, bounded FIFO delivery, and the
 //!   HTTP event worker.
 //!
 //! The public event pipeline is deliberately created only at startup.
@@ -35,7 +34,7 @@
 //! `PI_HANDOFF_BOUNDARY_MISSING`. After a startup failure,
 //! `discard_remaining` makes all later records non-projecting.
 //!
-//! No official RPC record may reach projection, masking, sequencing, or
+//! No official RPC record may reach projection, sequencing, or
 //! delivery until the startup has installed the first event sequence.
 //!
 //! ## Command and acknowledgement lifecycle
@@ -92,37 +91,34 @@
 //! ## Record admission and projection
 //!
 //! `PiRpcProjection::project` receives only official records admitted by the
-//! startup boundary. The common loop records the raw JSONL line locally even
-//! when the record has no public projection. The routing contract is:
+//! startup boundary. The routing contract is:
 //!
 //! - `response`: every response is routed to the command channel. Admission is
 //!   bounded by count and by retained stdout-record bytes. The byte budget is
 //!   held while the response is queued or being validated by the writer. Only
 //!   the first successful `get_state` response emits `system/init`; prompt,
-//!   steer, abort, and other responses are acknowledgement records only. The
-//!   raw response remains in the local transcript.
+//!   steer, abort, and other responses are acknowledgement records only.
 //! - `message_end` with an assistant message: the latest assistant terminal
 //!   state is cached. Supported content is emitted as an `assistant` event;
 //!   Empty content, unknown content blocks, and assistant messages with no
-//!   supported content emit no public event. Their raw records remain local.
+//!   supported content emit no public event.
 //! - `message_end` with a `toolResult` message: required tool-result fields are
 //!   validated and one public `user` event containing one `tool_result` block is
-//!   emitted. The raw record remains local. Other message roles are ignored
-//!   publicly and retained locally.
+//!   emitted. Other message roles are ignored.
 //! - `agent_settled`: this is the sole Pi owner of the public terminal
 //!   `result` event. It consumes the cached assistant terminal state. Neither
 //!   `message_end` nor `agent_end` owns the public terminal result.
 //! - `extension_error`: no public event is emitted. Projection becomes
 //!   terminal and returns an execution error; later records are discarded from
 //!   public projection while the stdout loop continues its controlled failure
-//!   and local-transcript handling.
+//!   handling.
 //! - Unsupported official records, including `agent_end`, emit no public
-//!   event and are retained locally unless the projection is already terminal.
+//!   event.
 //!
 //! After projection, assistant and user events with multiple content blocks
 //! are split by `provider_event_normalization` into one independently
-//! sequenced public event per block. The source order is retained, and common
-//! masking and bounded delivery happen after that normalization.
+//! sequenced public event per block. The source order is retained, and bounded
+//! delivery happens after that normalization.
 //!
 //! ## Public event shapes
 //!
@@ -201,7 +197,7 @@
 //! message, the default terminal state is successful with an empty result.
 //!
 //! The common guest loop treats this projected result as the terminal JSONL
-//! event: it masks the printed result, closes idle Pi active input, and drains
+//! event: it records the printed result, closes idle Pi active input, and drains
 //! successful delivery or aborts unsent delivery on a control/error path. A
 //! user cancellation can subsequently override the final guest control
 //! diagnostic, but it does not mutate the public tool-result shape.
@@ -219,7 +215,6 @@ use tokio_util::sync::CancellationToken;
 use super::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::active_input::{ActiveInputController, ActiveInputFrame, ActiveInputWriter};
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
 use crate::upstream_error_text::project_model_error_text;
 
 const PI_RPC_ABORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -309,6 +304,7 @@ impl PiRpcStartupBoundary {
         boundary_error(
             "PI_HANDOFF_BOUNDARY_MISSING",
             "Pi RPC stdout closed before RPC startup",
+            crate::error::CliDiskProbe::Always,
         )
     }
 
@@ -316,6 +312,7 @@ impl PiRpcStartupBoundary {
         boundary_error(
             "PI_HANDOFF_BOUNDARY_INVALID",
             "Pi RPC stdout was not JSON before RPC startup",
+            crate::error::CliDiskProbe::IfStderrExplicit,
         )
     }
 
@@ -324,14 +321,40 @@ impl PiRpcStartupBoundary {
     }
 }
 
-fn boundary_error(code: &str, message: &str) -> AgentError {
-    AgentError::Execution(format!("[{code}] {message}"))
+fn boundary_error(code: &str, message: &str, disk_probe: crate::error::CliDiskProbe) -> AgentError {
+    AgentError::NativeCliFailure {
+        message: format!("[{code}] {message}"),
+        disk_probe,
+    }
+}
+
+fn protocol_error(message: impl Into<String>) -> AgentError {
+    AgentError::NativeCliFailure {
+        message: message.into(),
+        disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+    }
+}
+
+fn reported_rpc_error(message: String, raw_detail: &str) -> AgentError {
+    use crate::error::CliDiskProbe;
+    let disk_probe = if crate::failure_diagnostics::is_upstream_http_error_message(raw_detail) {
+        CliDiskProbe::Never
+    } else if crate::failure_diagnostics::is_explicit_disk_full_message(raw_detail) {
+        CliDiskProbe::Always
+    } else {
+        CliDiskProbe::IfStderrExplicit
+    };
+    AgentError::NativeCliFailure {
+        message,
+        disk_probe,
+    }
 }
 
 #[derive(Default)]
 struct PiAssistantTerminal {
     failed: bool,
     result: String,
+    has_error_message: bool,
     model_request: Option<ModelRequestDiagnostic>,
     failure_reason: Option<FailureReason>,
 }
@@ -344,13 +367,11 @@ impl PiAssistantTerminal {
         // public result, the delivered event and the failure diagnostic on the
         // same actionable value; assistant text stays untouched because it is
         // the run's own answer.
+        let error_message = message.get("errorMessage").and_then(Value::as_str);
         let result = if stop_reason == Some("length") {
             assistant_text(message)
         } else {
-            message
-                .get("errorMessage")
-                .and_then(Value::as_str)
-                .map_or_else(|| assistant_text(message), project_model_error_text)
+            error_message.map_or_else(|| assistant_text(message), project_model_error_text)
         };
         let result = if stop_reason != Some("length") && result.is_empty() {
             stop_reason.map_or_else(String::new, |reason| format!("Pi model turn {reason}"))
@@ -368,8 +389,7 @@ impl PiAssistantTerminal {
                     // The Chat Completions adapter emits this exact fallback for an
                     // upstream stream error with no specific error detail.
                     (message.get("api").and_then(Value::as_str) == Some("openai-completions")
-                        && message.get("errorMessage").and_then(Value::as_str)
-                            == Some("Provider finish_reason: error")
+                        && error_message == Some("Provider finish_reason: error")
                         && request.http_status == Some(200)
                         && request.transport_failure.is_none())
                     .then_some(FailureReason::ProviderStreamError)
@@ -378,6 +398,7 @@ impl PiAssistantTerminal {
         Self {
             failed,
             result,
+            has_error_message: error_message.is_some(),
             model_request,
             failure_reason,
         }
@@ -399,7 +420,7 @@ fn model_request_diagnostic(message: &Value) -> Option<ModelRequestDiagnostic> {
 fn model_request_details(message: &Value) -> Option<&Value> {
     if !matches!(
         message.get("api").and_then(Value::as_str),
-        Some("openai-codex-responses" | "openai-responses" | "openai-completions")
+        Some("openai-responses" | "openai-completions")
     ) {
         return None;
     }
@@ -439,20 +460,21 @@ pub(super) fn oversized_record_is_discardable(event_type: &str) -> bool {
     matches!(event_type, "agent_end" | "turn_end")
 }
 
-pub(super) struct PiRpcProjection<'a> {
+pub(super) struct PiRpcProjection {
     run_id: String,
     session_id: String,
     started_at: Instant,
     emitted_session_init: bool,
     assistant_terminal: Option<PiAssistantTerminal>,
-    session_output: Option<(SessionOutputSender, &'a SecretMasker)>,
-    assistant_stream: Option<AssistantTextStream<'a>>,
+    pub(super) settled_disk_full_signal: bool,
+    session_output: Option<SessionOutputSender>,
+    assistant_stream: Option<AssistantTextStream>,
     pending_retry: Option<PiRetryAttempt>,
     terminal_error: bool,
     active_input: Option<ActiveInputController>,
 }
 
-impl<'a> PiRpcProjection<'a> {
+impl PiRpcProjection {
     pub(super) fn new(run_id: &str, session_id: &str) -> Self {
         Self {
             run_id: run_id.to_string(),
@@ -460,6 +482,7 @@ impl<'a> PiRpcProjection<'a> {
             started_at: Instant::now(),
             emitted_session_init: false,
             assistant_terminal: None,
+            settled_disk_full_signal: false,
             session_output: None,
             assistant_stream: None,
             pending_retry: None,
@@ -473,12 +496,8 @@ impl<'a> PiRpcProjection<'a> {
         self
     }
 
-    pub(super) fn with_session_output(
-        mut self,
-        output: SessionOutputSender,
-        masker: &'a SecretMasker,
-    ) -> Self {
-        self.session_output = Some((output, masker));
+    pub(super) fn with_session_output(mut self, output: SessionOutputSender) -> Self {
+        self.session_output = Some(output);
         self
     }
 
@@ -524,13 +543,14 @@ impl<'a> PiRpcProjection<'a> {
             }
             Some("extension_error") => {
                 self.terminal_error = true;
-                Err(AgentError::Execution(format!(
-                    "Pi RPC extension failed: {}",
-                    record
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown extension error")
-                )))
+                let detail = record
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown extension error");
+                Err(reported_rpc_error(
+                    format!("Pi RPC extension failed: {detail}"),
+                    detail,
+                ))
             }
             _ => Ok(None),
         }
@@ -551,22 +571,16 @@ impl<'a> PiRpcProjection<'a> {
                 .pointer("/data/sessionId")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    AgentError::Execution(
-                        "Pi RPC get_state response omitted the session id".to_string(),
-                    )
+                    protocol_error("Pi RPC get_state response omitted the session id")
                 })?;
             if session_id != self.session_id {
-                return Err(AgentError::Execution(
-                    "Pi RPC reported an unexpected session id".to_string(),
-                ));
+                return Err(protocol_error("Pi RPC reported an unexpected session id"));
             }
             let session_file = response
                 .pointer("/data/sessionFile")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    AgentError::Execution(
-                        "Pi RPC get_state response omitted the session file".to_string(),
-                    )
+                    protocol_error("Pi RPC get_state response omitted the session file")
                 })?;
             self.emitted_session_init = true;
             Some(json!({
@@ -599,7 +613,7 @@ impl<'a> PiRpcProjection<'a> {
         self.assistant_stream = self
             .session_output
             .as_ref()
-            .map(|(output, masker)| AssistantTextStream::new(output.clone(), masker));
+            .map(|output| AssistantTextStream::new(output.clone()));
     }
 
     fn project_message_update(&mut self, event: &Value) {
@@ -627,9 +641,7 @@ impl<'a> PiRpcProjection<'a> {
     fn project_message_end(&mut self, event: Value) -> Result<Option<Value>, AgentError> {
         let mut event = event;
         let Some(message) = event.get_mut("message").map(Value::take) else {
-            return Err(AgentError::Execution(
-                "Pi RPC message_end omitted its message".to_string(),
-            ));
+            return Err(protocol_error("Pi RPC message_end omitted its message"));
         };
         let projected = match message.get("role").and_then(Value::as_str) {
             Some("assistant") => {
@@ -730,16 +742,12 @@ impl<'a> PiRpcProjection<'a> {
     fn project_tool_result_message(&self, mut message: Value) -> Result<Value, AgentError> {
         let tool_use_id = take_string_field(&mut message, "toolCallId")
             .filter(|tool_use_id| !tool_use_id.is_empty())
-            .ok_or_else(|| {
-                AgentError::Execution(
-                    "Pi RPC toolResult message omitted its tool call id".to_string(),
-                )
-            })?;
+            .ok_or_else(|| protocol_error("Pi RPC toolResult message omitted its tool call id"))?;
         let blocks = match message.get_mut("content").map(Value::take) {
             Some(Value::Array(blocks)) => blocks,
             _ => {
-                return Err(AgentError::Execution(
-                    "Pi RPC toolResult message omitted its content".to_string(),
+                return Err(protocol_error(
+                    "Pi RPC toolResult message omitted its content",
                 ));
             }
         };
@@ -752,11 +760,7 @@ impl<'a> PiRpcProjection<'a> {
         let is_error = message
             .get("isError")
             .and_then(Value::as_bool)
-            .ok_or_else(|| {
-                AgentError::Execution(
-                    "Pi RPC toolResult message omitted its error status".to_string(),
-                )
-            })?;
+            .ok_or_else(|| protocol_error("Pi RPC toolResult message omitted its error status"))?;
         let tool_result = owned_object([
             ("type", Value::from("tool_result")),
             ("tool_use_id", Value::String(tool_use_id)),
@@ -776,6 +780,11 @@ impl<'a> PiRpcProjection<'a> {
 
     fn project_agent_settled(&mut self) -> Value {
         let assistant = self.assistant_terminal.take().unwrap_or_default();
+        self.settled_disk_full_signal = assistant.failed
+            && assistant.has_error_message
+            && assistant.model_request.is_none()
+            && !crate::failure_diagnostics::is_upstream_http_error_message(&assistant.result)
+            && crate::failure_diagnostics::is_explicit_disk_full_message(&assistant.result);
         self.pending_retry = None;
         let mut result = serde_json::Map::from_iter([
             ("type".to_owned(), json!("result")),
@@ -857,21 +866,15 @@ fn assistant_content(
 fn project_tool_call(mut block: Value) -> Result<Value, AgentError> {
     let id = take_string_field(&mut block, "id")
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolCall content omitted its id".to_string())
-        })?;
+        .ok_or_else(|| protocol_error("Pi RPC toolCall content omitted its id"))?;
     let name = take_string_field(&mut block, "name")
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolCall content omitted its name".to_string())
-        })?;
+        .ok_or_else(|| protocol_error("Pi RPC toolCall content omitted its name"))?;
     let arguments = block
         .get_mut("arguments")
         .filter(|arguments| arguments.is_object())
         .map(Value::take)
-        .ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolCall content omitted its arguments".to_string())
-        })?;
+        .ok_or_else(|| protocol_error("Pi RPC toolCall content omitted its arguments"))?;
     Ok(owned_object([
         ("type", Value::from("tool_use")),
         ("id", Value::String(id)),
@@ -882,9 +885,8 @@ fn project_tool_call(mut block: Value) -> Result<Value, AgentError> {
 
 fn project_tool_result_content(mut block: Value) -> Result<Option<Value>, AgentError> {
     if block.get("type").and_then(Value::as_str) == Some("text") {
-        let text = take_string_field(&mut block, "text").ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolResult text content omitted its text".to_string())
-        })?;
+        let text = take_string_field(&mut block, "text")
+            .ok_or_else(|| protocol_error("Pi RPC toolResult text content omitted its text"))?;
         return Ok(Some(owned_object([
             ("type", Value::from("text")),
             ("text", Value::String(text)),
@@ -892,13 +894,10 @@ fn project_tool_result_content(mut block: Value) -> Result<Option<Value>, AgentE
     }
     if block.get("type").and_then(Value::as_str) == Some("image") {
         let media_type = take_string_field(&mut block, "mimeType").ok_or_else(|| {
-            AgentError::Execution(
-                "Pi RPC toolResult image content omitted its media type".to_string(),
-            )
+            protocol_error("Pi RPC toolResult image content omitted its media type")
         })?;
-        let data = take_string_field(&mut block, "data").ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolResult image content omitted its data".to_string())
-        })?;
+        let data = take_string_field(&mut block, "data")
+            .ok_or_else(|| protocol_error("Pi RPC toolResult image content omitted its data"))?;
         let source = owned_object([
             ("type", Value::from("base64")),
             ("media_type", Value::String(media_type)),
@@ -980,12 +979,10 @@ async fn wait_for_response(
             if allow_unmatched {
                 continue;
             }
-            return Err(AgentError::Execution(
-                "Pi RPC returned an unexpected response id".to_string(),
-            ));
+            return Err(protocol_error("Pi RPC returned an unexpected response id"));
         }
         if response.get("command").and_then(Value::as_str) != Some(expected_command) {
-            return Err(AgentError::Execution(format!(
+            return Err(protocol_error(format!(
                 "Pi RPC response {expected_id} named an unexpected command"
             )));
         }
@@ -998,15 +995,17 @@ async fn wait_for_response(
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("unknown RPC failure");
-            return Err(AgentError::Execution(format!(
-                "Pi RPC {expected_command} failed: {message}"
-            )));
+            return Err(reported_rpc_error(
+                format!("Pi RPC {expected_command} failed: {message}"),
+                message,
+            ));
         }
         return Ok(MessageOutcome::Accepted);
     }
-    Err(AgentError::Execution(
-        "Pi RPC stdout closed before the command was acknowledged".to_string(),
-    ))
+    Err(AgentError::NativeCliFailure {
+        message: "Pi RPC stdout closed before the command was acknowledged".to_string(),
+        disk_probe: crate::error::CliDiskProbe::Always,
+    })
 }
 
 async fn abort(

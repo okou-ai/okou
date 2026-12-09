@@ -4,11 +4,7 @@ import XCTest
 
 final class ChatFollowupTests: XCTestCase {
   func testFollowupKeyIsTheLatestInputOnceItsRunCompleted() throws {
-    // Old recommendation rows still arrive in history; they decode but recommend nothing.
-    let legacy = event(
-      4, .outputFollowups,
-      content: "{\"version\":1,\"followups\":[{\"prompt\":\"Continue\",\"kind\":\"talk\"}]}")
-    let history = try project(completed + [legacy, event(5, .usageRecorded)])
+    let history = try project(completed + [event(5, .usageRecorded)])
     XCTAssertEqual(history.latestCompletedUserEventID, "1")
     XCTAssertEqual(history.messages, try project(completed).messages)
     // A queued automation has not started a turn, so it does not replace the key.
@@ -45,7 +41,6 @@ final class ChatFollowupTests: XCTestCase {
     let history = try project(rows)
     XCTAssertEqual(history.completion?.phraseSeed, "7".utf16.last)
     XCTAssertEqual(history.completion?.createdAt, Date(timeIntervalSince1970: 7))
-    XCTAssertNil(history.withCancellationRecoveryPending(true).completion)
     XCTAssertNil(try project(rows + [event(10, .inputPrompt, run: "new")]).completion)
     let error = ChatEvent(
       id: "11", runId: "next", createdAt: .now, eventType: .outputError, outputError: "Failed")
@@ -57,7 +52,7 @@ final class ChatFollowupTests: XCTestCase {
   }
 
   private func project(_ rows: [ChatEvent]) throws -> ChatHistory {
-    try ChatEventProjection.history(rows: rows, recovering: false)
+    try ChatEventProjection.history(rows: rows)
   }
 
   private func event(_ id: Int, _ type: ChatEventType, content: String? = nil, run: String? = "run")

@@ -62,6 +62,7 @@ class ChangeSelectionTest(unittest.TestCase):
             commit()
             expect(current, "false")
             for path in ["turbo/packages/api-contracts/src/contracts/user-preferences.ts",
+                         ".github/workflows/android-release-apk.yml",
                          ".github/workflows/android-screenshots.yml",
                          ".node-version",
                          "ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt",

@@ -1,3 +1,8 @@
+import {
+  priorTaskReward,
+  type TaskInvoicePayment,
+} from "./invoice-task-receipt";
+import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -23,6 +28,8 @@ interface OrgCreditGrant {
   readonly amount: number;
   readonly expiresAt: Date;
   readonly clearAutoRechargePending?: boolean;
+  readonly expectedCustomerId?: string | undefined;
+  readonly taskPayment?: TaskInvoicePayment | undefined;
 }
 
 /**
@@ -62,6 +69,24 @@ export const grantPurchasedOrgCredits$ = command(
           )
           .onConflictDoNothing({ target: orgPlanEntitlements.orgId });
       }
+      const at = nowDate();
+      const [wallet] = await tx
+        .select({ customerId: orgMetadata.stripeCustomerId })
+        .from(orgMetadata)
+        .where(eq(orgMetadata.orgId, grant.orgId))
+        .for("update");
+      if (
+        grant.expectedCustomerId &&
+        wallet?.customerId !== grant.expectedCustomerId
+      ) {
+        return;
+      }
+      if (
+        grant.taskPayment &&
+        (await tx.execute(priorTaskReward(grant.taskPayment))).rowCount
+      ) {
+        return;
+      }
       const [existing] = await tx
         .select({ id: creditExpiresRecord.id })
         .from(creditExpiresRecord)
@@ -73,15 +98,14 @@ export const grantPurchasedOrgCredits$ = command(
         )
         .limit(1);
       if (existing) {
+        if (grant.taskPayment) {
+          await tx
+            .insert(getStartedTaskPayments)
+            .values(grant.taskPayment.receipt)
+            .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
+        }
         return;
       }
-      const at = nowDate();
-      // Cash writers acquire the wallet before grant/expiry-lot locks.
-      await tx
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, grant.orgId))
-        .for("update");
       const outcome = orgCreditExpirationOutcome(
         parseRawRows(
           orgCreditExpirationOutcomeRow,
@@ -111,6 +135,12 @@ export const grantPurchasedOrgCredits$ = command(
         .returning({ id: creditExpiresRecord.id });
       if (!receipt) {
         return;
+      }
+      if (grant.taskPayment) {
+        await tx
+          .insert(getStartedTaskPayments)
+          .values(grant.taskPayment.receipt)
+          .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
       }
       await tx
         .update(orgMetadata)

@@ -15,6 +15,7 @@ final class UnreadPersistenceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
       case "/api/chat-threads/events":
@@ -42,7 +43,7 @@ final class UnreadPersistenceTests: XCTestCase {
     let store = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, sharedSync: sync,
       readRetrySleep: { _ in })
-    defer { store.close() }
+    defer { await store.close().value }
     await store.list.restoreCached()
     XCTAssertTrue(store.list.threads.isEmpty)
 
@@ -71,7 +72,7 @@ final class UnreadPersistenceTests: XCTestCase {
     _ = try await appSync.indicators()
     let mounted = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, sharedSync: appSync)
-    defer { mounted.close() }
+    defer { await mounted.close().value }
     await mounted.list.restoreCached()
     XCTAssertEqual(mounted.list.threads.first?.indicator, nil)
 
@@ -85,7 +86,7 @@ final class UnreadPersistenceTests: XCTestCase {
     let cold = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,
       sharedSync: ChatSync(client: fixture.http.client, cache: directory.cache(scope: scope)))
-    defer { cold.close() }
+    defer { await cold.close().value }
     await cold.list.restoreCached()
     XCTAssertEqual(cold.list.threads.first?.indicator, .unread)
     XCTAssertTrue(cold.list.hasUnreadThreads)
@@ -108,7 +109,7 @@ final class UnreadPersistenceTests: XCTestCase {
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, sharedSync: sync,
       readRetrySleep: { _ in })
-    defer { store.close() }
+    defer { await store.close().value }
     await store.list.refresh()
     XCTAssertEqual(store.list.threads.first?.indicator, .unread)
     failing.withLock { $0 = true }

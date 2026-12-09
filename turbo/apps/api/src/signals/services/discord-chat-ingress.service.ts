@@ -216,7 +216,6 @@ interface CanonicalDiscordChatThreadRouteArgs extends DiscordChatThreadRouteKey 
 
 type RouteDefaults = {
   readonly modelSettings: ModelSettings;
-  readonly cloudBrowserEnabled: boolean;
 };
 
 // PostgreSQL UUID text is canonical 8-4-4-4-12 hex; do not impose an RFC
@@ -276,7 +275,6 @@ function canonicalRouteCreationInput(
     SELECT ${sql.param(args.initialModel.selectedModel, t.selectedModel)}::text AS selected_model,
       ${sql.param(args.initialModel.serviceTier === "priority" ? "fast" : null, t.codexServiceTier)}::text AS codex_service_tier,
       ${sql.param(explicitModelSettings(defaults.modelSettings), t.modelSettings)}::jsonb AS model_settings,
-      ${sql.param(defaults.cloudBrowserEnabled, t.cloudBrowserEnabled)}::boolean AS cloud_browser_enabled,
       ${sql.param(args.currentTime, t.createdAt)}::timestamp AS current_time,
       ${sql.param(args.orgId, e.orgId)}::text AS org_id
   )`;
@@ -303,15 +301,15 @@ function canonicalRouteCreationWrites(): SQL {
   ), inserted_thread AS (
     INSERT INTO ${t} (
       id, user_id, org_id, selected_model, codex_service_tier, model_settings,
-      cloud_browser_enabled, title, last_read_at, last_message_at, created_at, updated_at
+      title, last_read_at, last_message_at, created_at, updated_at
     )
     SELECT inserted_route.chat_thread_id, inserted_route.user_id, creation_input.org_id,
       creation_input.selected_model, creation_input.codex_service_tier, creation_input.model_settings,
-      creation_input.cloud_browser_enabled, NULL, creation_input.current_time,
+      NULL, creation_input.current_time,
       creation_input.current_time, creation_input.current_time, creation_input.current_time
     FROM inserted_route CROSS JOIN creation_input
     RETURNING id, user_id, title, selected_model, codex_service_tier,
-      model_settings, cloud_browser_enabled, created_at
+      model_settings, created_at
   ), reserved AS (
     INSERT INTO ${q} (user_id, org_id, last_seq_id)
     SELECT inserted_thread.user_id, creation_input.org_id, 1
@@ -323,13 +321,13 @@ function canonicalRouteCreationWrites(): SQL {
     INSERT INTO ${e} (
       user_id, org_id, seq_id, chat_thread_id, kind,
       title, pin_order, muted, selected_model, model_settings, model_settings_patch,
-      service_tier, computer_use_host_id, cloud_browser_enabled, created_at
+      service_tier, created_at
     )
     SELECT inserted_thread.user_id, creation_input.org_id, reserved.last_seq_id,
       inserted_thread.id, 'created'::chat_thread_event_kind, inserted_thread.title, NULL, NULL, inserted_thread.selected_model,
       inserted_thread.model_settings, NULL,
       CASE WHEN ${eq(sql`inserted_thread.codex_service_tier`, sql`'fast'`)} THEN 'priority' ELSE NULL END,
-      NULL, inserted_thread.cloud_browser_enabled, inserted_thread.created_at
+      inserted_thread.created_at
     FROM inserted_thread CROSS JOIN reserved CROSS JOIN creation_input
     ON CONFLICT (id) DO NOTHING
     RETURNING id

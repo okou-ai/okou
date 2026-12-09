@@ -1,5 +1,114 @@
 # Changelog
 
+## [0.32.19](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.18...runner-supervisor-v0.32.19) (2026-12-09)
+
+## [0.32.18](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.17...runner-supervisor-v0.32.18) (2026-12-09)
+
+## [0.32.17](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.16...runner-supervisor-v0.32.17) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+## [0.32.16](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.15...runner-supervisor-v0.32.16) (2026-12-08)
+
+## [0.32.15](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.14...runner-supervisor-v0.32.15) (2026-12-08)
+
+## [0.32.14](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.13...runner-supervisor-v0.32.14) (2026-12-08)
+
+## [0.32.13](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.12...runner-supervisor-v0.32.13) (2026-12-08)
+
+## [0.32.12](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.11...runner-supervisor-v0.32.12) (2026-12-08)
+
+## [0.32.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.10...runner-supervisor-v0.32.11) (2026-12-07)
+
+## [0.32.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.9...runner-supervisor-v0.32.10) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** share control ingress routing and request framing ([#54874](https://github.com/okou-ai/okou/issues/54874)) ([468ad14](https://github.com/okou-ai/okou/commit/468ad14582d4b008a2c8c356da392722ca037e73))
+
+
+### Performance Improvements
+
+* **runner:** prewarm committed memory on peer runners ([#54832](https://github.com/okou-ai/okou/issues/54832)) ([cc9cc21](https://github.com/okou-ai/okou/commit/cc9cc21c51e38bedc1188afbbcc640b55c579afa))
+
+## [0.32.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.8...runner-supervisor-v0.32.9) (2026-12-07)
+
+## [0.32.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.7...runner-supervisor-v0.32.8) (2026-12-07)
+
+
+### Performance Improvements
+
+* **runner:** warm decoded cache during committed memory background fill ([#54825](https://github.com/okou-ai/okou/issues/54825)) ([c447c60](https://github.com/okou-ai/okou/commit/c447c60cee1d64a408ce70357068b94c55557feb))
+
+## [0.32.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.6...runner-supervisor-v0.32.7) (2026-12-07)
+
+## [0.32.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.5...runner-supervisor-v0.32.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **pi:** classify mid-stream connection drops as response_connection_lost ([#54782](https://github.com/okou-ai/okou/issues/54782)) ([7d6d8c7](https://github.com/okou-ai/okou/commit/7d6d8c79aeb9bb3df2580758443c1ad475f6f3ae)) [#54753](https://github.com/okou-ai/okou/issues/54753)
+
+## [0.32.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.4...runner-supervisor-v0.32.5) (2026-12-07)
+
+## [0.32.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.3...runner-supervisor-v0.32.4) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+## [0.32.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.2...runner-supervisor-v0.32.3) (2026-12-07)
+
+
+### Refactoring
+
+* **runner-supervisor:** share uncached ingress json responses ([#54709](https://github.com/okou-ai/okou/issues/54709)) ([c64dd5c](https://github.com/okou-ai/okou/commit/c64dd5cf090415abcf0c206a321c325b3ed95ef4)) [#54708](https://github.com/okou-ai/okou/issues/54708)
+
+## [0.32.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.1...runner-supervisor-v0.32.2) (2026-12-06)
+
+## [0.32.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.0...runner-supervisor-v0.32.1) (2026-12-06)
+
+## [0.32.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.27...runner-supervisor-v0.32.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+## [0.31.27](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.26...runner-supervisor-v0.31.27) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-supervisor:** share the ingress heartbeat generation check ([#54482](https://github.com/okou-ai/okou/issues/54482)) ([2019ae3](https://github.com/okou-ai/okou/commit/2019ae31b079b1e049db3ded14ab8054a234be9a))
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
+## [0.31.26](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.25...runner-supervisor-v0.31.26) (2026-12-05)
+
+## [0.31.25](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.24...runner-supervisor-v0.31.25) (2026-12-05)
+
+## [0.31.24](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.23...runner-supervisor-v0.31.24) (2026-12-05)
+
+## [0.31.23](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.22...runner-supervisor-v0.31.23) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-supervisor:** share pre-executor failure reporting ([#54360](https://github.com/okou-ai/okou/issues/54360)) ([5878c57](https://github.com/okou-ai/okou/commit/5878c57ec946eb7d4b7919b6847ac88a5a3be2ff))
+
+## [0.31.22](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.21...runner-supervisor-v0.31.22) (2026-12-04)
+
+## [0.31.21](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.20...runner-supervisor-v0.31.21) (2026-12-04)
+
 ## [0.31.20](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.19...runner-supervisor-v0.31.20) (2026-12-04)
 
 ## [0.31.19](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.18...runner-supervisor-v0.31.19) (2026-12-03)

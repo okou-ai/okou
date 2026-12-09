@@ -2,9 +2,23 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.EmptyWorkspaceSearchService
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.WorkflowSummary
+import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.connectors.ConnectedService
+import ai.okou.android.connectors.ConnectorAccountStatus
+import ai.okou.android.connectors.ConnectorBrowse
+import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorMatches
+import ai.okou.android.connectors.ConnectorRead
+import ai.okou.android.connectors.ConnectorSavedAccount
+import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.connectorDirectorySections
+import ai.okou.android.workflows.WorkflowState
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -14,7 +28,6 @@ import java.io.File
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -259,42 +272,18 @@ class WorkspaceSearchModelTest {
     }
 
     @Test
-    fun artifactContinuationKeepsRowsWhileWaitingToRetryInItsScope() = runTest {
+    fun artifactsSearchRunsOnlyInAllScopeWithSinglePage() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         val first = SearchArtifactHit("first", "Release plan", ArtifactKind.File)
-        val second = SearchArtifactHit("second", "Release site", ArtifactKind.Website)
-        val third = SearchArtifactHit("third", "Release overview", ArtifactKind.Presentation)
-        val calls = mutableListOf<Pair<String, String?>>()
-        var continuationAttempts = 0
-        var terminalAttempts = 0
-        val failContinuation = CompletableDeferred<Unit>()
-        val finishRetry = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
         val service =
             object : WorkspaceSearchService by EmptyWorkspaceSearchService {
-                override suspend fun searchArtifacts(
-                    keyword: String,
-                    cursor: String?,
-                ): SearchArtifactPage {
-                    calls.add(keyword to cursor)
-                    return when {
-                        keyword != "release" -> SearchArtifactPage(emptyList(), null)
-                        cursor == null -> SearchArtifactPage(listOf(first), "page-two")
-                        cursor == "page-two" -> {
-                            continuationAttempts++
-                            if (continuationAttempts == 1)
-                                throw ApiFailure.Http(503, null, null, null)
-                            SearchArtifactPage(listOf(first, second), "page-three")
-                        }
-                        else -> {
-                            terminalAttempts++
-                            if (terminalAttempts == 1) {
-                                failContinuation.await()
-                                throw ApiFailure.Http(400, null, null, null)
-                            }
-                            finishRetry.await()
-                            SearchArtifactPage(listOf(third), null)
-                        }
+                override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+                    calls.add(keyword)
+                    return when (keyword) {
+                        "release" -> SearchArtifactPage(listOf(first), "page-two")
+                        else -> SearchArtifactPage(emptyList(), null)
                     }
                 }
             }
@@ -308,103 +297,31 @@ class WorkspaceSearchModelTest {
                 },
             )[WorkspaceSearchModel::class.java]
         try {
-            model.update(
-                "release",
-                WorkspaceSearchType.All,
-                artifactsAvailable = true,
-            )
+            model.update("release", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
+            advanceTimeBy(300)
+            runCurrent()
+            assertTrue(calls.isEmpty())
+
+            model.update("release", WorkspaceSearchType.All, artifactsAvailable = true)
             advanceTimeBy(300)
             runCurrent()
             assertEquals(SearchRead.Ready(listOf(first), "page-two"), model.results.value.artifacts)
-            model.update(
-                "release",
-                WorkspaceSearchType.Artifacts,
-                artifactsAvailable = true,
-            )
-            model.nextArtifacts("release", "page-two")
-            model.nextArtifacts("release", "page-two")
-            runCurrent()
-            assertEquals(SearchRead.Ready(listOf(first), "page-two"), model.results.value.artifacts)
-            assertEquals(ArtifactSearchPaging.Loading, model.results.value.artifactPaging)
-            val firstPageStart = checkNotNull(model.results.value.artifactPageStartedAt)
-
-            model.update(
-                "release",
-                WorkspaceSearchType.All,
-                artifactsAvailable = true,
-            )
-            advanceTimeBy(3_000)
-            runCurrent()
-            assertEquals(1, continuationAttempts)
-            assertSame(firstPageStart, model.results.value.artifactPageStartedAt)
-
-            model.update(
-                "release",
-                WorkspaceSearchType.Artifacts,
-                artifactsAvailable = true,
-            )
-            runCurrent()
-            val loaded = SearchRead.Ready(listOf(first, second), "page-three")
-            assertEquals(loaded, model.results.value.artifacts)
-            assertEquals(ArtifactSearchPaging.Idle, model.results.value.artifactPaging)
-            assertNull(model.results.value.artifactPageStartedAt)
-
-            model.nextArtifacts("release", "page-three")
-            runCurrent()
-            model.update(
-                "release",
-                WorkspaceSearchType.Artifacts,
-                artifactsAvailable = true,
-                visible = false,
-            )
-            failContinuation.complete(Unit)
-            runCurrent()
-            assertEquals(loaded, model.results.value.artifacts)
-            assertEquals(ArtifactSearchPaging.Failed, model.results.value.artifactPaging)
-            assertNull(model.results.value.artifactPageStartedAt)
-
-            model.update("release", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
-            runCurrent()
-            assertEquals(loaded, model.results.value.artifacts)
-            assertEquals(ArtifactSearchPaging.Retrying, model.results.value.artifactPaging)
-            assertNotSame(firstPageStart, checkNotNull(model.results.value.artifactPageStartedAt))
-            model.nextArtifacts("release", "page-three")
-            runCurrent()
-            finishRetry.complete(Unit)
-            runCurrent()
-            val complete = SearchRead.Ready(listOf(first, second, third))
-            assertEquals(complete, model.results.value.artifacts)
-            assertEquals(ArtifactSearchPaging.Idle, model.results.value.artifactPaging)
+            assertEquals(listOf("release"), calls)
 
             model.update("release", WorkspaceSearchType.Chats, artifactsAvailable = true)
             model.update("release", WorkspaceSearchType.Artifacts, artifactsAvailable = true)
             advanceTimeBy(300)
             runCurrent()
-            assertEquals(complete, model.results.value.artifacts)
+            assertEquals(listOf("release"), calls)
 
-            model.update(
-                "history",
-                WorkspaceSearchType.Artifacts,
-                artifactsAvailable = true,
-            )
-            model.nextArtifacts("release", "page-two")
+            model.update("history", WorkspaceSearchType.All, artifactsAvailable = true)
             advanceTimeBy(300)
             runCurrent()
             assertEquals(
                 SearchRead.Ready(emptyList<SearchArtifactHit>()),
                 model.results.value.artifacts,
             )
-            assertEquals(
-                listOf(
-                    "release" to null,
-                    "release" to "page-two",
-                    "release" to "page-two",
-                    "release" to "page-three",
-                    "release" to "page-three",
-                    "history" to null,
-                ),
-                calls,
-            )
+            assertEquals(listOf("release", "history"), calls)
         } finally {
             store.clear()
             Dispatchers.resetMain()
@@ -483,6 +400,156 @@ class WorkspaceSearchModelTest {
             models.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun connectorSearchCatalogDeduplicatesConnectedAndMatchesAccountIdentity() {
+        val calendar =
+            ConnectorEntry(
+                slug = "google-calendar",
+                name = "Google Calendar",
+                description = "Schedule events",
+                category = "Meetings",
+                rank = 1,
+                icon = null,
+            )
+        val slack =
+            ConnectorEntry(
+                slug = "slack",
+                name = "Slack",
+                description = "Team messaging",
+                category = "Collaboration",
+                rank = 2,
+                icon = null,
+            )
+        val calendarAccount =
+            ConnectorSavedAccount(
+                id = "acct-1",
+                authMethod = "oauth",
+                displayName = "Work schedule",
+                identities = listOf("team@example.com"),
+                status = ConnectorAccountStatus.Connected,
+            )
+        val state =
+            ConnectorUiState(
+                connected =
+                    ConnectorRead(
+                        data =
+                            mapOf(
+                                calendar.slug to
+                                    ConnectedService(calendar, listOf(calendarAccount)),
+                            ),
+                    ),
+                matches =
+                    ConnectorMatches(
+                        filter = ConnectorBrowseFilter.of("team@example.com", null)!!,
+                        entries =
+                            ConnectorRead(
+                                data = ConnectorBrowse(listOf(calendar, slack), emptySet()),
+                            ),
+                    ),
+            )
+        val result = state.searchCatalog("team@example.com") as SearchRead.Ready
+        assertEquals(listOf("google-calendar", "slack"), result.rows.map { it.slug })
+        assertEquals(listOf(calendarAccount), result.rows.first().accounts)
+    }
+
+    @Test
+    fun serverKeywordMatchedConnectedServiceStaysInConnectedHitsAndCatalogSection() {
+        val slack =
+            ConnectorEntry(
+                slug = "slack",
+                name = "Slack",
+                description = "Team messaging and channel notifications",
+                category = "communication",
+                rank = 2,
+                icon = null,
+            )
+        val discord =
+            ConnectorEntry(
+                slug = "discord",
+                name = "Discord",
+                description = "Community messaging and voice channels",
+                category = "communication",
+                rank = 1,
+                icon = null,
+            )
+        val slackAccount =
+            ConnectorSavedAccount(
+                id = "acct-slack",
+                authMethod = "oauth",
+                displayName = "Okou HQ",
+                identities = listOf("ops@okou.ai"),
+                status = ConnectorAccountStatus.Connected,
+            )
+        val filter = checkNotNull(ConnectorBrowseFilter.of("messaging", null))
+        val state =
+            ConnectorUiState(
+                connected =
+                    ConnectorRead(
+                        data = mapOf(slack.slug to ConnectedService(slack, listOf(slackAccount))),
+                    ),
+                matches =
+                    ConnectorMatches(
+                        filter = filter,
+                        entries =
+                            ConnectorRead(
+                                data = ConnectorBrowse(listOf(discord, slack), emptySet()),
+                            ),
+                    ),
+            )
+
+        val searchHits = state.searchCatalog("messaging") as SearchRead.Ready
+        assertEquals(listOf("slack", "discord"), searchHits.rows.map { it.slug })
+        assertEquals(listOf(slackAccount), searchHits.rows.first().accounts)
+
+        val sections =
+            checkNotNull(
+                connectorDirectorySections(
+                    state = state,
+                    connectedOnly = false,
+                    category = null,
+                    filter = filter,
+                    query = "messaging",
+                ),
+            )
+        assertEquals(listOf("slack"), sections.connected.map { it.slug })
+        assertEquals(listOf("discord"), sections.discover.map { it.slug })
+        assertEquals(R.string.connector_discover, sections.discoverHeading)
+    }
+
+    @Test
+    fun workflowSearchCatalogOrdersPrivateWorkflowsAheadOfSharedMatches() {
+        fun workflow(id: String, visibility: WorkflowSummaryVisibility) =
+            WorkflowSummary(
+                id = id,
+                name = id,
+                displayName = "Daily $id",
+                description = "Automate $id",
+                visibility = visibility,
+                ownerUserId = "user-a",
+                createdAt = CHAT_DATE,
+                canManage = true,
+                canPublish = true,
+                official = null,
+                importSource = null,
+            )
+
+        val state =
+            WorkflowState(
+                catalog =
+                    listOf(
+                        workflow("team-a", WorkflowSummaryVisibility.PUBLIC),
+                        workflow("team-b", WorkflowSummaryVisibility.PUBLIC),
+                        workflow("team-c", WorkflowSummaryVisibility.PUBLIC),
+                        workflow("mine", WorkflowSummaryVisibility.PRIVATE),
+                    ),
+            )
+        val result = state.searchCatalog("daily") as SearchRead.Ready
+        assertEquals(
+            listOf("mine", "team-a", "team-b", "team-c"),
+            result.rows.map { it.id },
+        )
     }
 
     private suspend fun withStore(file: File, run: suspend (SearchRecentChatsStore) -> Unit) =

@@ -1,3 +1,7 @@
+import {
+  copyWorkflowTaskFact,
+  workflowRewardQueuedEventInsert,
+} from "./workflow-reward-source-publication";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { randomUUID } from "node:crypto";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
@@ -27,7 +31,6 @@ import type { threadModelReplacementWritePlan } from "./chat-input-model.service
 import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
 import { workflowLoopHasCredits } from "./workflow-loop-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
-import { workflowRewardQueuedEventInsert } from "./workflow-reward-source-publication";
 
 export const workflowInputCommitRowSchema = object({
   eventId: uuid(),
@@ -48,7 +51,8 @@ function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
   return sql`
     input AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "runId" uuid, "revokesEventId" uuid,
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+        "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
         "runEventSequenceNumber" integer, "runEventId" text,
@@ -104,8 +108,14 @@ function pendingTicksCtes(args: {
 }
 
 /** Match the existing JS Date truncation and one-millisecond revoke ordering. */
-function pendingTickInputSql(chatThreadId: string, currentTime: Date) {
+function pendingTickInputSql(
+  chatThreadId: string,
+  userId: string | null | undefined,
+  orgId: string | null | undefined,
+  currentTime: Date,
+) {
   return sql`SELECT gen_random_uuid(), ${chatThreadId}::uuid,
+    ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer,
     NULL::uuid, target.id, 'control.revoke', NULL::jsonb, NULL::jsonb,
     NULL::text, NULL::uuid[], target.context_type, target.context_id,
     NULL::integer, NULL::text,
@@ -191,7 +201,7 @@ export function workflowInputCommitSql(args: {
     workflowInputCtes(
       plan.row,
       args.replacePendingTicks
-        ? sql`UNION ALL ${pendingTickInputSql(chatThreadId, currentTime)}`
+        ? sql`UNION ALL ${pendingTickInputSql(chatThreadId, plan.row.userId, plan.row.orgId, currentTime)}`
         : sql.empty(),
     ),
   );
@@ -259,6 +269,9 @@ export function workflowInputCommitSql(args: {
   ctes.push(sql`workflow_queued AS (${args.queueStatement})`);
   ctes.push(
     sql`workflow_reward_source AS (${workflowRewardQueuedEventInsert(args.rewardSource, accepted)})`,
+  );
+  ctes.push(
+    sql`workflow_task_fact AS (${copyWorkflowTaskFact("workflow_reward_source")})`,
   );
   return sql`WITH ${sql.join(ctes, sql`, `)}
     SELECT (SELECT id FROM inserted) AS "eventId",

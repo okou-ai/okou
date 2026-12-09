@@ -447,6 +447,20 @@ def test_registered_flow_metadata_guard_flags_direct_unbound_mapping_calls(tmp_p
     )
 
 
+def test_metadata_key_scan_handles_deeply_nested_unbound_mapping_copies(tmp_path):
+    source_path = tmp_path / "nested_copies.py"
+    # This nesting parses under the pinned interpreter and exercises projection depth.
+    depth = 197
+    mapping = "dict.copy(" * depth + "{'sandbox_run_id': 'run-1'}" + ")" * depth
+    source_path.write_text(f"flow.metadata.get(*{mapping})\n", encoding="utf-8")
+
+    violations = flow_metadata_key_linter.metadata_key_violations(source_path)
+
+    assert _normalized_violations(source_path, violations) == [
+        "nested_copies.py:1: use metadata_keys.SANDBOX_RUN_ID for flow.metadata access"
+    ]
+
+
 def test_registered_flow_metadata_guard_flags_literals_after_dynamic_star_args(tmp_path):
     source_path = tmp_path / "dynamic_star_args.py"
     _write_python_source(source_path, "dynamic_star_args.base.py.txt")

@@ -17,7 +17,6 @@ import {
   prepareExecutionRuntimeContext$,
   type ExecutionRuntimeResources,
 } from "./execution-runtime-context";
-import type { ExecutionPackageMounts } from "./execution-workflow-selection";
 import {
   cachedContentBundleUrlSchema,
   contentBundleUrlCacheContext$,
@@ -39,7 +38,7 @@ import {
 export interface DirectRunInput {
   readonly run: Omit<ExecutionPublicationRun, "isFirstRun">;
   readonly facts: AdmittedExecutionFacts;
-  readonly packageMounts: ExecutionPackageMounts;
+  readonly chatThreadId: string;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;
@@ -59,7 +58,7 @@ export interface ExecutionBundleCacheObservation {
     readonly timestamp: string;
     readonly startedAt: number;
     readonly readyAt: number;
-    readonly singleLocalMiss: boolean;
+    readonly localMissCount: number;
   };
 }
 
@@ -68,6 +67,7 @@ interface PreparedExecutionBundleUrls {
     ReturnType<(typeof signExecutionContentBundles$)["write"]>
   >;
   readonly timing: ExecutionBundleCacheObservation["timing"];
+  readonly readyAt: number;
 }
 
 export type ExecutionBundleUrlsRead =
@@ -82,7 +82,16 @@ export interface DirectRunCachePublication {
     readonly startedAt: string;
     readonly durationMs: number;
     readonly consumerWaitMs: number;
-    readonly singleLocalMiss: boolean;
+    readonly localMissCount: number;
+    readonly signedCount: number;
+    readonly signingMs: number | undefined;
+    readonly urlConsumerWaitMs: number;
+  };
+  readonly networkPolicyPreparation: {
+    readonly startedAt: string;
+    readonly durationMs: number;
+    readonly consumerWaitMs: number;
+    readonly builtinConnectorCount: number;
   };
 }
 
@@ -118,7 +127,7 @@ export function createExecutionBundleCache(
             timestamp,
             startedAt,
             readyAt: startedAt,
-            singleLocalMiss: remaining.length === 1,
+            localMissCount: remaining.length,
           },
         };
       }
@@ -137,7 +146,12 @@ export function createExecutionBundleCache(
           context: cache,
           rows: [...rows, ...row.cachedBundleUrls],
         },
-        timing: { timestamp, startedAt, readyAt, singleLocalMiss: false },
+        timing: {
+          timestamp,
+          startedAt,
+          readyAt,
+          localMissCount: remaining.length,
+        },
       };
     },
   );
@@ -161,7 +175,7 @@ export const prepareExecutionBundleUrls$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return { signed, timing: snapshot.timing };
+    return { signed, timing: snapshot.timing, readyAt: monotonicNow() };
   },
 );
 
@@ -182,13 +196,7 @@ export const prepareDirectRunContext$ = command(
   ): Promise<PreparedDirectRunContext> => {
     signal.throwIfAborted();
     const [prepared, publication] = await joinAll([
-      set(
-        prepareExecutionRuntimeContext$,
-        input,
-        input.packageMounts,
-        resources,
-        signal,
-      ),
+      set(prepareExecutionRuntimeContext$, input, resources, signal),
       bundleUrls,
     ]);
     signal.throwIfAborted();
@@ -210,7 +218,11 @@ export function completeDirectRunPreparation(
     0,
     publication.timing.readyAt - prepared.readyAt,
   );
-  const { run } = input;
+  const networkPolicyWaitMs = Math.max(
+    0,
+    prepared.networkPolicyTiming.readyAt - prepared.readyAt,
+  );
+  const { run, facts } = input;
   const context = prepared.context;
   const executionContext = buildExecutionContext({
     run,
@@ -218,6 +230,14 @@ export function completeDirectRunPreparation(
     preparedContext: context,
     networkPolicyInputs: prepared.networkPolicyInputs,
     contentBundles: publication.signed.contentBundles,
+    subscriptionAccount:
+      facts.modelProvider.credentialOwner === "member" &&
+      facts.modelProvider.subscriptionAccountId
+        ? {
+            providerType: facts.modelProvider.type,
+            accountId: facts.modelProvider.subscriptionAccountId,
+          }
+        : undefined,
   });
   return {
     cachePublication: {
@@ -232,13 +252,28 @@ export function completeDirectRunPreparation(
         startedAt: publication.timing.timestamp,
         durationMs: publication.timing.readyAt - publication.timing.startedAt,
         consumerWaitMs: bundleCacheWaitMs,
-        singleLocalMiss: publication.timing.singleLocalMiss,
+        localMissCount: publication.timing.localMissCount,
+        signedCount: publication.signed.cacheWrites.length,
+        signingMs: publication.signed.signingMs,
+        urlConsumerWaitMs: Math.max(0, publication.readyAt - prepared.readyAt),
+      },
+      networkPolicyPreparation: {
+        startedAt: prepared.networkPolicyTiming.timestamp,
+        durationMs:
+          prepared.networkPolicyTiming.readyAt -
+          prepared.networkPolicyTiming.startedAt,
+        consumerWaitMs: networkPolicyWaitMs,
+        builtinConnectorCount:
+          prepared.networkPolicyTiming.builtinConnectorCount,
       },
     } satisfies DirectRunCachePublication,
     executionContext,
     contextSnapshot: {
       runId: run.id,
       userId: run.userId,
+      orgId: run.orgId,
+      chatThreadId: run.chatThreadId,
+      triggerSource: run.triggerSource,
       prompt: run.prompt,
       appendSystemPrompt: run.appendSystemPrompt,
       vars: run.vars,
@@ -246,8 +281,6 @@ export function completeDirectRunPreparation(
         ...context,
         networkPolicies: executionContext.networkPolicies,
       },
-      secretNames: ["OKOU_TOKEN"],
-      secretValues: executionContext.secretValues,
     },
   };
 }
@@ -278,9 +311,29 @@ export const publishDirectRunCache$ = command(
           ...dimensions,
           span_kind: "nested",
           bundle_cache_consumer_wait_ms: args.bundleCacheRead.consumerWaitMs,
-          ...(args.bundleCacheRead.singleLocalMiss
+          bundle_url_local_miss_count: args.bundleCacheRead.localMissCount,
+          bundle_url_signed_count: args.bundleCacheRead.signedCount,
+          bundle_url_signing_ms: args.bundleCacheRead.signingMs,
+          bundle_url_consumer_wait_ms: args.bundleCacheRead.urlConsumerWaitMs,
+          ...(args.bundleCacheRead.localMissCount === 1
             ? { outcome: "single_miss_local_sign" }
             : {}),
+        },
+      },
+      {
+        sandboxType: "runner",
+        actionType: "api_dispatch_prepare_execution_network_policy",
+        runId: args.runId,
+        durationMs: args.networkPolicyPreparation.durationMs,
+        success: true,
+        timestamp: args.networkPolicyPreparation.startedAt,
+        dimensions: {
+          ...dimensions,
+          span_kind: "nested",
+          network_policy_consumer_wait_ms:
+            args.networkPolicyPreparation.consumerWaitMs,
+          network_policy_builtin_connector_count:
+            args.networkPolicyPreparation.builtinConnectorCount,
         },
       },
       {

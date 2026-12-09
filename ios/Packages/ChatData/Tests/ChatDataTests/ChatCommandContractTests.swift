@@ -84,17 +84,14 @@ final class ChatCommandContractTests: XCTestCase {
     let createdRequests = Mutex<[CreatedRequest]>([])
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/user-model-preference":
-        return ChatHTTPResponse(
-          body:
-            "{\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"modelSettings\":{\"gpt-5.6-sol\":{\"effort\":\"high\"}},\"selectedImageModel\":null,\"updatedAt\":null}"
-        )
-      case "/api/run-models":
-        return runModelsResponse([
-          SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
-        ])
-      case "/api/model-catalog": return modelCatalogResponse()
-      case "/api/chat-threads":
+      case "/api/v2/models" where request.httpMethod == "GET":
+        return userModelsResponse(
+          preference:
+            "{\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"modelSettings\":{\"gpt-5.6-sol\":{\"effort\":\"high\"}},\"selectedImageModel\":null,\"updatedAt\":null}",
+          subscriptions: [
+            SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
+          ])
+      case "/api/chat-threads" where request.httpMethod == "POST":
         let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
         createdRequests.withLock { $0.append(body) }
         return ChatHTTPResponse(
@@ -117,18 +114,15 @@ final class ChatCommandContractTests: XCTestCase {
     for selectedModelJSON in ["null", #""auto""#, #""okou-1.0""#] {
       let explicitNullModels = Mutex<[Bool]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/user-model-preference":
-          return ChatHTTPResponse(
-            body:
-              "{\"selectedModel\":\(selectedModelJSON),\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}"
-          )
-        case "/api/run-models":
-          return runModelsResponse([
-            SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
-          ])
-        case "/api/model-catalog": return modelCatalogResponse()
-        case "/api/chat-threads":
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse(
+            preference:
+              "{\"selectedModel\":\(selectedModelJSON),\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}",
+            subscriptions: [
+              SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
+            ])
+        case ("POST", "/api/chat-threads"):
           let body = try XCTUnwrap(
             JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
           let isExplicitNull = body["model"] is NSNull
@@ -149,46 +143,6 @@ final class ChatCommandContractTests: XCTestCase {
     }
   }
 
-  func testCreateResolvesRetiredSavedModelThroughCatalog() async throws {
-    struct CreatedRequest: Decodable, Sendable {
-      let model: String
-      let reasoningEffort: String?
-    }
-    let createdRequests = Mutex<[CreatedRequest]>([])
-    let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/user-model-preference":
-        return ChatHTTPResponse(
-          body: """
-            {"selectedModel":"claude-opus-4-8","serviceTier":"priority",\
-            "modelSettings":{"claude-opus-5-5":{"effort":"high"}},\
-            "selectedImageModel":null,"updatedAt":null}
-            """)
-      case "/api/run-models":
-        return runModelsResponse([
-          SubscriptionRunModel(model: "claude-opus-5-5", providerType: "claude-code-oauth-token")
-        ])
-      case "/api/model-catalog": return modelCatalogResponse()
-      case "/api/chat-threads":
-        let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
-        createdRequests.withLock { $0.append(body) }
-        return ChatHTTPResponse(
-          status: 201,
-          body: """
-            {"id":"\(newThread)","title":null,"createdAt":"\(fixtureDate)",\
-            "selectedModel":"claude-opus-5-5","serviceTier":null}
-            """)
-      default: throw URLError(.unsupportedURL)
-      }
-    }
-    let created = try await ChatCommands(
-      client: fixture.client, sync: ChatSync(client: fixture.client)
-    ).createThread()
-    XCTAssertEqual(created.selectedModel, "claude-opus-5-5")
-    XCTAssertEqual(createdRequests.withLock { $0.map(\.model) }, ["claude-opus-5-5"])
-    XCTAssertEqual(createdRequests.withLock { $0.map(\.reasoningEffort) }, ["high"])
-  }
-
   func testCreateReplacesUnknownOrUnavailableSavedModelWithAuto() async throws {
     struct CreatedRequest: Decodable, Sendable {
       let model: String?
@@ -197,16 +151,13 @@ final class ChatCommandContractTests: XCTestCase {
     for savedModel in ["unknown-model", "gpt-5.6-sol"] {
       let createdRequests = Mutex<[CreatedRequest]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/user-model-preference":
-          return ChatHTTPResponse(
-            body: """
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse(
+            preference: """
               {"selectedModel":"\(savedModel)","serviceTier":"priority","modelSettings":{}}
               """)
-        // gpt-5.6-sol is in the catalog but the member has no connected subscription row.
-        case "/api/run-models": return runModelsResponse()
-        case "/api/model-catalog": return modelCatalogResponse()
-        case "/api/chat-threads":
+        case ("POST", "/api/chat-threads"):
           let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
           createdRequests.withLock { $0.append(body) }
           return ChatHTTPResponse(
@@ -257,21 +208,19 @@ final class ChatCommandContractTests: XCTestCase {
     for selection in cases {
       let createdRequests = Mutex<[CreatedRequest]>([])
       let fixture = ChatHTTPFixture { request in
-        switch request.url?.path {
-        case "/api/user-model-preference":
-          return ChatHTTPResponse(
-            body: """
+        switch (request.httpMethod, request.url?.path) {
+        case ("GET", "/api/v2/models"):
+          return userModelsResponse(
+            preference: """
               {"selectedModel":"gpt-5.6-sol","serviceTier":"\(selection.savedTier)",\
               "modelSettings":{"gpt-5.6-sol":{"effort":"high"}}}
-              """)
-        case "/api/run-models":
-          return runModelsResponse([
-            SubscriptionRunModel(
-              model: "gpt-5.6-sol", providerType: "codex-oauth-token",
-              serviceTier: selection.offeredTier, availability: selection.availability)
-          ])
-        case "/api/model-catalog": return modelCatalogResponse()
-        case "/api/chat-threads":
+              """,
+            subscriptions: [
+              SubscriptionRunModel(
+                model: "gpt-5.6-sol", providerType: "codex-oauth-token",
+                serviceTier: selection.offeredTier, availability: selection.availability)
+            ])
+        case ("POST", "/api/chat-threads"):
           let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
           createdRequests.withLock { $0.append(body) }
           return ChatHTTPResponse(
@@ -332,17 +281,19 @@ final class ChatCommandContractTests: XCTestCase {
   func testSendPreservesConnectorSelectionsAndBrowserWithoutModelOverride() async throws {
     struct State: Sendable {
       var overridden = true
-      var browserEnabled = true
       var sends: [CapturedSend] = []
     }
     let state = Mutex(State())
     let fixture = ChatHTTPFixture { request in
-      let path = request.url?.path ?? ""
-      if path.hasSuffix("/connector-selections") {
-        if request.httpMethod == "DELETE" {
-          state.withLock { $0.overridden = false }
-          return ChatHTTPResponse(status: 204, body: "")
-        }
+      if matchesChatRequest(
+        request, method: "DELETE", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
+      {
+        state.withLock { $0.overridden = false }
+        return ChatHTTPResponse(status: 204, body: "")
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
+      {
         return ChatHTTPResponse(
           body: state.withLock {
             $0.overridden
@@ -350,11 +301,9 @@ final class ChatCommandContractTests: XCTestCase {
               : "{\"selections\":[],\"selectedConnections\":[]}"
           })
       }
-      if path.hasSuffix("/metadata") {
-        return ChatHTTPResponse(body: metadataJSON(browser: state.withLock { $0.browserEnabled }))
-      }
-      if path == "/api/chat/events" {
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(CapturedSend.self, from: chatRequestBody(request))
+        guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
         state.withLock { $0.sends.append(body) }
         return ChatHTTPResponse(
           status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
@@ -370,48 +319,50 @@ final class ChatCommandContractTests: XCTestCase {
     let sent = try XCTUnwrap(state.withLock { $0.sends.first })
     XCTAssertEqual(sent.prompt, "Steer this task")
     XCTAssertFalse(sent.hasModelOverride)
-    XCTAssertTrue(sent.hostIsExplicitNull)
-    XCTAssertTrue(sent.cloudBrowserEnabled)
+    XCTAssertFalse(sent.hasComputerAccessOverride)
     XCTAssertTrue(state.withLock { $0.overridden })
   }
 
-  func testSendPreservesTheSelectedComputerUseHost() async throws {
-    struct Sent: Decodable, Sendable {
-      let computerUseHostId: String
-      let cloudBrowserEnabled: Bool
-    }
-    let sent = Mutex<Sent?>(nil)
+  func testSendOverridesComputerAccessOnlyForAnExplicitChoice() async throws {
+    let bodies = Mutex<[Data]>([])
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/metadata") {
-        return ChatHTTPResponse(
-          body: metadataJSON(browser: false).replacingOccurrences(
-            of: "\"computerUseHostId\":null", with: "\"computerUseHostId\":\"\(fixtureRun)\""))
-      }
-      if request.url!.path == "/api/chat/events" {
-        let body = try JSONDecoder().decode(Sent.self, from: chatRequestBody(request))
-        sent.withLock { $0 = body }
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
+        let data = chatRequestBody(request)
+        guard let send = try? JSONDecoder().decode(CapturedSend.self, from: data),
+          send.threadId == fixtureThread
+        else { throw URLError(.unsupportedURL) }
+        bodies.withLock { $0.append(data) }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
       }
       throw URLError(.unsupportedURL)
     }
-    _ = try await ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
-      .send(thread: sampleThread(), text: "Use my computer")
-    let request = try XCTUnwrap(sent.withLock { $0 })
-    XCTAssertEqual(request.computerUseHostId, fixtureRun)
-    XCTAssertFalse(request.cloudBrowserEnabled)
+    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    // A chat bound to a direct host keeps it: an ordinary send neither reads nor restates it.
+    _ = try await commands.send(thread: sampleThread(), text: "Continue on my computer")
+    _ = try await commands.send(
+      thread: sampleThread(), text: "Use my computer",
+      computerAccess: ChatComputerAccess(computerUseHostId: fixtureRun))
+    let sent = try bodies.withLock { $0 }.map {
+      try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? [String: Any])
+    }
+    XCTAssertEqual(sent.count, 2)
+    XCTAssertNil(sent.first?["computerUseHostId"])
+    XCTAssertNil(sent.first?["cloudBrowserEnabled"])
+    XCTAssertEqual(sent.last?["computerUseHostId"] as? String, fixtureRun)
+    XCTAssertEqual(sent.last?["cloudBrowserEnabled"] as? Bool, false)
   }
 
   func testAmbiguousSendIsNotResubmittedAndExplicitRetryReusesIdentity() async throws {
     let attempts = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path.hasSuffix("/connector-selections") == true {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
+      {
         return ChatHTTPResponse(body: "{\"selections\":[],\"selectedConnections\":[]}")
       }
-      if request.url?.path.hasSuffix("/metadata") == true {
-        return ChatHTTPResponse(body: metadataJSON(browser: false))
-      }
-      if request.url?.path == "/api/chat/events" {
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(CapturedSend.self, from: chatRequestBody(request))
+        guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
         let count = attempts.withLock {
           $0.append(body.clientEventId)
           return $0.count
@@ -452,8 +403,6 @@ final class ChatCommandContractTests: XCTestCase {
           body:
             "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(3))\",\"lastSeqId\":3},\"hasMore\":false}"
         )
-      case "/api/chat-threads/\(fixtureThread)":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
       case "/api/chat/events":
         let control = try JSONDecoder().decode(CapturedControl.self, from: chatRequestBody(request))
         commands.withLock { $0.append(control) }

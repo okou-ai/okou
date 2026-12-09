@@ -21,7 +21,7 @@ import {
   type ConnectorSlug,
   connectorSlugSchema,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { getModelProviderFirewall } from "@okouai/api-contracts/contracts/model-providers";
+import { getModelProviderFirewall } from "../../lib/model-provider-firewalls";
 import {
   canonicalizeFirewallBaseUrlVarsForExecution,
   FirewallBaseUrlResolutionError,

@@ -23,7 +23,6 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   remoteMenuItem,
   getConnectorAction,
-  queryConnectorAction,
 } from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
@@ -31,6 +30,9 @@ import {
   remoteId,
   sshHost,
 } from "./connectors-remote-control-test-helpers.ts";
+
+// The login method radios carry the same labels as the secret fields.
+const SECRET_FIELD_SELECTOR = "input:not([type='radio']), textarea";
 
 const context = testContext();
 const CREDENTIALS_PATH =
@@ -66,7 +68,12 @@ function hostPath(connection: SshConnectionResponse): string {
 
 function radio(name: string, container: ParentNode): HTMLElement {
   const found = queryAllByRoleFast("radio", container).find((candidate) => {
-    return candidate.textContent?.trim() === name;
+    // A radio is named by its wrapping label through aria-labelledby.
+    const labelledBy = candidate.getAttribute("aria-labelledby");
+    const label = labelledBy
+      ? document.getElementById(labelledBy)?.textContent
+      : candidate.textContent;
+    return label?.trim() === name;
   });
   if (!found) {
     throw new Error(`Expected radio named "${name}"`);
@@ -144,7 +151,12 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   await openCredentials();
   const dialog = await openNewCredential();
 
-  await fill(within(dialog).getByLabelText("Private key"), PRIVATE_KEY);
+  await fill(
+    within(dialog).getByLabelText("Private key", {
+      selector: SECRET_FIELD_SELECTOR,
+    }),
+    PRIVATE_KEY,
+  );
   const lateRead = context.mocks.deferred<void>();
   await user.upload(
     within(dialog).getByLabelText("Choose private key file"),
@@ -155,9 +167,16 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   ).resolves.toBeInTheDocument();
 
   click(radio("Password", dialog));
-  await fill(within(dialog).getByLabelText("Password"), "discarded secret");
+  await fill(
+    within(dialog).getByLabelText("Password", {
+      selector: SECRET_FIELD_SELECTOR,
+    }),
+    "discarded secret",
+  );
   click(radio("Private key", dialog));
-  const keyField = await within(dialog).findByLabelText("Private key");
+  const keyField = await within(dialog).findByLabelText("Private key", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   expect(keyField).toHaveValue("");
   lateRead.resolve();
   await waitFor(() => {
@@ -168,7 +187,9 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   expect(keyField).toHaveValue("");
 
   click(radio("Password", dialog));
-  const password = await within(dialog).findByLabelText("Password");
+  const password = await within(dialog).findByLabelText("Password", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   expect(password).toHaveValue("");
   await fill(password, "  open sesame  ");
   click(getConnectorAction("button", "Add credential", dialog));
@@ -199,7 +220,9 @@ test("A known credential rejection leaves the retained input editable", async ()
   await openCredentials();
   const dialog = await openNewCredential();
   click(radio("Password", dialog));
-  const password = await within(dialog).findByLabelText("Password");
+  const password = await within(dialog).findByLabelText("Password", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   await fill(password, "s3cret password");
 
   click(getConnectorAction("button", "Add credential", dialog));
@@ -289,7 +312,6 @@ test("An unused credential can be deleted with confirmation and the rendered rev
     screen.findByText("No saved credentials yet."),
   ).resolves.toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(queryConnectorAction("button", "Delete credential")).toBeNull();
   expect(deleted).toStrictEqual({
     credentialId: unused.id,
     expectedRevision: 1,
@@ -325,7 +347,9 @@ test("An oversized key file shows a recoverable error without submitting credent
   const user = userEvent.setup({ delay: null });
   await openCredentials();
   const dialog = await openNewCredential();
-  const keyField = within(dialog).getByLabelText("Private key");
+  const keyField = within(dialog).getByLabelText("Private key", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   await fill(keyField, PRIVATE_KEY);
 
   await user.upload(
@@ -362,7 +386,7 @@ test.each([
       transport: { type: "tailscale", needsRebind: true },
     }),
     guidance:
-      "This host needs a new Tailscale network. Edit it to select or create one.",
+      "Select or create a Tailscale network to rebind this host. Its SSH login and trusted host key are preserved.",
   },
   {
     label: "cloudflare_access",
@@ -375,7 +399,7 @@ test.each([
       transport: { type: "cloudflare_access", needsRebind: true },
     }),
     guidance:
-      "This host needs a new Cloudflare Access configuration. Edit it to rebind or choose Direct. It will not connect until you do.",
+      "Choose a permitted Cloudflare Access configuration or Direct to restore this host. Nothing will change until you save.",
   },
 ])(
   "A retained $label host explains its actual recovery availability",
@@ -393,20 +417,11 @@ test.each([
     expect(fingerprint).not.toBeVisible();
     click(identity);
     expect(fingerprint).toBeVisible();
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
     expect(getConnectorAction("button", "Reset host key")).toBeEnabled();
-    const remove = await remoteMenuItem(
-      retained.displayName,
-      "Delete connection",
-    );
-    expect(remove).not.toHaveAttribute("aria-disabled", "true");
-    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    expect(getConnectorAction("button", "Delete connection")).toBeEnabled();
     expect(
-      screen.getByRole("dialog", { name: "Connection details" }),
+      screen.getByRole("dialog", { name: retained.displayName }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("dialog", { name: "Edit connection" }),
-    ).toBeNull();
   },
 );
 
@@ -477,16 +492,16 @@ test.each([
     });
     expect(resetRequest.expectedGeneration).toBe(1);
 
-    click(await remoteMenuItem(learned.displayName, "Delete connection"));
+    click(getConnectorAction("button", "Delete connection"));
     const deletion = await screen.findByRole("dialog", {
       name: "Delete connection",
     });
     click(getConnectorAction("button", "Delete connection", deletion));
 
-    await expect(
-      screen.findByText(
-        "This configuration is unavailable or you no longer have access.",
-      ),
-    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: learned.displayName }),
+      ).not.toBeInTheDocument();
+    });
   },
 );

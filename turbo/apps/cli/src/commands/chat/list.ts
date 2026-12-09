@@ -135,8 +135,7 @@ Lists your chats in the current workspace. Supports archived, unread, Project an
                 modelSettings: thread.modelSettings,
                 reasoningEffort: thread.reasoningEffort,
                 serviceTier: thread.serviceTier,
-                computerUseHostId: thread.computerUseHostId,
-                cloudBrowserEnabled: thread.cloudBrowserEnabled,
+                workspace: thread.workspace,
                 ...("unreadAt" in thread ? { unreadAt: thread.unreadAt } : {}),
               };
             }),

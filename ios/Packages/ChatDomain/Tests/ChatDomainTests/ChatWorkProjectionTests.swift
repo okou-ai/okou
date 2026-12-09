@@ -196,7 +196,7 @@ final class ChatWorkProjectionTests: XCTestCase {
   }
 
   private func project(_ rows: [ChatEvent]) throws -> ChatHistory {
-    try ChatEventProjection.history(rows: rows, recovering: false)
+    try ChatEventProjection.history(rows: rows)
   }
 
   private func date(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }

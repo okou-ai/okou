@@ -15,9 +15,58 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 
 internal class SettingsApiFixture(api: ChatListApiFixture) {
+    @Volatile var labReadStatus = 200
+    @Volatile var featureWriteStatus = 200
+    @Volatile var applyFeatureSwitchBeforeError = false
+    val labReads = AtomicInteger()
+    val featureWrites = CopyOnWriteArrayList<Map<String, Boolean>>()
+    val featureResets = AtomicInteger()
+    var labItems =
+        listOf(
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "_debug",
+                false,
+                "ethan@okou.ai",
+                "Show developer diagnostics and debug controls.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.INTERNAL,
+            ),
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "mcpFormElicitation",
+                false,
+                "liangyou@okou.ai",
+                "Answer MCP tool forms in chat or on a standalone page.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.BETA,
+            ),
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "futureFeature",
+                false,
+                "liangyou@okou.ai",
+                "A server-added feature with a long description that wraps without losing its original content.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.ALPHA,
+            ),
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "remoteDevices",
+                true,
+                "liangyou@okou.ai",
+                "Manage remote connections and access at the device level.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.RELEASED,
+            ),
+        )
     @Volatile var activeAccount = primaryAccount
+    @Volatile var activeGoogleAiAccount = primaryGoogleAiAccount
+    @Volatile var googleAiLinked = false
+    @Volatile var onlyGoogleAi = false
     @Volatile var activationStatus = 200
     @Volatile var activateBeforeError = false
+    @Volatile var resetStatus = 200
+    @Volatile var resetOutcome = "reset"
+    @Volatile var resetBeforeError = false
+    val resetCreditsByAccount = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    val resetExpiryByAccount = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val resetRemainingShortByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    val resetRemainingWeekByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    val resetRequests = CopyOnWriteArrayList<Pair<String, String>>()
+    private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
     @Volatile var usagePackStatus = 200
     @Volatile var emailSubscribed = false
@@ -25,10 +74,12 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var emailReadStatus = 200
     @Volatile var emailWriteStatus = 200
     @Volatile var applySubscriptionBeforeError = false
+    @Volatile var enabledFeatureSwitches: List<String> = emptyList()
     val emailReads = AtomicInteger()
     val emailWrites = CopyOnWriteArrayList<Boolean>()
     val activations = CopyOnWriteArrayList<String>()
     val accountReads = AtomicInteger()
+    val featureSwitchReads = AtomicInteger()
     val billingReads = AtomicInteger()
     val usagePackReads = AtomicInteger()
     private val now = Clock.System.now()
@@ -72,13 +123,101 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     accountReads.incrementAndGet()
                     jsonResponse("""{"subscriptions":${accounts()}}""")
                 }
+                path == "/api/feature-switches/enabled" -> {
+                    featureSwitchReads.incrementAndGet()
+                    jsonResponse(Json.encodeToString(mapOf("enabled" to enabledFeatureSwitches)))
+                }
+                path == "/api/feature-switches/lab" -> {
+                    labReads.incrementAndGet()
+                    if (labReadStatus != 200) failed(labReadStatus)
+                    else
+                        jsonResponse(
+                            Json.encodeToString(
+                                ai.okou.android.api.generated.LabFeatureSwitches(
+                                    labItems.map {
+                                        it.copy(enabled = it.key in enabledFeatureSwitches)
+                                    },
+                                ),
+                            ),
+                        )
+                }
+                path == "/api/feature-switches" && request.method == "POST" -> {
+                    val patch =
+                        Json.decodeFromString<
+                                ai.okou.android.api.generated.UpdateFeatureSwitchesRequest,
+                            >(
+                                request.body.readUtf8(),
+                            )
+                            .switches
+                    featureWrites += patch
+                    if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError) {
+                        enabledFeatureSwitches =
+                            (enabledFeatureSwitches.toSet() + patch.filterValues { it }.keys -
+                                    patch.filterValues { !it }.keys)
+                                .toList()
+                    }
+                    if (featureWriteStatus != 200) failed(featureWriteStatus)
+                    else
+                        jsonResponse(
+                            Json.encodeToString(
+                                mapOf(
+                                    "switches" to patch,
+                                    "effectiveSwitches" to
+                                        labItems.associate {
+                                            it.key to (it.key in enabledFeatureSwitches)
+                                        },
+                                ),
+                            ),
+                        )
+                }
+                path == "/api/feature-switches" && request.method == "DELETE" -> {
+                    featureResets.incrementAndGet()
+                    if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError)
+                        enabledFeatureSwitches = listOf("remoteDevices")
+                    if (featureWriteStatus != 200) failed(featureWriteStatus)
+                    else jsonResponse("""{"deleted":true}""")
+                }
                 path.endsWith("/activate") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
                     check(request.body.readUtf8() == "{}")
                     activations += id
-                    if (activationStatus == 200 || activateBeforeError) activeAccount = id
+                    if (activationStatus == 200 || activateBeforeError) {
+                        if (id in googleAiAccounts) activeGoogleAiAccount = id
+                        else activeAccount = id
+                    }
                     if (activationStatus == 200) jsonResponse(account(id).toString())
                     else failed(activationStatus)
+                }
+                path.endsWith("/subscription-reset") && request.method == "POST" -> {
+                    val id = request.requestUrl!!.pathSegments[3]
+                    val key =
+                        Json.parseToJsonElement(request.body.readUtf8())
+                            .jsonObject
+                            .getValue("idempotencyKey")
+                            .jsonPrimitive
+                            .content
+                    resetRequests += id to key
+                    val redeemKey = "$id:$key"
+                    val alreadyRedeemed = redeemKey in redeemedResetKeys
+                    val outcome =
+                        when {
+                            alreadyRedeemed -> "alreadyRedeemed"
+                            resetOutcome == "reset" -> {
+                                val current = resetCreditsByAccount[id] ?: 0L
+                                if (current <= 0L) "noCredit" else "reset"
+                            }
+                            else -> resetOutcome
+                        }
+                    if (outcome == "reset" && (resetStatus == 200 || resetBeforeError)) {
+                        redeemedResetKeys += redeemKey
+                        val remaining = ((resetCreditsByAccount[id] ?: 1L) - 1L).coerceAtLeast(0L)
+                        resetCreditsByAccount[id] = remaining
+                        if (remaining == 0L) resetExpiryByAccount.remove(id)
+                        resetRemainingShortByAccount[id] = 100
+                        resetRemainingWeekByAccount[id] = 100
+                    }
+                    if (resetStatus == 200) jsonResponse("""{"outcome":"$outcome"}""")
+                    else failed(resetStatus)
                 }
                 path == "/api/billing/usage-pack-credits" -> {
                     usagePackReads.incrementAndGet()
@@ -116,33 +255,56 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     }
 
     private fun accounts() =
-        (listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } + claudeAccount)
+        (if (onlyGoogleAi) googleAiAccounts
+            else
+                listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } +
+                    claudeAccount +
+                    googleAiAccounts.takeIf { googleAiLinked }.orEmpty())
             .joinToString(",", "[", "]") {
                 account(it).toString()
             }
 
     private fun account(id: String): JsonObject {
         val claude = id == claudeAccount
-        val provider = if (claude) "claude-code-oauth-token" else "codex-oauth-token"
+        val provider =
+            when {
+                claude -> "claude-code-oauth-token"
+                id in googleAiAccounts -> "antigravity"
+                else -> "codex-oauth-token"
+            }
         val framework = if (claude) "claude-code" else "codex"
-        val active = if (claude) true else id == activeAccount
+        val active = claude || id == activeAccount || id == activeGoogleAiAccount
         val email =
             when (id) {
                 primaryAccount -> "personal@example.com"
                 alternateAccount -> "work@example.com"
+                primaryGoogleAiAccount -> "google-personal@example.com"
+                alternateGoogleAiAccount -> "google-work@example.com"
                 else -> "claude@example.com"
             }
-        val shortWindow = if (id == alternateAccount) "null" else window(72, 18_000, now + 3.hours)
-        val week =
-            window(if (claude) 0 else if (id == primaryAccount) 42 else 84, 604_800, now + 3.days)
+        val shortRemaining = resetRemainingShortByAccount[id] ?: 72
+        val weekRemaining =
+            resetRemainingWeekByAccount[id]
+                ?: if (claude) 0 else if (id == primaryAccount) 42 else 84
+        val shortWindow =
+            if (id == alternateAccount && !resetRemainingShortByAccount.containsKey(id)) "null"
+            else window(shortRemaining, 18_000, now + 3.hours)
+        val week = window(weekRemaining, 604_800, now + 3.days)
         val credits =
             when (id) {
                 alternateAccount -> ""","subscriptionCredits":{"balance":120,"unlimited":false}"""
                 primaryAccount -> ""","subscriptionCredits":null"""
                 else -> ""
             }
+        val resetSupport = if (provider == "codex-oauth-token") "true" else "false"
+        val resetCreditsField =
+            resetCreditsByAccount[id]?.let { ""","subscriptionResetCredits":$it""" }.orEmpty()
+        val resetExpiryField =
+            resetExpiryByAccount[id]
+                ?.let { ""","subscriptionResetCreditsNextExpiresAt":"$it"""" }
+                .orEmpty()
         return Json.parseToJsonElement(
-                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week}$credits}""",
+                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week}$credits}""",
             )
             .jsonObject
     }
@@ -160,5 +322,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         const val primaryAccount = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         const val alternateAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         const val claudeAccount = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        const val primaryGoogleAiAccount = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        const val alternateGoogleAiAccount = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        private val googleAiAccounts = listOf(primaryGoogleAiAccount, alternateGoogleAiAccount)
     }
 }

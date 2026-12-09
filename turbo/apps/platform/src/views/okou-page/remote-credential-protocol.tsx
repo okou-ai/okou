@@ -1,6 +1,6 @@
-import { SegmentControl, SegmentControlItem } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { Radio, RadioGroup } from "@okouai/ui";
 import { openDirectoryCredential$ } from "../../signals/okou-page/settings/remote-control-directory.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { sshCredentials$ } from "../../signals/ssh.ts";
@@ -20,33 +20,50 @@ export function RemoteCredentialProtocol({
   const ssh = useLastResolved(sshCredentials$);
   const vnc = useLastResolved(vncCredentials$);
   return (
-    <SegmentControl
-      size="sm"
-      className="justify-self-start"
-      aria-label={t(($) => {
-        return $.connectors.catalog.remoteControl.type;
-      })}
-      value={protocol}
-      disabled={disabled}
-      onValueChange={(value) => {
-        if ((value === "ssh" || value === "vnc") && value !== protocol) {
-          detach(
-            open({ kind: "create-credential", protocol: value }, lifetime),
-            Reason.DomCallback,
+    <div className="grid gap-2">
+      <span
+        id="remote-credential-protocol-label"
+        className="text-sm font-medium text-foreground"
+      >
+        {t(($) => {
+          return $.connectors.catalog.remoteControl.type;
+        })}
+      </span>
+      <RadioGroup
+        aria-labelledby="remote-credential-protocol-label"
+        value={protocol}
+        disabled={disabled}
+        className="grid gap-3 sm:grid-cols-2"
+        onValueChange={(value) => {
+          if ((value === "ssh" || value === "vnc") && value !== protocol) {
+            detach(
+              open({ kind: "create-credential", protocol: value }, lifetime),
+              Reason.DomCallback,
+            );
+          }
+        }}
+      >
+        {(["ssh", "vnc"] as const).map((value) => {
+          const optionDisabled = value === "ssh" ? !ssh : !vnc;
+          return (
+            <label
+              key={value}
+              className="flex cursor-default items-center gap-3 rounded-lg border border-control-border p-3 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:opacity-50"
+            >
+              <Radio
+                value={value}
+                disabled={optionDisabled}
+                className="border-control-border"
+              />
+              <span className="text-sm font-medium">
+                {t(($) => {
+                  return value === "ssh" ? $.ssh.label : $.vnc.label;
+                })}
+              </span>
+            </label>
           );
-        }
-      }}
-    >
-      <SegmentControlItem value="ssh" disabled={!ssh}>
-        {t(($) => {
-          return $.ssh.label;
         })}
-      </SegmentControlItem>
-      <SegmentControlItem value="vnc" disabled={!vnc}>
-        {t(($) => {
-          return $.vnc.label;
-        })}
-      </SegmentControlItem>
-    </SegmentControl>
+      </RadioGroup>
+    </div>
   );
 }

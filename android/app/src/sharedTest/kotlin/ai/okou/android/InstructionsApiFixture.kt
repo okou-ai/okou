@@ -90,7 +90,11 @@ class InstructionsApiFixture : Closeable {
             server.start()
             identity = WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", "org-a")
             service =
-                CanonicalWorkspaceSession(identity, WorkspaceTokenProvider { "fixture-token" })
+                CanonicalWorkspaceSession(
+                    identity,
+                    WorkspaceTokenProvider { "fixture-token" },
+                    ::testImageContext,
+                )
         } catch (error: Throwable) {
             try {
                 transport.close()

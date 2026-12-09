@@ -1,9 +1,10 @@
 import {
   SKILL_IMPORT_LIMITS,
-  SKILL_IMPORT_SESSION_TTL_SECONDS,
   skillImportSessionsContract,
 } from "@okouai/api-contracts/contracts/skill-import";
 import { mockApi } from "../msw-contract.ts";
+
+const MOCK_SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 /**
  * The onboarding skills step opens a session and renders the prompt it
@@ -17,7 +18,7 @@ export const apiSkillImportHandlers = [
       uploadUrl: "https://api.okou.test/api/skill-import/skills",
       token: "vm0_skillimport_mock-session-token",
       expiresAt: new Date(
-        Date.now() + SKILL_IMPORT_SESSION_TTL_SECONDS * 1000,
+        Date.now() + MOCK_SKILL_IMPORT_SESSION_TTL_SECONDS * 1000,
       ).toISOString(),
       limits: SKILL_IMPORT_LIMITS,
     });

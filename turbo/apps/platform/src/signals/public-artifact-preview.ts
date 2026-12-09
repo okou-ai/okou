@@ -1,8 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { captureArtifactAction } from "../lib/posthog.ts";
 import { artifactDownloadType } from "../lib/artifact-download-type.ts";
-import { isZipArtifact } from "../lib/zip-artifact.ts";
-import { createZipArtifactPreviewScope } from "./zip-artifact-preview.ts";
 
 import type { ArtifactSignals } from "./chat-page/artifact-card-signals.ts";
 import { attachmentDownloadSource$ } from "./attachment-download-source.ts";
@@ -44,17 +42,7 @@ function storedArtifactPreview(
   const title = label.trim() || artifact.filename;
   const kind = artifact.kind;
   if (!isTextPreviewKind(kind)) {
-    return {
-      title,
-      preview: {
-        ...base,
-        kind,
-        ...(kind === "file" &&
-        isZipArtifact(artifact.filename, artifact.contentType)
-          ? { zipPreview: createZipArtifactPreviewScope(base.resourceUrl$) }
-          : {}),
-      },
-    };
+    return { title, preview: { ...base, kind } };
   }
   // Read the body through the credential the card already resolved: the URL
   // argument only applies when no resource is supplied.
@@ -87,7 +75,10 @@ const downloadStoredArtifact$ = command(
       "public",
       signal,
     );
-    await downloadAttachmentUrl(
+    if (source.kind === "unavailable") {
+      return source;
+    }
+    return await downloadAttachmentUrl(
       source.kind === "managed" ? source.downloadUrl : source.resourceUrl,
       signal,
       preview.filename,
@@ -171,20 +162,21 @@ export function createPublicArtifactPreviewSignals() {
   });
   const download$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
     const current = get(current$);
-    if (current && get(visible$)) {
-      captureArtifactAction({
-        action: "download",
-        surface: "shared_preview",
-        artifact_type: artifactDownloadType({
-          filename: current.preview.filename,
-          contentType: current.preview.contentType,
-          artifactKind: current.preview.artifactKind,
-          previewKind: current.preview.kind,
-        }),
-      });
-      const signal = set(resetDownload$, parentSignal);
-      await set(downloadStoredArtifact$, current.preview, signal);
+    if (!current || !get(visible$)) {
+      return;
     }
+    captureArtifactAction({
+      action: "download",
+      surface: "shared_preview",
+      artifact_type: artifactDownloadType({
+        filename: current.preview.filename,
+        contentType: current.preview.contentType,
+        artifactKind: current.preview.artifactKind,
+        previewKind: current.preview.kind,
+      }),
+    });
+    const signal = set(resetDownload$, parentSignal);
+    return await set(downloadStoredArtifact$, current.preview, signal);
   });
 
   return {

@@ -114,6 +114,7 @@ export type ApiDispatchTimingActionType =
   | "api_dispatch_prepare_context_builtin_target_assembly"
   | "api_dispatch_prepare_context_apply_custom_permission_policies"
   | "api_dispatch_prepare_context_merge_permission_manifest"
+  | "api_dispatch_prepare_context_finalize_connector_environment"
   | "api_dispatch_insert_run_with_concurrency"
   | "api_dispatch_prepare_atomic_launch_persistence"
   | "api_dispatch_persist_atomic_launch"

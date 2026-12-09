@@ -253,11 +253,11 @@ impl ServiceDrainOps for RealServiceDrainOps {
         unit: &'a RunnerServiceUnit,
         requirement: SystemdReloadRequirement,
     ) -> ServiceFuture<'a, ()> {
-        Box::pin(async move {
-            coordinate_systemd_reload(unit, requirement, SystemdReloadPolicy::Unbounded)
-                .await
-                .map(|_| ())
-        })
+        Box::pin(coordinate_systemd_reload(
+            unit,
+            requirement,
+            SystemdReloadPolicy::Unbounded,
+        ))
     }
 
     fn restart_policy<'a>(&'a mut self, unit: &'a RunnerServiceUnit) -> ServiceFuture<'a, String> {
@@ -352,11 +352,11 @@ impl ServiceResumeOps for RealServiceResumeOps {
         unit: &'a RunnerServiceUnit,
         requirement: SystemdReloadRequirement,
     ) -> ServiceFuture<'a, ()> {
-        Box::pin(async move {
-            coordinate_systemd_reload(unit, requirement, SystemdReloadPolicy::Unbounded)
-                .await
-                .map(|_| ())
-        })
+        Box::pin(coordinate_systemd_reload(
+            unit,
+            requirement,
+            SystemdReloadPolicy::Unbounded,
+        ))
     }
 
     fn signal_resume<'a>(

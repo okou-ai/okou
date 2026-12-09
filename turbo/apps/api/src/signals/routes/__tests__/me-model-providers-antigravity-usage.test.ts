@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import {
+  personalModelProvidersMainContract,
+  personalSubscriptionsContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -8,10 +11,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
@@ -19,6 +24,18 @@ import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
+const deviceAuthClient = setupApp({
+  context,
+  routes: antigravityDeviceAuthRoutes,
+})(antigravityDeviceAuthContract);
+const providersListClient = setupApp({
+  context,
+  routes: meModelProvidersListRoutes,
+})(personalModelProvidersMainContract);
+const subscriptionsClient = setupApp({
+  context,
+  routes: meModelProviderAccountRoutes,
+})(personalSubscriptionsContract);
 // MSW reads ":name" in a path string as a parameter, so match the exact
 // Cloud Code method URLs with regular expressions.
 const LOAD_CODE_ASSIST =
@@ -26,35 +43,43 @@ const LOAD_CODE_ASSIST =
 const RETRIEVE_USER_QUOTA_SUMMARY =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
-interface GoogleQuotaBucket {
-  readonly bucketId?: string;
+interface QuotaSummaryBucketFixture {
+  readonly bucketId: string;
   readonly displayName?: string;
   readonly window?: string;
-  readonly remainingFraction?: number;
-  readonly remainingAmount?: string;
+  readonly remainingFraction: number;
   readonly disabled?: boolean;
   readonly resetTime?: string;
 }
 
-interface GoogleQuotaGroup {
-  readonly displayName?: string;
-  readonly buckets: readonly GoogleQuotaBucket[];
+interface QuotaSummaryGroupFixture {
+  readonly displayName: string;
+  readonly buckets: readonly QuotaSummaryBucketFixture[];
 }
 
 interface GoogleQuota {
   readonly tier: { readonly id: string; readonly name: string };
-  readonly groups: readonly GoogleQuotaGroup[];
+  readonly groups: readonly QuotaSummaryGroupFixture[];
 }
 
 /** Google signs in once, then serves the plan and quota per Settings read. */
 function mockGoogle(quota: GoogleQuota) {
   const quotaRequests: unknown[] = [];
+  const refreshRequests: URLSearchParams[] = [];
+  let revokeRefreshGrant = false;
+  let minAcceptedRefreshGeneration = 0;
+  let currentTier = quota.tier;
+  let cloudCodeErrorStatus: number | null = null;
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
       if (form.get("grant_type") === "refresh_token") {
+        refreshRequests.push(form);
+        if (revokeRefreshGrant) {
+          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+        }
         return HttpResponse.json({
-          access_token: "test-google-usage-access",
+          access_token: `test-google-usage-access-${refreshRequests.length}`,
           expires_in: 3599,
           token_type: "Bearer",
         });
@@ -71,24 +96,58 @@ function mockGoogle(quota: GoogleQuota) {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
     }),
     http.post(LOAD_CODE_ASSIST, ({ request }) => {
-      if (
-        request.headers.get("authorization") !==
-        "Bearer test-google-usage-access"
-      ) {
+      if (cloudCodeErrorStatus !== null) {
+        return HttpResponse.json(
+          { error: "upstream_error" },
+          { status: cloudCodeErrorStatus },
+        );
+      }
+      const auth = request.headers.get("authorization") ?? "";
+      let generation = -1;
+      if (auth === "Bearer test-google-sign-in-access") {
+        generation = 0;
+      } else {
+        const match = /^Bearer test-google-usage-access-(\d+)$/.exec(auth);
+        if (match) {
+          generation = Number(match[1]);
+        }
+      }
+      if (generation < minAcceptedRefreshGeneration) {
         return new HttpResponse(null, { status: 401 });
       }
       return HttpResponse.json({
         cloudaicompanionProject: "agy-project-1",
         currentTier: { id: "standard-tier", name: "Standard" },
-        paidTier: quota.tier,
+        paidTier: currentTier,
       });
     }),
     http.post(RETRIEVE_USER_QUOTA_SUMMARY, async ({ request }) => {
+      if (cloudCodeErrorStatus !== null) {
+        return HttpResponse.json(
+          { error: "upstream_error" },
+          { status: cloudCodeErrorStatus },
+        );
+      }
       quotaRequests.push(await request.json());
       return HttpResponse.json({ groups: quota.groups });
     }),
   );
-  return quotaRequests;
+  return {
+    quotaRequests,
+    refreshRequests,
+    invalidateAccessTokensBefore(generation: number) {
+      minAcceptedRefreshGeneration = generation;
+    },
+    revokeGrant() {
+      revokeRefreshGrant = true;
+    },
+    setTier(tier: GoogleQuota["tier"]) {
+      currentTier = tier;
+    },
+    setCloudCodeErrorStatus(status: number | null) {
+      cloudCodeErrorStatus = status;
+    },
+  };
 }
 
 function authHeaders() {
@@ -107,11 +166,8 @@ async function connectGoogleAccount(): Promise<{
     [FeatureSwitchKey.GeminiAntigravity]: true,
   });
   mocks.clerk.session(actor.userId, actor.orgId);
-  const client = setupApp({ context, routes: antigravityDeviceAuthRoutes })(
-    antigravityDeviceAuthContract,
-  );
   const started = await accept(
-    client.start({ headers: authHeaders(), body: {} }),
+    deviceAuthClient.start({ headers: authHeaders(), body: {} }),
     [200],
   );
   const redirect = new URL("http://localhost:51121/oauth-callback");
@@ -121,7 +177,7 @@ async function connectGoogleAccount(): Promise<{
   );
   redirect.searchParams.set("code", "4/0AeaYSHB-code");
   await accept(
-    client.complete({
+    deviceAuthClient.complete({
       headers: authHeaders(),
       body: {
         sessionToken: started.body.sessionToken,
@@ -134,10 +190,10 @@ async function connectGoogleAccount(): Promise<{
 }
 
 async function listGoogleAccount() {
-  const client = setupApp({ context, routes: meModelProvidersListRoutes })(
-    personalModelProvidersMainContract,
+  const listed = await accept(
+    providersListClient.list({ headers: authHeaders() }),
+    [200],
   );
-  const listed = await accept(client.list({ headers: authHeaders() }), [200]);
   return listed.body.modelProviders.find((provider) => {
     return provider.type === "antigravity";
   });
@@ -154,28 +210,25 @@ describe("Google AI subscription usage", () => {
     mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
   });
 
-  it("shows both the 5-hour and weekly Gemini quota windows from the quota summary", async () => {
-    const fiveHourReset = inHours(3);
-    const weeklyReset = inHours(120);
-    const quotaRequests = mockGoogle({
-      tier: { id: "g1-ultra-tier", name: "Google AI Ultra" },
+  it("shows the Google AI plan and the tightest Gemini 5-hour quota from the summary", async () => {
+    const carbonReset = inHours(3);
+    const { quotaRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
         {
-          displayName: "Gemini Models",
+          displayName: "Gemini",
           buckets: [
             {
-              bucketId: "gemini-5h",
-              displayName: "5 hours",
+              bucketId: "gemini-5h-primary",
               window: "5h",
-              remainingFraction: 0.739,
-              resetTime: fiveHourReset,
+              remainingFraction: 0.75,
+              resetTime: inHours(2),
             },
             {
-              bucketId: "gemini-weekly",
-              displayName: "Weekly",
-              window: "weekly",
-              remainingFraction: 0.42,
-              resetTime: weeklyReset,
+              bucketId: "gemini-5h-tight",
+              window: "5h",
+              remainingFraction: 0.4,
+              resetTime: carbonReset,
             },
             {
               bucketId: "gemini-5h-disabled",
@@ -186,33 +239,26 @@ describe("Google AI subscription usage", () => {
             },
           ],
         },
-        // Dedicated Argon preview and third-party pools do not govern Okou's
-        // Gemini 4 Neon/Carbon/Hydrogen models.
+        // Third-party and Argon preview pools are excluded from Gemini quota.
         {
-          displayName: "Gemini 4 Argon",
+          displayName: "Claude & GPT",
           buckets: [
             {
-              bucketId: "gemini-argon-wtu-weekly",
-              window: "weekly",
-              remainingFraction: 0.1,
-              resetTime: inHours(96),
-            },
-          ],
-        },
-        {
-          displayName: "Claude & GPT Models",
-          buckets: [
-            {
-              bucketId: "3p-5h",
+              bucketId: "claude-5h",
               window: "5h",
               remainingFraction: 0,
               resetTime: inHours(1),
             },
+          ],
+        },
+        {
+          displayName: "Gemini Argon Preview",
+          buckets: [
             {
-              bucketId: "3p-weekly",
-              window: "weekly",
-              remainingFraction: 0,
-              resetTime: inHours(48),
+              bucketId: "argon-5h",
+              window: "5h",
+              remainingFraction: 0.1,
+              resetTime: inHours(1),
             },
           ],
         },
@@ -221,45 +267,34 @@ describe("Google AI subscription usage", () => {
     await connectGoogleAccount();
 
     await expect(listGoogleAccount()).resolves.toMatchObject({
-      planType: "ultra",
-      subscriptionResetPeriod: "weekly",
-      subscriptionNextResetAt: weeklyReset,
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: carbonReset,
       subscriptionUsage: {
         fiveHour: {
-          usedPercent: 26.1,
-          remainingPercent: 73.9,
-          resetAt: fiveHourReset,
+          usedPercent: 60,
+          remainingPercent: 40,
+          resetAt: carbonReset,
           windowSeconds: 18_000,
         },
-        weekly: {
-          usedPercent: 58,
-          remainingPercent: 42,
-          resetAt: weeklyReset,
-          windowSeconds: 604_800,
-        },
+        weekly: null,
       },
     });
     expect(quotaRequests).toStrictEqual([{ project: "agy-project-1" }]);
   });
 
-  it("handles weekly-only Gemini quota, zero remaining fraction, and amount-only buckets", async () => {
+  it("maps weekly quota summary windows and weekly reset metadata", async () => {
     const weeklyReset = inHours(72);
     mockGoogle({
       tier: { id: "free-tier", name: "Antigravity Free" },
       groups: [
         {
-          displayName: "Gemini Models",
+          displayName: "Gemini",
           buckets: [
             {
-              bucketId: "gemini-5h",
-              window: "5h",
-              remainingAmount: "50",
-              resetTime: inHours(2),
-            },
-            {
               bucketId: "gemini-weekly",
-              displayName: "Weekly",
-              remainingFraction: 0,
+              window: "7d",
+              remainingFraction: 0.9,
               resetTime: weeklyReset,
             },
           ],
@@ -275,12 +310,342 @@ describe("Google AI subscription usage", () => {
       subscriptionUsage: {
         fiveHour: null,
         weekly: {
-          usedPercent: 100,
-          remainingPercent: 0,
+          usedPercent: 10,
+          remainingPercent: 90,
           resetAt: weeklyReset,
           windowSeconds: 604_800,
         },
       },
+    });
+  });
+
+  it("keeps the account connected across Cloud Code 403s and loads usage when Cloud Code recovers", async () => {
+    mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    server.use(
+      http.post(
+        LOAD_CODE_ASSIST,
+        () => {
+          return HttpResponse.json(
+            {
+              error: {
+                details: [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                  },
+                ],
+              },
+            },
+            { status: 403 },
+          );
+        },
+        { once: true },
+      ),
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await connectGoogleAccount();
+
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      isActive: true,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+  });
+
+  it("reuses cached access tokens across usage refreshes and forces refresh when a cached token returns 401", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const resetAt = inHours(4);
+    const {
+      quotaRequests,
+      refreshRequests,
+      invalidateAccessTokensBefore,
+      revokeGrant,
+    } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+              resetTime: resetAt,
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      needsReconnect: false,
+    });
+    expect(quotaRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(0);
+
+    // Advance past the 5-minute usage cache TTL while the initial sign-in access token stays valid.
+    mockNow(baseTimeMs + 6 * 60 * 1000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      needsReconnect: false,
+    });
+    expect(quotaRequests).toHaveLength(2);
+    expect(refreshRequests).toHaveLength(0);
+
+    // Early upstream revocation of the cached access token triggers one forced refresh and recovers.
+    mockNow(baseTimeMs + 12 * 60 * 1000);
+    invalidateAccessTokensBefore(1);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      needsReconnect: false,
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(1);
+
+    // Revoking the underlying refresh grant as well immediately surfaces needsReconnect.
+    mockNow(baseTimeMs + 18 * 60 * 1000);
+    invalidateAccessTokensBefore(2);
+    revokeGrant();
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      needsReconnect: true,
+      lastRefreshErrorCode: "invalid_grant",
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(2);
+  });
+
+  it.each([0, 60_000])(
+    "keeps the published Google plan when an earlier quota request finishes last (requests %i ms apart)",
+    async (staggerMs) => {
+      const start = now();
+      const groups = [
+        {
+          displayName: "Gemini",
+          buckets: [
+            { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 },
+          ],
+        },
+      ];
+      const google = mockGoogle({ tier: { id: "free", name: "Free" }, groups });
+      await connectGoogleAccount();
+
+      const quotaEntered = createDeferredPromise<void>(context.signal);
+      const releaseQuota = createDeferredPromise<void>(context.signal);
+      server.use(
+        http.post(
+          RETRIEVE_USER_QUOTA_SUMMARY,
+          async () => {
+            quotaEntered.resolve();
+            await releaseQuota.promise;
+            return HttpResponse.json({ groups });
+          },
+          { once: true },
+        ),
+      );
+      mockNow(start + 6 * 60_000);
+      google.setTier({ id: "pro", name: "Pro" });
+      const earlier = listGoogleAccount();
+      await Promise.race([
+        quotaEntered.promise,
+        earlier.then(() => {
+          throw new Error(
+            "The first refresh completed before requesting quota",
+          );
+        }),
+      ]);
+      const newerAt = start + 6 * 60_000 + staggerMs;
+      mockNow(newerAt);
+      google.setTier({ id: "ultra", name: "Ultra" });
+      const newer = await settleIncludingAbort(listGoogleAccount());
+      releaseQuota.resolve();
+      const superseded = await earlier;
+      if (!newer.ok) {
+        throw newer.error;
+      }
+      const published = {
+        planType: "ultra",
+        subscriptionUsageCachedAt: new Date(newerAt).toISOString(),
+      };
+      expect(newer.value).toMatchObject(published);
+      expect(superseded).toMatchObject(published);
+
+      const cached = await listGoogleAccount();
+      mockNow(start + 13 * 60_000);
+      google.setCloudCodeErrorStatus(503);
+      const afterExpiry = await listGoogleAccount();
+      expect(cached).toMatchObject(published);
+      expect(afterExpiry).toMatchObject({
+        planType: "ultra",
+        subscriptionUsageCachedAt: null,
+      });
+    },
+  );
+
+  it("persists plan_type on usage refresh to self-heal NULL rows and retains it when later refreshes fail or omit a known tier", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const resetAt = inHours(4);
+    const google = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.7,
+              resetTime: resetAt,
+            },
+          ],
+        },
+      ],
+    });
+
+    // Simulate an account created while Cloud Code was unavailable (plan_type = NULL).
+    google.setCloudCodeErrorStatus(500);
+    await connectGoogleAccount();
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: null,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
+    });
+
+    // Next successful usage refresh self-heals the stored plan_type and reset columns.
+    google.setCloudCodeErrorStatus(null);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+    });
+
+    // After the 5-minute usage cache expires, a failed refresh retains the persisted plan_type.
+    mockNow(baseTimeMs + 6 * 60 * 1000);
+    google.setCloudCodeErrorStatus(503);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsageCachedAt: null,
+    });
+
+    // An unrecognized tier during refresh never overwrites the persisted plan_type with NULL.
+    mockNow(baseTimeMs + 12 * 60 * 1000);
+    google.setCloudCodeErrorStatus(null);
+    google.setTier({ id: "mystery-tier", name: "Mystery" });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+    });
+    mockNow(baseTimeMs + 18 * 60 * 1000);
+    google.setCloudCodeErrorStatus(500);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+    });
+
+    // A recognized tier change updates the persisted plan_type cleanly.
+    mockNow(baseTimeMs + 24 * 60 * 1000);
+    google.setCloudCodeErrorStatus(null);
+    google.setTier({ id: "g1-ultra-tier", name: "Google AI Ultra" });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+    });
+    mockNow(baseTimeMs + 30 * 60 * 1000);
+    google.setCloudCodeErrorStatus(500);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+    });
+  });
+
+  it("applies and persists forced refreshes in the same millisecond or behind a slightly ahead cached timestamp", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const google = mockGoogle({
+      tier: { id: "free-tier", name: "Free" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.75,
+              resetTime: inHours(3),
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+
+    // Same-millisecond ?refresh=true after connect must not lose to the initial snapshot.
+    google.setTier({ id: "g1-pro-tier", name: "Google AI Pro" });
+    const forcedList = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    const proAccount = forcedList.body.modelProviders.find((provider) => {
+      return provider.type === "antigravity";
+    });
+    expect(proAccount).toMatchObject({ planType: "pro" });
+    if (!proAccount) {
+      throw new Error("Expected connected Antigravity account");
+    }
+
+    // GET /api/me/subscriptions/:id forces refresh even if this worker's clock lags slightly.
+    mockNow(baseTimeMs - 5);
+    google.setTier({ id: "g1-ultra-tier", name: "Google AI Ultra" });
+    const singleAccount = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: proAccount.id },
+      }),
+      [200],
+    );
+    expect(singleAccount.body).toMatchObject({ planType: "ultra" });
+
+    // Persisted Ultra plan survives both immediate cache hit and post-TTL upstream outage.
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+    });
+    mockNow(baseTimeMs + 6 * 60 * 1000);
+    google.setCloudCodeErrorStatus(503);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+      subscriptionUsageCachedAt: null,
     });
   });
 });

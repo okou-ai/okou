@@ -477,7 +477,6 @@ describe("Run completion metadata", () => {
         {
           name: "memory",
           version: manifestHash,
-          mountPath: "/memory",
           missingRootPolicy: "preserveParentVersion",
         },
       ],

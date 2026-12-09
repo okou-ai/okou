@@ -6,6 +6,8 @@ import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
 import { androidUpdatesContract } from "../contracts/android-updates";
+import { androidPushRegistrationsContract } from "../contracts/android-push-registrations";
+import { androidNotificationsContract } from "../contracts/android-notifications";
 import { uploadsContract } from "../contracts/uploads";
 import { webFilesContract } from "../contracts/web-files";
 import {
@@ -39,11 +41,15 @@ import {
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
+import { remoteDevicesContract } from "../contracts/remote-devices";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
-import { modelCatalogContract } from "../contracts/model-catalog";
-import { runModelsMainContract } from "../contracts/run-models";
+import {
+  modelsV2Contract,
+  v2ModelPreferenceSchema,
+  v2ModelsResponseSchema,
+} from "../contracts/models";
 import {
   imageModelPreferenceSchema,
   userModelPreferenceContract,
@@ -59,16 +65,19 @@ import {
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
 import { artifactAccessContract } from "../contracts/artifact-access";
+import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
-import { personalModelProviderAccountsByIdContract } from "../contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalSubscriptionsContract,
+} from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
   workflowAutomationsContract,
-  workflowRunHistoryEntrySchema,
   workflowScheduleAutomationSummarySchema,
   workflowSummarySchema,
   workflowsCollectionContract,
@@ -77,6 +86,9 @@ import {
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
+import { connectorPermissionsContract } from "../contracts/connector-permissions";
+import { browserAuthorizationRequestsContract } from "../contracts/browser";
+import { walletUserContract } from "../contracts/wallet";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -207,6 +219,23 @@ const connectorBindings = [
     route: chatConnectorAccessContract.updateAccountPolicy,
   },
   {
+    name: "approveConnectorAccount",
+    response: "ConnectorAccountPolicy",
+    request: "ApproveConnectorAccountRequest",
+    route: chatConnectorAccessContract.approveAccount,
+  },
+  {
+    name: "connectorPermissionGrants",
+    response: "ConnectorPermissionGrants",
+    route: connectorPermissionsContract.get,
+  },
+  {
+    name: "patchConnectorPermissionGrants",
+    request: "ConnectorPermissionPatch",
+    response: "ConnectorPermissionGrants",
+    route: connectorPermissionsContract.apply,
+  },
+  {
     name: "connectorAccounts",
     response: "ConnectorAccounts",
     route: connectorAccountsContract.connections,
@@ -302,6 +331,17 @@ const connectorBindings = [
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
+  {
+    name: "browserAuthorizationRequest",
+    response: "BrowserAuthorizationRequest",
+    route: browserAuthorizationRequestsContract.get,
+  },
+  {
+    name: "applyBrowserAuthorizationRequest",
+    request: "ApplyBrowserAuthorizationRequest",
+    response: "BrowserAuthorizationResult",
+    route: browserAuthorizationRequestsContract.apply,
+  },
   ...connectorBindings,
   {
     name: "artifactCatalog",
@@ -340,6 +380,23 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: artifactAccessContract.updateVisibility,
   },
   {
+    name: "createConversationShare",
+    response: "ConversationShareCreated",
+    request: "CreateConversationShareRequest",
+    route: sharedThreadVisibilityContract.create,
+  },
+  {
+    name: "conversationShareVisibility",
+    response: "ConversationShareVisibility",
+    route: sharedThreadVisibilityContract.get,
+  },
+  {
+    name: "updateConversationShareVisibility",
+    response: "ConversationShareVisibility",
+    request: "UpdateConversationShareVisibilityRequest",
+    route: sharedThreadVisibilityContract.update,
+  },
+  {
     name: "artifactSiteUrl",
     response: "ArtifactSiteUrl",
     route: hostContract.siteUrl,
@@ -374,11 +431,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "workflow",
     response: "WorkflowDetail",
     route: workflowsDetailContract.get,
-  },
-  {
-    name: "workflowRunHistory",
-    response: "WorkflowRunHistory",
-    route: workflowsDetailContract.runHistory,
   },
   {
     name: "updateWorkflow",
@@ -446,19 +498,9 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadByIdContract.patch,
   },
   {
-    name: "recoveryCatalog",
-    response: "RecoveryCatalog",
-    route: modelCatalogContract.get,
-  },
-  {
-    name: "recoveryModels",
-    response: "RecoveryModels",
-    route: runModelsMainContract.list,
-  },
-  {
-    name: "defaultModelPreference",
-    response: "DefaultModelPreference",
-    route: userModelPreferenceContract.get,
+    name: "userModels",
+    response: "UserModels",
+    route: modelsV2Contract.list,
   },
   {
     name: "updateDefaultModelPreference",
@@ -500,6 +542,27 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: featureSwitchesContract.get,
   },
   {
+    name: "enabledFeatureSwitches",
+    response: "EnabledFeatureSwitches",
+    route: featureSwitchesContract.enabled,
+  },
+  {
+    name: "labFeatureSwitches",
+    response: "LabFeatureSwitches",
+    route: featureSwitchesContract.lab,
+  },
+  {
+    name: "updateFeatureSwitches",
+    request: "UpdateFeatureSwitchesRequest",
+    response: "FeatureSwitches",
+    route: featureSwitchesContract.update,
+  },
+  {
+    name: "resetFeatureSwitches",
+    response: "DeletedFeatureSwitches",
+    route: featureSwitchesContract.delete,
+  },
+  {
     name: "morningBriefPreference",
     response: "MorningBriefPreference",
     route: morningBriefPreferenceContract.get,
@@ -522,9 +585,15 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: proactiveSuggestionsContract.updateWithFeed,
   },
   {
-    name: "suggestionFeedSources",
-    response: "SuggestionFeedSources",
+    name: "forYouSources",
+    response: "ForYouSources",
     route: feedContract.sources,
+  },
+  {
+    name: "updateForYouSources",
+    request: "UpdateForYouSources",
+    response: "ForYouSources",
+    route: feedContract.updateSources,
   },
   {
     name: "forYouSummary",
@@ -561,9 +630,26 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: thirdPartySubscriptionsMainContract.list,
   },
   {
+    name: "personalSubscription",
+    response: "RecoverySubscriptionsSubscriptionsItem",
+    route: personalSubscriptionsContract.get,
+  },
+  {
     name: "recoveryBilling",
     response: "RecoveryBilling",
     route: billingStatusContract.get,
+  },
+  {
+    name: "walletConnectStatus",
+    request: "WalletConnectStatusRequest",
+    response: "WalletConnectStatus",
+    route: walletUserContract.connectStatus,
+  },
+  {
+    name: "walletSpendStatus",
+    request: "WalletSpendStatusRequest",
+    response: "WalletSpendStatus",
+    route: walletUserContract.spendStatus,
   },
   {
     name: "usagePackCredits",
@@ -587,6 +673,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "AndroidUpdates",
     authenticated: false,
     route: androidUpdatesContract.get,
+  },
+  {
+    name: "registerAndroidPush",
+    request: "RegisterAndroidPushRequest",
+    response: "Unit",
+    route: androidPushRegistrationsContract.register,
+  },
+  {
+    name: "unregisterAndroidPush",
+    request: "UnregisterAndroidPushRequest",
+    response: "Unit",
+    route: androidPushRegistrationsContract.unregister,
+  },
+  {
+    name: "reconcileAndroidNotifications",
+    request: "ReconcileAndroidNotificationsRequest",
+    response: "ReconcileAndroidNotificationsResponse",
+    route: androidNotificationsContract.reconcile,
   },
   {
     name: "createThread",
@@ -618,6 +722,17 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatInputStatusContract.get,
   },
   {
+    name: "remoteDeviceDirectory",
+    response: "RemoteDeviceDirectory",
+    route: remoteDevicesContract.list,
+  },
+  {
+    name: "approveRemoteDevice",
+    request: "ApproveRemoteDeviceRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.approve,
+  },
+  {
     name: "onboardingStatus",
     response: "OnboardingStatus",
     route: onboardingStatusContract.getStatus,
@@ -635,10 +750,9 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   { name: "organization", response: "Organization", route: orgContract.get },
   {
-    name: "realtimeToken",
-    response: "RealtimeToken",
-    request: "RealtimeTokenRequest",
-    route: platformRealtimeTokenContract.create,
+    name: "realtimeJwt",
+    response: "RealtimeJwt",
+    route: platformRealtimeTokenContract.get,
   },
   {
     name: "preferences",
@@ -854,6 +968,21 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "BrowserAuthorizationRequest",
+    schema: browserAuthorizationRequestsContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ApplyBrowserAuthorizationRequest",
+    schema: browserAuthorizationRequestsContract.apply.body,
+    direction: "input",
+  },
+  {
+    name: "BrowserAuthorizationResult",
+    schema: browserAuthorizationRequestsContract.apply.responses[200],
+    direction: "output",
+  },
   ...new Map(
     connectorTypeBindings.map((binding) => {
       return [binding.name, binding] as const;
@@ -892,6 +1021,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "ArtifactVisibilityUpdate",
     schema: artifactAccessContract.updateVisibility.body,
+    direction: "input",
+  },
+  {
+    name: "ConversationShareCreated",
+    schema: sharedThreadVisibilityContract.create.responses[201],
+    direction: "output",
+  },
+  {
+    name: "CreateConversationShareRequest",
+    schema: sharedThreadVisibilityContract.create.body,
+    direction: "input",
+  },
+  {
+    name: "ConversationShareVisibility",
+    schema: sharedThreadVisibilityContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateConversationShareVisibilityRequest",
+    schema: sharedThreadVisibilityContract.update.body,
     direction: "input",
   },
   {
@@ -958,17 +1107,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "WorkflowDetail",
     schema: workflowsDetailContract.get.responses[200],
-    direction: "output",
-  },
-  {
-    name: "WorkflowRunHistoryEntry",
-    schema: workflowRunHistoryEntrySchema,
-    direction: "output",
-    reusableOutput: true,
-  },
-  {
-    name: "WorkflowRunHistory",
-    schema: workflowsDetailContract.runHistory.responses[200],
     direction: "output",
   },
   {
@@ -1114,19 +1252,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "RecoveryCatalog",
-    schema: modelCatalogContract.get.responses[200],
-    direction: "output",
-  },
-  {
-    name: "RecoveryModels",
-    schema: runModelsMainContract.list.responses[200],
+    name: "UserModels",
+    schema: modelsV2Contract.list.responses[200],
+    readSchema: v2ModelsResponseSchema.extend({
+      preference: v2ModelPreferenceSchema
+        .pick({
+          selectedModel: true,
+          serviceTier: true,
+          modelSettings: true,
+          updatedAt: true,
+        })
+        // Image catalog changes must remain decodable by the chat-model picker.
+        .extend({ selectedImageModel: string().nullish() }),
+    }),
     direction: "output",
   },
   {
     name: "DefaultModelPreference",
-    schema: userModelPreferenceContract.get.responses[200],
-    readSchema: userModelPreferenceContract.get.responses[200]
+    schema: userModelPreferenceContract.update.responses[200],
+    readSchema: userModelPreferenceContract.update.responses[200]
       .pick({ selectedModel: true, serviceTier: true, modelSettings: true })
       // Image catalog changes must remain decodable by the chat-model picker.
       .extend({ selectedImageModel: string().nullish() }),
@@ -1181,6 +1325,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "EnabledFeatureSwitches",
+    schema: featureSwitchesContract.enabled.responses[200],
+    direction: "output",
+  },
+  {
+    name: "LabFeatureSwitches",
+    schema: featureSwitchesContract.lab.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateFeatureSwitchesRequest",
+    schema: featureSwitchesContract.update.body,
+    direction: "input",
+  },
+  {
+    name: "DeletedFeatureSwitches",
+    schema: featureSwitchesContract.delete.responses[200],
+    direction: "output",
+  },
+  {
     name: "MorningBriefPreference",
     schema: morningBriefPreferenceContract.get.responses[200],
     direction: "output",
@@ -1201,10 +1365,14 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "SuggestionFeedSources",
+    name: "ForYouSources",
     schema: feedContract.sources.responses[200],
-    readSchema: feedContract.sources.responses[200].pick({ suggestions: true }),
     direction: "output",
+  },
+  {
+    name: "UpdateForYouSources",
+    schema: feedContract.updateSources.body,
+    direction: "input",
   },
   {
     name: "ForYouSummary",
@@ -1286,14 +1454,40 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RecoverySubscriptionsSubscriptionsItem",
+    schema: personalSubscriptionsContract.get.responses[200],
+    direction: "output",
+    preserveOptionalNullable: ["subscriptionCredits"],
+    reusableOutput: true,
+  },
+  {
     name: "RecoverySubscriptions",
     schema: thirdPartySubscriptionsMainContract.list.responses[200],
     direction: "output",
-    preserveOptionalNullable: ["subscriptionCredits"],
   },
   {
     name: "RecoveryBilling",
     schema: billingStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "WalletConnectStatusRequest",
+    schema: walletUserContract.connectStatus.body,
+    direction: "input",
+  },
+  {
+    name: "WalletConnectStatus",
+    schema: walletUserContract.connectStatus.responses[200],
+    direction: "output",
+  },
+  {
+    name: "WalletSpendStatusRequest",
+    schema: walletUserContract.spendStatus.body,
+    direction: "input",
+  },
+  {
+    name: "WalletSpendStatus",
+    schema: walletUserContract.spendStatus.responses[200],
     direction: "output",
   },
   {
@@ -1350,18 +1544,33 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "RealtimeTokenRequest",
-    schema: platformRealtimeTokenContract.create.body,
-    direction: "input",
-  },
-  {
-    name: "RealtimeToken",
-    schema: platformRealtimeTokenContract.create.responses[200],
+    name: "RealtimeJwt",
+    schema: platformRealtimeTokenContract.get.responses[200],
     direction: "output",
   },
   {
     name: "AndroidUpdates",
     schema: androidUpdatesContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RegisterAndroidPushRequest",
+    schema: androidPushRegistrationsContract.register.body,
+    direction: "input",
+  },
+  {
+    name: "UnregisterAndroidPushRequest",
+    schema: androidPushRegistrationsContract.unregister.body,
+    direction: "input",
+  },
+  {
+    name: "ReconcileAndroidNotificationsRequest",
+    schema: androidNotificationsContract.reconcile.body,
+    direction: "input",
+  },
+  {
+    name: "ReconcileAndroidNotificationsResponse",
+    schema: androidNotificationsContract.reconcile.responses[200],
     direction: "output",
   },
   {
@@ -1398,6 +1607,21 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "InputStatus",
     schema: chatInputStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceDirectory",
+    schema: remoteDevicesContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ApproveRemoteDeviceRequest",
+    schema: remoteDevicesContract.approve.body,
+    direction: "input",
+  },
+  {
+    name: "RemoteDevice",
+    schema: remoteDevicesContract.approve.responses[200],
     direction: "output",
   },
   {

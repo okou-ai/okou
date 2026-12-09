@@ -23,6 +23,18 @@ private fun parseReset(value: String?): Instant? = value?.let {
     runCatching { Instant.parse(it) }.getOrNull()
 }
 
+internal fun RecoverySubscriptionsSubscriptionsItem.availableResetCredits(): Long? =
+    subscriptionResetCredits?.takeIf {
+        subscriptionResetSupported == true && !needsReconnect && it > 0L
+    }
+
+internal fun RecoverySubscriptionsSubscriptionsItem.resetCreditExpiresAt(
+    nowMillis: Long,
+): Instant? =
+    parseReset(subscriptionResetCreditsNextExpiresAt)?.takeIf {
+        it.toEpochMilliseconds() > nowMillis
+    }
+
 internal fun RecoverySubscriptionsSubscriptionsItem.quotas(): List<ModelAccountQuota> {
     val week = subscriptionUsage?.weekly
     val short = subscriptionUsage?.fiveHour

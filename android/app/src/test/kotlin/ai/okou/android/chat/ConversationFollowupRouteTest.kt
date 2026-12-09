@@ -8,7 +8,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,6 +35,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -144,6 +147,50 @@ class ConversationFollowupRouteTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun reentryLaysOutTheCachedFollowupBeforeTheReadVisitAttaches() {
+        val prompt = "Review the checklist"
+        fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            completedTurn(1, "Prepare the release.", "Prepare the checklist.\n\n".repeat(12)),
+        )
+        val requests = AtomicInteger()
+        fixture.followup = {
+            requests.incrementAndGet()
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}""",
+            )
+        }
+        val showing = mutableStateOf(true)
+        val visit = mutableStateOf<ConversationReadSession?>(null)
+        val model = openConversation(readVisit = visit, showing = showing) {}
+        fun attachVisit() = compose.runOnIdle {
+            visit.value =
+                checkNotNull(
+                    model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
+                )
+        }
+        attachVisit()
+        val action = hasText(prompt) and hasClickAction()
+        compose.waitUntilExactlyOneExists(action, 5_000)
+        compose.runOnIdle {
+            model.history.endVisit(checkNotNull(visit.value))
+            visit.value = null
+            showing.value = false
+        }
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+
+        compose.runOnIdle { showing.value = true }
+        val finish = compose.onNodeWithTag("conversation_finish_row")
+        compose.onNode(action).assertIsDisplayed()
+        val firstLayout = finish.getUnclippedBoundsInRoot()
+        attachVisit()
+
+        assertEquals(firstLayout, finish.getUnclippedBoundsInRoot())
+        assertEquals(1, requests.get())
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun aDelayedFollowupPreservesThePositionAboveTheEnd() {
         val earlierReply =
@@ -250,7 +297,11 @@ class ConversationFollowupRouteTest {
             ),
         )
 
-    private fun openConversation(onFollowup: ((String) -> Unit)? = null): ChatListModel {
+    private fun openConversation(
+        readVisit: State<ConversationReadSession?>? = null,
+        showing: State<Boolean>? = null,
+        onFollowup: ((String) -> Unit)? = null,
+    ): ChatListModel {
         val model = compose.runOnIdle {
             val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
             cache = storage
@@ -270,7 +321,15 @@ class ConversationFollowupRouteTest {
         compose.setContent {
             val list by model.uiState.collectAsStateWithLifecycle()
             OkouTheme {
-                ConversationRoute(model.history, CHAT_PERSONAL, list, onFollowup = onFollowup)
+                if (showing?.value != false) {
+                    ConversationRoute(
+                        model.history,
+                        CHAT_PERSONAL,
+                        list,
+                        readVisit = readVisit,
+                        onFollowup = onFollowup,
+                    )
+                }
             }
         }
         compose.waitUntil(5_000) {

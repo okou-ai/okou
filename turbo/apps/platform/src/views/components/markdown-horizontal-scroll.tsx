@@ -1,5 +1,4 @@
-import { ScrollArea } from "@base-ui/react/scroll-area";
-import { cn, ScrollBar } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import type { ReactNode } from "react";
 
 /**
@@ -21,10 +20,14 @@ import type { ReactNode } from "react";
  * against the root's box rather than inside the viewport, never paints past a
  * rounded corner.
  *
- * Base UI makes the viewport focusable only while it overflows, so keyboard
- * scrolling keeps working; the ring is inset so the block's rounded clip
- * cannot hide it. Overscroll is contained only while there is something to
- * scroll, so a swipe across a block that fits still reaches the page.
+ * The shared root paints the inset focus ring on an overlay above the viewport
+ * so neither WebKit's composited scroll contents nor opaque table fills can
+ * cover it. `focusable="native"` omits `tabindex` so pointer clicks and text
+ * selection never leave focus on the viewport, while browsers with native
+ * keyboard-focusable scrollers (Chrome 132+, Firefox) still allow Tab focus
+ * and arrow scrolling when the block overflows. Overscroll containment applies
+ * only during overflow, so a swipe across a block that fits still reaches the
+ * page.
  */
 export function MarkdownHorizontalScroll({
   className,
@@ -46,10 +49,10 @@ export function MarkdownHorizontalScroll({
     >
       <ScrollArea.Viewport
         render={host}
-        data-slot="scroll-area-viewport"
+        focusable="native"
         className={cn(
           display,
-          "rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-has-overflow-x:overscroll-x-contain",
+          "rounded-[inherit] data-has-overflow-x:overscroll-x-contain",
         )}
       >
         <ScrollArea.Content

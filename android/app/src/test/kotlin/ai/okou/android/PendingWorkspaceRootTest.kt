@@ -50,8 +50,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -163,7 +161,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                         ),
                     )
 
-                override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
@@ -460,22 +458,17 @@ class PendingWorkspaceRootTest {
     fun coldStartShowsLocalControlsAndCachedContentBeforeWorkspaceReads() {
         val avatar = compose.onNodeWithContentDescription("Switch workspace", substring = true)
         val filter = compose.onNodeWithContentDescription("Filter")
-        val more = compose.onNodeWithContentDescription("More actions")
+        val settingsEntry = compose.onNodeWithContentDescription("Settings")
         val search = compose.onNodeWithTag("workspace_search_entry")
         compose.runOnIdle { app.membershipsResponse = CompletableDeferred() }
         awaitCachedRow()
         avatar.assertIsDisplayed().assertIsEnabled()
         filter.assertIsDisplayed().assertIsEnabled()
-        more.assertIsDisplayed().assertIsEnabled()
+        settingsEntry.assertIsDisplayed().assertIsEnabled()
         val searchBounds = search.getUnclippedBoundsInRoot()
         val avatarBounds = avatar.getUnclippedBoundsInRoot()
         val list = compose.onNodeWithTag("chat_list")
         val listBounds = list.getUnclippedBoundsInRoot()
-        val tools =
-            listOf("Workflows", "Connectors", "Artifacts").map {
-                compose.onNodeWithContentDescription(it).assertIsDisplayed().assertIsEnabled()
-            }
-        val toolBounds = tools.map { it.getUnclippedBoundsInRoot() }
         check(!app.listRequested.isCompleted)
         val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         row.assertIsDisplayed().assertIsEnabled()
@@ -490,9 +483,10 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("Inbox").performClick()
         compose.onNodeWithText(CACHED_CHAT).assertIsDisplayed()
 
-        more.performClick()
-        val newProject = compose.onNodeWithText("New project").assertIsEnabled()
-        compose.onNodeWithText("Settings").performClick()
+        filter.performClick()
+        val newProject = compose.onNodeWithText("New Project").assertIsEnabled()
+        compose.onNodeWithText("Inbox").performClick()
+        settingsEntry.performClick()
         compose.onNodeWithText("Display mode").assertIsNotEnabled()
         val creditBalance = compose.onNodeWithText("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.getUnclippedBoundsInRoot()
@@ -500,8 +494,6 @@ class PendingWorkspaceRootTest {
         preparing.assertIsDisplayed()
         compose.onNodeWithText("Workspace A").assertDoesNotExist()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
-        val cloudBrowser = compose.onNodeWithText("Cloud Browser")
-        cloudBrowser.assertIsNotEnabled().assertIsOn()
         compose.onNodeWithText("Language").assertIsNotEnabled()
         compose.onNodeWithText("English").assertExists()
         compose.onNodeWithText("Time zone").assertIsNotEnabled()
@@ -524,8 +516,7 @@ class PendingWorkspaceRootTest {
         assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
         assertEquals(avatarBounds, avatar.getUnclippedBoundsInRoot())
         assertEquals(listBounds, list.getUnclippedBoundsInRoot())
-        assertEquals(toolBounds, tools.map { it.getUnclippedBoundsInRoot() })
-        more.performClick()
+        filter.performClick()
         newProject.assertIsEnabled().performClick()
         compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
@@ -555,7 +546,8 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("Display mode").assertIsEnabled()
         creditBalance.assertIsEnabled()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
-        cloudBrowser.assertIsEnabled().assertIsOff()
+        compose.onNodeWithText(app.getString(R.string.settings_tools)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.settings_built_in_tools)).assertDoesNotExist()
         compose.onNodeWithText("Follow system").assertExists()
     }
 
@@ -627,7 +619,7 @@ class PendingWorkspaceRootTest {
         val empty = compose.activity.getString(R.string.chat_empty)
         compose.onNodeWithText(empty).assertDoesNotExist()
         compose.onNodeWithContentDescription("Filter").assertIsEnabled()
-        compose.onNodeWithContentDescription("More actions").assertIsEnabled()
+        compose.onNodeWithContentDescription("Settings").assertIsEnabled()
 
         compose.runOnIdle { app.listResponse.complete(Unit) }
         compose.waitUntil(10_000) { listState()?.source == ChatListSource.Network }
@@ -829,16 +821,10 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithContentDescription("Loading chats…").assertExists()
         compose.onNodeWithText(CACHED_CHAT).assertDoesNotExist()
         compose.onNodeWithContentDescription("Search workspace").assertIsEnabled()
-        val toolEntries =
-            listOf("Workflows", "Connectors", "Artifacts").map {
-                compose.onNodeWithContentDescription(it)
-            }
-        toolEntries.forEach { it.assertIsDisplayed().assertIsEnabled() }
         val searchEntry = compose.onNodeWithTag("workspace_search_entry")
         val startupBounds = searchEntry.getUnclippedBoundsInRoot()
         compose.runOnIdle { app.organizationResponse.complete(Unit) }
         awaitCachedRow()
-        toolEntries.forEach { it.assertIsDisplayed().assertIsEnabled() }
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
             compose
@@ -850,7 +836,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("New chat").assertIsEnabled()
-        compose.onNodeWithContentDescription("More actions").assertIsEnabled()
+        compose.onNodeWithContentDescription("Settings").assertIsEnabled()
         compose.onNodeWithContentDescription("Search workspace").performClick()
         compose.onNodeWithTag("chat_search_query").performTextReplacement("startup")
         compose.onNodeWithText(CACHED_CHAT).performClick()
@@ -867,7 +853,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("chat_search_query").assert(hasText("startup"))
         compose.onNodeWithText(CACHED_CHAT).assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithContentDescription("More actions").assertExists()
+        compose.onNodeWithContentDescription("Settings").assertExists()
         compose.onNodeWithText("New chat").assertIsEnabled()
         assertEquals(startupBounds, searchEntry.getUnclippedBoundsInRoot())
     }
@@ -888,12 +874,12 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("No matching results").assertDoesNotExist()
         compose.onNodeWithContentDescription("Searching…").assertExists()
 
-        compose.onNodeWithTag("search_type_Workflows").performClick()
+        compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(280)
-        compose.onNodeWithText("Couldn’t search workflows").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Searching…").assertExists()
+        compose.onNodeWithTag("workflow_directory").assertIsDisplayed()
+        compose.onNodeWithTag("workflow_loading").assertExists()
 
-        compose.onNodeWithTag("search_type_All").performClick()
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("No matching results").fetchSemanticsNodes().isNotEmpty()
@@ -902,9 +888,10 @@ class PendingWorkspaceRootTest {
 
     @Test
     fun connectorsDirectoryOpensDuringPreparationAndStaysOpenWhenReady() {
-        val entry = compose.onNodeWithContentDescription("Connectors")
-        entry.assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithText("Discover").assertIsDisplayed()
+        val searchEntry = compose.onNodeWithTag("workspace_search_entry")
+        searchEntry.assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        compose.onNodeWithTag("connector_filter").assertIsDisplayed()
         val fixture = ConnectorApiFixture().also { connectorFixture = it }
         compose.runOnIdle {
             app.connectorService = fixture.service
@@ -912,9 +899,9 @@ class PendingWorkspaceRootTest {
         }
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
-        compose.onNodeWithText("Discover").assertIsDisplayed()
+        compose.onNodeWithTag("connector_filter").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        entry.assertIsDisplayed().assertIsEnabled()
+        searchEntry.assertIsDisplayed().assertIsEnabled()
         awaitCachedRow()
     }
 
@@ -975,7 +962,7 @@ class PendingWorkspaceRootTest {
                 "Muted, Updating chat…",
             ),
         )
-        compose.onNodeWithContentDescription("More actions").assertIsEnabled()
+        compose.onNodeWithContentDescription("Settings").assertIsEnabled()
         compose.onNodeWithText("New chat").assertIsEnabled()
         row.performClick()
         compose.onNodeWithTag("conversation").assertExists()
@@ -988,7 +975,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("message_input").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         row.assertExists()
-        compose.onNodeWithContentDescription("More actions").assertExists()
+        compose.onNodeWithContentDescription("Settings").assertExists()
     }
 
     @Test
@@ -1027,7 +1014,7 @@ class PendingWorkspaceRootTest {
         compose.waitUntil(10_000) {
             compose.onAllNodes(row.and(confirmedPin)).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Could not confirm the chat change.").assertDoesNotExist()
+        compose.onNodeWithText("Couldn’t confirm the chat change.").assertDoesNotExist()
     }
 
     private fun awaitCachedRow() {

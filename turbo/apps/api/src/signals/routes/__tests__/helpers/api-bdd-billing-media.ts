@@ -9,14 +9,12 @@ import {
   billingDowngradeContract,
   billingInvoicesContract,
   billingPortalContract,
-  billingRedeemContract,
   billingRestoreContract,
   billingStatusContract,
   type AutoRechargeConfig,
   type BillingInvoicesResponse,
   type BillingStatusResponse,
   type CreditCheckoutRequest,
-  type RedeemRequest,
 } from "@okouai/api-contracts/contracts/billing";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -45,7 +43,6 @@ import { billingCreditCheckoutRoutes } from "../../billing-credit-checkout";
 import { billingDowngradeRoutes } from "../../billing-downgrade";
 import { billingInvoicesRoutes } from "../../billing-invoices";
 import { billingPortalRoutes } from "../../billing-portal";
-import { billingRedeemRoutes } from "../../billing-redeem";
 import { billingRestoreRoutes } from "../../billing-restore";
 import { billingStatusRoutes } from "../../billing-status";
 import { builtInGenerationRoutes } from "../../built-in-generation";
@@ -66,6 +63,7 @@ interface AuthHeaders {
 
 interface ClerkUserProfile {
   readonly id: string;
+  readonly createdAt: number;
   readonly emailAddresses: readonly {
     readonly id: string;
     readonly emailAddress: string;
@@ -122,6 +120,7 @@ function clerkUserProfile(actor: ApiTestUser): ClerkUserProfile {
   const emailId = `email_${actor.userId}`;
   return {
     id: actor.userId,
+    createdAt: Date.UTC(2025, 0, 1),
     emailAddresses: [{ id: emailId, emailAddress: actor.email }],
     primaryEmailAddressId: emailId,
     firstName: "BDD",
@@ -211,21 +210,8 @@ export function createBillingMediaApi(context: TestContext) {
     mockEnv("OKOU_PRICE_CUSTOM_CREDIT_UNIT", "price_bdd_custom_credit_unit");
   }
 
-  function configureCampaign(): void {
-    mockEnv(
-      "OKOU_ONE_TIME_CAMPAIGN",
-      JSON.stringify({
-        ZERO100: {
-          priceId: "price_bdd_campaign",
-          couponId: "coupon_bdd_campaign",
-        },
-      }),
-    );
-  }
-
   return {
     configureBillingPrices,
-    configureCampaign,
 
     async readBillingStatus(
       actor: ApiTestUser,
@@ -369,24 +355,6 @@ export function createBillingMediaApi(context: TestContext) {
       return await accept(
         client.create({ headers: authenticate(actor), body }),
         statuses,
-      );
-    },
-
-    async redeemCampaign(
-      actor: ApiTestUser,
-      campaign: string,
-      body: RedeemRequest,
-    ) {
-      const client = setupApp({ context, routes: billingRedeemRoutes })(
-        billingRedeemContract,
-      );
-      return await accept(
-        client.create({
-          params: { campaign },
-          headers: authenticate(actor),
-          body,
-        }),
-        [200],
       );
     },
 

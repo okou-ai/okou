@@ -5,7 +5,7 @@
     <string name="chat_resources_back">返回對話資料</string>
     <string name="artifact_title">成果</string>
     <string name="artifact_search">搜尋成果</string>
-    <string name="artifact_return_workspace">返回工作區</string>
+    <string name="artifact_type_filter">按成果類型篩選</string>
     <string name="artifact_return_list">返回成果列表</string>
     <string name="artifact_return_preview">返回成果預覽</string>
     <string name="artifact_all">全部</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">目前無法下載此檔案</string>
     <string name="artifact_save_failed">無法儲存檔案</string>
     <string name="artifact_open_website">在瀏覽器中開啟</string>
-    <string name="artifact_browser_unavailable">無法開啟瀏覽器</string>
     <string name="artifact_play_media">媒體播放</string>
     <string name="artifact_play">播放</string>
     <string name="artifact_catalog_access_denied">你無權存取此成果目錄</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">正在檢查存取權…</string>
     <string name="artifact_link_unavailable">無法存取連結</string>
     <string name="artifact_link_load_failed">暫時無法檢查連結存取權</string>
-    <string name="artifact_link_save_failed">暫時無法儲存存取範圍，請重試。</string>
-    <string name="artifact_link_verifying">正在確認目前可見範圍…</string>
-    <string name="artifact_link_verify_failed">無法確認儲存結果，請先檢查結果。</string>
+    <string name="artifact_link_save_failed">無法儲存存取權限。已保留你的變更。</string>
     <string name="artifact_link_handoff_failed">無法開啟 Android 分享面板</string>
     <string name="artifact_link_who_can_view">誰可以查看</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成員可以開啟</string>

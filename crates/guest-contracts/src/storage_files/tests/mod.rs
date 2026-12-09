@@ -126,6 +126,42 @@ fn final_input_matches_existing_payload_framing_for_multiple_groups() {
 }
 
 #[test]
+fn mixed_input_carries_both_source_kinds_within_one_payload_budget() {
+    let path = format!("{STAGED_ARCHIVE_DIR}/mixed.tar.gz");
+    let files = [StorageFile {
+        path: "file".into(),
+        mode: 0o644,
+        mtime: 5,
+        content: b"data".to_vec(),
+    }];
+    let prepared =
+        PreparedInput::new(b"mixed manifest".to_vec(), vec![("/mount", &files)]).unwrap();
+    let encode = |body: &[u8]| inline_archives::encode_mixed_input(&[(&path, body)], &prepared);
+    let input = encode(b"archive").unwrap();
+    let (manifest, payload) = split_input(&input).unwrap();
+    assert_eq!(manifest, b"mixed manifest");
+    let mixed = inline_archives::split_mixed_payload(payload)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        inline_archives::decode(mixed.archives).unwrap()[path.as_str()],
+        b"archive"
+    );
+    assert_files(&decode(mixed.decoded_files).unwrap()[0].files, &files);
+    assert!(inline_archives::split_mixed_payload(&payload[..7]).is_err());
+    let capacity = MAX_PAYLOAD_BYTES - payload.len() + b"archive".len();
+    let body = vec![0; capacity + 1];
+    assert_eq!(
+        split_input(&encode(&body[..capacity]).unwrap())
+            .unwrap()
+            .1
+            .len(),
+        MAX_PAYLOAD_BYTES
+    );
+    assert!(encode(&body).is_none());
+}
+
+#[test]
 fn ordered_input_retains_both_codecs_and_the_existing_payload_cap() {
     use inline_archives::{encode_ordered_input, split_ordered_payload};
 

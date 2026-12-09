@@ -5,15 +5,12 @@ import {
   emailChannelMessages,
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { publishUserSignal } from "../external/realtime";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import {
   EMAIL_CHANNEL_ADDRESS,
   processEmailChannelMessage$,
@@ -36,33 +33,15 @@ import {
 } from "../services/email-connection.service";
 import type { RouteEntry } from "../route-entry";
 
-const emailAccount$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const [features, user] = await Promise.all([
-    set(loadUserFeatureSwitchContext$, auth.orgId, auth.userId, signal),
-    get(clerk$).users.getUser(auth.userId, undefined, signal),
-  ]);
+const emailAccount$ = command(async ({ get }, signal: AbortSignal) => {
+  const { userId } = get(organizationAuthContext$);
+  const user = await get(clerk$).users.getUser(userId, undefined, signal);
   signal.throwIfAborted();
-  const primaryEmail = user.emailAddresses.find((address) => {
-    return (
-      address.id === user.primaryEmailAddressId &&
-      address.verification?.status === "verified"
-    );
-  });
-  return {
-    user,
-    enabled: isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-      ...features,
-      email: primaryEmail?.emailAddress,
-    }),
-  };
+  return user;
 });
 
 const getLinkStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { user, enabled } = await set(emailAccount$, signal);
-  if (!enabled) {
-    return resourceUnavailable("Email integration is not available");
-  }
+  const user = await set(emailAccount$, signal);
   const auth = get(organizationAuthContext$);
   const accounts = await set(connectedMailAccounts$, auth, signal);
   if (!user.banned) {
@@ -136,10 +115,7 @@ const getLinkStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const addressBody$ = bodyResultOf(contract.connectAddress);
 const connectAddress$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { user, enabled } = await set(emailAccount$, signal);
-  if (!enabled) {
-    return resourceUnavailable("Email integration is not available");
-  }
+  const user = await set(emailAccount$, signal);
   const auth = get(organizationAuthContext$);
   const body = await get(addressBody$);
   signal.throwIfAborted();
@@ -177,10 +153,7 @@ const connectAddress$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const connectBody$ = bodyResultOf(contract.connect);
 const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { user, enabled } = await set(emailAccount$, signal);
-  if (!enabled) {
-    return resourceUnavailable("Email integration is not available");
-  }
+  const user = await set(emailAccount$, signal);
   const auth = get(organizationAuthContext$);
   const body = await get(connectBody$);
   signal.throwIfAborted();
@@ -230,10 +203,6 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const unlinkBody$ = bodyResultOf(contract.unlink);
 const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { enabled } = await set(emailAccount$, signal);
-  if (!enabled) {
-    return resourceUnavailable("Email integration is not available");
-  }
   const auth = get(organizationAuthContext$);
   const body = await get(unlinkBody$);
   signal.throwIfAborted();
@@ -257,12 +226,8 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { user, enabled } = await set(emailAccount$, signal);
-  if (
-    !enabled ||
-    !optionalEnv("RESEND_API_KEY") ||
-    !optionalEnv("RESEND_WEBHOOK_SECRET")
-  ) {
+  const user = await set(emailAccount$, signal);
+  if (!optionalEnv("RESEND_API_KEY") || !optionalEnv("RESEND_WEBHOOK_SECRET")) {
     return resourceUnavailable("Email integration is not available");
   }
   const owner = get(organizationAuthContext$);

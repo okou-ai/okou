@@ -86,43 +86,65 @@ runs:
         fi
         env_file="${RUNNER_TEMP}/web-api-${INPUT_APP}-${INPUT_ENVIRONMENT}.env"
 
-        json_get() {
-          local json="$1"
-          local key="$2"
-          jq -r --arg key "$key" '.[$key] // ""' <<< "$json"
+        declare -A REPO_VARS_MAP=()
+        declare -A REPO_SECRETS_MAP=()
+        declare -A DOPPLER_SECRETS_MAP=()
+
+        # Parse each JSON object once via NUL-delimited jq output so individual
+        # lookups stay in-process while preserving exact `.[$key] // ""` behavior
+        # and keeping secrets off process argument lists.
+        load_json_map() {
+          local target_name="$1"
+          local json="$2"
+          local entry_key entry_val
+          while IFS= read -r -d '' entry_key && IFS= read -r -d '' entry_val; do
+            [[ -n "$entry_key" ]] || continue
+            case "$target_name" in
+              vars) REPO_VARS_MAP["$entry_key"]="$entry_val" ;;
+              secrets) REPO_SECRETS_MAP["$entry_key"]="$entry_val" ;;
+              doppler) DOPPLER_SECRETS_MAP["$entry_key"]="$entry_val" ;;
+            esac
+          done < <(
+            jq -j 'if . == null then empty else to_entries[] | .key, "\u0000", ((.value // "") | tostring), "\u0000" end' <<< "$json"
+          )
+          wait "$!"
         }
+
+        load_json_map vars "$vars_json"
+        load_json_map secrets "$secrets_json"
+        load_json_map doppler "$doppler_secrets_json"
 
         repo_var() {
-          json_get "$vars_json" "$1"
+          printf '%s' "${REPO_VARS_MAP[$1]:-}"
         }
 
-        boolean_repo_var() {
-          local key="$1"
+        task_invoice_offer_mode() {
+          local key=OKOU_TASK_INVOICE_OFFERS_ONLY
           local value
           if ! value="$({
             jq -er --arg key "$key" '
               (if has($key) then .[$key] else "" end) as $value
               | if (
                   ($value | type) == "string"
-                  and ($value == "" or $value == "true" or $value == "false")
+                  and ($value == "" or $value == "true" or $value == "false" or $value == "capped-tasks")
                 )
                 then if $value == "" then "false" else $value end
-                else error("invalid boolean repository variable")
+                else error("invalid task invoice display mode")
                 end
             ' <<< "$vars_json"
           } 2>/dev/null)"; then
-            echo "::error::${key} must be true or false when set" >&2
+            echo "::error::${key} must be false, capped-tasks or true when set" >&2
             return 1
           fi
           printf '%s' "$value"
         }
 
         repo_secret() {
-          json_get "$secrets_json" "$1"
+          printf '%s' "${REPO_SECRETS_MAP[$1]:-}"
         }
 
         doppler_secret() {
-          json_get "$doppler_secrets_json" "$1"
+          printf '%s' "${DOPPLER_SECRETS_MAP[$1]:-}"
         }
 
         first_non_empty() {
@@ -206,7 +228,6 @@ runs:
           user_artifacts_secret_access_key="$(repo_secret R2_USER_ARTIFACTS_SECRET_ACCESS_KEY)"
           public_artifacts_base_url="$(repo_var PUBLIC_ARTIFACTS_BASE_URL)"
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_PROD)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.okou.io")"
-          atom_url="$(repo_var ATOM_URL)"
         else
           app_url="$INPUT_APP_URL"
           axiom_dataset_suffix="dev"
@@ -225,7 +246,6 @@ runs:
           user_artifacts_secret_access_key="$(first_non_empty "$(repo_secret R2_USER_ARTIFACTS_SECRET_ACCESS_KEY)" "$(repo_secret R2_SECRET_ACCESS_KEY)")"
           public_artifacts_base_url="$(first_non_empty "$(repo_var PUBLIC_ARTIFACTS_BASE_URL_DEV)" "$(repo_var PUBLIC_ARTIFACTS_BASE_URL)" "https://cdn.vm7.io")"
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_DEV)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.vm7.io")"
-          atom_url="https://tunnel-yuma-atom-api.vm7.ai"
         fi
 
         if [[ -n "$api_backend_url" ]]; then
@@ -259,25 +279,16 @@ runs:
           # Repository variables configure previews; production overrides the
           # same names through its GitHub Environment, like the Clerk bindings.
           add_var MCP_OAUTH_ISSUER MCP_OAUTH_ISSUER
-          workers="$(repo_var ANTIGRAVITY_SUBSCRIPTION_WORKERS)"
-          if [[ -n "$workers" ]]; then
-            # GitHub variables can contain formatted JSON. The environment file
-            # stores exactly one assignment per line.
-            workers="$(jq -ce 'arrays' <<< "$workers")"
-            add_env ANTIGRAVITY_SUBSCRIPTION_WORKERS "$workers"
-          fi
           # GitHub Environment production overrides the same repository keys.
           add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
           add_var GCP_LLM_WORKLOAD_IDENTITY_PROVIDER GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
           add_var GCP_LLM_SERVICE_ACCOUNT_EMAIL GCP_LLM_SERVICE_ACCOUNT_EMAIL
+          add_var GCP_FCM_SERVICE_ACCOUNT_EMAIL GCP_FCM_SERVICE_ACCOUNT_EMAIL
           add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
           add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
           add_env ENV "$deploy_env"
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
-          fi
-          if [[ -n "$atom_url" ]]; then
-            add_env ATOM_URL "$atom_url"
           fi
           if [[ -n "$machine_secret_key" ]]; then
             add_env OKOU_MACHINE_SECRET_KEY "$machine_secret_key"
@@ -380,14 +391,9 @@ runs:
               add_env "$google_picker_key" "$google_picker_value"
             fi
           done
-          add_doppler_config ATOM_WORKFLOW_EVENTS_ORIGIN
-          add_doppler_config ATOM_WORKFLOW_EVENTS_SECRET
           add_doppler_config BILLING_FEEDBACK_WEBHOOK_SECRET
           add_secret MARKETING_REWARDS_SETTLEMENT_SECRET MARKETING_REWARDS_SETTLEMENT_SECRET
           add_secret MARKETING_REWARDS_PROJECTION_SECRET MARKETING_REWARDS_PROJECTION_SECRET
-          add_secret MARKETING_REWARDS_EVENTS_SECRET MARKETING_REWARDS_EVENTS_SECRET
-          add_secret MARKETING_REWARDS_CAMPAIGN_SECRET MARKETING_REWARDS_CAMPAIGN_SECRET
-          add_var MARKETING_REWARDS_EVENTS_ORIGIN MARKETING_REWARDS_EVENTS_ORIGIN
           if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
             add_secret APNS_PRIVATE_KEY_BASE64 APNS_PRIVATE_KEY_BASE64
             add_var APNS_KEY_ID APNS_KEY_ID
@@ -510,7 +516,14 @@ runs:
         add_var STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID
         add_secret STRIPE_WEBHOOK_SECRET STRIPE_WEBHOOK_SECRET
         add_doppler_config STRIPE_AUTOMATION_WEBHOOK_SECRET
-        add_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        # Staging verifies Clerk's own deliveries; without the key every webhook
+        # fails with 401 and only surfaces later as an E2E timeout. PR previews
+        # replace this value with a run-scoped key, so it stays optional there.
+        if [[ "$INPUT_JOB_REF" == "staging" ]]; then
+          add_required_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        else
+          add_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        fi
         okou_price_var_suffixes=(
           PRICE_PRO
           PRICE_TEAM
@@ -524,12 +537,18 @@ runs:
           PRICE_CUSTOM_CREDITS
           PRICE_CUSTOM_CREDIT_UNIT
           PRICE_CONCURRENCY
-          ONE_TIME_CAMPAIGN
         )
         for suffix in "${okou_price_var_suffixes[@]}"; do
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
         done
         add_var ATOM_GRANT_PRICE ATOM_GRANT_PRICE
+        if [[ "$INPUT_APP" == "api" ]]; then
+          for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE; do
+            add_var "$key" "$key"
+          done
+          task_invoice_offers_only="$(task_invoice_offer_mode)"
+          add_env OKOU_TASK_INVOICE_OFFERS_ONLY "$task_invoice_offers_only"
+        fi
         add_doppler_config AGENTPHONE_API_KEY
         add_doppler_config AGENTPHONE_API_BASE_URL
         add_doppler_config AGENTPHONE_AGENT_ID

@@ -1,6 +1,7 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.HttpRejection
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
@@ -790,4 +791,60 @@ class AppUpdatesTest {
             runCurrent()
         }
     }
+
+    @Test
+    fun streamingDownloadHttpRejectionHonorsRetryAfterAndFailsImmediatelyOnPermanentStatus() =
+        runTest {
+            val release = updateRelease()
+            val service = ControlledUpdates()
+            AppUpdates(
+                    service,
+                    MemoryUpdateStore(),
+                    "0.12.0",
+                    35,
+                    StandardTestDispatcher(testScheduler),
+                )
+                .use { owner ->
+                    owner.check()
+                    advanceUntilIdle()
+
+                    service.transfer.completeExceptionally(HttpRejection(429, "5", null))
+                    assertTrue(owner.download(release))
+                    runCurrent()
+                    assertEquals(UpdateTransfer.Waiting(release), owner.state.value.transfer)
+                    assertEquals(UpdateProblem.Download, owner.state.value.problem)
+
+                    service.transfer = CompletableDeferred(File("verified.apk"))
+                    advanceTimeBy(4_999)
+                    runCurrent()
+                    assertEquals(listOf(release), service.downloadedReleases)
+                    advanceTimeBy(1)
+                    runCurrent()
+                    assertEquals(listOf(release, release), service.downloadedReleases)
+                    assertEquals(UpdateTransfer.Ready(release), owner.state.value.transfer)
+                    assertNull(owner.state.value.problem)
+                }
+
+            val failing = ControlledUpdates()
+            AppUpdates(
+                    failing,
+                    MemoryUpdateStore(),
+                    "0.12.0",
+                    35,
+                    StandardTestDispatcher(testScheduler),
+                )
+                .use { owner ->
+                    owner.check()
+                    advanceUntilIdle()
+
+                    failing.transfer.completeExceptionally(HttpRejection(404, "5", null))
+                    assertTrue(owner.download(release))
+                    runCurrent()
+                    assertEquals(UpdateTransfer.Failed, owner.state.value.transfer)
+                    assertEquals(UpdateProblem.Download, owner.state.value.problem)
+                    advanceTimeBy(10_000)
+                    runCurrent()
+                    assertEquals(listOf(release), failing.downloadedReleases)
+                }
+        }
 }

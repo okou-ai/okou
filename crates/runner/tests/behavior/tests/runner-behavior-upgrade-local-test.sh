@@ -9,6 +9,7 @@ export UPGRADE_WORKER="${1:-$REPO_ROOT/crates/runner/tests/behavior/runner-behav
 # requests, status/result files, FIFO readers/writers and submit processes are
 # real local resources; this helper does not replace the native CI lane.
 python3 - <<'PYTHON'
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from contextlib import ExitStack
 import os
@@ -340,11 +341,11 @@ def run_case(scenario, failure, case, binary):
         assert sum(e['kind'] == 'uninstall' for e in events) == 4
         assert sum(e['kind'] == 'release' for e in events) == 2
         assert not (case / 'enabled-a').exists() and not (case / 'active-b').exists()
-        print(f'PASS: {scenario}: 3 submissions, 2 installs, 3 drains, 4 uninstalls, 2 explicit releases')
+        summary = f'PASS: {scenario}: 3 submissions, 2 installs, 3 drains, 4 uninstalls, 2 explicit releases'
     else:
         assert sum(e['kind'] == 'uninstall' for e in events) >= 4, f'{scenario}: exit cleanup missing'
         assert {e['owner'] for e in events if e['kind'] == 'journal'} == {'a', 'b'}, f'{scenario}: failure journals missing'
-        print(f'PASS: {scenario}: bounded failure and cleanup')
+        summary = f'PASS: {scenario}: bounded failure and cleanup'
     for event in events:
         if event['kind'] == 'output':
             assert not Path(event['path']).parent.exists(), f'{scenario}: result directory leaked'
@@ -355,6 +356,7 @@ def run_case(scenario, failure, case, binary):
         assert not alive(client['guest_pid']), f'{scenario}: FIFO workload leaked'
     if scenario != 'cleanup-failure':
         assert not any((case / f'{kind}-{owner}').exists() for kind in ('active', 'enabled') for owner in ('a', 'b')), f'{scenario}: service state leaked'
+    return summary
 
 error_statuses = {
     'inactive-drain-a': 1, 'cleanup-failure': 42,
@@ -392,12 +394,19 @@ with tempfile.TemporaryDirectory(prefix='upgrade-worker-test-') as temporary:
     }
     cases.update({name: f'injected failure: {name}' for name in error_statuses})
     cases['cleanup-failure'] = 'injected failure: drain-a'
-    for scenario, failure in cases.items():
+    def run_isolated(scenario, failure):
         case = root / scenario
         case.mkdir()
         with ExitStack() as cleanup:
             cleanup.callback(cleanup_case, case)
-            run_case(scenario, failure, case, binary)
+            return run_case(scenario, failure, case, binary)
+
+    raw_jobs = os.environ.get('WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS', '').strip()
+    max_workers = int(raw_jobs) if raw_jobs.isdigit() and int(raw_jobs) > 0 else max(1, min(4, os.cpu_count() or 1))
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(cases))) as pool:
+        futures = [pool.submit(run_isolated, scenario, failure) for scenario, failure in cases.items()]
+        for future in as_completed(futures):
+            print(future.result(), flush=True)
     print(f'PASS: {len(cases)} upgrade synchronization/error cases; native lifecycle remains covered by CI')
 
 PYTHON

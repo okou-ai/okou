@@ -3,10 +3,8 @@ import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/io
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import {
-  isActiveIosPushSession$,
-  updateIosPushRegistration$,
-} from "../services/ios-push-registrations.service";
+import { isActiveNativePushSession$ } from "../services/native-push-session.service";
+import { updateIosPushRegistration$ } from "../services/ios-push-registrations.service";
 import type { RouteEntry } from "../route-entry";
 
 function updateRegistration(enabled: boolean) {
@@ -37,7 +35,7 @@ function updateRegistration(enabled: boolean) {
     if (
       enabled &&
       !(await set(
-        isActiveIosPushSession$,
+        isActiveNativePushSession$,
         { userId: auth.userId, sessionId: auth.sessionId },
         signal,
       ))

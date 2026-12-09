@@ -51,7 +51,7 @@ export function queuedChatThreadPublicationPlan(args: {
   const queue = queuedChatThreadEnqueuePlan(args);
   const at = queue.values.queuedAt;
   const expiresAt = new Date(at.getTime() + CHAT_THREAD_LEASE_MS);
-  // Unless first-input preparation proves this lease had no competing launch,
+  // Unless enqueued preparation proves this lease had no competing launch,
   // the picker reobserves active Runs after publication has committed.
   const idle = notExists(
     new QueryBuilder()

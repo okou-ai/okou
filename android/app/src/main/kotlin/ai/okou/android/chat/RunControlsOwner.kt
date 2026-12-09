@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -126,15 +127,10 @@ internal class RunControlsOwner {
         )
     }
 
-    fun skip(
-        connection: Connection,
-        threadId: String,
-        eventId: String,
-        preview: ComposerMessagePreview?,
-    ) {
+    fun skip(connection: Connection, threadId: String, eventId: String) {
         if (!current(connection)) return
         if (eventId in mutable.value.settledQueueInputs[threadId].orEmpty()) return
-        if (!connection.history.uiState.value.canWithdrawInput(threadId, eventId, preview)) return
+        if (!connection.history.uiState.value.canSkipAutomation(threadId, eventId)) return
         append(
             connection,
             listOf(
@@ -447,11 +443,6 @@ internal class RunControlsOwner {
     }
 
     private fun report(connection: Connection, error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            connection.onFailure(error)
+        if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 }

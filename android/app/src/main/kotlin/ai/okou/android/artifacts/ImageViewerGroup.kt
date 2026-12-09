@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.R
+import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.rememberArtifactImageViewerState
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -65,7 +66,7 @@ internal fun ImageViewerGroup(
             rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
         }
     val scope = rememberCoroutineScope()
-    val animationScale = rememberImageViewerAnimationScale()
+    val animationScale = rememberSystemAnimationScale()
     val previous =
         stringResource(
             if (mixedTypes) R.string.artifact_previous_item

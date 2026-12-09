@@ -7,6 +7,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
+  antigravityDeviceAuthSessionEnded,
   antigravityDeviceAuthUnavailable,
   cancelAntigravityDeviceAuth$,
   completeAntigravityDeviceAuth$,
@@ -101,6 +102,9 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     case "invalid_token": {
       return badRequestMessage(result.message);
+    }
+    case "session_ended": {
+      return antigravityDeviceAuthSessionEnded(result.message);
     }
     case "forbidden": {
       return notFound(result.message);

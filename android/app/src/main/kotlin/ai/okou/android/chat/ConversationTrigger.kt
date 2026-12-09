@@ -1,13 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import androidx.compose.foundation.clickable
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,10 +15,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -102,46 +101,85 @@ internal fun ConversationTriggerSource(
                 }
             }
         }
+    val navigable = destination != null && links != null
+    val currentNavigable by rememberUpdatedState(navigable)
     val focus = remember(key) { FocusRequester() }
     var focused by remember(key) { mutableStateOf(false) }
+    var heldNavigableFocus by remember(key) { mutableStateOf(false) }
     val restore = links?.restoreKey == key
-    val interaction =
-        when {
-            destination != null && links != null ->
-                Modifier.clickable(role = Role.Button) { links.open(destination, key) }
-            restore || focused -> Modifier.focusable()
-            else -> Modifier
+    if (navigable) {
+        ConversationTextAction(
+            onClick = { links.open(destination, key) },
+            modifier =
+                Modifier.testTag(key).focusRequester(focus).onFocusChanged {
+                    if (currentNavigable) {
+                        focused = it.isFocused
+                        heldNavigableFocus = it.isFocused
+                    }
+                },
+            role = Role.Button,
+            endAligned = true,
+        ) { foreground ->
+            TriggerSourceLabel(icon, label, foreground, trailingChevron = true)
         }
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        Modifier.heightIn(min = if (destination != null) 48.dp else 28.dp)
-            .testTag(key)
-            .clip(RoundedCornerShape(8.dp))
-            .focusRequester(focus)
-            .onFocusChanged { focused = it.isFocused }
-            .then(interaction),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = tint)
-        SingleLineTriggerText(
+    } else {
+        val staticFocus =
+            if (restore || focused || heldNavigableFocus) Modifier.focusable() else Modifier
+        TriggerSourceLabel(
+            icon,
             label,
-            MaterialTheme.typography.bodyMedium,
-            tint,
-            Modifier.weight(1f, fill = false),
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            trailingChevron = false,
+            modifier =
+                Modifier.heightIn(min = 28.dp)
+                    .testTag(key)
+                    .focusRequester(focus)
+                    .onFocusChanged { if (!currentNavigable) focused = it.isFocused }
+                    .then(staticFocus),
         )
-        if (destination != null)
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                null,
-                Modifier.size(16.dp),
-                tint = tint,
-            )
     }
     if (restore) {
         LaunchedEffect(key) {
             if (focus.requestFocus()) links.restored()
         }
+    }
+    LaunchedEffect(key, navigable) {
+        if (navigable) {
+            heldNavigableFocus = false
+        } else if (heldNavigableFocus) {
+            if (!restore) focus.requestFocus()
+            heldNavigableFocus = false
+        }
+    }
+}
+
+@Composable
+private fun TriggerSourceLabel(
+    @DrawableRes icon: Int,
+    label: String,
+    foreground: Color,
+    trailingChevron: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = foreground)
+        SingleLineTriggerText(
+            label,
+            MaterialTheme.typography.bodyMedium,
+            foreground,
+            Modifier.weight(1f, fill = false),
+        )
+        if (trailingChevron)
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                null,
+                Modifier.size(16.dp),
+                tint = foreground,
+            )
     }
 }
 

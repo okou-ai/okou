@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { captureBillingRunTerminalSql } from "@okouai/db/operations/billing-run-lifecycle";
+import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -21,7 +22,7 @@ import {
 } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
-  atomWorkflowCompletedEventInsert,
+  copyWorkflowTaskFact,
   workflowRewardCompletedEventInsert,
 } from "./workflow-reward-source-publication";
 import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
@@ -34,7 +35,6 @@ interface CompletionPublicationInput {
   readonly expectedChatThreadId: string | null;
   readonly at: Date;
   readonly environment: MarketingRewardSourceEvent["environment"];
-  readonly publishAtomWorkflowEvents: boolean;
 }
 
 const completionRunColumns = Object.freeze({
@@ -57,6 +57,7 @@ const completionRunColumns = Object.freeze({
   selectedModel: agentRuns.selectedModel,
   modelRuntimeProvider: agentRuns.modelRuntimeProvider,
   modelRuntimeModel: agentRuns.modelRuntimeModel,
+  startedAt: agentRuns.startedAt,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -79,7 +80,6 @@ function validResult(value: SQL) {
         WHERE jsonb_typeof(item) IS DISTINCT FROM 'object'
           OR jsonb_typeof(item->'name') IS DISTINCT FROM 'string'
           OR jsonb_typeof(item->'version') IS DISTINCT FROM 'string'
-          OR jsonb_typeof(item->'mountPath') IS DISTINCT FROM 'string'
           OR (item ? 'missingRootPolicy' AND (jsonb_typeof(item->'missingRootPolicy') IS DISTINCT FROM 'string' OR item->>'missingRootPolicy' NOT IN ('fail','preserveParentVersion')))))`;
 }
 
@@ -87,7 +87,7 @@ function normalizedResult(value: SQL) {
   return sql`(CASE WHEN ${value} ? 'framework' THEN jsonb_build_object('framework',${value}->'framework') ELSE '{}'::jsonb END)
     || (CASE WHEN ${value} ? 'frameworkSessionId' THEN jsonb_build_object('frameworkSessionId',${value}->'frameworkSessionId') ELSE '{}'::jsonb END)
     || (CASE WHEN ${value} ? 'storageOutputs' THEN jsonb_build_object('storageOutputs',
-      (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version','mountPath',item->'mountPath')
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version')
         || CASE WHEN item ? 'missingRootPolicy' THEN jsonb_build_object('missingRootPolicy',item->'missingRootPolicy') ELSE '{}'::jsonb END ORDER BY ord),'[]'::jsonb)
       FROM ${arrayElements(sql`${value}->'storageOutputs'`)} WITH ORDINALITY AS entry(item,ord))) ELSE '{}'::jsonb END)`;
 }
@@ -97,20 +97,20 @@ function outputFacts(input: CompletionPublicationInput) {
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
   return sql`SELECT r.*,
     EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
-      WHERE NOT EXISTS (SELECT 1 FROM ${arrayElements(sql`r.storage_mounts`)} AS mount
-        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name' AND mount->>'mountPath' = requested->>'mountPath'))
+      WHERE (SELECT ${count()} FROM ${arrayElements(sql`r.storage_mounts`)} AS mount
+        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name') <> 1)
       OR (SELECT ${count()} FROM ${arrayElements(requested)}) <>
-        (SELECT ${countDistinct(sql`jsonb_build_array(requested->'name',requested->'mountPath')`)} FROM ${arrayElements(requested)} AS requested) AS unauthorized_mount,
+        (SELECT ${countDistinct(sql`requested->>'name'`)} FROM ${arrayElements(requested)} AS requested) AS unauthorized_mount,
     EXISTS (SELECT 1 FROM ${arrayElements(sql`r.storage_mounts`)} AS mount WHERE NOT (mount ? 'version')
       AND NOT EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
-        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name' AND mount->>'mountPath' = requested->>'mountPath')) AS missing_version,
-    (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',mount->'name','version',COALESCE(requested->'version',mount->'version'),'mountPath',mount->'mountPath')
+        WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name')) AS missing_version,
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',mount->'name','version',COALESCE(requested->'version',mount->'version'))
       || CASE WHEN COALESCE(requested->'missingRootPolicy',mount->'missingRootPolicy') IS NULL THEN '{}'::jsonb
         ELSE jsonb_build_object('missingRootPolicy',COALESCE(requested->'missingRootPolicy',mount->'missingRootPolicy')) END ORDER BY ord)
       FILTER (WHERE mount->'writeback' = 'true'::jsonb),'[]'::jsonb)
       FROM ${arrayElements(sql`r.storage_mounts`)} WITH ORDINALITY AS mounts(mount,ord)
       LEFT JOIN ${arrayElements(requested)} AS requested ON mount->'writeback' = 'true'::jsonb
-        AND mount->>'name' = requested->>'name' AND mount->>'mountPath' = requested->>'mountPath') AS output_storage,
+        AND mount->>'name' = requested->>'name') AS output_storage,
     ${validResult(sql`r.result`)} AS existing_valid,
     ${normalizedResult(sql`r.result`)} AS existing_result
     FROM completion_locked_run AS r`;
@@ -250,7 +250,8 @@ function terminalCleanup() {
       table: activeAgentRuns,
       where: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_decision WHERE decision = 'ready')
       AND (SELECT ${count()} FROM completion_changed_run) >= 0 AND (SELECT ${count()} FROM completion_native_thread) >= 0
-      AND (SELECT ${count()} FROM completion_billing) >= 0 AND (SELECT ${count()} FROM completion_diagnostics) >= 0`,
+      AND (SELECT ${count()} FROM completion_billing) >= 0 AND (SELECT ${count()} FROM completion_last_thread_run_meta) >= 0
+      AND (SELECT ${count()} FROM completion_diagnostics) >= 0`,
       returning: returned({
         runId: activeAgentRuns.runId,
         orgId: activeAgentRuns.orgId,
@@ -317,13 +318,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
-      ...(input.publishAtomWorkflowEvents && terminalStatus === "completed"
-        ? [
-            qb
-              .$with("completion_atom_workflow_event", {})
-              .as(atomWorkflowCompletedEventInsert(input.body.runId)),
-          ]
-        : []),
+      qb
+        .$with("completion_task_fact", {})
+        .as(copyWorkflowTaskFact("completion_workflow_source")),
       qb
         .$with("completion_terminal_runs", {})
         .as(
@@ -333,6 +330,12 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         captureBillingRunTerminalSql({
           condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,
           status: terminalStatus,
+          completedAt: input.at,
+        }),
+      ),
+      qb.$with("completion_last_thread_run_meta", {}).as(
+        upsertLastThreadRunMetaSql({
+          condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,
           completedAt: input.at,
         }),
       ),
@@ -362,6 +365,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         selectedModel: locked.selectedModel,
         modelRuntimeProvider: locked.modelRuntimeProvider,
         modelRuntimeModel: locked.modelRuntimeModel,
+        startedAt: locked.startedAt,
       },
       decision: sql`(SELECT decision FROM completion_decision)`.mapWith(
         zodDriverValueDecoder(

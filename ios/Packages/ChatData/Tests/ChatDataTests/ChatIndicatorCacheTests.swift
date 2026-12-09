@@ -11,7 +11,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let offline = Mutex(false)
     let fixture = ChatHTTPFixture { request in
       if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
-      if request.url?.path == "/api/indicators" {
+      if matchesChatRequest(request, method: "GET", path: "/api/indicators") {
         return unreadResponse(running: true)
       }
       return try indicatorMetadata(request)
@@ -43,8 +43,8 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let gate = IndicatorResponseGate()
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/indicators":
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/indicators"):
         let count = reads.withLock {
           $0 += 1
           return $0
@@ -54,7 +54,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
           await gate.wait()
         }
         return unreadResponse(later: count > 2)
-      case "/api/chat-threads/\(indicatorThread)/mark-read":
+      case ("POST", "/api/chat-threads/\(indicatorThread)/mark-read"):
         return ChatHTTPResponse(body: #"{"lastReadAt":"2026-11-09T00:00:00Z"}"#)
       default: return try indicatorMetadata(request)
       }
@@ -92,7 +92,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let gate = IndicatorResponseGate()
     let requests = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      guard request.url?.path == "/api/indicators" else {
+      guard matchesChatRequest(request, method: "GET", path: "/api/indicators") else {
         return try indicatorMetadata(request)
       }
       let first = requests.withLock {
@@ -131,9 +131,14 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let gate = IndicatorResponseGate()
     let later = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/indicators": return unreadResponse(later: later.withLock { $0 })
-      case "/api/chat-thread-unreads/mark-read":
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/indicators"): return unreadResponse(later: later.withLock { $0 })
+      case ("POST", "/api/chat-thread-unreads/mark-read"):
+        guard
+          let body = try? JSONDecoder().decode(
+            [String: String].self, from: chatRequestBody(request)),
+          body.isEmpty
+        else { throw URLError(.unsupportedURL) }
         started.fulfill()
         await gate.wait()
         return ChatHTTPResponse(status: 204, body: "")
@@ -167,8 +172,8 @@ final class ChatIndicatorCacheTests: XCTestCase {
     let gate = IndicatorResponseGate()
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/indicators":
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/indicators"):
         let first = reads.withLock {
           $0 += 1
           return $0 == 1
@@ -179,7 +184,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
         }
         return unreadResponse()
-      case "/api/chat-threads/\(indicatorThread)/mark-unread":
+      case ("POST", "/api/chat-threads/\(indicatorThread)/mark-unread"):
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: return try indicatorMetadata(request)
       }
@@ -226,6 +231,7 @@ private func unreadResponse(later: Bool = false, running: Bool = false) -> ChatH
 private func indicatorMetadata(_ request: URLRequest) throws -> ChatHTTPResponse {
   switch request.url?.path {
   case "/api/chat-threads/snapshot":
+    try requireListSnapshotRead(request)
     return ChatHTTPResponse(
       body: """
         {"chatThreads":[{"id":"\(indicatorThread)","title":"Unread","createdAt":"2026-11-09T00:00:00Z","updatedAt":"2026-11-09T00:00:00Z","sortAt":"2026-11-09T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}

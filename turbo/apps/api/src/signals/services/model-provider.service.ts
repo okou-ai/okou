@@ -1,14 +1,16 @@
 import {
   getFrameworkForType,
-  getModelProviderCodexCatalogForModel,
+  type ModelProviderCodexRuntimeConfig,
+  type ModelProviderType,
+} from "@okouai/api-contracts/contracts/model-providers";
+import {
   getModelProviderCodexRuntimeCapabilities,
   getSecretNameForType,
   getSecretsForAuthMethod,
   hasAuthMethods,
   MODEL_PROVIDER_TYPES,
-  type ModelProviderCodexRuntimeConfig,
-  type ModelProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+} from "../../lib/model-provider-config";
+import { getModelProviderCodexCatalogForModel } from "../../lib/okou-codex-catalog";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { userFeatureSwitchContext } from "./feature-switches.service";
@@ -126,11 +128,10 @@ export function prepareSubscriptionModelEnvironment(
   options: {
     readonly userId: string;
     readonly sourceId: string;
-    readonly piExecution: boolean | undefined;
     readonly upstreamModel: string;
   },
 ): ResolvedModelProviderEnvironment | null {
-  const { upstreamModel, userId, sourceId, piExecution } = options;
+  const { upstreamModel, userId, sourceId } = options;
   const type = source.configuration.providerType;
   if (
     source.identity.kind !== "member" ||
@@ -151,7 +152,7 @@ export function prepareSubscriptionModelEnvironment(
   if (!modelCredentialsAreUsable(source, type, credentials)) {
     return null;
   }
-  if (type === "codex-oauth-token" && !piExecution) {
+  if (type === "codex-oauth-token") {
     const identity = source.identity.externalAccountId;
     if (!identity) {
       throw new Error("Codex account routing identity is missing");
@@ -166,11 +167,6 @@ export function prepareSubscriptionModelEnvironment(
   const names = compiled.secretNames;
   const sourceUserId = userId;
   const environment = { ...compiled.environment };
-  // Pi owns account routing through its explicit source binding rather
-  // than the native Codex CLI-only routing environment variable.
-  if (piExecution && type === "codex-oauth-token") {
-    delete environment.CODEX_OAUTH_ACCOUNT_ID;
-  }
   const codexRuntimeConfig = resolveModelProviderCodexRuntimeConfig({
     type,
     logicalModel: compiled.selectedModel,
@@ -179,9 +175,9 @@ export function prepareSubscriptionModelEnvironment(
   });
   return {
     id: sourceId,
+    subscriptionAccountId: accountId,
     type,
     credentialOwner: "member",
-    accountIdentity: source.identity.accountIdentity,
     environment,
     selectedModel: compiled.selectedModel,
     upstreamModel: compiled.upstreamModel,
@@ -256,7 +252,6 @@ export function prepareManagedModelEnvironment(
     id: null,
     type: "built-in",
     credentialOwner: "builtin",
-    accountIdentity: null,
     concreteType: route.providerType,
     environment,
     selectedModel: compiled.selectedModel,

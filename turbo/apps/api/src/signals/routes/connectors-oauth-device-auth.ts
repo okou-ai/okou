@@ -1,5 +1,5 @@
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { builtinConnectorOauthDeviceAuthSessionContract } from "@okouai/api-contracts/contracts/connectors";
 import { command } from "ccstate";
 
@@ -74,13 +74,7 @@ const pollBuiltinConnectorOauthDeviceAuthSessionInner$ = command(
     if ("marketingRewardEventId" in result) {
       const { marketingRewardEventId, ...response } = result;
       if (marketingRewardEventId) {
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: marketingRewardEventId, handlerVersion: 1 },
-            signal,
-          ),
-        );
+        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
       }
       return response;
     }

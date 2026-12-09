@@ -1,5 +1,77 @@
 # Changelog
 
+## [1.0.0](https://github.com/okou-ai/okou/compare/desktop-v0.62.1...desktop-v1.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gateway:** Existing `okou-gateway` logins must upgrade and re-run `okou-gateway login` to enroll a per-host credential. `POST /api/computer-use/shell/pipes` and `pipe-worker` require v3 role- and port-bound grants (`port`, `clientSig`, `hostSig`) with a 1-hour maximum lifetime, and `pipe-host` reads the signed URL from stdin instead of argv.
+
+### Features
+
+* **gateway:** enforce per-host credentials, active revocation, and hardened pipe grants ([#55135](https://github.com/okou-ai/okou/issues/55135)) ([4cbd34e](https://github.com/okou-ai/okou/commit/4cbd34edb99ea62e0badc0d681244dc0a52c4c6e))
+
+## [0.62.1](https://github.com/okou-ai/okou/compare/desktop-v0.62.0...desktop-v0.62.1) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+## [0.62.0](https://github.com/okou-ai/okou/compare/desktop-v0.61.0...desktop-v0.62.0) (2026-12-08)
+
+
+### Features
+
+* **desktop:** add floating live preview window for agent-desktop ([#54947](https://github.com/okou-ai/okou/issues/54947)) ([88c9cb8](https://github.com/okou-ai/okou/commit/88c9cb8df5efcdb222ee6cfde2c1e14248efc594))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#54937](https://github.com/okou-ai/okou/issues/54937)) ([3be1599](https://github.com/okou-ai/okou/commit/3be159977e9afe21ae14bfa4f937f8dc60a2401f))
+
+## [0.61.0](https://github.com/okou-ai/okou/compare/desktop-v0.60.0...desktop-v0.61.0) (2026-12-07)
+
+
+### Features
+
+* **desktop:** replace computer-use-helper with bundled agent-desktop ([#54880](https://github.com/okou-ai/okou/issues/54880)) ([c36df66](https://github.com/okou-ai/okou/commit/c36df66dca9a20be7296e9d9c13779b3e26e7710))
+
+## [0.60.0](https://github.com/okou-ai/okou/compare/desktop-v0.59.0...desktop-v0.60.0) (2026-12-07)
+
+
+### Features
+
+* add workspace folder browser in composer popover ([#54850](https://github.com/okou-ai/okou/issues/54850)) ([3865511](https://github.com/okou-ai/okou/commit/3865511bdb6664e4f1e8242034688098b2f5a1b7))
+
+## [0.59.0](https://github.com/okou-ai/okou/compare/desktop-v0.58.6...desktop-v0.59.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+## [0.58.6](https://github.com/okou-ai/okou/compare/desktop-v0.58.5...desktop-v0.58.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **desktop:** report helper sigterm during app quit as teardown ([#54304](https://github.com/okou-ai/okou/issues/54304)) ([d7704e3](https://github.com/okou-ai/okou/commit/d7704e3088883e265e49f5e889237c0e715684b6)) [#54120](https://github.com/okou-ai/okou/issues/54120)
+
+## [0.58.5](https://github.com/okou-ai/okou/compare/desktop-v0.58.4...desktop-v0.58.5) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
+## [0.58.4](https://github.com/okou-ai/okou/compare/desktop-v0.58.3...desktop-v0.58.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **desktop:** report where computer use permission checks stall ([#54166](https://github.com/okou-ai/okou/issues/54166)) ([0f9ee03](https://github.com/okou-ai/okou/commit/0f9ee036b263b0be187c9b207071424b6e2270b9)) [#54119](https://github.com/okou-ai/okou/issues/54119)
+
 ## [0.58.3](https://github.com/okou-ai/okou/compare/desktop-v0.58.2...desktop-v0.58.3) (2026-12-02)
 
 

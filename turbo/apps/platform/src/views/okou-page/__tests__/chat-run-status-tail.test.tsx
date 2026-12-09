@@ -113,9 +113,11 @@ test("chat-run-status-tail-008 retires the completed run's follow-up on a pendin
   const requests = mockThreadFollowups(context, {
     [checkEventId]: { kind: "talk", prompt: "Summarize the check" },
   });
-  await setupPage({ context, path: RUN_PATH });
-  const group = await screen.findByRole("group", { name: "Keep going" });
-  expect(within(group).getByText("Summarize the check")).toBeVisible();
+  await setupPage({
+    context,
+    path: RUN_PATH,
+  });
+  await expect(screen.findByText("Summarize the check")).resolves.toBeVisible();
   expect(requests).toContainEqual({
     threadId: RUN_THREAD_ID,
     userEventId: checkEventId,
@@ -127,7 +129,7 @@ test("chat-run-status-tail-008 retires the completed run's follow-up on a pendin
       selector: '[data-role="user"] *',
     }),
   ).toBeVisible();
-  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  expect(screen.queryByText("Summarize the check")).toBeNull();
   retainedAnswer();
   gate.resolve();
 });
@@ -139,15 +141,17 @@ test("chat-run-status-tail-009 asks for the follow-up once the running check com
   const requests = mockThreadFollowups(context, {
     [checkEventId]: { kind: "talk", prompt: "Summarize the check" },
   });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+  });
   await screen.findByText("Thinking...");
-  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  expect(screen.queryByText("Summarize the check")).toBeNull();
   events.push(completedEvent({ id: "done", seqId: 3, runId }));
   active.splice(0);
   publishRunUpdate();
   changeChatIndicators();
-  const group = await screen.findByRole("group", { name: "Keep going" });
-  expect(within(group).getByText("Summarize the check")).toBeVisible();
+  await expect(screen.findByText("Summarize the check")).resolves.toBeVisible();
   expect(requests).toContainEqual({
     threadId: RUN_THREAD_ID,
     userEventId: checkEventId,

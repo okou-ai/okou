@@ -13,7 +13,6 @@ use tokio_util::sync::CancellationToken;
 use crate::active_input::ActiveInputController;
 use crate::constants::ACTIVE_INPUT_SINK_QUIESCENCE_TIMEOUT_SECS;
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
 
 use super::heartbeat_monitor::{NativeHeartbeatFailure, NativeHeartbeatOutcome};
 use super::{AgentExecutionDeadline, CliExecutionResult, CliFailureDiagnostic, LOG_TAG};
@@ -59,7 +58,7 @@ pub(super) enum NativeRunOutcome {
 }
 
 pub(super) enum NativeRunOutput {
-    CodexAppServer { masked_stderr: Vec<String> },
+    CodexAppServer { stderr: Vec<String> },
     AntigravityAcp,
 }
 
@@ -75,7 +74,6 @@ impl NativeRunOutcome {
         protocol_stop_confirmed: bool,
         shutdown: impl AsyncFnOnce(&mut Client) -> Result<(), Error>,
         terminate: impl AsyncFnOnce(&mut Client) -> Result<(), Error>,
-        masker: &SecretMasker,
         shutdown_failure_warning: &str,
     ) -> Result<(), Error> {
         match self {
@@ -84,11 +82,7 @@ impl NativeRunOutcome {
                 match shutdown(client).await {
                     Ok(()) => Ok(()),
                     Err(error) => {
-                        log_warn!(
-                            LOG_TAG,
-                            "{shutdown_failure_warning}: {}",
-                            masker.mask_string(&error.to_string())
-                        );
+                        log_warn!(LOG_TAG, "{shutdown_failure_warning}: {error}");
                         terminate(client).await
                     }
                 }
@@ -111,18 +105,17 @@ impl NativeRunOutcome {
         active_input.finalize_steered_declarations().await
     }
 
-    /// Resolve the terminal result after declaration finalization and the agent log flush.
+    /// Resolve the terminal result after declaration finalization.
     pub(super) fn finish(
         self,
         shutdown_result: Result<(), impl Display>,
         active_input_result: Result<(), AgentError>,
         output: NativeRunOutput,
-        masker: &SecretMasker,
         failure_diagnostic: impl FnOnce() -> Option<CliFailureDiagnostic>,
     ) -> Result<CliExecutionResult, AgentError> {
         let (backend, active_input_backend, stderr_lines) = match output {
-            NativeRunOutput::CodexAppServer { masked_stderr } => {
-                (CODEX_APP_SERVER_LABEL, "Codex", Some(masked_stderr))
+            NativeRunOutput::CodexAppServer { stderr } => {
+                (CODEX_APP_SERVER_LABEL, "Codex", Some(stderr))
             }
             NativeRunOutput::AntigravityAcp => (ANTIGRAVITY_ACP_LABEL, "Antigravity", None),
         };
@@ -131,13 +124,11 @@ impl NativeRunOutcome {
             {
                 log_warn!(
                     LOG_TAG,
-                    "{active_input_backend} active-input cleanup failed after heartbeat failure: {}",
-                    masker.mask_string(&active_input_error.to_string())
+                    "{active_input_backend} active-input cleanup failed after heartbeat failure: {active_input_error}"
                 );
             } else if let Err(shutdown_error) = &shutdown_result {
                 return Err(AgentError::Execution(format!(
-                    "{backend} cleanup failed before active-input quiescence: {}",
-                    masker.mask_string(&shutdown_error.to_string())
+                    "{backend} cleanup failed before active-input quiescence: {shutdown_error}"
                 )));
             } else {
                 return Err(active_input_error);
@@ -149,10 +140,7 @@ impl NativeRunOutcome {
             Self::Completed(result) => match *result {
                 Ok(mut result) => {
                     shutdown_result.map_err(|error| {
-                        AgentError::Execution(format!(
-                            "{backend} shutdown failed: {}",
-                            masker.mask_string(&error.to_string())
-                        ))
+                        AgentError::Execution(format!("{backend} shutdown failed: {error}"))
                     })?;
                     if let Some(stderr_lines) = stderr_lines {
                         result.stderr_lines = stderr_lines;
@@ -163,8 +151,7 @@ impl NativeRunOutcome {
                     if let Err(shutdown_error) = shutdown_result {
                         log_warn!(
                             LOG_TAG,
-                            "{backend} shutdown failed after run error: {}",
-                            masker.mask_string(&shutdown_error.to_string())
+                            "{backend} shutdown failed after run error: {shutdown_error}"
                         );
                     }
                     return Err(match stderr_lines {
@@ -201,8 +188,7 @@ impl NativeRunOutcome {
         if let Err(shutdown_error) = shutdown_result {
             log_warn!(
                 LOG_TAG,
-                "{backend} termination failed after {failure_context}: {}",
-                masker.mask_string(&shutdown_error.to_string())
+                "{backend} termination failed after {failure_context}: {shutdown_error}"
             );
         }
         Ok(CliExecutionResult {
@@ -231,22 +217,45 @@ pub(super) fn native_execution_result(
         failure_diagnostic,
         control_error: None,
         cli_termination: None,
+        disk_full_signal: false,
     }
 }
 
 /// Retain stderr on the existing execution-error path without replacing typed
-/// failures or changing heartbeat/cancellation precedence. Call only after
-/// masking the collected lines together, before this additional output bound.
-pub(super) fn with_stderr_tail(error: AgentError, masked_stderr: &[String]) -> AgentError {
+/// failures or changing heartbeat/cancellation precedence.
+pub(super) fn with_stderr_tail(error: AgentError, stderr: &[String]) -> AgentError {
     const MAX_TAIL_BYTES: usize = 4096;
     const TRUNCATED: &str = "[truncated] ";
 
-    let (mut message, status) = match error {
-        AgentError::Execution(message) => (message, None),
-        AgentError::CliProcessExited { message, status } => (message, Some(status)),
-        other => return other,
+    // Freeze the evidence before appending the escaped, display-only tail.
+    let mut error = match error {
+        AgentError::Execution(message) if !stderr.is_empty() => {
+            use crate::error::CliDiskProbe;
+            use crate::failure_diagnostics::{
+                is_explicit_disk_full_message, is_upstream_http_error_message,
+            };
+            let disk_probe = if is_upstream_http_error_message(&message) {
+                CliDiskProbe::Never
+            } else if is_explicit_disk_full_message(&message) {
+                CliDiskProbe::Always
+            } else {
+                CliDiskProbe::IfStderrExplicit
+            };
+            AgentError::NativeCliFailure {
+                message,
+                disk_probe,
+            }
+        }
+        error => error,
     };
-    let stderr = masked_stderr.join("\n");
+    error.apply_stderr_disk_evidence(stderr);
+    let message = match &mut error {
+        AgentError::Execution(message)
+        | AgentError::NativeCliFailure { message, .. }
+        | AgentError::CliProcessExited { message, .. } => message,
+        _ => return error,
+    };
+    let stderr = stderr.join("\n");
 
     // Keep whole escaped characters from the end, bounding the rendered bytes
     // (not just the raw input) and preventing stderr from injecting log lines.
@@ -267,10 +276,7 @@ pub(super) fn with_stderr_tail(error: AgentError, masked_stderr: &[String]) -> A
     for fragment in tail {
         message.push_str(&fragment);
     }
-    match status {
-        Some(status) => AgentError::CliProcessExited { message, status },
-        None => AgentError::Execution(message),
-    }
+    error
 }
 
 pub(super) async fn run_with_execution_deadline(
@@ -307,11 +313,13 @@ pub(super) async fn run_with_execution_deadline(
     active_input.close_terminal();
     if active_input.sink_in_flight() {
         // Let an in-flight sink settle while retaining the selected stop reason.
+        // Poll sink-idle first so clearing `sink_in_flight` and yielding exits
+        // immediately without driving another run iteration after stop fired.
         let settle = async {
             tokio::select! {
                 biased;
-                _ = &mut run => {}
                 _ = active_input.wait_for_sink_idle() => {}
+                _ = &mut run => {}
             }
         };
         let _ = tokio::time::timeout(

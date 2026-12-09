@@ -8,8 +8,6 @@ import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { verifyWechatGatewaySignature } from "../../lib/wechat-gateway-verification";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
-import { recoverWechatChatDeliveries$ } from "../services/wechat-delivery-recovery.service";
 import { writeDb$ } from "../external/db";
 import {
   decryptStoredSecretValue,
@@ -70,17 +68,6 @@ const bootstrap$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!connection) {
     return Response.json({ active: false });
   }
-  if (connection.status === "active") {
-    // Normal callbacks send replies immediately. This bounded renewal is the
-    // backstop for a callback interrupted before durable delivery registration.
-    waitUntil(
-      set(
-        recoverWechatChatDeliveries$,
-        connection,
-        AbortSignal.timeout(300_000),
-      ),
-    );
-  }
   if (parsed.data.generation === connection.generation) {
     return Response.json({ active: true, generation: connection.generation });
   }
@@ -127,15 +114,6 @@ const deliver$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (connection.generation !== body.generation) {
     return Response.json({ active: true, refresh: true });
-  }
-  if (connection.status === "active") {
-    waitUntil(
-      set(
-        recoverWechatChatDeliveries$,
-        connection,
-        AbortSignal.timeout(300_000),
-      ),
-    );
   }
   const db = set(writeDb$);
   let batchCiphertext = connection.pendingBatchCiphertext;

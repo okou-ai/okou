@@ -20,6 +20,11 @@ fn publication_accepts_large_template_bundles_in_separate_owner_directories() {
         .filter(|entry| entry.vas_storage_name == "template-guidance")
         .collect::<Vec<_>>();
     assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].name, format!("user-template/{TEMPLATE_ID}"));
+    assert_eq!(
+        entries[1].name,
+        format!("presentation-template/{TEMPLATE_ID}")
+    );
     assert_eq!(
         entries[0].mount_path,
         format!("/home/user/workspace/generated/user-template/{TEMPLATE_ID}")

@@ -65,12 +65,14 @@ impl Run {
             sandbox_cancelled,
             deadline,
         };
-        let Some(remaining) = request.remaining_ms.filter(|remaining| *remaining > 1000) else {
+        let Some(request_deadline) =
+            guest_rpc::standard_request_deadline(request.remaining_ms, started, deadline)
+        else {
             scope.error(input, ErrorCode::InvalidRequest).await;
             return;
         };
         let scope = guest_rpc::Scope {
-            deadline: deadline.min(started + Duration::from_millis(remaining.min(60_000))),
+            deadline: request_deadline,
             ..scope
         };
         if serde_json::from_str::<Empty>(request.params.get()).is_err() {

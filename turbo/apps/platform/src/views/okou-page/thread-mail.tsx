@@ -30,7 +30,7 @@ import {
   openThreadMailList$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import {
-  threadMailParams,
+  threadMailRoute,
   type ThreadMailDestination,
 } from "../../signals/chat-page/thread-mail-location.ts";
 import { hash$, pathname$, searchParams$ } from "../../signals/route.ts";
@@ -59,10 +59,15 @@ export function ThreadMailLink({
 }) {
   const pathname = useGet(pathname$);
   const searchParams = useGet(searchParams$);
-  const hash = useGet(hash$);
+  const currentHash = useGet(hash$);
   const signal = useGet(pageSignal$);
   const navigate = useSet(navigateThreadMail$);
-  const params = threadMailParams(searchParams, thread.threadId, destination);
+  const { params, hash } = threadMailRoute(
+    searchParams,
+    currentHash,
+    thread.threadId,
+    destination,
+  );
   return (
     <a
       {...props}
@@ -468,23 +473,56 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const signal = useGet(pageSignal$);
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
   const resultText = result
-    ? result.awaitingConfirmation > 0
-      ? t(
-          ($) => {
-            return $.chat.mail.manager.resultAwaiting;
-          },
-          {
-            succeeded: result.succeeded,
-            failed: result.failed,
-            awaitingConfirmation: result.awaitingConfirmation,
-          },
-        )
-      : t(
-          ($) => {
-            return $.chat.mail.manager.result;
-          },
-          { succeeded: result.succeeded, failed: result.failed },
-        )
+    ? result.notStarted > 0
+      ? result.awaitingConfirmation > 0
+        ? t(
+            ($) => {
+              return $.chat.mail.manager.resultStoppedAwaiting;
+            },
+            {
+              succeeded: result.succeeded,
+              failed: result.failed,
+              awaitingConfirmation: result.awaitingConfirmation,
+              remaining: result.notStarted,
+            },
+          )
+        : result.failed > 0
+          ? t(
+              ($) => {
+                return $.chat.mail.manager.resultStoppedFailed;
+              },
+              {
+                succeeded: result.succeeded,
+                failed: result.failed,
+                remaining: result.notStarted,
+              },
+            )
+          : t(
+              ($) => {
+                return $.chat.mail.manager.resultStopped;
+              },
+              {
+                succeeded: result.succeeded,
+                remaining: result.notStarted,
+              },
+            )
+      : result.awaitingConfirmation > 0
+        ? t(
+            ($) => {
+              return $.chat.mail.manager.resultAwaiting;
+            },
+            {
+              succeeded: result.succeeded,
+              failed: result.failed,
+              awaitingConfirmation: result.awaitingConfirmation,
+            },
+          )
+        : t(
+            ($) => {
+              return $.chat.mail.manager.result;
+            },
+            { succeeded: result.succeeded, failed: result.failed },
+          )
     : t(($) => {
         return $.chat.mail.manager.draftOnly;
       });

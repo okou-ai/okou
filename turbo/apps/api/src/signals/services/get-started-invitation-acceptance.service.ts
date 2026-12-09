@@ -7,7 +7,7 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import type { GetStartedClaimRow } from "./get-started-rewards.service";
 import { unresolvedClaimWhere } from "./get-started-member-reward";
-import { ensureGetStartedRewardWallet$ } from "./get-started-wallet.service";
+
 import { marketingRewardInvitationEventInsert } from "./marketing-reward-event-publication";
 import {
   acceptedInvitationClaimQuery,
@@ -65,7 +65,6 @@ export const acceptGetStartedInvitation$ = command(
       return;
     }
     const db = set(writeDb$);
-    await set(ensureGetStartedRewardWallet$, args.orgId, signal);
     let [claim] = await db.select().from(acceptedInvitationClaimQuery(args));
     signal.throwIfAborted();
     if (!claim) {

@@ -13,10 +13,10 @@ import { nowDate } from "../../lib/time";
 export const recordSentEmailMessageId$ = command(
   async (
     { set },
-    args: { readonly outboxId: unknown; readonly messageId: unknown },
+    args: { readonly emailMessageId: unknown; readonly messageId: unknown },
     signal: AbortSignal,
   ) => {
-    const id = uuid().safeParse(args.outboxId);
+    const id = uuid().safeParse(args.emailMessageId);
     const messageId = string()
       .max(998)
       .regex(/^<[^<>\s]+>$/u)

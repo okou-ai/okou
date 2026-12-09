@@ -27,8 +27,12 @@ final class ChatClientTests: XCTestCase {
       )
     ]
     for (path, code, message, expected) in cases {
-      let fixture = ChatHTTPFixture { _ in
-        try ChatHTTPResponse(status: 402, json: ["error": ["code": code, "message": message]])
+      let fixture = ChatHTTPFixture { request in
+        guard request.httpMethod == "POST", request.url?.path == path else {
+          throw URLError(.unsupportedURL)
+        }
+        return try ChatHTTPResponse(
+          status: 402, json: ["error": ["code": code, "message": message]])
       }
       do {
         _ = try await fixture.client.data(path, method: "POST")
@@ -41,12 +45,16 @@ final class ChatClientTests: XCTestCase {
   }
 
   func testUpgradeRequiredBlocksHistory() async throws {
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/event-snapshot")
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
         status: 426, body: "{\"error\":{\"message\":\"Client update required\"}}")
     }
     do {
-      _ = try await ChatSync(client: fixture.client).history(threadID: fixtureThread)
+      _ = try await ChatSync(client: fixture.client).eventHistory(threadID: fixtureThread)
       XCTFail("Expected upgrade-required response")
     } catch let error as APIClientError {
       XCTAssertEqual(error.statusCode, 426)
@@ -57,6 +65,8 @@ final class ChatClientTests: XCTestCase {
   func testFirstPartyRequestsSendTheInstallationChannel() async throws {
     for channel in ClientDistribution.allCases {
       let fixture = ChatHTTPFixture { request in
+        guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled"
+        else { throw URLError(.unsupportedURL) }
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Distribution"), channel.rawValue)
         return ChatHTTPResponse(body: "{}")
       }
@@ -64,7 +74,7 @@ final class ChatClientTests: XCTestCase {
         baseURL: fixture.baseURL, clientVersion: "1.0.0", session: fixture.session,
         distribution: { channel }, bearerToken: { "test-token" }
       )
-      _ = try await client.data("/api/feature-switches")
+      _ = try await client.data("/api/feature-switches/enabled")
     }
   }
 
@@ -72,6 +82,7 @@ final class ChatClientTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))],"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
@@ -112,6 +123,7 @@ final class ChatClientTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(snapshot)],\"latestEventId\":null,\"latestSeqId\":null}")
       case "/api/chat-threads/events":
@@ -148,6 +160,7 @@ final class ChatClientTests: XCTestCase {
     let snapshotOnly = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(archivedThread)],\"latestSeqId\":null}")
       case "/api/chat-threads/events":
@@ -163,6 +176,7 @@ final class ChatClientTests: XCTestCase {
     let unarchivedEvent = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(archivedThread)],\"latestSeqId\":10}")
       case "/api/chat-threads/events":
@@ -185,6 +199,7 @@ final class ChatClientTests: XCTestCase {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
       switch path {
@@ -226,8 +241,6 @@ final class ChatClientTests: XCTestCase {
           body:
             "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(3))\",\"lastSeqId\":3},\"hasMore\":false}"
         )
-      case "/api/chat-threads/\(fixtureThread)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -236,7 +249,7 @@ final class ChatClientTests: XCTestCase {
     let first = ChatSync(
       client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
     let firstThreads = try await first.threads()
-    let firstHistory = try await first.history(threadID: fixtureThread)
+    let firstHistory = try await first.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(firstThreads.first?.title, "Synced title")
     XCTAssertEqual(firstHistory.messages.map(\.text), ["Hello", "Answer"])
 
@@ -255,7 +268,7 @@ final class ChatClientTests: XCTestCase {
     XCTAssertEqual(afterSnapshot?.cursor.seqID, 11)
 
     let restartedThreads = try await restarted.threads()
-    let restartedHistory = try await restarted.history(threadID: fixtureThread)
+    let restartedHistory = try await restarted.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(restartedThreads.first?.title, "Synced title")
     XCTAssertEqual(restartedHistory.messages.map(\.text), ["Hello", "Answer"])
     let paths = requests.withLock { $0 }
@@ -276,6 +289,7 @@ final class ChatClientTests: XCTestCase {
       let current = compact.withLock { $0 }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         let thread = threadJSON(id: fixtureThread)
           .replacingOccurrences(
             of: "Original title", with: current ? "Compacted title" : "Original title")
@@ -342,7 +356,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     }
 
     do {
-      _ = try await ChatSync(client: fixture.client).history(threadID: fixtureThread)
+      _ = try await ChatSync(client: fixture.client).eventHistory(threadID: fixtureThread)
       XCTFail("A missing thread must not render as empty history")
     } catch let error as APIClientError {
       XCTAssertEqual(error.statusCode, 404)
@@ -357,6 +371,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       let current = generation.withLock { $0 }
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
@@ -408,8 +423,6 @@ final class ChatCursorRecoveryTests: XCTestCase {
           body:
             "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(cursor))\",\"lastSeqId\":\(cursor)},\"hasMore\":false}"
         )
-      case "/api/chat-threads/\(fixtureThread)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -418,7 +431,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     let first = ChatSync(
       client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
     let firstThreads = try await first.threads()
-    let firstHistory = try await first.history(threadID: fixtureThread)
+    let firstHistory = try await first.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(firstThreads.first?.title, "Old title")
     XCTAssertEqual(firstHistory.messages.map(\.text), ["Old question"])
 
@@ -430,7 +443,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     XCTAssertEqual(oldThreads?.first?.title, "Old title")
     XCTAssertEqual(oldHistory?.messages.map(\.text), ["Old question"])
     let rebuiltThreads = try await restarted.threads()
-    let rebuiltHistory = try await restarted.history(threadID: fixtureThread)
+    let rebuiltHistory = try await restarted.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(rebuiltThreads.first?.title, "Current title")
     XCTAssertEqual(rebuiltHistory.messages.map(\.text), ["New question", "New answer"])
     let rebuiltCachedThreads = await restarted.cachedThreads()
@@ -455,6 +468,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     let snapshotReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
       switch path {
@@ -573,16 +587,14 @@ final class ChatCursorRecoveryTests: XCTestCase {
           body:
             "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(sequence))\",\"lastSeqId\":\(sequence)},\"hasMore\":false}"
         )
-      case "/api/chat-threads/\(fixtureThread)":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
     let service = ChatSync(client: fixture.client)
-    let first = try await service.history(threadID: fixtureThread)
+    let first = try await service.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(first.messages.map(\.text), ["Hello", "First answer"])
     XCTAssertEqual(first.executionState, .running)
-    let second = try await service.history(threadID: fixtureThread)
+    let second = try await service.eventHistory(threadID: fixtureThread)
     XCTAssertEqual(second.messages.map(\.text), ["Hello", "First answer"])
     XCTAssertEqual(second.executionState, .completed)
     XCTAssertEqual(state.withLock { $0.snapshotCount }, 2)

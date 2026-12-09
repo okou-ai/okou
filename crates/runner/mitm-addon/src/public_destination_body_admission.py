@@ -26,16 +26,6 @@ def reserve(body_bytes: int) -> request_body_admission.RequestBodyAdmissionLease
     )
 
 
-def attach_to_flow(
-    flow: http.HTTPFlow, admission: request_body_admission.RequestBodyAdmissionLease
-) -> None:
-    _budget.attach_to_flow(flow, admission)
-
-
-def release(admission: request_body_admission.RequestBodyAdmissionLease) -> None:
-    _budget.release(admission)
-
-
 def release_from_flow(flow: http.HTTPFlow) -> None:
     """Release the retaining flow's capacity exactly once after terminal use."""
     _budget.release_from_flow(flow)

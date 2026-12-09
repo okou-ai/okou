@@ -1284,7 +1284,7 @@ const processSlackArtifactSharingAction$ = command(
       );
       await set(refreshSlackArtifactChannelPreview$, input.state, signal);
     }
-    await set(deliverChannelSharingInvitations$, result.outboxIds, signal);
+    await set(deliverChannelSharingInvitations$, result.invitations, signal);
   },
 );
 

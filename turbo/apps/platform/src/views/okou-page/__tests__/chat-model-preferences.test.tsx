@@ -11,7 +11,7 @@ import {
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { buildProvider } from "./chat-model-builders.ts";
 import { openModelPanel } from "./chat-model-panel-test-helpers.ts";
-import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 
 const context = testContext();
 
@@ -133,7 +133,7 @@ async function openComposer(fast = false) {
 async function holdRefresh() {
   const gate = context.mocks.deferred<void>(),
     arrived = context.mocks.deferred<void>();
-  context.mocks.api(runModelsMainContract.list, async ({ respond }) => {
+  context.mocks.api(modelsV2Contract.list, async ({ respond }) => {
     arrived.resolve();
     await gate.promise;
     return respond(500, {

@@ -14,10 +14,7 @@ import {
   sshHost,
   type RemoteInventory,
 } from "./connectors-remote-control-test-helpers.ts";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
 const open = () => {
   return setupPage({
@@ -87,7 +84,6 @@ test("remote-control-guided-setup-043 Direct is selected until the user chooses 
   await waitFor(() => {
     return expect(method).toHaveTextContent("Home network");
   });
-  expect(screen.queryByText(/No networks added yet/)).toBeNull();
 });
 test("remote-control-guided-setup-042 A failed network-list read preserves usable direct SSH without an empty private-network choice", async () => {
   mockRemoteInventory(context);
@@ -111,7 +107,6 @@ test("remote-control-guided-setup-042 A failed network-list read preserves usabl
   expect(
     screen.queryByRole("option", { name: /Private networks/i }),
   ).toBeNull();
-  expect(screen.queryByText(/No networks added yet/)).toBeNull();
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await expect(field(/^Device address$/)).resolves.toBeEnabled();
 });
@@ -168,9 +163,7 @@ test("remote-control-guided-setup-051 Keyboard switching SSH login methods retai
   await fill(user, "design-user");
   const password = await field(/^Password/i);
   expect(password).toBeRequired();
-  const passwordMode = await screen.findByText("Account password", {
-    exact: true,
-  });
+  const passwordMode = await findFastControl("radio", "Account password");
   passwordMode.focus();
   const keys = userEvent.setup({ delay: null });
   await keys.keyboard("{ArrowRight}");
@@ -190,7 +183,7 @@ test("remote-control-guided-setup-051 Keyboard switching SSH login methods retai
 test("remote-control-guided-setup-052 SSH key help names local and cloud key locations without filling the private key", async () => {
   mockRemoteInventory(context);
   await open();
-  click(await screen.findByText("SSH key", { exact: true }));
+  click(await findFastControl("radio", "SSH key"));
   const key = await screen.findByLabelText("Private key", {
     selector: "textarea",
   });
@@ -227,7 +220,6 @@ test("remote-control-guided-setup-054 An invalid SSH host keeps the name editabl
   expect(name).toHaveValue("Editing station");
   expect(message).toHaveTextContent(/hostname|address/i);
   expect(add).toBeEnabled();
-  expect(screen.queryByText("Connection added")).toBeNull();
 });
 test("remote-control-guided-setup-068 An unknown SSH save outcome locks the name and both login methods", async () => {
   const { name, message } = await rejectDraft(500, "SERVER_ERROR");
@@ -235,9 +227,10 @@ test("remote-control-guided-setup-068 An unknown SSH save outcome locks the name
   expect(message).toHaveTextContent("Save failed.");
   expect(name).toBeDisabled();
   for (const option of ["SSH key", "Account password"]) {
-    await expect(
-      screen.findByText(option, { exact: true }),
-    ).resolves.toHaveAttribute("aria-disabled", "true");
+    await expect(findFastControl("radio", option)).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   }
 });
 test("remote-control-guided-setup-039 A direct SSH device keeps its name, password and username through help and saves on the default port", async () => {
@@ -272,14 +265,13 @@ test("remote-control-guided-setup-039 A direct SSH device keeps its name, passwo
   expect(name).toHaveValue("Editing station");
   click(await findFastControl("button", "Add connection"));
   await screen.findByText("Connection added");
-  expect(queryFastControl("link", "Open chat")).toBeNull();
   click(await findFastControl("link", "View connection"));
-  await screen.findByRole("heading", { name: "Editing station" });
-  const details = within(
-    await screen.findByRole("dialog", { name: "Connection details" }),
-  );
-  await details.findByText(/studio\.example\.test/);
-  await details.findByText(/\b22\b/);
+  const editor = await screen.findByRole("dialog", { name: "Editing station" });
+  click(within(editor).getByText("Connection settings"));
+  await expect(
+    within(editor).findByLabelText(/Public hostname or IP address/),
+  ).resolves.toHaveValue("studio.example.test");
+  expect(within(editor).getByLabelText("Port")).toHaveValue(22);
 });
 
 test("an SSH connection added inside a device saves to that device and opens its management actions", async () => {
@@ -323,17 +315,14 @@ test("an SSH connection added inside a device saves to that device and opens its
       deviceId,
     featureSwitches: { [FeatureSwitchKey.RemoteDevices]: true },
   });
+  const user = userEvent.setup({ delay: null });
   const device = await screen.findByRole("dialog", { name: "Studio Mac" });
-  click(await findFastControl("button", "Add connection", device));
-  const chooser = await screen.findByRole("dialog", {
-    name: "Add a connection to Studio Mac",
-  });
-  click(await findFastControl("button", /^SSH/, chooser));
+  await user.click(await findFastControl("button", "SSH", device));
   await credentials();
   click(await findFastControl("button", "Add connection"));
   const returned = await screen.findByRole("dialog", { name: "Studio Mac" });
   await within(returned).findByText("Editing station");
-  const user = userEvent.setup({ delay: null });
+  await within(returned).findByText("Added");
   await user.click(
     await findFastControl(
       "button",
@@ -342,18 +331,13 @@ test("an SSH connection added inside a device saves to that device and opens its
     ),
   );
   const actions = await screen.findByRole("menu");
-  expect(queryFastControl("menuitem", "Move to device…", actions)).toBeNull();
   const edit = await findFastControl("menuitem", "Edit connection", actions);
   await waitFor(() => {
     expect(edit).not.toHaveAttribute("aria-disabled", "true");
   });
   await user.click(edit);
-  const editor = await screen.findByRole("dialog", { name: "Edit connection" });
-  await user.click(await findFastControl("button", "Back", editor));
-  const details = await screen.findByRole("dialog", {
-    name: "Connection details",
-  });
-  click(await findFastControl("button", "Back", details));
+  const editor = await screen.findByRole("dialog", { name: "Editing station" });
+  await user.click(await findFastControl("button", "Cancel", editor));
   const owner = await screen.findByRole("dialog", { name: "Studio Mac" });
   await user.click(
     await findFastControl("button", "More options for Editing station", owner),

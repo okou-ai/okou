@@ -1,5 +1,5 @@
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import {
   invalidateGetStartedInvitationClaim$,
   linkGetStartedInvitation$,
@@ -7,8 +7,6 @@ import {
   revokeGetStartedInvitation$,
 } from "../services/get-started-invitation.service";
 import { command, computed, type Command } from "ccstate";
-import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
 import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
 import type { UsagePackUsd } from "@okouai/api-contracts/contracts/billing";
@@ -20,6 +18,7 @@ import { billingRedirectAllowed } from "../../lib/billing-redirect";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import {
+  workspaceMemberLimitReached,
   badRequestMessage,
   conflict,
   providerUnavailable,
@@ -34,16 +33,15 @@ import {
   clerkRateLimit,
   isClerkInvitationEmailFormatError,
   isClerkInvitationNotPending,
+  isClerkOrganizationMemberLimitReached,
   readClerkInvitationAuthority,
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import { BillingClerkReadRateLimitError } from "../services/billing-clerk-directory.service";
 import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
-import {
-  orgPlanCapabilitiesFromRow,
-  runtimeStatusForEntitlement,
-} from "../services/org-plan-entitlement-read.service";
+import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
+import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import {
   confirmUsagePackInvitationPurchase$,
   createUsagePackInvitationPreview$,
@@ -84,17 +82,17 @@ const activePlanRequired = Object.freeze({
   }),
 });
 
-const paidPlanRequired = Object.freeze({
+const paidPurchasePlanRequired = Object.freeze({
   status: 403 as const,
   body: Object.freeze({
     error: Object.freeze({
-      message: "Upgrade your workspace plan to invite members",
+      message: "Upgrade your workspace plan to purchase a member package",
       code: "FORBIDDEN",
     }),
   }),
 });
 
-function invitationPlanRejection(
+function invitationPurchasePlanRejection(
   capabilities: {
     readonly planKey: string;
     readonly status: "active" | "suspended";
@@ -104,7 +102,7 @@ function invitationPlanRejection(
     return activePlanRequired;
   }
   if (capabilities.planKey === FREE_PLAN_KEY) {
-    return paidPlanRequired;
+    return paidPurchasePlanRequired;
   }
   return null;
 }
@@ -185,6 +183,12 @@ const INVITATION_PURCHASE_ERRORS = {
     code: "INVITATION_PURCHASE_BILLING_STATE_CHANGED",
     message:
       "Billing changed while this invitation was being purchased. Review the invitation and try again.",
+  },
+  invitation_not_sent: {
+    status: 409,
+    code: "INVITATION_PURCHASE_NOT_SENT",
+    message:
+      "The invitation was not sent. Any payment for it will be refunded.",
   },
   invitee_unavailable: {
     status: 409,
@@ -307,23 +311,27 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const capabilities = await get(invitationPurchasePlanCapabilities$);
+  const capabilities = await get(invitationPlanState$);
   signal.throwIfAborted();
-  const planRejection = invitationPlanRejection(capabilities);
-  if (planRejection) {
-    return planRejection;
+  if (capabilities?.status !== "active") {
+    return activePlanRequired;
   }
-
-  // Clerk side effect: sends the invitation email server-side.
+  const policy = await set(syncOrgMemberLimit$, auth.orgId, signal, {
+    invite: "direct",
+  });
+  signal.throwIfAborted();
+  if (policy?.status !== "active") {
+    return activePlanRequired;
+  }
+  const isFreePlan = policy.limit !== null;
   const client = get(clerk$);
-  const rewardClaim = await set(
-    prepareGetStartedInvitation$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-    },
-    signal,
-  );
+  const rewardClaim = isFreePlan
+    ? null
+    : await set(
+        prepareGetStartedInvitation$,
+        { orgId: auth.orgId, userId: auth.userId },
+        signal,
+      );
   signal.throwIfAborted();
   const invitationResult = await settle(
     client.organizations.createOrganizationInvitation({
@@ -332,7 +340,9 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       inviterUserId: auth.userId,
       role: body.data.role === "admin" ? "org:admin" : "org:member",
       redirectUrl: env("APP_URL"),
-      privateMetadata: { getStartedClaimId: rewardClaim.id },
+      ...(rewardClaim && {
+        privateMetadata: { getStartedClaimId: rewardClaim.id },
+      }),
     }),
     signal,
   );
@@ -340,17 +350,22 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     const conflictReason = clerkOrganizationInvitationConflict(
       invitationResult.error,
     );
-    await set(
-      invalidateGetStartedInvitationClaim$,
-      {
-        claimId: rewardClaim.id,
-        reason: conflictReason
-          ? "invitee_unavailable"
-          : "invitation_create_failed",
-      },
-      signal,
-    );
-    signal.throwIfAborted();
+    if (rewardClaim) {
+      await set(
+        invalidateGetStartedInvitationClaim$,
+        {
+          claimId: rewardClaim.id,
+          reason: conflictReason
+            ? "invitee_unavailable"
+            : "invitation_create_failed",
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+    if (isClerkOrganizationMemberLimitReached(invitationResult.error)) {
+      return workspaceMemberLimitReached(policy.limit);
+    }
     if (conflictReason) {
       return invitationConflictError(conflictReason);
     }
@@ -359,23 +374,18 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     throw invitationResult.error;
   }
-  const invitation = invitationResult.value;
-  const marketingRewardEventId = await set(
-    linkGetStartedInvitation$,
-    rewardClaim.id,
-    invitation.id,
-    signal,
-  );
-  if (marketingRewardEventId) {
-    waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
+  if (rewardClaim) {
+    const marketingRewardEventId = await set(
+      linkGetStartedInvitation$,
+      rewardClaim.id,
+      invitationResult.value.id,
+      signal,
     );
+    if (marketingRewardEventId) {
+      waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+    }
+    signal.throwIfAborted();
   }
-  signal.throwIfAborted();
 
   return {
     status: 200 as const,
@@ -406,11 +416,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (result.status !== "not_found" && result.marketingRewardEventId) {
     waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
+      set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
     );
   }
   if (result.status === "accepted") {
@@ -455,13 +461,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (marketingRewardEventId) {
-    waitUntil(
-      set(
-        deliverMarketingRewardEvents$,
-        { jobId: marketingRewardEventId, handlerVersion: 3 },
-        signal,
-      ),
-    );
+    waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
   }
   return {
     status: 200 as const,
@@ -474,48 +474,10 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const invitationPurchasePlanState$ = command(
-  async (
-    { set },
-    orgId: string,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly planKey: string;
-    readonly status: "active" | "suspended";
-  } | null> => {
-    const db = set(writeDb$);
-    const [capabilities] = await db
-      .select({
-        planKey: orgPlanEntitlements.planKey,
-        status: orgPlanEntitlements.status,
-        restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-      })
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!capabilities) {
-      const [org] = await db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (org) {
-        throw new Error(`Missing org plan entitlement for ${orgId}`);
-      }
-      return null;
-    }
-    if (capabilities.restrictedBuiltInModels === null) {
-      throw new Error(
-        `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
-      );
-    }
-    return {
-      planKey: capabilities.planKey,
-      status: runtimeStatusForEntitlement(capabilities.status),
-    };
-  },
+const invitationPlanState$ = orgPlanCapabilities(
+  computed((get) => {
+    return get(organizationAuthContext$).orgId;
+  }),
 );
 
 const invitationPurchaseBilling$ = command(
@@ -562,13 +524,12 @@ const purchasePreviewInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    const planRejection = invitationPlanRejection(
-      await set(invitationPurchasePlanState$, auth.orgId, signal),
-    );
+    const capabilities = await get(invitationPlanState$);
+    signal.throwIfAborted();
+    const planRejection = invitationPurchasePlanRejection(capabilities);
     if (planRejection) {
       return planRejection;
     }
-    signal.throwIfAborted();
     const body = await get(purchasePreviewBody$);
     signal.throwIfAborted();
     if (!body.ok) {
@@ -737,49 +698,6 @@ const revalidateInvitationPurchasePreview$ = command(
   },
 );
 
-const invitationPurchasePlanCapabilities$ = computed((get) => {
-  const db = get(db$);
-  const { orgId } = get(organizationAuthContext$);
-  // Acquisition stays synchronous; query and decoder failures stay async.
-  return (async () => {
-    const query = db
-      .select({
-        planKey: orgPlanEntitlements.planKey,
-        status: orgPlanEntitlements.status,
-        baseConcurrencyLimit: orgPlanEntitlements.baseConcurrencyLimit,
-        canBuyConcurrency: orgPlanEntitlements.canBuyConcurrency,
-        canBuyCredits: orgPlanEntitlements.canBuyCredits,
-        showUsagePack: orgPlanEntitlements.showUsagePack,
-        autoRechargeAllowed: orgPlanEntitlements.autoRechargeAllowed,
-        restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-        workflowWebhookAutomationAllowed:
-          orgPlanEntitlements.workflowWebhookTriggerAllowed,
-        audioLifetimeLimit: orgPlanEntitlements.audioLifetimeLimit,
-        audioDailyRateLimit: orgPlanEntitlements.audioDailyRateLimit,
-        audioDailyDurationSeconds:
-          orgPlanEntitlements.audioDailyDurationSeconds,
-      })
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    const [capabilities] = await query;
-    if (!capabilities) {
-      const orgQuery = db
-        .select({ orgId: orgMetadata.orgId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, orgId))
-        .limit(1);
-      const [org] = await orgQuery;
-      if (!org) {
-        return null;
-      }
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-
-    return orgPlanCapabilitiesFromRow(capabilities, orgId);
-  })();
-});
-
 const purchaseConfirmInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -790,9 +708,9 @@ const purchaseConfirmInner$ = command(
       return providerUnavailable("Billing not configured");
     }
     signal.throwIfAborted();
-    const capabilities = await get(invitationPurchasePlanCapabilities$);
+    const capabilities = await get(invitationPlanState$);
     signal.throwIfAborted();
-    const planRejection = invitationPlanRejection(capabilities);
+    const planRejection = invitationPurchasePlanRejection(capabilities);
     if (planRejection) {
       return planRejection;
     }
@@ -823,6 +741,14 @@ const purchaseConfirmInner$ = command(
       }
       paymentMethod = revalidated.paymentMethod;
     }
+    const currentPolicy = await set(syncOrgMemberLimit$, auth.orgId, signal, {
+      invite: "paid",
+    });
+    signal.throwIfAborted();
+    const currentPlanRejection = invitationPurchasePlanRejection(currentPolicy);
+    if (currentPlanRejection) {
+      return currentPlanRejection;
+    }
     const result = await set(
       confirmUsagePackInvitationPurchase$,
       { orgId: auth.orgId, purchaseId, paymentMethod },
@@ -831,11 +757,7 @@ const purchaseConfirmInner$ = command(
     signal.throwIfAborted();
     if (result.status === "confirmed" && result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 3 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     if (result.status === "not_found") {

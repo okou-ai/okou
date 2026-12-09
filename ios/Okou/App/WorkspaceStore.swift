@@ -126,12 +126,8 @@ final class WorkspaceStore {
     if listSyncError != nil || selected?.error != nil {
       return .updateFailed
     }
-    guard realtime != nil else { return nil }
-    switch connectionStatus {
-    case .connecting: return .connecting
-    case .unavailable, .disconnected: return .liveUpdatesUnavailable
-    case .connected: return nil
-    }
+    // Realtime only invalidates durable reads and recovers silently, as on Web and Android.
+    return nil
   }
 
   func retrySynchronization() async {
@@ -509,7 +505,6 @@ final class WorkspaceStore {
     sourceComposer.requestSync()
     await conversation.send(
       initialMessage: submission.message,
-      initialSelection: ChatModelSelection(thread: created),
       initialComputerAccess: options.computerAccess,
       willSend: { [weak self] id in
         guard let submission = self?.newChatSubmission, submission.message.id == id else { return }
@@ -706,7 +701,7 @@ extension WorkspaceStore {
         continue
       }
       do {
-        _ = try await sync.cancellationRecoveryPending(threadID: id)
+        try await sync.confirmThreadAvailable(threadID: id)
         dismissed.insert(id)
       } catch is UnavailableChatThread {
         confirmed.insert(id)
@@ -740,12 +735,5 @@ extension WorkspaceStore {
           "event=chat.draft.remove.failed error=\(error.localizedDescription, privacy: .private)")
       return false
     }
-  }
-}
-
-extension WorkspaceStore {
-  /// Whether chats sent from this phone are followed in the tasks Live Activity.
-  var followsTasksInLiveActivity: Bool {
-    resources.featureSnapshot.current?.followsTasksInLiveActivity == true
   }
 }

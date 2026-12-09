@@ -1,12 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactsRoute
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.projectHistory
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
@@ -23,6 +23,8 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,6 +42,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -89,21 +92,40 @@ class SearchInputTest {
                 artifactCards = false,
                 restoreActionsFocus = false,
             )
-        compose.setContent { OkouTheme(false) { ConversationFind(visit) {} } }
+        var closed = false
+        compose.setContent { OkouTheme(false) { ConversationFind(visit) { closed = true } } }
         compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
         compose.onNodeWithText("Attachment").assertIsDisplayed()
-        compose.onNodeWithText("Review the draft").assertIsDisplayed()
-
+        val barBounds = compose.onNodeWithTag("conversation_find_bar").getUnclippedBoundsInRoot()
+        assertEquals(16.dp, barBounds.left)
+        assertEquals(400.dp - 16.dp, barBounds.right)
+        assertEquals(56.dp, barBounds.bottom - barBounds.top)
         val query = compose.onNodeWithTag("conversation_find_query")
+        val queryBounds = query.getUnclippedBoundsInRoot()
+        assertEquals(56.dp, queryBounds.bottom - queryBounds.top)
+        val backBounds = compose.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        assertTrue(backBounds.left >= barBounds.left && backBounds.right <= queryBounds.left)
+        val turnRow =
+            compose.onNode(hasText("Review the draft") and hasClickAction()).assertIsDisplayed()
+        val turn =
+            compose.onNodeWithText("Review the draft", useUnmergedTree = true).assertIsDisplayed()
+        val heading = compose.onNodeWithText("Browse turns").getUnclippedBoundsInRoot()
+        assertEquals(16.dp, heading.left)
+        assertEquals(heading.left, turnRow.getUnclippedBoundsInRoot().left)
+        assertEquals(heading.left + 16.dp, turn.getUnclippedBoundsInRoot().left)
+
         query.performTextReplacement("draft Launch")
         compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
+        compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
         compose.waitUntilExactlyOneExists(hasText("2 matching messages"), 5_000)
         val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))
         matches[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertTrue(closed)
     }
 
     @Test
@@ -192,21 +214,20 @@ class SearchInputTest {
                 compose.setContent {
                     OkouTheme(false) {
                         InterceptPlatformTextInput(ime.interceptor) {
-                            ArtifactsRoute(
-                                model,
-                                emptyList(),
+                            WorkspaceHubStandalone(
+                                initialType = WorkspaceSearchType.Artifacts,
+                                artifacts = model,
                                 listWidth = null,
                                 onClose = {},
-                                onSource = {},
                             )
                         }
                     }
                 }
 
-                val files = compose.onNodeWithText("Files")
-                files.performClick()
+                compose.onNodeWithTag("artifact_type_filter").performClick()
+                compose.onNodeWithText("Files").performClick()
                 compose.waitUntilExactlyOneExists(hasText(fixture.checklist.title), 5_000)
-                val query = compose.onNodeWithTag("artifact_query")
+                val query = compose.onNodeWithTag("chat_search_query")
                 query.performTouchInput { click() }.assertIsFocused()
                 compose.waitUntil(5_000) { ime.connection != null }
                 compose.runOnIdle {
@@ -237,7 +258,8 @@ class SearchInputTest {
                 compose.onNodeWithContentDescription("Clear search").performClick()
                 compose.waitUntilExactlyOneExists(hasText(fixture.checklist.title), 5_000)
                 query.assertIsFocused()
-                files.assertIsSelected()
+                compose.onNodeWithTag("artifact_type_filter").performClick()
+                compose.onNodeWithText("Files").assertIsSelected()
             } finally {
                 finishSearch.countDown()
                 compose.runOnIdle { store.clear() }

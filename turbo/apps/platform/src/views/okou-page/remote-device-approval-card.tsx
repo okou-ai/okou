@@ -79,9 +79,10 @@ function RemoteDeviceApprovalActions({
   const { t } = useTranslation();
   const actionClassName =
     presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
+  const buttonSize = presentation === "inline" ? "sm" : "default";
   if (!confirmAccess) {
     return (
-      <Button size="sm" className={actionClassName} onClick={onConfirm}>
+      <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
         {t(($) => {
           return $.remoteDevices.continueTask;
         })}
@@ -91,8 +92,8 @@ function RemoteDeviceApprovalActions({
   return (
     <>
       <Button
-        size="sm"
-        variant="neutral"
+        size={buttonSize}
+        variant={presentation === "inline" ? "neutral" : "quiet"}
         className={actionClassName}
         disabled={pending}
         onClick={onCancel}
@@ -102,7 +103,7 @@ function RemoteDeviceApprovalActions({
         })}
       </Button>
       <Button
-        size="sm"
+        size={buttonSize}
         pending={pending}
         className={actionClassName}
         onClick={onConfirm}
@@ -128,7 +129,7 @@ function RemoteDeviceApprovalSummary({
 }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 items-center gap-3">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-divider/60 bg-gray-50 text-muted-foreground">
         <Laptop size={22} aria-hidden />
       </div>
       <div className="min-h-0 min-w-0 flex-1">
@@ -136,7 +137,7 @@ function RemoteDeviceApprovalSummary({
           <Skeleton className="h-5 w-48 max-w-full" />
         ) : (
           <div
-            className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
+            className="truncate text-sm font-medium leading-5 text-foreground"
             title={title}
           >
             {title}
@@ -151,6 +152,78 @@ function RemoteDeviceApprovalSummary({
   );
 }
 
+function approvalFailure(
+  failed: boolean,
+  canContinue: boolean,
+): "continuation" | "save" | null {
+  if (!failed) {
+    return null;
+  }
+  return canContinue ? "continuation" : "save";
+}
+
+function RemoteDeviceApprovalLayout({
+  presentation,
+  title,
+  reason,
+  refreshing,
+  showSkeleton,
+  busy,
+  status,
+  actions,
+}: {
+  readonly presentation: "inline" | "dialog";
+  readonly title: string;
+  readonly reason: string;
+  readonly refreshing: boolean;
+  readonly showSkeleton: boolean;
+  readonly busy: boolean;
+  readonly status: ReactNode;
+  readonly actions: ReactNode;
+}) {
+  if (presentation === "dialog") {
+    return (
+      <>
+        <DialogHeader className="pr-8 text-left">
+          <DialogTitle className="leading-snug break-words">
+            {title}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-2" aria-busy={refreshing}>
+          <DialogDescription className="break-words whitespace-pre-line">
+            {reason}
+          </DialogDescription>
+          {status}
+        </div>
+        {actions && <DialogFooter>{actions}</DialogFooter>}
+      </>
+    );
+  }
+  return (
+    <ChatCard
+      className="h-[184px] min-w-0 w-full @[640px]:h-[124px]"
+      data-testid="remote-device-approval-card"
+    >
+      <div
+        className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
+        aria-busy={busy}
+      >
+        <RemoteDeviceApprovalSummary
+          title={title}
+          reason={reason}
+          loading={showSkeleton}
+          status={status}
+        />
+        {actions && (
+          <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
+            {actions}
+          </div>
+        )}
+      </div>
+    </ChatCard>
+  );
+}
+
 export function RemoteDeviceApprovalCard({
   signals,
   onCancel,
@@ -162,22 +235,19 @@ export function RemoteDeviceApprovalCard({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const load = useLoadable(signals.device$);
-  const lastDevice = useLastResolved(signals.device$);
-  const device = load.state === "hasData" ? load.data : lastDevice;
-  const outcome = useGet(signals.outcome$);
+  const load = useLoadable(signals.status$);
+  const lastStatus = useLastResolved(signals.status$);
+  const statusData = load.state === "hasData" ? load.data : lastStatus;
+  const device = statusData?.device;
+  const allowed = statusData?.allowed ?? false;
+  const cancelled = useGet(signals.cancelled$);
+  const needsContinuation = useGet(signals.needsContinuation$);
   const cancel = useSet(signals.cancel$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const pending = operation.state === "loading";
   const canContinue =
-    outcome === "allowed" && signals.action.callbackPrompt !== null;
-  const failure =
-    operation.state === "hasError"
-      ? canContinue
-        ? "continuation"
-        : "save"
-      : null;
-  if (outcome === "cancelled") {
+    allowed && needsContinuation && signals.action.callbackPrompt !== null;
+  if (cancelled) {
     return null;
   }
   const title = device
@@ -190,14 +260,13 @@ export function RemoteDeviceApprovalCard({
     : t(($) => {
         return $.remoteDevices.approval;
       });
-  const canApprove = outcome === "requested" && device !== undefined;
+  const canApprove = !allowed && device !== undefined;
+  const loading = load.state === "loading";
   const status = (
     <RemoteDeviceApprovalStatus
-      granted={outcome === "allowed" || outcome === "continued"}
-      unavailable={
-        outcome === "requested" && !device && load.state !== "loading"
-      }
-      failure={failure}
+      granted={allowed}
+      unavailable={!allowed && !device && !loading}
+      failure={approvalFailure(operation.state === "hasError", canContinue)}
     />
   );
   const actions = (canApprove || (canContinue && !pending)) && (
@@ -214,47 +283,17 @@ export function RemoteDeviceApprovalCard({
       }}
     />
   );
-
-  if (presentation === "dialog") {
-    return (
-      <>
-        <DialogHeader className="pr-8 text-left">
-          <DialogTitle className="leading-snug break-words">
-            {title}
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-2" aria-busy={load.state === "loading"}>
-          <DialogDescription className="break-words whitespace-pre-line">
-            {signals.action.reason}
-          </DialogDescription>
-          {status}
-        </div>
-        {actions && <DialogFooter>{actions}</DialogFooter>}
-      </>
-    );
-  }
   return (
-    <ChatCard
-      className="h-[184px] min-w-0 w-full @[640px]:h-[124px]"
-      data-testid="remote-device-approval-card"
-    >
-      <div
-        className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
-        aria-busy={load.state === "loading" || pending}
-      >
-        <RemoteDeviceApprovalSummary
-          title={title}
-          reason={signals.action.reason}
-          loading={load.state === "loading" && !device}
-          status={status}
-        />
-        {actions && (
-          <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
-            {actions}
-          </div>
-        )}
-      </div>
-    </ChatCard>
+    <RemoteDeviceApprovalLayout
+      presentation={presentation}
+      title={title}
+      reason={signals.action.reason}
+      refreshing={loading}
+      showSkeleton={loading && !device}
+      busy={loading || pending}
+      status={status}
+      actions={actions}
+    />
   );
 }
 
@@ -278,7 +317,7 @@ export function RemoteDeviceApprovalLinkDialog() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent maxWidth="md">
           {signals?.action.originalUrl === link.originalUrl ? (
             <RemoteDeviceApprovalCard
               signals={signals}

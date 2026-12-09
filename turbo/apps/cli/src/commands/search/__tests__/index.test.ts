@@ -37,7 +37,9 @@ describe("okou search command (scaffold)", () => {
     expect(mockExit).not.toHaveBeenCalled();
     const logs = mockConsoleLog.mock.calls.flat().join("\n");
     expect(logs).toContain("Available sources:");
-    expect(logs).toContain("agent-session  locates local Claude Code");
+    expect(logs).toContain(
+      "agent-session  prints local Claude Code, Codex, and Antigravity session-file locations",
+    );
     expect(logs).toContain("chat           user/assistant text messages");
     expect(logs).toContain("slack          returns a recipe");
   });
@@ -81,6 +83,12 @@ describe("okou search command (scaffold)", () => {
     const logs = mockConsoleLog.mock.calls.flat().join("\n");
     expect(logs).toContain("/home/user/.claude/projects/");
     expect(logs).toContain("/home/user/.codex/sessions/");
+    expect(logs).toContain(
+      "/home/user/.gemini/antigravity-cli/conversations/<session-id>.db",
+    );
+    expect(logs).toContain(
+      "/home/user/.gemini/antigravity-cli/brain/<session-id>/.system_generated/logs/transcript.jsonl",
+    );
   });
 
   it("--help output includes the three source descriptions", () => {
@@ -94,14 +102,16 @@ describe("okou search command (scaffold)", () => {
       },
     });
     searchCommand.outputHelp();
-    expect(captured).toContain("agent-session  locates local Claude Code");
+    expect(captured).toContain(
+      "agent-session  prints local Claude Code, Codex, and Antigravity session-file locations",
+    );
     expect(captured).toContain("chat           user/assistant text messages");
     expect(captured).toContain("slack          returns a recipe");
   });
 
   it("SEARCH_EXPLAINER is the single source of truth for source descriptions", () => {
     expect(SEARCH_EXPLAINER).toContain(
-      "agent-session  locates local Claude Code",
+      "agent-session  prints local Claude Code, Codex, and Antigravity session-file locations",
     );
     expect(SEARCH_EXPLAINER).toContain(
       "chat           user/assistant text messages",

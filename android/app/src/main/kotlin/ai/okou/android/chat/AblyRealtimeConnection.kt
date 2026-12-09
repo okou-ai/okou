@@ -114,7 +114,7 @@ internal class RealtimeTokenBridge(
         try {
             runBlocking(job + Dispatchers.IO) {
                 ensureActive()
-                Auth.TokenRequest.fromJson(token())
+                token().also { require(it.isNotEmpty()) { "Realtime JWT must not be empty" } }
             }
         } catch (cancelled: CancellationException) {
             throw AblyException.fromThrowable(cancelled)
@@ -202,7 +202,11 @@ internal class AblyRealtimeConnection(
                     }
                 }
                 channel.subscribe { message ->
-                    val changes = chatChanges(message.name) ?: return@subscribe
+                    val changes =
+                        if (message.name == "wallet:changed")
+                            walletChange(message.data, workspaceId)
+                        else chatChanges(message.name)
+                    if (changes == null) return@subscribe
                     synchronized(lock) {
                         if (!closed.get()) {
                             pending += changes
@@ -337,4 +341,20 @@ internal class AblyRealtimeConnection(
             client.close()
         }
     }
+}
+
+internal fun walletChange(data: Any?, workspaceId: String): ChatChanges? {
+    val json =
+        when (data) {
+            is GsonJsonObject -> data.toString()
+            is String -> data
+            else -> return null
+        }
+    val org = runCatching {
+        (outputJson.parseToJsonElement(json).jsonObject["orgId"] as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+    }
+        .getOrNull()
+    return if (org == workspaceId) ChatChanges(wallet = true) else null
 }

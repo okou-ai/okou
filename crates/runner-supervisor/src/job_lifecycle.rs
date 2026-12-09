@@ -79,6 +79,27 @@ pub fn completion_failure_reason(
     }
 }
 
+pub(crate) async fn report_pre_executor_failure(
+    provider: &dyn JobProvider,
+    run_id: RunId,
+    completion_auth: CompletionAuth,
+    failure: ExecutionFailure,
+) {
+    let exit_code = failure.exit_code;
+    provider
+        .complete(
+            CompleteRequest {
+                run_id,
+                exit_code,
+                failure_reason: completion_failure_reason(exit_code, false, Some(&failure)),
+                error: Some(failure.error),
+                sandbox_id: None,
+            },
+            completion_auth,
+        )
+        .await;
+}
+
 /// Ownership facts known by the outer runner task for panic cleanup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunCleanupDisposition {

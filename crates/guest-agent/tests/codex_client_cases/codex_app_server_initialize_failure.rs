@@ -9,13 +9,11 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use base64::Engine;
 use guest_agent::cli::codex_app_server::{
     CodexAppServerClient, CodexAppServerConfig, CodexAppServerError,
 };
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use guest_contracts::diagnostics::CliObservedExitDiagnostic;
 
@@ -122,17 +120,93 @@ async fn initialize_eof_while_alive_does_not_report_cleanup_signal() -> TestResu
     );
     assert_eq!(client.stderr_tail(), ["stdout closed while alive"]);
     let runtime = backend_runtime(root.path(), &binary)?;
-    let diagnostic = guest_agent::failure_diagnostics::cli_execution_error_for_config(
-        &runtime.config,
-        &AgentError::from(error),
-    );
+    let error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&runtime, None),
+    )
+    .await?
+    .expect_err("the backend must retain the disconnect");
+    assert!(error.warrants_disk_probe());
+    let diagnostic =
+        guest_agent::failure_diagnostics::cli_execution_error_for_config(&runtime.config, &error);
     assert_eq!(diagnostic.cli_observed_exit, None);
     assert!(!diagnostic.is_codex_app_server_sigkill());
     Ok(())
 }
 
 #[tokio::test]
-async fn backend_retains_masked_bounded_initialize_stderr() -> TestResult {
+async fn request_rejection_retains_unrelated_stderr_without_disk_attribution() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let binary = write_server(
+        root.path(),
+        r#"printf '%s\n' 'SQLITE_FULL while flushing diagnostic logs' >&2
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Invalid params"}}'
+/bin/cat > /dev/null"#,
+    )?;
+    let runtime = backend_runtime(root.path(), &binary)?;
+    let error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&runtime, None),
+    )
+    .await?
+    .expect_err("initialize rejected the request");
+    let message = error.to_string();
+    assert!(message.contains("Invalid params"), "{message}");
+    assert!(
+        message.contains("SQLITE_FULL while flushing diagnostic logs"),
+        "{message}"
+    );
+    assert!(!error.warrants_disk_probe());
+
+    // An opaque internal RPC error uses disk-full stderr evidence when available.
+    let opaque_binary = write_server(
+        root.path(),
+        r#"printf '%s\n' 'SQLITE_FULL while persisting rollout' >&2
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Internal error"}}'
+/bin/cat > /dev/null"#,
+    )?;
+    let opaque_runtime = backend_runtime(root.path(), &opaque_binary)?;
+    let opaque_error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&opaque_runtime, None),
+    )
+    .await?
+    .expect_err("initialize failed with an internal RPC error");
+    let opaque_message = opaque_error.to_string();
+    assert!(
+        opaque_message.contains("Internal error"),
+        "{opaque_message}"
+    );
+    assert!(
+        opaque_message.contains("SQLITE_FULL while persisting rollout"),
+        "{opaque_message}"
+    );
+    assert!(opaque_error.warrants_disk_probe());
+
+    let upstream_binary = write_server(
+        root.path(),
+        r#"printf '%s\n' 'unexpected status 400 Bad Request: Invalid parameter SQLITE_FULL' >&2
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Internal error"}}'
+/bin/cat > /dev/null"#,
+    )?;
+    let upstream_runtime = backend_runtime(root.path(), &upstream_binary)?;
+    let upstream_error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&upstream_runtime, None),
+    )
+    .await?
+    .expect_err("initialize failed with an upstream response");
+    assert!(
+        upstream_error
+            .to_string()
+            .contains("Invalid parameter SQLITE_FULL")
+    );
+    assert!(!upstream_error.warrants_disk_probe());
+    Ok(())
+}
+
+#[tokio::test]
+async fn backend_retains_bounded_initialize_stderr() -> TestResult {
     for (action, observed) in [
         ("exit 23", CliObservedExitDiagnostic::from_exit_code(23)),
         (
@@ -147,18 +221,12 @@ async fn backend_retains_masked_bounded_initialize_stderr() -> TestResult {
                 "/bin/cat \"$CODEX_HOME/stderr-fixture\" >&2\nprintf '%s\\n' \"$$\" > \"$CODEX_HOME/pid\"\nkill -STOP \"$$\"\n{action}"
             ),
         )?;
-        let secret = "fixture-private-token";
         std::fs::write(
             root.path().join("stderr-fixture"),
-            format!(
-                "{}\ninitialize rejected token={secret}\n",
-                "界".repeat(2000)
-            ),
+            format!("{}\ninitialize rejected\n", "界".repeat(2000)),
         )?;
         let runtime = backend_runtime(root.path(), &binary)?;
-        let encoded_secret = base64::engine::general_purpose::STANDARD.encode(secret);
-        let masker = SecretMasker::from_raw(&encoded_secret);
-        let execute = common::execute_cli_for_runtime(&runtime, &masker, None);
+        let execute = common::execute_cli_for_runtime(&runtime, None);
         tokio::pin!(execute);
         let pid_file = root.path().join("pid");
         tokio::select! {
@@ -188,8 +256,7 @@ async fn backend_retains_masked_bounded_initialize_stderr() -> TestResult {
             .ok_or("missing stderr tail")?;
         assert!(stderr.len() <= 4096, "stderr exceeded output budget");
         assert!(stderr.starts_with("[truncated] "));
-        assert!(stderr.contains("initialize rejected token=***"), "{stderr}");
-        assert!(!stderr.contains(secret));
+        assert!(stderr.contains("initialize rejected"), "{stderr}");
         assert!(!stderr.contains('\n'));
         let requests: Vec<serde_json::Value> = read_json_lines(root.path().join("requests"))?;
         assert_eq!(requests.len(), 1);

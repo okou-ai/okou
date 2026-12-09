@@ -1,10 +1,11 @@
-import { isMemberRunModelAvailable } from "@okouai/api-contracts/contracts/member-run-model";
+import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { command, computed, type Computed } from "ccstate";
-import { availableRunModels$ } from "../external/run-models.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import {
   personalModelProvider$,
   reloadPersonalModelProvider$,
 } from "./model-first-personal-oauth.ts";
+import { openAntigravitySignIn$ } from "./settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
 
@@ -20,12 +21,10 @@ export function createPersonalModelProviderAuthSignals(
     if (selectedModel === null) {
       return true;
     }
-    const { models } = await get(availableRunModels$);
-    const runModel = models.find((candidate) => {
-      return candidate.model === selectedModel;
-    });
-    if (runModel?.memberEffective) {
-      return isMemberRunModelAvailable(runModel);
+    const models = await get(userModels$);
+    const runModel = findUserModel(models, selectedModel);
+    if (runModel) {
+      return isV2ModelAvailable(runModel);
     }
     const status = (await get(personalModelProvider$))[selectedModel];
     return status === undefined || status.status === "connected";
@@ -53,11 +52,20 @@ export function createPersonalModelProviderAuthSignals(
               modelProviderId: status.credentialId,
             }
           : { mode: "connect" as const };
-      if (status.providerType === "claude-code-oauth-token") {
-        await set(openClaudeCodeDeviceAuthDialogPersonal$, authArgs, signal);
-        return;
+      switch (status.providerType) {
+        case "claude-code-oauth-token": {
+          await set(openClaudeCodeDeviceAuthDialogPersonal$, authArgs, signal);
+          return;
+        }
+        case "codex-oauth-token": {
+          await set(openCodexDeviceAuthDialogPersonal$, authArgs, signal);
+          return;
+        }
+        case "antigravity": {
+          await set(openAntigravitySignIn$, authArgs, signal);
+          return;
+        }
       }
-      await set(openCodexDeviceAuthDialogPersonal$, authArgs, signal);
     },
   );
 

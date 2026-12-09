@@ -1,8 +1,11 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { Computed } from "ccstate";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
+import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import type {
   CatalogConnectorSignals,
@@ -58,12 +61,17 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { AlertCircle, Coins, Image, Loader2, Play } from "lucide-react";
-import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
+import type {
+  MouseEvent as ReactMouseEvent,
+  ReactElement,
+  ReactNode,
+} from "react";
 
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { BrowserSessionCard } from "./browser-session-card.tsx";
 import { BrowserUserActionCard } from "./browser-user-action-card.tsx";
+import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { BrowserAuthorizationCard } from "./browser-authorization-card.tsx";
 import { ComputerUseAuthorizationCard } from "./computer-use-authorization-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -91,9 +99,12 @@ type ChatImagePreviewLinkProps = {
   onPreview: () => void;
   placeholderClassName: string;
   resourceUrl$: ArtifactSignals["resourceUrl$"];
-  thumbnailUrl$: ArtifactSignals["thumbnailUrl$"];
+  thumbnailSource$: ArtifactSignals["thumbnailSource$"];
   url: string;
 };
+
+// 3x target for the w-[50px] aspect-[10/9] inline attachment thumbnail.
+const CHAT_INLINE_IMAGE_THUMBNAIL_SIZE = { width: 160, height: 144 } as const;
 
 const CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS = cn(
   "border border-foreground/10 transition-all duration-200",
@@ -127,7 +138,7 @@ export function ChatImagePreviewLink({
   onPreview,
   placeholderClassName,
   resourceUrl$,
-  thumbnailUrl$,
+  thumbnailSource$,
   url,
 }: ChatImagePreviewLinkProps) {
   const imageStatus = useGet(load.status$);
@@ -135,7 +146,10 @@ export function ChatImagePreviewLink({
   const markFailed = useSet(load.failed$);
   const imageUrl = publicAttachmentUrl(url);
   const resourceUrl = useLastResolved(resourceUrl$) ?? null;
-  const previewImageUrl = useLastResolved(thumbnailUrl$) ?? null;
+  const thumbnailSource = useLastResolved(thumbnailSource$) ?? null;
+  const previewImageUrl = thumbnailSource
+    ? attachmentThumbnailUrl(thumbnailSource, CHAT_INLINE_IMAGE_THUMBNAIL_SIZE)
+    : null;
 
   const showPlaceholder = imageStatus !== "loaded";
 
@@ -305,10 +319,17 @@ export function ChatVideoPreviewButton({
 export function MarkdownCardView({
   card,
   label,
+  children,
 }: {
   card: MarkdownCardRef;
   label?: string;
+  children?: ReactNode;
 }) {
+  if (card.kind === "mail-draft-batch") {
+    return (
+      <MailDraftBatchCard signals={card.signals}>{children}</MailDraftBatchCard>
+    );
+  }
   if (card.kind === "artifact") {
     return (
       <ArtifactCardView
@@ -322,8 +343,40 @@ export function MarkdownCardView({
   return renderMarkdownActionCard(card);
 }
 
+type AuthorizationActionCardRef = Extract<
+  MarkdownCardRef,
+  {
+    kind:
+      | "computer-use-authorization"
+      | "browser-authorization"
+      | "vnc-authorization"
+      | "ssh-authorization"
+      | "desktop-shell-authorization";
+  }
+>;
+
+function renderAuthorizationActionCard(
+  card: AuthorizationActionCardRef,
+): ReactElement {
+  switch (card.kind) {
+    case "computer-use-authorization": {
+      return <ComputerUseAuthorizationCard signals={card.signals} />;
+    }
+    case "browser-authorization": {
+      return <BrowserAuthorizationCard signals={card.signals} />;
+    }
+    case "vnc-authorization":
+    case "ssh-authorization": {
+      return <HostAuthorizationCard signals={card.signals} />;
+    }
+    case "desktop-shell-authorization": {
+      return <DesktopShellAuthorizationCard signals={card.signals} />;
+    }
+  }
+}
+
 function renderMarkdownActionCard(
-  card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
+  card: Exclude<MarkdownCardRef, { kind: "artifact" | "mail-draft-batch" }>,
 ): ReactElement {
   switch (card.kind) {
     case "subscription-reset": {
@@ -363,24 +416,8 @@ function renderMarkdownActionCard(
     case "unavailable-action": {
       return <UnavailableActionCard />;
     }
-    case "computer-use-authorization": {
-      return <ComputerUseAuthorizationCard signals={card.signals} />;
-    }
-    case "browser-authorization": {
-      return <BrowserAuthorizationCard signals={card.signals} />;
-    }
-    case "vnc-authorization":
-    case "ssh-authorization": {
-      return <HostAuthorizationCard signals={card.signals} />;
-    }
-    case "desktop-shell-authorization": {
-      return <DesktopShellAuthorizationCard signals={card.signals} />;
-    }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
-    }
-    case "mail-draft-batch": {
-      return <MailDraftBatchCard signals={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;
@@ -390,6 +427,12 @@ function renderMarkdownActionCard(
     }
     case "browser-user-action": {
       return <BrowserUserActionCard signals={card.signals} />;
+    }
+    case "elicitation-action": {
+      return <ElicitationActionCard signals={card.signals} />;
+    }
+    default: {
+      return renderAuthorizationActionCard(card);
     }
   }
 }
@@ -418,6 +461,13 @@ function ArtifactCardView({
     );
   };
   const display = useLastResolved(signals.descriptor$) ?? signals;
+  const directDownloadEnabled =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles
+    ] === true;
+  const resolvedPreviewSupported =
+    useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
+  const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
   const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
   const previewImagePending = previewImageLoadable.state === "loading";
   const previewImageUrl =
@@ -443,7 +493,7 @@ function ArtifactCardView({
         load={signals.previewImageLoad}
         placeholderClassName="h-full w-full"
         resourceUrl$={signals.linkUrl$}
-        thumbnailUrl$={signals.thumbnailUrl$}
+        thumbnailSource$={signals.thumbnailSource$}
         url={signals.url}
       />
     );
@@ -483,6 +533,7 @@ function ArtifactCardView({
         ...(previewImageUrl ? { previewImageUrl } : {}),
       }}
       onPreviewFile={openPreview}
+      previewSupported={previewSupported}
       previewImageLoad={signals.previewImageLoad}
       text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
     />

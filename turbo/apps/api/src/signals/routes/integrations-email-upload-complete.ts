@@ -3,8 +3,6 @@ import {
   integrationsEmailUploadContract,
   MAX_EMAIL_ATTACHMENT_SIZE_BYTES,
 } from "@okouai/api-contracts/contracts/integrations-email";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   badRequestMessage,
   notFound,
@@ -14,10 +12,9 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
-import { sendEmailOutboxItem$ } from "../services/email-common.service";
-import { enqueueEmailFile$ } from "../services/email-file-delivery.service";
+import { sendEmail$ } from "../services/email-common.service";
+import { prepareEmailFile$ } from "../services/email-file-delivery.service";
 import { emailRunSource$ } from "../services/email-run-source.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import {
   uploadedArtifactObject$,
   uploadedArtifactFetchUrl$,
@@ -31,13 +28,6 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
       "Email attachments require an Email-originated run token.",
     );
   }
-  const features = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  signal.throwIfAborted();
   const body = await get(
     bodyResultOf(integrationsEmailUploadContract.complete),
   );
@@ -51,14 +41,6 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     return resourceUnavailable(
       "This run has no active, verified Email conversation.",
     );
-  }
-  if (
-    !isFeatureEnabled(FeatureSwitchKey.EmailIntegration, {
-      ...features,
-      email: destination.emailAddress,
-    })
-  ) {
-    return resourceUnavailable("Email integration is not available");
   }
   const file = await set(
     uploadedArtifactObject$,
@@ -74,13 +56,10 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
       "Email attachments must be non-empty and at most 25 MiB.",
     );
   }
-  // The private signed address has at least one hour remaining, beyond the
-  // outbox's 15-minute deadline.
-  // The outbox commits it once and replays the exact provider request/key.
   const path = await set(uploadedArtifactFetchUrl$, file, signal);
   signal.throwIfAborted();
   const result = await set(
-    enqueueEmailFile$,
+    prepareEmailFile$,
     {
       uploadId: body.data.uploadId,
       destination,
@@ -93,14 +72,15 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   if ("status" in result) {
     return result;
   }
-  if (result.delivery.status === "pending") {
-    waitUntil(set(sendEmailOutboxItem$, result.operationId, signal));
+  if (result.outbound) {
+    waitUntil(set(sendEmail$, result.outbound, signal));
   }
   return {
     status: 200 as const,
     body: {
       uploadId: body.data.uploadId,
-      ...result,
+      operationId: result.operationId,
+      delivery: result.delivery,
       chatThreadId: destination.chatThreadId,
       emailAddress: destination.emailAddress,
       filename: file.filename,

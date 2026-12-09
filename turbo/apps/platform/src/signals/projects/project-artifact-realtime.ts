@@ -1,6 +1,9 @@
 import { command } from "ccstate";
 import { object, string, unknown } from "zod";
-import { catchUpChatThreadEventSource$ } from "../chat-page/chat-thread-event-sourcing.ts";
+import {
+  canonicalProjectChatThreads$,
+  catchUpChatThreadEventSource$,
+} from "../chat-page/chat-thread-event-sourcing.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { detach, Reason } from "../utils.ts";
 import { invalidateProjectArtifactCandidates$ } from "./project-artifact-candidates.ts";
@@ -9,14 +12,17 @@ const noticeSchema = object({ name: string().nullable(), data: unknown() });
 const CATALOG_NOTICE_PREFIX = "chatArtifactCatalogChanged:";
 
 const receiveArtifactNotice$ = command(
-  ({ set }, notice: unknown, signal: AbortSignal): boolean => {
+  ({ get, set }, notice: unknown, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
     const parsed = noticeSchema.safeParse(notice);
     if (parsed.success && parsed.data.name?.startsWith(CATALOG_NOTICE_PREFIX)) {
-      set(
-        invalidateProjectArtifactCandidates$,
-        parsed.data.name.slice(CATALOG_NOTICE_PREFIX.length),
-      );
+      const threadId = parsed.data.name.slice(CATALOG_NOTICE_PREFIX.length);
+      const projectId = get(canonicalProjectChatThreads$).find((thread) => {
+        return thread.id === threadId;
+      })?.projectId;
+      if (projectId) {
+        set(invalidateProjectArtifactCandidates$, projectId);
+      }
     }
     return false;
   },

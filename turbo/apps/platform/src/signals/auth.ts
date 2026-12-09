@@ -208,25 +208,7 @@ function readAuthRedirectParams(
   return searchParams;
 }
 
-/** Clerk carries redirect_url through verification and sign-in switches. */
-export function redeemSignUpParams(entry: URL): URLSearchParams | null {
-  const code = entry.searchParams.get("redeemCode")?.trim();
-  if (
-    entry.pathname !== ROUTES.signUp ||
-    !code ||
-    readAuthRedirectParams(entry.search, entry.hash).has("redirect_url")
-  ) {
-    return null;
-  }
-  const destination = new URL(ROUTES.onboarding, entry.origin);
-  destination.searchParams.set("redeemCode", code);
-  const params = new URLSearchParams(entry.search);
-  params.delete("redeemCode");
-  params.set("redirect_url", destination.href);
-  return params;
-}
-
-/** Only plain redemption and OAuth entry links can reuse an active session. */
+/** Only plain prefill and OAuth entry links can reuse an active session. */
 export function readActiveSessionContinuation(entry: URL): URL | null {
   const { search: authSearch, hash: authHash } = entry;
   const hashQueryIndex = authHash.indexOf("?");
@@ -253,14 +235,6 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   const url = readAllowedRedirectUrl(params, [entry.origin]);
   if (!url) {
     return null;
-  }
-  if (
-    entry.pathname === ROUTES.signUp &&
-    (url.pathname === ROUTES.onboarding ||
-      url.pathname.startsWith(`${ROUTES.onboarding}/`)) &&
-    url.searchParams.get("redeemCode")?.trim()
-  ) {
-    return url;
   }
   if (url.pathname === ROUTES.onboarding && url.searchParams.has("prefill")) {
     return url;
@@ -362,6 +336,17 @@ export const clerk$ = computed(async (get) => {
   await runtime.loaded;
 
   return runtime.clerk;
+});
+
+/** Pin a request to the session that was active before an asynchronous token read. */
+export const authenticatedSessionGuard$ = computed(async (get) => {
+  const identity = get(authenticatedSessionKey$);
+  const clerk = await get(clerk$);
+  return () => {
+    if (!identity || authenticatedSessionKey(clerk) !== identity) {
+      throw new DOMException("Authenticated session changed", "AbortError");
+    }
+  };
 });
 
 const internalClerkUser$ = state<Promise<UserResource | null>>(

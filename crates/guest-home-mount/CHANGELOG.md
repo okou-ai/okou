@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.144](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.143...guest-home-mount-v0.2.144) (2026-12-09)
+
+## [0.2.143](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.142...guest-home-mount-v0.2.143) (2026-12-09)
+
+## [0.2.142](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.141...guest-home-mount-v0.2.142) (2026-12-08)
+
+## [0.2.141](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.140...guest-home-mount-v0.2.141) (2026-12-07)
+
+## [0.2.140](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.139...guest-home-mount-v0.2.140) (2026-12-07)
+
+## [0.2.139](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.138...guest-home-mount-v0.2.139) (2026-12-07)
+
+## [0.2.138](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.137...guest-home-mount-v0.2.138) (2026-12-07)
+
+## [0.2.137](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.136...guest-home-mount-v0.2.137) (2026-12-07)
+
+## [0.2.136](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.135...guest-home-mount-v0.2.136) (2026-12-06)
+
+## [0.2.135](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.134...guest-home-mount-v0.2.135) (2026-12-06)
+
+## [0.2.134](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.133...guest-home-mount-v0.2.134) (2026-12-06)
+
+## [0.2.133](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.132...guest-home-mount-v0.2.133) (2026-12-05)
+
+## [0.2.132](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.131...guest-home-mount-v0.2.132) (2026-12-04)
+
+## [0.2.131](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.130...guest-home-mount-v0.2.131) (2026-12-04)
+
 ## [0.2.130](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.129...guest-home-mount-v0.2.130) (2026-12-03)
 
 ## [0.2.129](https://github.com/okou-ai/okou/compare/guest-home-mount-v0.2.128...guest-home-mount-v0.2.129) (2026-12-03)

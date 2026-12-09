@@ -72,8 +72,8 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
       /chat_thread_events_selected_model_check/,
     );
     await db.query(
-      `INSERT INTO chat_events (id,chat_thread_id,event_type,context_type,seq_id,payload) VALUES ($1,$2,'input.prompt','web',1,'{"userMessage":{"version":1,"parts":[{"type":"text","text":"uncaptured"}]}}')`,
-      [input, thread],
+      `INSERT INTO chat_events (id,chat_thread_id,user_id,org_id,event_type,context_type,seq_id,payload) VALUES ($1,$2,$3,$4,'input.prompt','web',1,'{"userMessage":{"version":1,"parts":[{"type":"text","text":"uncaptured"}]}}')`,
+      [input, thread, user, org],
     );
     assert.deepEqual(
       (
@@ -112,6 +112,43 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
       VALUES ($1,$2,$3,'failed','unresolved','chat',0,'built-in','{"schemaVersion":1,"framework":"pi","runnerProfile":"vm0/default"}')`,
       [run, user, org],
     );
+    const captureChecks = await db.query<{
+      definition: string;
+      name: string;
+      validated: boolean;
+    }>(
+      `
+        SELECT
+          conname AS name,
+          convalidated AS validated,
+          pg_get_constraintdef(oid, true) AS definition
+        FROM pg_constraint
+        WHERE conrelid = 'public.agent_runs'::regclass
+          AND conname = ANY($1::text[])
+        ORDER BY conname
+      `,
+      [
+        [
+          "agent_runs_builtin_capture_owner_check",
+          "agent_runs_personal_capture_check",
+        ],
+      ],
+    );
+    assert.deepEqual(
+      captureChecks.rows.map((row) => {
+        return { name: row.name, validated: row.validated };
+      }),
+      [
+        { name: "agent_runs_builtin_capture_owner_check", validated: true },
+        { name: "agent_runs_personal_capture_check", validated: true },
+      ],
+    );
+    for (const row of captureChecks.rows) {
+      assert.ok(
+        row.definition.includes("'antigravity'"),
+        `Expected ${row.name} to reference 'antigravity'`,
+      );
+    }
     await assert.rejects(
       db.query(`UPDATE agent_runs SET status='running' WHERE id=$1`, [run]),
       /agent_runs_executable_builtin_capture_check/,
@@ -119,6 +156,13 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     await db.query(
       `UPDATE agent_runs SET selected_model='auto',model_runtime_provider='openrouter-codex',model_runtime_model='@preset/captured',model_usage_provider='@preset/captured',built_in_model_key_id=$1,status='running' WHERE id=$2`,
       [randomUUID(), run],
+    );
+    await assert.rejects(
+      db.query(
+        `UPDATE agent_runs SET model_runtime_provider='antigravity' WHERE id=$1`,
+        [run],
+      ),
+      /agent_runs_builtin_capture_owner_check/,
     );
     await assert.rejects(
       db.query(`UPDATE agent_runs SET model_runtime_model='' WHERE id=$1`, [
@@ -129,9 +173,7 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     for (const change of [
       `model_usage_provider=NULL`,
       `model_provider_id='${randomUUID()}'`,
-      `model_provider_account_identity='personal-account'`,
       `built_in_model_key_id=NULL`,
-      `model_long_context_min_total_input_tokens=0`,
     ]) {
       await assert.rejects(
         db.query(`UPDATE agent_runs SET ${change} WHERE id=$1`, [run]),
@@ -184,11 +226,10 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     );
     await db.query(
       `UPDATE agent_runs SET model_runtime_provider='codex-oauth-token', model_runtime_model='original-upstream',
-      model_provider_id=$1, model_provider_account_identity='permanent-account', status='pending' WHERE id=$2`,
+      model_provider_id=$1, status='pending' WHERE id=$2`,
       [randomUUID(), run],
     );
     for (const change of [
-      `model_provider_account_identity=''`,
       `model_provider_id=NULL`,
       `model_runtime_provider='claude-code-oauth-token'`,
       `built_in_model_key_id='${randomUUID()}'`,
@@ -208,14 +249,69 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     assert.deepEqual(
       (
         await db.query(
-          `SELECT model_runtime_model,model_provider_account_identity,built_in_model_key_id FROM agent_runs WHERE id=$1`,
+          `SELECT model_runtime_model,built_in_model_key_id FROM agent_runs WHERE id=$1`,
           [run],
         )
       ).rows,
       [
         {
           model_runtime_model: "original-upstream",
-          model_provider_account_identity: "permanent-account",
+          built_in_model_key_id: null,
+        },
+      ],
+    );
+    // Antigravity personal-subscription runs share personal capture rules
+    // (direct model_runtime_provider = 'antigravity', without an upstream alias).
+    await db.query(
+      `UPDATE agent_runs SET status='completed', model_provider='antigravity',
+      selected_model='gemini-4-neon', model_runtime_provider=NULL, model_runtime_model=NULL,
+      model_usage_provider=NULL, built_in_model_key_id=NULL, model_provider_id=NULL WHERE id=$1`,
+      [run],
+    );
+    await assert.rejects(
+      db.query(`UPDATE agent_runs SET status='running' WHERE id=$1`, [run]),
+      /personal_capture_check/,
+    );
+    await db.query(
+      `UPDATE agent_runs SET model_runtime_provider='antigravity', model_runtime_model='gemini-4-neon',
+      model_provider_id=$1, status='pending' WHERE id=$2`,
+      [randomUUID(), run],
+    );
+    for (const [change, expectedConstraint] of [
+      [`model_provider_id=NULL`, /personal_capture_check/],
+      [
+        `model_runtime_provider='claude-code-oauth-token'`,
+        /personal_capture_check/,
+      ],
+      [`model_runtime_provider='openai-codex'`, /personal_capture_check/],
+      [`selected_model='auto'`, /personal_capture_check/],
+      [`built_in_model_key_id='${randomUUID()}'`, /personal_capture_check/],
+      [
+        `model_usage_provider='gemini-4-neon'`,
+        /personal_capture_check|usage_capture_check/,
+      ],
+    ] as const) {
+      await assert.rejects(
+        db.query(`UPDATE agent_runs SET ${change} WHERE id=$1`, [run]),
+        expectedConstraint,
+      );
+    }
+    await db.query(
+      `UPDATE agent_runs SET status='completed', selected_model=NULL WHERE id=$1`,
+      [run],
+    );
+    assert.deepEqual(
+      (
+        await db.query(
+          `SELECT model_provider,model_runtime_provider,model_runtime_model,built_in_model_key_id FROM agent_runs WHERE id=$1`,
+          [run],
+        )
+      ).rows,
+      [
+        {
+          model_provider: "antigravity",
+          model_runtime_provider: "antigravity",
+          model_runtime_model: "gemini-4-neon",
           built_in_model_key_id: null,
         },
       ],

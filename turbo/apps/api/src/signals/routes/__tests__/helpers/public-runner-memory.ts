@@ -2,7 +2,6 @@ import { gzipSync } from "node:zlib";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { http, HttpResponse } from "msw";
 import { Header } from "tar";
-import { CANONICAL_CLAUDE_MEMORY_MOUNT_PATH } from "@okouai/api-contracts/contracts/runners";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { server } from "../../../../mocks/server";
 import { mockOptionalEnv } from "../../../../lib/env";
@@ -98,13 +97,12 @@ export function createPublicRunnerMemory(
     bdd.acceptStorageWrites();
     api.acceptStorageDownloads();
     api.acceptTelemetryIngest();
-    await api.configureRunnerGroup();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     const admin =
       fixture.actor.orgRole === "org:member"
         ? bdd.user({ orgId: fixture.actor.orgId, orgRole: "org:admin" })
         : fixture.actor;
-    await fixture.fund(admin);
+    await Promise.all([api.configureRunnerGroup(), fixture.fund(admin)]);
     await api.ensurePersonalSubscriptionModel(fixture.actor, {
       model: "claude-fable-5-1",
     });
@@ -206,7 +204,6 @@ export function createPublicRunnerMemory(
           storageOutputs: [
             {
               name: "memory",
-              mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
               version: versionId,
               ...(execution.memory.missingRootPolicy === undefined
                 ? {}

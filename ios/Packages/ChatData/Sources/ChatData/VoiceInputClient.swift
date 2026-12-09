@@ -33,8 +33,7 @@ public struct VoiceInputClient: Sendable {
   }
 
   public func recordAsMessage() async throws -> Bool {
-    let features = try await featureSwitches().effectiveSwitches
-    return features["composerVoiceMessages"] == true
+    try await featureSwitches().isEnabled("composerVoiceMessages")
   }
 
   func uploadClip(file: URL) async throws -> String {

@@ -1,7 +1,88 @@
 "use client";
 
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
+import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
+
+const ROOT_FOCUS_RING_CLASS =
+  "after:pointer-events-none after:absolute after:inset-0 after:z-10 after:hidden after:rounded-[inherit] after:ring-2 after:ring-inset after:ring-ring has-[>[data-slot=scroll-area-viewport][data-focus-ring]:not([tabindex='-1']):focus-visible]:after:block";
+
+function ScrollAreaRoot({
+  className,
+  ...props
+}: ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+  return (
+    <ScrollAreaPrimitive.Root
+      {...props}
+      data-slot="scroll-area-root"
+      className={(state) => {
+        return cn(
+          // Paint the inset focus ring on an overlay above the viewport so
+          // neither WebKit's composited scroll contents (WebKit bug 227061)
+          // nor viewport edge masks can cover or clip it. The pseudo-element
+          // is only generated while a focus-ring-enabled, tabbable viewport
+          // matches `:focus-visible`.
+          ROOT_FOCUS_RING_CLASS,
+          typeof className === "function" ? className(state) : className,
+        );
+      }}
+    />
+  );
+}
+
+type ViewportProps = ComponentProps<typeof ScrollAreaPrimitive.Viewport>;
+
+type ScrollAreaViewportProps =
+  | (ViewportProps & { readonly focusable?: true })
+  | (Omit<ViewportProps, "tabIndex"> & {
+      /**
+       * `false`: every item inside is itself focusable (links, buttons, tabs).
+       * Omits `tabindex` and never shows a container focus ring.
+       *
+       * `"native"`: non-interactive overflowing content (Markdown tables, code
+       * blocks). Omits `tabindex` so pointer clicks and text selection never
+       * focus the viewport, while browsers with native keyboard-focusable
+       * scrollers (Chrome 132+, Firefox) still allow Tab focus and show the
+       * container focus ring.
+       */
+      readonly focusable: false | "native";
+    });
+
+function ScrollAreaViewport({
+  className,
+  focusable = true,
+  ...props
+}: ScrollAreaViewportProps) {
+  const tabIndex = "tabIndex" in props ? props.tabIndex : undefined;
+  const omitTabIndex = focusable !== true;
+  const focusRing =
+    focusable === "native" ||
+    (focusable === true && (tabIndex === undefined || tabIndex >= 0));
+  return (
+    <ScrollAreaPrimitive.Viewport
+      {...props}
+      // Base UI always writes a tabIndex for `scrollable-region-focusable`,
+      // and any tabindex, including -1, lets a pointer press focus the
+      // viewport. An explicit `undefined` takes precedence over that default
+      // and omits the attribute.
+      {...(omitTabIndex ? { tabIndex: undefined } : {})}
+      data-slot="scroll-area-viewport"
+      data-focus-ring={focusRing ? "" : undefined}
+      className={(state) => {
+        return cn(
+          "outline-none",
+          typeof className === "function" ? className(state) : className,
+        );
+      }}
+    />
+  );
+}
+
+export const ScrollArea = {
+  Root: ScrollAreaRoot,
+  Viewport: ScrollAreaViewport,
+  Content: ScrollAreaPrimitive.Content,
+};
 
 /**
  * shadcn styling with Base UI's official Scroll Area visibility behavior.

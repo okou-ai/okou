@@ -108,12 +108,10 @@ const histories: Readonly<Record<string, readonly ChatEventRow[]>> = {
       error: "Automation unavailable",
     }),
   ],
-  "recalled-input-and-followups": [
+  "recalled-input": [
     prompt("pending", null),
     row("recall", "control.revoke", null, null, "pending"),
     prompt("request"),
-    row("followups", "output.followups", runA, { content: "Next steps" }),
-    row("revoke-followups", "control.revoke", null, null, "followups"),
     completed("completed"),
   ],
   "replacement-chain": [
@@ -179,10 +177,9 @@ const histories: Readonly<Record<string, readonly ChatEventRow[]>> = {
     row("newer-failed", "run.failed", runB, { error: "Run failed" }),
     completed("older-completed"),
   ],
-  "metadata-and-followups": [
+  "metadata-and-usage": [
     prompt("request"),
     reply("reply"),
-    row("followups", "output.followups", runA, { content: "Next steps" }),
     row("usage", "usage.recorded", runA, { usage: { inputTokens: 42 } }),
     completed("completed"),
   ],

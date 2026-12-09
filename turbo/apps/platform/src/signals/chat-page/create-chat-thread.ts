@@ -46,7 +46,7 @@ import {
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
-import { pageSignal$ } from "../page-signal.ts";
+import { rootSignal$ } from "../root-signal.ts";
 import {
   debounceCommand,
   detach,
@@ -100,8 +100,7 @@ import {
 import { createPlainMarkdownTree } from "../../lib/markdown/plain-markdown.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { modelCatalog$ } from "../external/model-catalog.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import {
   createImageLoadRegistry,
   embedImageLoadSignals,
@@ -147,6 +146,7 @@ import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
+import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import {
@@ -198,12 +198,11 @@ import {
   type ChatForwardComposerFactory,
 } from "./chat-thread-feedback.ts";
 import { createForwardChatComposerSignals } from "../okou-page/workspace-composer-signals.ts";
+import { createThreadWorkspaceSignals } from "../okou-page/thread-workspace.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
-  createCancellationRecoverySignals,
   createRemoteChatThreadDraft,
-  patchChatThreadComputerUseHost$,
   patchChatThreadDraft$,
   patchChatThreadModelSelection$,
   subscribeChatThreadRealtime$,
@@ -429,33 +428,25 @@ function createModelSelection(
   });
 
   /**
-   * The selection the composer shows and sends. A pin of a retired model runs
-   * as its catalog replacement; a pin without an offered route runs as Auto
-   * (null).
+   * The selection the composer shows and sends. A pin without an offered route
+   * runs as Auto (null).
    */
   const effectiveSelectedModel$ = computed(
     async (get): Promise<string | null> => {
-      const [models, catalog] = await Promise.all([
-        get(availableRunModels$),
-        get(modelCatalog$),
-      ]);
+      const models = await get(userModels$);
       const storedModel = get(selectedModel$);
       if (storedModel === null || isAutoSelectedModel(storedModel)) {
         return null;
       }
-      const resolvedModel = catalog.resolve(storedModel);
-      return resolvedModel !== undefined &&
-        models.models.some((runModel) => {
-          return runModel.model === resolvedModel;
-        })
-        ? resolvedModel
+      return findUserModel(models, storedModel) !== undefined
+        ? storedModel
         : null;
     },
   );
 
   const codexServiceTier$ = computed(async (get) => {
     const [models, selectedModel] = await Promise.all([
-      get(availableRunModels$),
+      get(userModels$),
       get(effectiveSelectedModel$),
     ]);
     const tier = get(threadMeta$)?.serviceTier;
@@ -527,132 +518,6 @@ function createModelSelectionForSend({
       };
     },
   );
-}
-
-// ---------------------------------------------------------------------------
-// Sub-factory: composer Computer Use host selection
-// ---------------------------------------------------------------------------
-
-function createComputerUseHostSelection(
-  threadId: string,
-  threadMeta$: Computed<ThreadMeta | null>,
-) {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-  const internalUserOverride$ = state<
-    | { kind: "unset" }
-    | {
-        kind: "set";
-        computerUseHostId: string | null;
-        cloudBrowserEnabled: boolean;
-      }
-  >({ kind: "unset" });
-
-  const computerUseHostId$ = computed((get): string | null => {
-    const user = get(internalUserOverride$);
-    if (user.kind === "set") {
-      return user.computerUseHostId;
-    }
-    return get(threadMeta$)?.computerUseHostId ?? null;
-  });
-
-  const cloudBrowserEnabled$ = computed((get): boolean => {
-    const user = get(internalUserOverride$);
-    if (user.kind === "set") {
-      return user.cloudBrowserEnabled;
-    }
-    return get(threadMeta$)?.cloudBrowserEnabled ?? false;
-  });
-
-  const computerUseHostIdExplicit$ = computed((get): boolean => {
-    const user = get(internalUserOverride$);
-    return user.kind === "set";
-  });
-
-  const setComputerAccess$ = command(
-    async (
-      { get, set },
-      selection: {
-        readonly computerUseHostId: string | null;
-        readonly cloudBrowserEnabled: boolean;
-      },
-      signal: AbortSignal,
-    ) => {
-      signal.throwIfAborted();
-      const draft = {
-        kind: "set" as const,
-        ...selection,
-      };
-      set(internalUserOverride$, draft);
-      if (get(optimisticCreateUnsettled$)) {
-        L.debug(
-          "setComputerUseHostId$ optimistic thread create unsettled, skip",
-          { threadId },
-        );
-        return;
-      }
-
-      await set(
-        patchChatThreadComputerUseHost$,
-        { threadId, ...selection },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (get(internalUserOverride$) === draft) {
-        set(internalUserOverride$, { kind: "unset" });
-      }
-    },
-  );
-
-  const setComputerUseHostId$ = command(
-    async (
-      { get, set },
-      computerUseHostId: string | null,
-      signal: AbortSignal,
-    ) => {
-      await set(
-        setComputerAccess$,
-        {
-          computerUseHostId,
-          cloudBrowserEnabled: computerUseHostId
-            ? false
-            : get(cloudBrowserEnabled$),
-        },
-        signal,
-      );
-    },
-  );
-
-  const setCloudBrowserEnabled$ = command(
-    async ({ get, set }, cloudBrowserEnabled: boolean, signal: AbortSignal) => {
-      await set(
-        setComputerAccess$,
-        {
-          computerUseHostId: cloudBrowserEnabled
-            ? null
-            : get(computerUseHostId$),
-          cloudBrowserEnabled,
-        },
-        signal,
-      );
-    },
-  );
-
-  const clearComputerUseHostIdOverride$ = command(({ get, set }) => {
-    const user = get(internalUserOverride$);
-    if (user.kind === "set") {
-      set(internalUserOverride$, { kind: "unset" });
-    }
-  });
-
-  return {
-    computerUseHostId$,
-    cloudBrowserEnabled$,
-    computerUseHostIdExplicit$,
-    setComputerUseHostId$,
-    setCloudBrowserEnabled$,
-    clearComputerUseHostIdOverride$,
-  };
 }
 
 function createThreadOwnedSignals(
@@ -1495,6 +1360,9 @@ interface EventTreeRegistries {
   readonly browserUserActionCardSignals: ReturnType<
     typeof createBrowserUserActionCardSignalsRegistry
   >;
+  readonly elicitationActionCardSignals: ReturnType<
+    typeof createElicitationActionCardSignalsRegistry
+  >;
   readonly computerUseAuthorizationCardSignals: ReturnType<
     typeof createComputerUseAuthorizationCardSignalsRegistry
   >;
@@ -1600,18 +1468,12 @@ function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
 
 type MailDraftCardDescriptorBlock = Extract<
   CardDescriptorBlock,
-  { type: "mail-draft" | "mail-draft-batch" }
+  { type: "mail-draft" }
 >;
 
 function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
   return command(
     ({ set }, descriptor: MailDraftCardDescriptorBlock): MarkdownCardRef => {
-      if (descriptor.type === "mail-draft-batch") {
-        return {
-          kind: descriptor.type,
-          signals: set(cards.mailDraftBatch.register$, descriptor.descriptor),
-        };
-      }
       return {
         kind: descriptor.type,
         signals: set(
@@ -1623,6 +1485,62 @@ function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
   );
 }
 
+type UserActionCardDescriptorBlock = Extract<
+  CardDescriptorBlock,
+  {
+    type:
+      | "banking-action"
+      | "wallet-action"
+      | "browser-user-action"
+      | "elicitation-action";
+  }
+>;
+
+function createUserActionCardRefRegistrar(cards: EventTreeRegistries) {
+  return command(
+    ({ set }, descriptor: UserActionCardDescriptorBlock): MarkdownCardRef => {
+      switch (descriptor.type) {
+        case "banking-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.bankingCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "wallet-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.walletCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "browser-user-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.browserUserActionCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "elicitation-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.elicitationActionCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+      }
+    },
+  );
+}
+
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
@@ -1630,6 +1548,7 @@ function createCardRefRegistrar(
   const registerHostAuthorizationCardRef$ =
     createHostAuthorizationCardRefRegistrar(cards);
   const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
+  const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
     ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
       switch (descriptor.type) {
@@ -1669,33 +1588,6 @@ function createCardRefRegistrar(
         case "permission-batch-action": {
           return set(registerPermissionCardRef$, descriptor);
         }
-        case "banking-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.bankingCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.walletCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
         case "unavailable-action": {
           return { kind: descriptor.type };
         }
@@ -1731,7 +1623,6 @@ function createCardRefRegistrar(
             ),
           };
         }
-        case "mail-draft-batch":
         case "mail-draft": {
           return set(registerMailDraftCardRef$, descriptor);
         }
@@ -1741,9 +1632,10 @@ function createCardRefRegistrar(
             signals: cards.browserSessionSignals,
           };
         }
+        default: {
+          return set(registerUserActionCardRef$, descriptor);
+        }
       }
-      const exhaustive: never = descriptor;
-      return exhaustive;
     },
   );
 }
@@ -1784,11 +1676,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     ): { tree: Root; diagramCodes: string[] } => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
-        // Batch anchors are resolved per occurrence below: a URL-keyed slot
-        // must not also promote an identical, still-streaming bare tail.
-        if (descriptor.type === "mail-draft-batch") {
-          continue;
-        }
         cards.set(
           markdownCardKey(cardSlotUrl(descriptor)),
           set(registerCardRef$, descriptor),
@@ -1999,6 +1886,8 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
       set(registries.connectorCardSignals.subscribe$, signal);
+      set(registries.connectorAccountActionCardSignals.subscribe$, signal);
+      set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
       set(registries.desktopShellAuthorizationCardSignals.subscribe$, signal);
       set(registries.sshAuthorizationCardSignals.subscribe$, signal);
@@ -2064,13 +1953,41 @@ function createUserMessageRenderDocumentSignals(
   return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
 }
 
+function createElicitationAnsweredEventIds(
+  chatEvents$: Computed<readonly ChatEvent[]>,
+): Computed<ReadonlySet<string>> {
+  return computed((get): ReadonlySet<string> => {
+    const answered = new Set<string>();
+    for (const event of get(chatEvents$)) {
+      if (event.seqId === undefined) {
+        continue;
+      }
+      if (event.eventType === "input.prompt") {
+        answered.add(event.id.toLowerCase());
+        if (event.revokesEventId !== undefined) {
+          answered.add(event.revokesEventId.toLowerCase());
+        }
+      } else if (
+        (event.eventType === "input.rejected" ||
+          event.eventType === "control.revoke") &&
+        event.revokesEventId !== undefined
+      ) {
+        answered.add(event.revokesEventId.toLowerCase());
+      }
+    }
+    return answered;
+  });
+}
+
 function createPagedEventResources({
   chatActionContext,
+  chatEvents,
   connector,
   onBrowserPageInput$,
   driveAccountRevision$,
 }: {
   readonly chatActionContext: ChatActionContext;
+  readonly chatEvents: ChatEventSignals;
   readonly connector: ComposerConnectorSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
@@ -2097,14 +2014,22 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const connectorCardSignals = createConnectorCardSignalsRegistry();
+  const answeredEventIds$ = createElicitationAnsweredEventIds(
+    chatEvents.chatEvents$,
+  );
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(connector);
+    createConnectorAccountActionCardSignalsRegistry(
+      connector,
+      answeredEventIds$,
+    );
   const permissionCardSignals = createPermissionCardSignalsRegistry();
   const permissionBatchCardSignals = createPermissionBatchCardSignalsRegistry();
   const bankingCardSignals = createBankingCardSignalsRegistry();
   const walletCardSignals = createWalletCardSignalsRegistry(chatActionContext);
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
+  const elicitationActionCardSignals =
+    createElicitationActionCardSignalsRegistry(answeredEventIds$);
   const computerUseAuthorizationCardSignals =
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
@@ -2132,6 +2057,7 @@ function createPagedEventResources({
       bankingCardSignals,
       walletCardSignals,
       browserUserActionCardSignals,
+      elicitationActionCardSignals,
       computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
       desktopShellAuthorizationCardSignals,
@@ -2497,6 +2423,7 @@ function createChatThreadMessagePipeline({
   const resources = createPagedEventResources({
     driveAccountRevision$,
     chatActionContext,
+    chatEvents,
     connector,
     onBrowserPageInput$,
   });
@@ -2696,7 +2623,6 @@ interface RunTrackingDeps {
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
   automationSignals: Pick<ChatPanelSignals, "headerAutomations">;
-  cancellationRecovery: ReturnType<typeof createCancellationRecoverySignals>;
 }
 
 const INITIAL_RENDER_GROUP_COUNT = 5;
@@ -3101,26 +3027,6 @@ function createEnsureVisibleEventTreesAfterScroll(
   });
 }
 
-function createOnSubscribedCommand({
-  threadId,
-  catchUpChatEvents$,
-  cancellationRecovery,
-}: Pick<RunTrackingDeps, "threadId" | "cancellationRecovery"> & {
-  catchUpChatEvents$: MessageListSignals["catchUp$"];
-}): Command<Promise<void>, [AbortSignal]> {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    L.debug("subscribeChatThread$ catchup start", { threadId });
-    set(cancellationRecovery.reload$);
-    await Promise.all([
-      get(cancellationRecovery.pending$),
-      set(reloadMountedComposerWorkflows$, signal),
-      set(catchUpChatEvents$, signal),
-    ]);
-    signal.throwIfAborted();
-    L.debug("subscribeChatThread$ catchup done", { threadId });
-  });
-}
-
 const onWorkflowsChanged$ = command(
   async ({ set }, signal: AbortSignal): Promise<boolean> => {
     await set(reloadMountedComposerWorkflows$, signal);
@@ -3153,13 +3059,7 @@ function createRunTracking({
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
   automationSignals,
-  cancellationRecovery,
 }: RunTrackingDeps) {
-  const onSubscribed$ = createOnSubscribedCommand({
-    threadId,
-    catchUpChatEvents$: messages.catchUp$,
-    cancellationRecovery,
-  });
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
@@ -3168,29 +3068,31 @@ function createRunTracking({
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 
-    await Promise.all([
-      set(messages.subscribeBrowserSessions$, signal),
-      set(subscribeSessionOutput$, signal),
-      set(subscribeThinkingSummaries$, signal),
-      set(
-        subscribeChatThreadRealtime$,
-        {
-          threadId,
-          invalidations: {
-            threadDetail: [cancellationRecovery.reload$],
-            automations: [
-              automationSignals.headerAutomations.reloadAutomations$,
-            ],
-          },
-          handlers: {
-            ...artifactHandlers,
-            onWorkflowsChanged$,
-            onSubscribed$,
-          },
+    set(messages.subscribeBrowserSessions$, signal);
+    set(subscribeSessionOutput$, signal);
+    set(subscribeThinkingSummaries$, signal);
+    set(
+      subscribeChatThreadRealtime$,
+      {
+        threadId,
+        invalidations: {
+          automations: [automationSignals.headerAutomations.reloadAutomations$],
         },
-        signal,
-      ),
+        handlers: {
+          ...artifactHandlers,
+          onWorkflowsChanged$,
+        },
+      },
+      signal,
+    );
+
+    L.debug("subscribeChatThread$ catchup start", { threadId });
+    await Promise.all([
+      set(reloadMountedComposerWorkflows$, signal),
+      set(messages.catchUp$, signal),
     ]);
+    signal.throwIfAborted();
+    L.debug("subscribeChatThread$ catchup done", { threadId });
   });
 
   return { subscribeChatThread$ };
@@ -3327,12 +3229,6 @@ function sendInputForRequest(args: {
     selectedModel: request.modelSelection.selection.selectedModel,
     ...(args.runOptions === undefined ? {} : { runOptions: args.runOptions }),
     ...(args.realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
-    ...(request.options && "computerUseHostId" in request.options
-      ? { computerUseHostId: request.options.computerUseHostId ?? null }
-      : {}),
-    ...(request.options && "cloudBrowserEnabled" in request.options
-      ? { cloudBrowserEnabled: request.options.cloudBrowserEnabled ?? false }
-      : {}),
     ...(request.options?.revokesEventId === undefined
       ? {}
       : { revokesEventId: request.options.revokesEventId }),
@@ -3512,12 +3408,6 @@ function createQueueMessage(deps: SendMessageDeps) {
             selectedModel: modelSelection.selection.selectedModel,
             ...(runOptions === undefined ? {} : { runOptions }),
             ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
-            ...(options.computerUseHostId === undefined
-              ? {}
-              : { computerUseHostId: options.computerUseHostId }),
-            ...(options.cloudBrowserEnabled === undefined
-              ? {}
-              : { cloudBrowserEnabled: options.cloudBrowserEnabled }),
             ...(options.forward ? { source: options.forward } : {}),
             ...(options.onOptimisticSend
               ? { onOptimisticSend: options.onOptimisticSend }
@@ -3720,11 +3610,7 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly loadDraft$: Command<Promise<void>, [AbortSignal]>;
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly modelSelection: ReturnType<typeof createModelSelection>;
-  readonly computerUseHostSelection: ReturnType<
-    typeof createComputerUseHostSelection
-  >;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
@@ -3737,7 +3623,6 @@ interface ChatThreadComposerContext {
   readonly threadMeta$: Computed<ThreadMeta | null>;
   /** A dialog composer that leaves the thread's saved draft untouched. */
   readonly inPlace?: boolean;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
@@ -3745,58 +3630,42 @@ interface ChatThreadComposerContext {
 function createThreadSubmitMessageSignal(
   options: CreateChatThreadComposerSignalsOptions,
 ) {
-  const { computerUseHostSelection, messageActions } = options;
+  const { messageActions } = options;
   return command(
     async (
-      { get, set },
+      { set },
       action: "send" | "queue",
       submission: ComposerSubmission,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const explicit = get(computerUseHostSelection.computerUseHostIdExplicit$);
-      const computerUseHostId = get(
-        computerUseHostSelection.computerUseHostId$,
-      );
-      const cloudBrowserEnabled = get(
-        computerUseHostSelection.cloudBrowserEnabled$,
-      );
       const onOptimisticSend = options.onOptimisticSend
         ? () => {
             options.onOptimisticSend?.(submission);
           }
         : undefined;
-      const submitted =
-        action === "queue"
-          ? await set(
-              messageActions.queueMessage$,
-              submission.prompt,
-              {
-                computerUseHostId: explicit ? computerUseHostId : undefined,
-                cloudBrowserEnabled: explicit ? cloudBrowserEnabled : undefined,
-                generationTemplate: submission.generationTemplate,
-                editorDocument: submission.editorDocument,
-                ...(options.forward ? { forward: options.forward } : {}),
-                onOptimisticSend,
-              },
-              signal,
-            )
-          : await set(
-              messageActions.sendMessage$,
-              submission.prompt,
-              {
-                ...(explicit ? { computerUseHostId } : {}),
-                ...(explicit ? { cloudBrowserEnabled } : {}),
-                generationTemplate: submission.generationTemplate,
-                editorDocument: submission.editorDocument,
-                ...(options.forward ? { forward: options.forward } : {}),
-                onOptimisticSend,
-              },
-              signal,
-            );
-      if (submitted) {
-        set(computerUseHostSelection.clearComputerUseHostIdOverride$);
-      }
-      return submitted;
+      return action === "queue"
+        ? await set(
+            messageActions.queueMessage$,
+            submission.prompt,
+            {
+              generationTemplate: submission.generationTemplate,
+              editorDocument: submission.editorDocument,
+              ...(options.forward ? { forward: options.forward } : {}),
+              onOptimisticSend,
+            },
+            signal,
+          )
+        : await set(
+            messageActions.sendMessage$,
+            submission.prompt,
+            {
+              generationTemplate: submission.generationTemplate,
+              editorDocument: submission.editorDocument,
+              ...(options.forward ? { forward: options.forward } : {}),
+              onOptimisticSend,
+            },
+            signal,
+          );
     },
   );
 }
@@ -3824,7 +3693,7 @@ function createThreadPendingActionSignals(
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
-  const { modelSelection, computerUseHostSelection, messageActions } = options;
+  const { modelSelection, messageActions } = options;
   const composerModelSelection$ = computed(
     async (get): Promise<ModelProviderSelection> => {
       const selectedModel = await get(modelSelection.effectiveSelectedModel$);
@@ -3836,8 +3705,13 @@ function createChatThreadComposerSignals(
       };
     },
   );
+  const workspace =
+    options.forward !== undefined || options.inPlace
+      ? undefined
+      : createThreadWorkspaceSignals(options.chatEvents.threadId);
   return createComposerSignals({
     connector: options.connector,
+    ...(workspace ? { workspace } : {}),
     draft: {
       signals: options.draft,
       load$: options.forward ? noOpComposerDraftAction$ : options.loadDraft$,
@@ -3855,13 +3729,8 @@ function createChatThreadComposerSignals(
     selectedModelOauthAvailable$: modelSelection.selectedModelOauthAvailable$,
     setModelSelection$: modelSelection.setModelSelection$,
     configureSelectedModel$: modelSelection.configureSelectedModel$,
-    computerUseHostId$: computerUseHostSelection.computerUseHostId$,
-    cloudBrowserEnabled$: computerUseHostSelection.cloudBrowserEnabled$,
-    setComputerUseHostId$: computerUseHostSelection.setComputerUseHostId$,
-    setCloudBrowserEnabled$: computerUseHostSelection.setCloudBrowserEnabled$,
     submitMessage$: createThreadSubmitMessageSignal(options),
     cancelRun$: messageActions.cancelRun$,
-    cancellationRecoveryPending$: options.cancellationRecoveryPending$,
     ...createThreadPendingActionSignals(options),
   });
 }
@@ -3893,10 +3762,6 @@ function createThreadComposerSignalsWithContext(
   const connector = createComposerConnectorSignals(threadId);
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
-  const computerUseHostSelection = createComputerUseHostSelection(
-    threadId,
-    context.threadMeta$,
-  );
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
     context.inPlace
       ? {
@@ -3925,9 +3790,7 @@ function createThreadComposerSignalsWithContext(
     loadDraft$,
     queueDraftSync$,
     modelSelection,
-    computerUseHostSelection,
     messageActions,
-    cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
     // A dialog composer opens with its own prepared draft, so it does not
     // request the thread's follow-up.
@@ -3960,7 +3823,6 @@ export function createThreadComposerSignals(
   } = {},
 ): ComposerSignals {
   const threadMeta$ = createThreadMeta(threadId);
-  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const draft = createDraftSignals();
   const threadDraft$ = createRemoteChatThreadDraft(threadId);
   return createThreadComposerSignalsWithContext(
@@ -3968,7 +3830,6 @@ export function createThreadComposerSignals(
     chatEvents,
     {
       threadMeta$,
-      cancellationRecoveryPending$: cancellationRecovery.pending$,
       forward: options.forward,
       onOptimisticSend: options.onOptimisticSend,
       inPlace: options.inPlace,
@@ -4065,7 +3926,11 @@ function createChatPanelMailSignals(
       signal.throwIfAborted();
       await set(mail.prepareLocation$, signal);
       signal.throwIfAborted();
-      await set(sidebar.prepareMailBatchLocation$, signal);
+      detach(
+        set(sidebar.prepareMailBatchLocation$, signal),
+        Reason.Daemon,
+        "Restore mail batch panel",
+      );
     },
   );
   return { ...mail, prepareLocation$ };
@@ -4089,16 +3954,10 @@ export function createChatPanelSignals(
     threadMeta$,
   );
   const container = createChatThreadContainerSignals();
-  const cancellationRecovery = createCancellationRecoverySignals(threadId, {
-    deferInitialRead: true,
-  });
   const composer = createThreadComposerSignalsWithContext(
     threadId,
     chatEvents,
-    {
-      threadMeta$,
-      cancellationRecoveryPending$: cancellationRecovery.pending$,
-    },
+    { threadMeta$ },
     draft,
     persistence,
   );
@@ -4109,7 +3968,7 @@ export function createChatPanelSignals(
   // The native input graph invokes this only after admitting page input.
   const onPageInput$ = command(({ get, set }) => {
     detach(
-      set(browserPresence.pageInput$, get(pageSignal$)),
+      set(browserPresence.pageInput$, get(rootSignal$)),
       Reason.DomCallback,
       "take over the cloud browser from page input",
     );
@@ -4153,7 +4012,6 @@ export function createChatPanelSignals(
     subscribeThinkingSummaries$: activity.subscribe$,
     subscribeSessionOutput$: sessionOutput.subscribe$,
     automationSignals: threadOwned,
-    cancellationRecovery,
   });
   const relations = createChatRelationSignals(threadId, messagePipeline);
   return {

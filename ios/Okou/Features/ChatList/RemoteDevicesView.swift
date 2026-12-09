@@ -87,7 +87,9 @@ struct RemoteDeviceRows: View {
             NavigationLink {
               RemoteDeviceDetailView(deviceID: device.id, resources: resources, webURL: webURL)
             } label: {
-              OkouRowLabel(Text(verbatim: device.displayName)) {
+              OkouRowLabel(
+                Text(verbatim: device.displayName), detail: Text(verbatim: device.connectionSummary)
+              ) {
                 OkouIcon("monitor", size: OkouIconSize.standard)
               }
             }
@@ -109,6 +111,10 @@ private struct RemoteDevicePolicyMenu: View {
   let device: ChatRemoteDevice
   let resources: RemoteDeviceResources
   @ResolvedValue private var write: RemoteDeviceResources.WriteState?
+  /// When the row last checked its grant. An explicit TimelineView schedule cannot supply this:
+  /// SwiftUI renders a schedule whose only date is in the future with that future date, so every
+  /// timed grant read as expired. As on the Web, the row re-checks the time when a grant lapses.
+  @State private var now = Date.now
 
   init(device: ChatRemoteDevice, resources: RemoteDeviceResources) {
     self.device = device
@@ -117,25 +123,31 @@ private struct RemoteDevicePolicyMenu: View {
   }
 
   var body: some View {
-    TimelineView(.explicit(device.accessExpiresAt.map { [$0] } ?? [])) { timeline in
-      Menu {
-        ForEach(ChatRemoteDevices.Policy.allCases, id: \.self) { policy in
-          Button(policyTitle(policy)) { Task { await resources.apply(.policy(policy, device.id)) } }
-        }
-      } label: {
-        status(at: timeline.date).font(.okou(.subheadline))
+    let label = status(at: now)
+    Menu {
+      ForEach(ChatRemoteDevices.Policy.allCases, id: \.self) { policy in
+        Button(policyTitle(policy)) { Task { await resources.apply(.policy(policy, device.id)) } }
       }
-      .buttonStyle(.borderless)
-      .disabled(write?.saving == true)
-      .accessibilityLabel("Access for \(device.displayName)")
-      .accessibilityValue(status(at: timeline.date))
+    } label: {
+      label.font(.okou(.subheadline)).monospacedDigit()
+    }
+    .buttonStyle(.borderless)
+    .disabled(write?.saving == true)
+    .accessibilityLabel("Access for \(device.displayName)")
+    .accessibilityValue(label)
+    .task(id: device.accessExpiresAt) {
+      guard device.accessAllowed, let expiry = device.accessExpiresAt else { return }
+      let remaining = expiry.timeIntervalSinceNow
+      if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+      if !Task.isCancelled { now = .now }
     }
   }
 
   private func status(at date: Date) -> Text {
     guard device.accessAllowed else { return Text("Off") }
     guard let expiry = device.accessExpiresAt else { return Text("Always") }
-    return expiry > date ? Text(expiry, style: .relative) : Text("Off")
+    guard expiry > date else { return Text("Off") }
+    return Text("until \(formatAccessUntil(expiry))")
   }
 
   private func policyTitle(_ policy: ChatRemoteDevices.Policy) -> LocalizedStringKey {
@@ -155,6 +167,10 @@ private struct RemoteDeviceDetailView: View {
   let webURL: URL
   @LoadableValue private var directory: Loadable<[ChatRemoteDevice]>
   @ResolvedValue private var write: RemoteDeviceResources.WriteState?
+  @State private var renaming = false
+  @State private var name = ""
+  @State private var confirmsDelete = false
+  @Environment(\.dismiss) private var dismiss
 
   init(deviceID: UUID, resources: RemoteDeviceResources, webURL: URL) {
     self.deviceID = deviceID
@@ -170,14 +186,14 @@ private struct RemoteDeviceDetailView: View {
     case .hasError: Button("Retry loading remote devices") { resources.refresh() }
     case .hasData(let devices):
       if let device = devices.first(where: { $0.id == deviceID }) {
-        content(device, destinations: devices.filter { $0.id != device.id })
+        content(device)
       } else {
         Text("This device is unavailable.").foregroundStyle(OkouColor.mutedForeground)
       }
     }
   }
 
-  private func content(_ device: ChatRemoteDevice, destinations: [ChatRemoteDevice]) -> some View {
+  private func content(_ device: ChatRemoteDevice) -> some View {
     Form {
       Section {
         HStack {
@@ -188,24 +204,10 @@ private struct RemoteDeviceDetailView: View {
       }
       Section {
         ForEach(device.connections, id: \.directoryKey) { connection in
-          HStack {
-            VStack(alignment: .leading, spacing: OkouSpace.xs) {
-              Text(verbatim: connection.displayName)
-              Text(verbatim: protocolName(connection.kind))
-                .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-            }
-            Spacer()
-            if !destinations.isEmpty {
-              Menu("Move") {
-                ForEach(destinations) { destination in
-                  Button(destination.displayName) {
-                    Task { await resources.apply(.move(connection, destination.id)) }
-                  }
-                }
-              }
-              .disabled(write?.saving == true)
-              .accessibilityLabel("Move \(connection.displayName) to another device")
-            }
+          VStack(alignment: .leading, spacing: OkouSpace.xs) {
+            Text(verbatim: connection.displayName)
+            Text(verbatim: connection.detail)
+              .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
           }
         }
         if device.connections.isEmpty {
@@ -221,24 +223,90 @@ private struct RemoteDeviceDetailView: View {
       } header: {
         Text("Connections").okouSectionHeader()
       }
+      Section {
+        Button("Rename device") {
+          name = device.displayName
+          renaming = true
+        }
+        Button(role: .destructive) {
+          confirmsDelete = true
+        } label: {
+          Text("Delete device").foregroundStyle(OkouColor.destructive)
+        }
+      }
+      .disabled(write?.saving == true)
       if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
     }
     .okouGroupedBackground()
     .navigationTitle(device.displayName).navigationBarTitleDisplayMode(.inline)
+    .alert("Rename device", isPresented: $renaming) {
+      TextField("Device name", text: $name)
+      Button("Cancel", role: .cancel) {}
+      Button("Save") {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { await resources.apply(.rename(device.id, trimmed)) }
+      }
+      .disabled(!isValidDeviceName(name))
+    }
+    .alert(Text("Delete \(device.displayName)?"), isPresented: $confirmsDelete) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete device", role: .destructive) {
+        Task {
+          if await resources.apply(.delete(device.id)) { dismiss() }
+        }
+      }
+    } message: {
+      Text("This permanently deletes the device and all its connections.")
+    }
   }
+}
 
-  private func protocolName(_ kind: ChatRemoteDevice.Connection.Kind) -> String {
-    switch kind {
+/// The API trims a device name and accepts one to 120 UTF-16 code units.
+private func isValidDeviceName(_ name: String) -> Bool {
+  let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+  return !trimmed.isEmpty && trimmed.utf16.count <= 120
+}
+
+private func formatAccessUntil(_ date: Date) -> String {
+  let formatter = DateFormatter()
+  formatter.calendar = Calendar(identifier: .gregorian)
+  formatter.locale = Locale(identifier: "en_US_POSIX")
+  formatter.dateFormat = "yyyy-MM-dd HH:mm"
+  return formatter.string(from: date)
+}
+
+extension ChatRemoteDevice {
+  /// The Web card's summary: distinct connection kinds, or that there are none.
+  fileprivate var connectionSummary: String {
+    guard !connections.isEmpty else { return String(localized: "No connections") }
+    var kinds: [String] = []
+    for connection in connections where !kinds.contains(connection.kind.protocolName) {
+      kinds.append(connection.kind.protocolName)
+    }
+    return kinds.joined(separator: " · ")
+  }
+}
+
+extension ChatRemoteDevice.Connection {
+  fileprivate var directoryKey: String { "\(kind.rawValue):\(id)" }
+
+  /// The protocol, then when a paired Desktop or iPhone last checked in, as on the Web.
+  fileprivate var detail: String {
+    guard let lastSeenAt else { return kind.protocolName }
+    let lastSeen = lastSeenAt.formatted(.relative(presentation: .named))
+    return "\(kind.protocolName) · \(String(localized: "Last seen \(lastSeen)"))"
+  }
+}
+
+extension ChatRemoteDevice.Connection.Kind {
+  fileprivate var protocolName: String {
+    switch self {
     case .desktop: "Okou Desktop"
     case .ios: "iOS"
     case .ssh: "SSH"
     case .vnc: "VNC"
     }
   }
-}
-
-extension ChatRemoteDevice.Connection {
-  fileprivate var directoryKey: String { "\(kind.rawValue):\(id)" }
 }
 
 private struct CreateRemoteDeviceView: View {

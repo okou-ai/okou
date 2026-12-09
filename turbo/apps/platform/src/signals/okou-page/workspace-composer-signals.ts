@@ -20,6 +20,10 @@ import type { ChatEvent } from "../chat-page/chat-event-types.ts";
 import { createChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import { createComposerConnectorSignals } from "./connectors.ts";
 import { createComposerProjectSignals } from "../projects/composer-project.ts";
+import {
+  createNewThreadWorkspaceSignals,
+  type ComposerWorkspaceSignals,
+} from "./thread-workspace.ts";
 import { createPendingRemoteAccessSignals } from "../remote-access.ts";
 import {
   chatPageModelSelection$,
@@ -28,18 +32,7 @@ import {
   resetChatPageModelSelection$,
   setChatPageModelSelection$,
 } from "./chat-page.ts";
-import {
-  newThreadComputerAccess$,
-  newThreadCloudBrowserEnabled$,
-  newThreadComputerUseHostId$,
-  resetNewThreadComputerAccess$,
-  setNewThreadCloudBrowserEnabled$,
-  setNewThreadComputerUseHostId$,
-} from "./chat-composer.ts";
 
-const idle$ = computed((): Promise<boolean> => {
-  return Promise.resolve(false);
-});
 const chatEvents$ = computed((): ChatEvent[] => {
   return [];
 });
@@ -52,25 +45,6 @@ const setModelSelection$ = command(
   ): Promise<void> => {
     signal.throwIfAborted();
     set(setChatPageModelSelection$, selection);
-    return Promise.resolve();
-  },
-);
-
-const computerUseHostId$ = computed((get): string | null => {
-  return get(newThreadComputerUseHostId$);
-});
-const cloudBrowserEnabled$ = newThreadCloudBrowserEnabled$;
-const setComputerUseHostId$ = command(
-  ({ set }, hostId: string | null, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    set(setNewThreadComputerUseHostId$, hostId);
-    return Promise.resolve();
-  },
-);
-const setCloudBrowserEnabled$ = command(
-  ({ set }, enabled: boolean, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    set(setNewThreadCloudBrowserEnabled$, enabled);
     return Promise.resolve();
   },
 );
@@ -107,6 +81,7 @@ function createSubmitMessage(
   draft: DraftSignals,
   connector: ReturnType<typeof createComposerConnectorSignals>,
   pendingRemoteAccess: ReturnType<typeof createPendingRemoteAccessSignals>,
+  workspace: ComposerWorkspaceSignals | undefined,
   options: WorkspaceComposerOptions,
 ) {
   return command(
@@ -121,10 +96,10 @@ function createSubmitMessage(
       }
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      const access = get(newThreadComputerAccess$);
       const initialPhoneUse = features[FeatureSwitchKey.PhoneUse]
         ? get(connector.phoneAccess.pending$)
         : null;
+      const initialWorkspace = workspace ? get(workspace.workspace$) : null;
 
       signal.throwIfAborted();
       const send = options.inPlace
@@ -140,20 +115,7 @@ function createSubmitMessage(
           prompt: submission.prompt,
           generationTemplate: submission.generationTemplate,
           editorDocument: submission.editorDocument,
-          // An in-place send stays on this page, so only a send that opens the
-          // new thread hands the selection over to it.
-          ...(options.inPlace
-            ? { preserveWorkspaceDraft: true }
-            : { composerTask: submission.taskSelection }),
-          // Omit untouched draft preferences so the server applies the current
-          // member default. Explicit "none" must also override a true default.
-          ...(access === null
-            ? {}
-            : {
-                computerUseHostId:
-                  access.kind === "computerUse" ? access.hostId : null,
-                cloudBrowserEnabled: access.kind === "cloudBrowser",
-              }),
+          ...(options.inPlace ? { preserveWorkspaceDraft: true } : {}),
           ...(options.forward ? { forward: options.forward } : {}),
           onOptimisticSend: options.onOptimisticSend
             ? (threadId) => {
@@ -164,14 +126,17 @@ function createSubmitMessage(
             ? { initialRemoteAccessOverrides }
             : {}),
           ...(initialPhoneUse ? { initialPhoneUse } : {}),
+          ...(initialWorkspace ? { workspace: initialWorkspace } : {}),
         },
         signal,
       );
       if (sent) {
-        set(resetNewThreadComputerAccess$);
         set(resetChatPageModelSelection$);
         set(connector.phoneAccess.resetPending$);
         set(pendingRemoteAccess.reset$);
+        if (workspace?.resetDraft$) {
+          set(workspace.resetDraft$);
+        }
       }
       return sent;
     },
@@ -184,10 +149,14 @@ function createComposerSignalsWithDraft(
 ) {
   const connector = createComposerConnectorSignals();
   const pendingRemoteAccess = createPendingRemoteAccessSignals();
+  const workspace = options.inPlace
+    ? undefined
+    : createNewThreadWorkspaceSignals();
   const submitMessage$ = createSubmitMessage(
     workspaceDraft.draft,
     connector,
     pendingRemoteAccess,
+    workspace,
     options,
   );
 
@@ -198,6 +167,7 @@ function createComposerSignalsWithDraft(
     : createComposerProjectSignals(options.projectId ?? null);
   const composer = createComposerSignals({
     ...(project ? { project } : {}),
+    ...(workspace ? { workspace } : {}),
     connector,
     pendingRemoteAccess,
     draft: {
@@ -213,13 +183,8 @@ function createComposerSignalsWithDraft(
     selectedModelOauthAvailable$: chatPageSelectedModelOauthAvailable$,
     setModelSelection$,
     configureSelectedModel$: configureChatPageSelectedModel$,
-    computerUseHostId$,
-    cloudBrowserEnabled$,
-    setComputerUseHostId$,
-    setCloudBrowserEnabled$,
     submitMessage$,
     cancelRun$: noOpAction$,
-    cancellationRecoveryPending$: idle$,
     removeQueuedMessage$: noOpEventAction$,
     removeAutomationEvent$: noOpEventAction$,
   });

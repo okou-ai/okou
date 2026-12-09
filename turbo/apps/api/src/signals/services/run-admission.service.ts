@@ -1,7 +1,5 @@
-import {
-  isBuiltInModelProviderType,
-  RETIRED_RUN_MODEL_MESSAGE,
-} from "@okouai/api-contracts/contracts/model-providers";
+import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import { RETIRED_RUN_MODEL_MESSAGE } from "../../lib/model-provider-config";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { command } from "ccstate";

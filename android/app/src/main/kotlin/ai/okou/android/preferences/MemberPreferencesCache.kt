@@ -15,17 +15,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class CachedMemberPreferences(
     val theme: UserPreferencesTheme,
     val colorTheme: UserPreferencesColorTheme,
     val locale: UserPreferencesLocale? = null,
     val timezone: String? = null,
-    val cloudBrowser: Boolean? = null,
 )
 
 /** Restores applied appearance and confirmed settings on the next workspace open. */

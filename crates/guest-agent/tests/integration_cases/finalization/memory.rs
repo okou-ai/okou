@@ -108,7 +108,7 @@ async fn changed_memory_publishes_on_the_first_commit() {
                 json!({
                     "exitCode": 0,
                     "completion": {"storageOutputs": [{
-                        "name": "memory", "mountPath": mount_path, "version": candidate
+                        "name": "memory", "version": candidate
                     }]}
                 })
                 .to_string(),
@@ -180,7 +180,7 @@ async fn clearing_memory_reports_the_committed_empty_version_without_a_warmup_hi
                 json!({
                     "exitCode": 0,
                     "completion": {"storageOutputs": [{
-                        "name": "memory", "mountPath": mount_path, "version": empty
+                        "name": "memory", "version": empty
                     }]}
                 })
                 .to_string(),
@@ -324,7 +324,6 @@ async fn memory_conflict_finalization_requires_merge_inputs_and_reports_the_comm
                         "exitCode": 0,
                         "completion": {"storageOutputs": [{
                             "name": "memory",
-                            "mountPath": mount.path().to_str().unwrap(),
                             "version": merged
                         }]}
                     })

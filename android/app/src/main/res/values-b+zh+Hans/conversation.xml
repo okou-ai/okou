@@ -2,10 +2,6 @@
 <resources>
     <string name="conversation_queue_count">排队（%1$d）</string>
     <string name="conversation_queue_empty">暂无排队项</string>
-    <string name="conversation_queue_message">消息</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="other">消息 · %d 个附件</item>
-    </plurals>
     <string name="conversation_run_queued">排队中</string>
     <string name="conversation_welcome">今天想推进什么？</string>
     <string name="conversation_welcome_detail">把想做的事告诉 Okou。</string>
@@ -34,11 +30,9 @@
     <string name="conversation_reply_actions">回复操作</string>
     <string name="conversation_copy_reply">复制回复</string>
     <string name="conversation_reply_copied">已复制回复</string>
-    <string name="conversation_revoke">撤回排队消息</string>
     <string name="conversation_queue">队列</string>
     <string name="conversation_queue_automation">工作流自动化</string>
     <string name="conversation_skip_automation">跳过本次自动化</string>
-    <string name="conversation_withdraw_failed">未能撤回消息</string>
     <string name="conversation_skip_failed">未能跳过自动化</string>
     <string name="conversation_find">查找消息</string>
     <string name="conversation_find_turns">按轮次浏览</string>
@@ -52,9 +46,7 @@
     </plurals>
     <string name="conversation_find_attachment">附件</string>
     <string name="conversation_link_unavailable">这个对话链接暂不可用</string>
-    <string name="conversation_link_no_browser">没有可打开此链接的浏览器</string>
-    <string name="chat_model_check_required">无法核对已保存的模型。</string>
-    <string name="chat_model_save_rejected">无法保存此聊天的模型。</string>
+    <string name="chat_model_save_failed">无法保存此聊天的模型。</string>
     <string name="conversation_code_generic">代码</string>
     <string name="conversation_code_copy">复制代码</string>
     <string name="conversation_code_copied">已复制代码</string>
@@ -71,4 +63,19 @@
     <string name="conversation_code_full">完整代码</string>
     <string name="conversation_code_expand">展开代码查看器</string>
     <string name="conversation_code_collapse">收起代码查看器</string>
+    <string name="conversation_feedback_suggestion">建议</string>
+    <string name="conversation_feedback_email_draft">邮件草稿</string>
+    <string name="conversation_feedback_sent_email">已发送的邮件</string>
+    <string name="conversation_feedback_reply_one">引用自你的回复</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">引用了你回复中的 %1$d 段内容</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">引用自%1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">从%2$s引用了 %1$d 段内容</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">转发自「%1$s」</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">从「%2$s」转发了 %1$d 段内容</item>
+    </plurals>
 </resources>

@@ -2,31 +2,52 @@
 
 ## Catalog
 
-Show built-in connectors available in the active workspace. A catalog
-row represents a service, with accounts managed inside service detail.
-Use phone list-to-detail navigation and two-pane browsing on wide
-windows. Preserve query, tab, selection and scroll when returning.
-Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
+Host the connector catalog inside the `Connectors` category of the unified
+[workspace search](inbox.md#workspace-search) omnibox hub. Show built-in
+connectors available in the active workspace. A catalog row represents a
+service, with accounts managed inside service detail. Use phone list-to-detail
+navigation and two-pane browsing alongside the omnibox hub on wide windows.
+Returning to the hub preserves its query, scope, category, and scroll position.
+Restore keyboard focus to the originating row when available. Use the
+[shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Use Material 3 `PrimaryTabRow`, in order `Discover` and `Connected`, with
-equal width and the shared primary-tab style. Leave 8dp to search and
-8dp between search and the category `IconButton`. Use 24dp icon in a
-48 × 48dp target and the shared anchored menu. Keep query and category
-across tabs. Announce active selection.
+Use the shared workspace search field for service and account search, and host
+both scope (`All` / `Connected only`) and service category (`Any category` +
+sorted categories, separated by a divider) inside the trailing `filter_list`
+`WorkspaceMenu` on the category strip. Place the filter `IconButton` (24dp icon
+in a 48 × 48dp target, 12dp end inset with an 8dp gap from the scrolling chip
+strip so its 40dp state circle aligns with the 16dp outer edge) using
+`SecondaryContainer` / `OnSecondaryContainer` whenever `Connected only` or a
+specific category is active. Keep query and category when switching scope, and
+keep query and scope when switching category. Catalog rows and loading
+skeletons use 16dp-inset segmented
+[list rows](../shared/components.md#list-rows) aligned with the search pill
+edges (8dp top spacing when unheaded); rows inside
+[connectors in chat](#connectors-in-chat) remain flat transparent `ListItem`
+rows on the sheet surface.
 
-- Discover starts with Web's cross-category curated `Recommended` order,
-  filtering to workspace-available services. Use the 13/20sp supporting
-  group header aligned with row content. A query searches available
-  built-in services. A selected category limits its scope.
-  `Any category` clears category. Clearing the query restores its category
-  list or Recommended when unrestricted.
-- Connected lists services with workspace accounts and also searches
-  account names or identifiers. Include expired and permission-update
-  accounts. Confirm an empty account result before showing
-  `No accounts connected yet` and `Discover connectors`. An empty filtered result can clear its
-  query or category. Allow search and category browsing even with
-  an empty curated list.
+- In the default `All` scope with no query and `Any category`, show
+  `Connected` services first (sorted by name, including expired and
+  permission-update accounts), followed by Web's cross-category curated
+  `Recommended` group filtered to workspace-available services and
+  deduplicated against slugs already listed under `Connected`. Use the shared
+  `titleSmall` (14/20sp, weight 500) supporting group header aligned at 16dp
+  with 8dp top padding on the first heading, 12dp top padding on subsequent
+  headings, and 8dp bottom padding above each segmented group.
+- When searching by keyword or filtering by category in `All` scope, show
+  matching `Connected` services (matching service name, slug, or saved account
+  names, emails, usernames, or external IDs, including when an account has more
+  than one identifier) above deduplicated discovery matches (`Discover` heading
+  when both sections are present; unheaded when only discovery matches exist).
+  `Any category` clears category; clearing the query restores the active
+  category list or `Connected` + `Recommended` when unrestricted.
+- In `Connected only` scope, list only services with workspace accounts,
+  matching service metadata, category membership, and saved account names or
+  identifiers. Confirm an empty account result before showing
+  `No accounts connected yet` and `Discover connectors` (which returns scope to
+  `All`). An empty filtered result can clear its query or category. Allow
+  search and category browsing even with an empty curated list.
 
 ## Service detail and accounts
 
@@ -41,14 +62,33 @@ stable until a confirmed result, then update its original row.
 | Service mark and title | Catalog uses a 40 × 40dp 12dp-rounded theme surface-variant backing, a 20dp brand mark and 12dp to label. Detail uses 48 × 48dp, 12dp corners, 24dp mark and 12dp to title. Chat account group uses 20dp mark with 8dp gap.                                                                                                                                                                                                                          |
 | Brand state            | Reuse the same centered, aspect-fit service art across surfaces. Apply the supplied scale and clip to its frame. Only assets designated for inversion invert in dark. Keep colored brands in their original color. Reserve the leading space before or on error. First successful load fades in 150ms decelerating. Reuse cached art or update theme immediately. Reduced motion presents directly. The icon is decorative when the name is present. |
 | Detail groups          | Use shared 24/32sp title and 16/24sp description. Separate accounts and permissions with 1dp theme border and 16dp group top and inner spacing. Primary account action is 8dp below the last row.                                                                                                                                                                                                                                                    |
-| Account row            | 16/24sp name, 13/20sp identifier and status, 4dp between lines and a shared trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                                                            |
+| Account row            | `bodyLarge` (16/24sp) name, `bodyMedium` (14/20sp) identifier and status, 4dp between lines and a default 24dp trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                         |
 
-An available account panel contains its identifier and a Material 3
-`Switch` for Default Enabled. Hold the last confirmed value on the
-switch and row until confirmation, then update both. This affects chats
-that adopt workspace defaults. Explicit per-chat choice wins. Use the
-shared editor for account rename. Trim ends and require a nonblank
-name of at most 255 characters. Cancelling rename, authorization, or
+The account panel shows the account's distinct identifier and connection
+status below its title. Show the same member policy as the
+[chat picker](#connectors-in-chat) in an `Access policy` list item. Align
+the scope copy, status and action labels with the row content. Separate
+the policy from Rename and Disconnect with a theme divider. Put any
+required connection repair next to the connection status, above the
+policy. Selecting a policy displays the chosen value
+immediately across both service detail and the chat picker, projecting
+remaining duration from the current time for timed grants until server
+confirmation supplies the authoritative expiration. Save silently in the
+background without inline saving text, layout shifts, or locking Rename,
+Disconnect, Back, or panel dismissal. Consecutive selections for the same
+account coalesce and save in order, settling only the submitted write
+while preserving newer choices. Safe recoverable failures follow
+[bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
+On explicit rejection, retry exhaustion, or a timeout or unknown outcome,
+revert only the unconfirmed policy to the latest confirmed value (applying
+missing-account or denied-access invalidation, and marking an uncertain
+outcome's policy cache for recheck on the next visit) and show one
+`Couldn’t save the access policy. Restored the previous policy.`
+[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
+account panel, or in service detail if the panel has closed. Use the
+shared editor for account
+rename. Trim ends and require a nonblank name of at most 255 characters.
+Cancelling rename, authorization, or
 disconnect restores the account panel and source focus.
 
 `Reauthorization required` and `Permission update required` expose their matching repair.
@@ -67,7 +107,7 @@ the shared read feedback.
 Connect, Add, Reauthorize, and Update permissions open one adaptive
 panel headed by action and service, including the account name when
 known. One method opens directly. Multiple methods use whole-row
-Material 3 `RadioButton` choices, at least 48dp high. Repair uses
+Material 3 `RadioButton` choices, at least 56dp high. Repair uses
 the account's original method. Use shared fields, headings and buttons.
 Account and operation copy is 14/20sp with 16dp side insets. Use an
 8dp gap between bottom secondary and primary actions and allow wrap.
@@ -75,7 +115,7 @@ Keep the bottom actions separate from scrolling content.
 
 | Method                | Interaction                                                                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser authorization | Hand off to the system browser for actual permission confirmation. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                    |
+| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                  |
 | Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `Continue to provider`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
 | Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `Checking…` in the action. Clear temporary values on exit.                   |
 | Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                               |
@@ -86,7 +126,15 @@ step and action slots. Guard duplicate submission. Confirm and update
 only an account tied to that authorization result. Explain local failure
 using `Error` in the original field or operation status area. Clear
 temporary credential input after completion, cancellation, or leaving.
-Use the system browser for provider web URLs.
+If another operation loses access to the service's accounts or policies,
+or saves or loses the response to a policy change while verification is
+reading the accounts, recheck them against the original receipt. An
+account-list denial clears that service's rows from both the directory and
+the chat picker.
+Provider URLs, including device-code and returned-code flows, follow the
+[external link rule](../shared/layout-and-navigation.md#external-links).
+Show a launch failure in the panel's operation status area or the code
+field's supporting text for returned-code authorization.
 
 ## Connectors in chat
 
@@ -100,61 +148,141 @@ scroll body independently, and transition only the affected content.
    empty format, leading mark, typography, and trailing chevron.
    Supporting line includes account count, even if one, and known
    status when available. Rows needing permission repair remain
-   openable. Empty shows `No accounts connected yet`. `Manage connectors` opens the
-   catalog and Back restores overview. Reopen from composer to
-   refresh once, showing a same-chat or draft cache when still
-   valid. Back from level two uses the current overview.
-2. **One service.** Use service title. Minimum row height 72dp,
-   12dp side and 8dp vertical padding, `bodyLarge` name,
-   `bodyMedium` supporting identity, policy, and time. Allow wrapping.
-   Use a standard Material 3 `Checkbox` for access, a default
-   `TextButton` for account repair and the shared outlined selector
-   for member policy. Use 48 × 48dp minimum targets. Return to the
-   same service row and its scroll. Completing or cancelling repair
-   restores this service and account.
+   openable. Empty shows `No accounts connected yet`. `Manage connectors` opens
+   the omnibox hub directly on `Connectors` with input unfocused and the IME
+   hidden, and Back restores the overview. Account-specific links open service
+   detail directly and Back restores that service view. Back from a service
+   returns to the overview at its previous scroll position.
+2. **One service.** Use the service title. The body uses transparent Material 3
+   [list items](../shared/components.md#list-rows) with the account name as
+   the headline. Put a distinct identifier and the effective policy in the
+   supporting slot. Align scope and feedback copy with the row content.
+   Let names, identifiers and policy text wrap. An account needing repair
+   has explanatory supporting text and a navigation chevron. That whole
+   row opens the matching account panel. Completing or cancelling repair
+   restores the service and account.
 
-Use workspace default account settings initially. Keep explicit new
-chat choices with its draft. Existing chats project changes and
-hold Send while account access is pending. Confirmed execution uses
-current authorization and saved selection. Failure restores the
-confirmed choice and explains it. Expose Restore All Connector
-Defaults when an explicit chat choice exists.
+### Access policy row
 
-Member-level access uses a member policy in place of chat checkboxes.
-Options are disallow, always, one hour, 24 hours, and seven days.
-The policy applies to that member across this workspace's chats and
-drafts. Show effective value and real time remaining, with `Expired`
-on expiry. Keep the previous effective policy while submitting.
-On confirmation update the shared policy for that account.
+Use the same Material 3 list geometry in the chat picker and the account panel.
+The whole row opens the existing [anchored menu](../shared/components.md#menus-panels-and-confirmation-dialogs)
+and has a 24dp trailing `expand_more`. Use the native touch and focus treatment
+and return focus to the originating row on selection or dismissal. In the
+account panel the account identity is already above the row. Name the control
+`Access policy` there. Reserve the supporting policy line while the chat
+picker reads a policy. If the policy cannot be read, retain the account's
+identity and use the existing read feedback.
 
-Cache overview and service accounts by current chat or draft and
-policy by member, workspace and connector account. Each lasts ten
-minutes from its own successful read. Second level reuses valid data
-and reads only missing or expired portions. Read policy only when
-member access is enabled. Changing one policy leaves other
-expiration times intact. Coalesce concurrent opens. Exit chat or
-draft ends its overview and account detail scopes, while the member
-policy cache follows its workspace scope.
+Show workspace scope above the rows. Present the effective policy and time
+remaining in the supporting slot. Use `Allow always`, `Deny`,
+`Access expired`, or a localized time summary such as
+`Allowed · 7 days remaining`. For a timed grant, display days and hours or
+hours and minutes, suppress zero parts, and round up to the next minute.
+Show `Access expired` when the server confirms expiry, even if the device
+clock is behind. The expired state can open the same menu without repairing
+the provider connection. Mark a known permanent choice in the menu. For an
+active or expired timed grant, show the effective state on the row and leave
+the menu choices unselected.
+
+Selecting `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`,
+or `Deny` applies to this member's chats and drafts throughout the active
+workspace and displays the choice immediately (projecting remaining
+duration from the current time for timed grants until confirmation supplies
+the server's expiration) and shares that optimistic state with service
+detail. Save silently in the background without inline saving text, row
+height changes, or disabling other accounts, repair actions,
+`Manage connectors`, Back, dismissal, or Send; execution still uses
+confirmed access and current authorization, as in
+[per-chat settings](composer.md#per-chat-settings). Consecutive selections
+for the same account coalesce and save in order, settling only the
+submitted write while preserving newer choices. A successful save confirms
+that account's policy across chats, drafts, and service detail. Safe
+recoverable failures follow
+[bounded automatic retries](../shared/state-and-feedback.md#automatic-retries).
+When a save is explicitly rejected, exhausts its retries, or ends with a
+timeout or unknown outcome, revert only that unconfirmed change to the
+latest confirmed policy while access remains authorized and show one
+`Couldn’t save the access policy. Restored the previous policy.`
+[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) owned by the open
+picker. Place it outside a sheet or centered panel when there is room.
+In full-screen compact panels or when there is insufficient room outside,
+overlay it at the bottom of the panel body. Keep the account rows in place
+while the Snackbar is visible.
+After closing, report in the originating conversation or new-chat draft.
+If the response was uncertain, mark that account's policy
+cache for recheck on the next visit so subsequent reads converge with the
+server. If the account is no longer available, invalidate and refresh the
+service's account list and the overview; if policy access is denied, evict
+that account's cached policy.
+
+Keep the service overview, each service's accounts, and each account's member
+policy in memory for the signed-in account and active workspace. Each entry
+is valid for ten minutes after its own successful read or confirmed update.
+Opening the picker from any chat or draft reuses fresh entries immediately.
+Read only missing, invalidated or expired data. Coalesce in-flight reads
+across visits. While the panel stays open, keep its displayed content.
+On reentry after expiry, use first-read feedback for the expired portion.
+A policy receipt updates only the affected account's policy lifetime. When
+the overview reports a change in access alone, reuse the service's account
+list and recheck the affected policy.
+Connecting, repairing, renaming or disconnecting an account invalidates
+the affected service data. After settling the current UI for a policy
+write with an unknown outcome, or when a change reports a missing account,
+read the affected data on the next visit. Use the refreshed
+overview to scope new account reads. A denied read clears the affected cache,
+including cached accounts and policies when service detail loses access.
+Signing out or changing the signed-in account, workspace or membership
+permissions discards the workspace cache.
 
 Use normal read feedback with no usable data. Terminal refresh with
 overview keeps the list and shows one panel Snackbar. Unavailable
 policy state keeps readable accounts and the authorization entry
-and explains the failure in the affected section. Refresh scopes
-affected by connection, disconnection, permission or scope change.
-Return through overview, Chat Options, and input, restoring draft,
-caret and keyboard.
+and explains the failure in the affected section.
+Back returns through overview, Chat Options, and input, while dismissing
+the panel returns directly to the input, restoring draft, caret and keyboard.
 
 ## Acceptance scenarios
 
-- Verify Recommended, keyword and category, Connected with an expired
-  account, and clear on both widths and both themes. Load or fail the
+- Verify `Connected` above deduplicated `Recommended`, keyword search matching
+  saved account names/identities, category filter, `Connected only` with an
+  expired account, and clear on both widths and both themes. Load or fail the
   leading brand art and check stable title and row geometry.
+- At 320dp and 200% font scale, navigate across the omnibox `FilterChip` strip
+  to the trailing filter button and open the combined scope/category menu. Each
+  focused chip stays fully visible outside the 16dp fade, and changing scope or
+  category preserves the other filter and query.
 - Connect with browser, device code, and protected code input.
-  Verify current attempt receipt, expiry and cancellation. Reauthorize,
-  change defaults, rename and disconnect, including an unknown result
-  and removing the final account.
-- Open the chat picker cold and from cache, then a service with
-  wanted or missing policy. Verify independent expiry, scoped default
-  versus explicit choice, disabled Send during pending writes and
-  selection rollback. Verify refresh failure with an existing list
-  and position and focus across Back.
+  Verify provider links use Custom Tabs. Fail the browser launch and verify
+  the error stays in the authorization panel. Verify the current attempt
+  receipt, expiry and cancellation. Reauthorize,
+  rename and disconnect, including an unknown result and removing the
+  final account. Reopen the picker and verify the affected service and accounts.
+- Open a service, then revisit it in another chat and a new-chat draft
+  within ten minutes. Verify the overview, accounts and policies appear
+  without a loading placeholder or additional requests. Reopen after
+  expiry and verify only expired entries reload. Switch workspaces and
+  verify the new member's data is loaded.
+- Change an account policy in both the chat picker and service detail,
+  dismiss the picker, and send while the save is pending. Verify the chosen
+  policy (including projected remaining duration for timed grants) displays
+  immediately across chats, drafts, and service detail without inline
+  saving text, row height shifts, or disabled sibling/panel actions
+  (`Rename`, `Disconnect`, `Manage connectors`, Back, dismissal, and Send).
+  Make consecutive selections on the same account while a save is pending
+  and verify they coalesce to the latest choice. On explicit rejection,
+  exhausted safe retries, or timeout/unknown outcome, verify rollback to
+  the confirmed value (with missing-account or denied-access invalidation
+  and next-visit recheck for uncertain outcomes) and one
+  `Couldn’t save the access policy. Restored the previous policy.` Snackbar in the open panel or in the
+  originating conversation, new-chat draft, or service detail after
+  dismissal. With room above a phone sheet, verify the Snackbar appears
+  above the account rows and the restored policy remains visible. In a
+  full-screen picker or a sheet with insufficient outside space, verify the
+  bottom overlay keeps the list position. Verify position and focus across
+  Back and refresh feedback with a visible list.
+- Compare single and multiple accounts in both themes and at 320dp and
+  200% font scale. Verify the entire row opens the menu, long identifiers
+  and policy labels can wrap, and an expired grant is distinguishable from
+  a provider connection needing repair. Verify focus returns on Back from
+  the menu and the account panel. On wide and short windows, verify popup
+  scrolling and reachability of all five choices.

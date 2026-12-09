@@ -56,6 +56,8 @@ const projectState$ = computed((get) => {
   get(rootVersion$);
   return {
     events$: state<zInfer<typeof projectEventQueryResultSchema> | null>(null),
+    initialSync$: state<Promise<void> | null>(null),
+    initialSyncSettled$: state(false),
     optimisticCreates$: state<
       readonly {
         readonly eventId: string;
@@ -206,6 +208,7 @@ export const syncProjects$ = command(
     );
     signal.throwIfAborted();
     set(owner.events$, result);
+    set(owner.initialSyncSettled$, true);
     if (result.events.length === 0) {
       return;
     }
@@ -230,7 +233,7 @@ export const syncProjects$ = command(
     });
   },
 );
-export const hydrateProjectCache$ = command(
+const hydrateProjectCache$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const owner = get(projectState$);
 
@@ -255,11 +258,57 @@ export const hydrateProjectCache$ = command(
     }
   },
 );
-export const hydrateProjects$ = command(
-  async ({ set }, signal: AbortSignal) => {
+const runProjectEventSourceInit$ = command(
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     await set(hydrateProjectCache$, signal);
-
+    signal.throwIfAborted();
     await set(syncProjects$, signal);
+    signal.throwIfAborted();
+  },
+);
+export const initializeProjectEventSource$ = command(
+  ({ get, set }, signal: AbortSignal): Promise<void> => {
+    const owner = get(projectState$);
+    const existing = get(owner.initialSync$);
+    if (existing) {
+      return existing;
+    }
+    const promise = set(runProjectEventSourceInit$, signal);
+    set(owner.initialSync$, promise);
+    return promise;
+  },
+);
+export const resolveProject$ = command(
+  async ({ get, set }, projectId: string, signal: AbortSignal) => {
+    const owner = get(projectState$);
+    const alreadySettled = get(owner.initialSyncSettled$);
+    const existingBeforeSync = get(projects$).find((item) => {
+      return item.id === projectId;
+    });
+    if (existingBeforeSync && alreadySettled) {
+      return existingBeforeSync;
+    }
+    const initialSync = get(owner.initialSync$);
+    if (initialSync) {
+      await initialSync;
+      signal.throwIfAborted();
+    } else {
+      await set(initializeProjectEventSource$, signal);
+      signal.throwIfAborted();
+    }
+    const existing = get(projects$).find((item) => {
+      return item.id === projectId;
+    });
+    if (existing || !alreadySettled) {
+      return existing ?? null;
+    }
+    await set(syncProjects$, signal);
+    signal.throwIfAborted();
+    return (
+      get(projects$).find((item) => {
+        return item.id === projectId;
+      }) ?? null
+    );
   },
 );
 export const revealCurrentThreadProject$ = command(({ get, set }) => {

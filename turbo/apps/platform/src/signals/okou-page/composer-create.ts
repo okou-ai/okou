@@ -1,11 +1,9 @@
+import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
-import { i18n } from "../../i18n/index.ts";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { isFreeBillingPlan$ } from "./billing.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import {
@@ -13,7 +11,12 @@ import {
   takePresentationCheckoutReturn$,
 } from "./presentation-checkout-return.ts";
 
-const COMPOSER_CREATE_MODES = ["presentation", "document", "image"] as const;
+const COMPOSER_CREATE_MODES = [
+  "presentation",
+  "document",
+  "image",
+  "report",
+] as const;
 
 export const PRESENTATION_SLIDE_COUNTS = [
   "auto",
@@ -26,14 +29,6 @@ export const PRESENTATION_SLIDE_COUNTS = [
 
 export type PresentationSlideCount = (typeof PRESENTATION_SLIDE_COUNTS)[number];
 
-export const presentationSlideCountPaywallLocked$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  return (
-    switches[FeatureSwitchKey.PresentationSlideCountPaywall] &&
-    (await get(isFreeBillingPlan$))
-  );
-});
-
 export function presentationSlideCountRequiresPaidPlan(
   slideCount: PresentationSlideCount,
 ): boolean {
@@ -44,26 +39,6 @@ export function presentationSlideCountRequiresPaidPlan(
 }
 
 export type ComposerCreateMode = (typeof COMPOSER_CREATE_MODES)[number];
-
-export function composerCreatePlaceholder(mode: ComposerCreateMode): string {
-  switch (mode) {
-    case "document": {
-      return i18n.t(($) => {
-        return $.chat.composer.create.documentPlaceholder;
-      });
-    }
-    case "image": {
-      return i18n.t(($) => {
-        return $.chat.composer.create.imagePlaceholder;
-      });
-    }
-    case "presentation": {
-      return i18n.t(($) => {
-        return $.chat.composer.create.presentationPlaceholder;
-      });
-    }
-  }
-}
 
 function createPresentationSlideCountSignals() {
   const internalPresentationSlideCount$ = state<PresentationSlideCount | null>(
@@ -90,7 +65,7 @@ function createPresentationSlideCountSignals() {
         slideCount !== null &&
         presentationSlideCountRequiresPaidPlan(slideCount)
       ) {
-        const locked = await get(presentationSlideCountPaywallLocked$);
+        const locked = await get(isFreeBillingPlan$);
         signal.throwIfAborted();
         if (locked) {
           const openPlans = set(
@@ -119,6 +94,7 @@ export function createComposerCreateSignals(
 ) {
   const modes = COMPOSER_CREATE_MODES;
   const internalMode$ = state<ComposerCreateMode | null>(null);
+  const presentationFormat$ = state<PresentationOutputFormat | null>(null);
   const slideCount = createPresentationSlideCountSignals();
   const mode$ = computed((get) => {
     return get(internalMode$);
@@ -129,6 +105,7 @@ export function createComposerCreateSignals(
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
       if (mode !== "presentation") {
+        set(presentationFormat$, null);
         set(slideCount.setPresentationSlideCount$, null);
       }
       if (focus) {
@@ -162,6 +139,7 @@ export function createComposerCreateSignals(
     restoreCheckout$,
     setMode$,
     selectCommand$,
+    presentationFormat$,
     ...slideCount,
   };
 }

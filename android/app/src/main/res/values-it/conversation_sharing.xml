@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_share_snapshot_hint">Vengono condivisi solo i messaggi selezionati. I nuovi messaggi non verranno aggiunti.</string>
+    <string name="conversation_share_title">Condividi conversazione</string>
+    <string name="conversation_share_all">Seleziona tutto</string>
+    <string name="conversation_share_clear">Deseleziona tutto</string>
+    <string name="conversation_share_preview">Anteprima</string>
+    <string name="conversation_share_selected">Selezionati: %1$d</string>
+    <string name="conversation_share_empty">Non ci sono messaggi da condividere.</string>
+    <string name="conversation_share_create">Crea link</string>
+    <string name="conversation_share_creating">Creazione del link…</string>
+    <string name="conversation_share_link_ready">Link creato</string>
+    <string name="conversation_share_private_hint">Solo tu puoi aprire questo link.</string>
+    <string name="conversation_share_workspace_hint">I membri dello spazio di lavoro originale possono aprire questo link.</string>
+    <string name="conversation_share_selection_changed">Alcuni messaggi non sono più disponibili. Controlla la selezione.</string>
+    <string name="conversation_share_too_large">Seleziona meno messaggi da condividere.</string>
+    <string name="conversation_share_failed">Impossibile creare il link. La selezione viene mantenuta.</string>
+    <string name="conversation_share_unconfirmed">Impossibile confermare la creazione del link. Seleziona «Crea link» per verificare la richiesta originale.</string>
+    <string name="conversation_share_access_changed">L’accesso è cambiato. Controlla chi può aprire il link.</string>
+</resources>

@@ -46,10 +46,7 @@ async function fetchDownloadEndpoint(endpoint: URL, signal?: AbortSignal) {
 }
 
 /** Only the configured API receives the CLI credential. */
-export async function resolveFileDownloadUrl(
-  endpoint: URL,
-  signal?: AbortSignal,
-) {
+async function resolveFileDownloadUrl(endpoint: URL, signal?: AbortSignal) {
   const response = await fetchDownloadEndpoint(endpoint, signal);
   return fileDownloadUrlSchema.parse(await response.json());
 }
@@ -103,7 +100,7 @@ function contentLength(response: Response): number | undefined {
   return length;
 }
 
-export async function fetchFileUrl(initialUrl: string, signal?: AbortSignal) {
+async function fetchFileUrl(initialUrl: string, signal?: AbortSignal) {
   let url = fileDownloadUrlSchema.shape.downloadUrl.parse(initialUrl);
   let redirects = 0;
   while (true) {

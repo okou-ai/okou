@@ -51,6 +51,23 @@ pub(crate) fn create_session_history(session_id: &str) -> Option<String> {
     build_session_history_path(session_id, &config_dir)
 }
 
+pub(crate) fn write_session_history_lines<'a>(
+    session_id: &str,
+    lines: impl IntoIterator<Item = &'a str>,
+) {
+    if let Some(path) = create_session_history(session_id) {
+        write_history_file(&path, lines);
+    }
+}
+
+fn write_history_file<'a>(path: &str, lines: impl IntoIterator<Item = &'a str>) {
+    if let Ok(mut file) = std::fs::File::create(path) {
+        for line in lines {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct JsonlTranscript {
     lines: Vec<String>,
@@ -58,26 +75,17 @@ pub(crate) struct JsonlTranscript {
 
 impl JsonlTranscript {
     pub(crate) fn emit_value(&mut self, event: Value) {
-        self.emit_raw_line(event.to_string());
-    }
-
-    pub(crate) fn emit_raw_line(&mut self, line: String) {
+        let line = event.to_string();
         println!("{line}");
         self.lines.push(line);
     }
 
     pub(crate) fn write_session_history(&self, session_id: &str) {
-        if let Some(path) = create_session_history(session_id) {
-            self.write_session_history_file(&path);
-        }
+        write_session_history_lines(session_id, self.lines.iter().map(String::as_str));
     }
 
     pub(crate) fn write_session_history_file(&self, path: &str) {
-        if let Ok(mut file) = std::fs::File::create(path) {
-            for line in &self.lines {
-                let _ = writeln!(file, "{line}");
-            }
-        }
+        write_history_file(path, self.lines.iter().map(String::as_str));
     }
 }
 

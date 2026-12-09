@@ -64,6 +64,16 @@ const FORBIDDEN_SERVER_CONTRACT_MODULES = [
   "/packages/api-contracts/src/contracts/webhooks.ts",
 ] as const;
 
+const FORBIDDEN_TEMPLATE_CATALOG_MODULES = [
+  "/packages/core/src/builtin-templates-catalog.ts",
+  "/packages/core/src/document-template-items.ts",
+  "/packages/core/src/illustration-template-items.ts",
+  "/packages/core/src/official-static-template-preview.ts",
+  "/packages/core/src/presentation-template-items.ts",
+  "/packages/core/src/website-template-items.ts",
+  "/packages/core/src/workflow-template-items.ts",
+] as const;
+
 interface GeneratedChunk {
   readonly code: string;
   readonly dynamicImports?: readonly string[];
@@ -115,6 +125,13 @@ function forbiddenPrismModule(moduleId: string): string | undefined {
 function forbiddenServerContractModule(moduleId: string): string | undefined {
   const normalized = normalizeModuleId(moduleId);
   return FORBIDDEN_SERVER_CONTRACT_MODULES.find((modulePath) => {
+    return normalized.endsWith(modulePath);
+  });
+}
+
+function forbiddenTemplateCatalogModule(moduleId: string): string | undefined {
+  const normalized = normalizeModuleId(moduleId);
+  return FORBIDDEN_TEMPLATE_CATALOG_MODULES.find((modulePath) => {
     return normalized.endsWith(modulePath);
   });
 }
@@ -221,6 +238,18 @@ function chunkViolations(
   if (forbiddenServerContractModules.size > 0) {
     violations.push(
       `${chunk.fileName}: server-only API contract modules reached the eager platform graph: ${[...forbiddenServerContractModules].join(", ")}`,
+    );
+  }
+  const forbiddenTemplateCatalogModules = new Set(
+    (chunk.moduleIds ?? [])
+      .map(forbiddenTemplateCatalogModule)
+      .filter((modulePath): modulePath is string => {
+        return modulePath !== undefined;
+      }),
+  );
+  if (forbiddenTemplateCatalogModules.size > 0) {
+    violations.push(
+      `${chunk.fileName}: server-served template catalog modules reached the eager platform graph: ${[...forbiddenTemplateCatalogModules].join(", ")}`,
     );
   }
   return violations;

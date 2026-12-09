@@ -1,4 +1,4 @@
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -25,11 +25,13 @@ export function GetStartedCheckinDialog() {
   const confirmation = useGet(checkinConfirmation$);
   const close = useSet(closeCheckinConfirmation$);
   const finalFocus = useSet(checkinConfirmationFinalFocus$);
-  const summary = useLoadable(getStartedSummary$);
+  const summary = useLastResolved(getStartedSummary$);
   const numberFormat = useGet(numberFormat$);
   if (!confirmation) {
     return null;
   }
+  const receipt = confirmation.receipt;
+  const streak = "streak" in receipt ? receipt.streak : summary?.checkinStreak;
 
   return (
     <Dialog
@@ -53,31 +55,35 @@ export function GetStartedCheckinDialog() {
                 })}
               </DialogTitle>
               <div className="min-h-5 text-sm text-muted-foreground">
-                {summary.state === "hasData" &&
-                  summary.data.checkinStreak > 0 &&
+                {streak !== undefined &&
+                  streak > 0 &&
                   t(
                     ($) => {
                       return $.chat.homePage.getStarted.streak;
                     },
                     {
-                      amount: numberFormat.format(summary.data.checkinStreak),
+                      amount: numberFormat.format(streak),
                     },
                   )}
               </div>
             </DialogHeader>
-            <p className="text-2xl font-semibold tabular-nums tracking-tight text-brand-text">
-              {t(
-                ($) => {
-                  return $.chat.homePage.getStarted.intro.checkin.amount;
-                },
-                {
-                  amount: numberFormat.format(confirmation.claim.rewardAmount),
-                },
-              )}
-            </p>
+            {"rewardAmount" in receipt && (
+              <p className="text-2xl font-semibold tabular-nums tracking-tight text-brand-text">
+                {t(
+                  ($) => {
+                    return $.chat.homePage.getStarted.intro.checkin.amount;
+                  },
+                  {
+                    amount: numberFormat.format(receipt.rewardAmount),
+                  },
+                )}
+              </p>
+            )}
             <DialogDescription>
               {t(($) => {
-                return $.chat.homePage.getStarted.intro.checkin.description;
+                return "rewardAmount" in receipt
+                  ? $.chat.homePage.getStarted.intro.checkin.description
+                  : $.chat.homePage.getStarted.intro.checkin.pendingDescription;
               })}
             </DialogDescription>
             <DialogFooter className="mt-auto">

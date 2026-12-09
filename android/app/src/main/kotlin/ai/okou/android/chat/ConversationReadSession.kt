@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.readWithBoundedRetry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +84,7 @@ internal constructor(
     private val projectRead: (HistoryConfirmation) -> (() -> Unit)? = { null },
     private val readQueues: MutableMap<String, AutomaticReadQueue> = mutableMapOf(),
     private val followups: MutableMap<String, ConversationFollowupResult> = mutableMapOf(),
+    private val currentCachedConfirmation: () -> HistoryConfirmation? = { null },
 ) : AutoCloseable {
     private val scope =
         CoroutineScope(workspaceScope.coroutineContext + Job(workspaceScope.coroutineContext[Job]))
@@ -113,10 +115,14 @@ internal constructor(
 
     fun confirmDisplayed(confirmation: HistoryConfirmation) {
         val boundary = confirmation.readBoundary ?: return
+        val network = currentConfirmation()
+        val admissible =
+            confirmation == network ||
+                (network == null && confirmation == currentCachedConfirmation())
         if (
             !current() ||
                 !automaticRead ||
-                confirmation != currentConfirmation() ||
+                !admissible ||
                 lastMarked == boundary ||
                 attempted == confirmation
         )
@@ -182,7 +188,9 @@ internal constructor(
             requireCurrent()
             val suggestion =
                 try {
-                    service.suggestFollowup(threadId, key)
+                    readWithBoundedRetry({ current() && followupKey == key }) {
+                        service.suggestFollowup(threadId, key)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {

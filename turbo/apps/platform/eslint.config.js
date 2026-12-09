@@ -235,16 +235,36 @@ export default [
           message:
             "Use now() from src/lib/time instead of Date.now() so tests can control the platform clock.",
         },
-        // Oxlint's no-restricted-globals bans the bare global; this closes
+        // Oxlint's no-restricted-globals bans the bare globals; this closes
         // the property-access spellings. Oxlint cannot own this rule because
         // its generated ESLint config would switch off the Date.now entry.
-        ...["window", "globalThis"].map((object) => {
-          return {
-            object,
-            property: "ResizeObserver",
-            message:
-              "ResizeObserver turns layout into a render side effect. Continue the orchestration in the command that causes the change; see docs/app/resize-observer.md.",
-          };
+        ...["window", "globalThis"].flatMap((object) => {
+          return [
+            {
+              object,
+              property: "ResizeObserver",
+              message:
+                "ResizeObserver turns layout into a render side effect. Continue the orchestration in the command that causes the change; see docs/app/resize-observer.md.",
+            },
+            {
+              object,
+              property: "IntersectionObserver",
+              message:
+                "IntersectionObserver turns visibility into a render side effect. Orchestrate in setup/commands, use document.visibilitychange, or use pre-rendered media; see docs/react.md and docs/app/resize-observer.md.",
+            },
+            {
+              object,
+              property: "MutationObserver",
+              message:
+                "MutationObserver turns DOM mutations into a render side effect. Continue the orchestration in the command that causes the change; see docs/react.md and docs/app/resize-observer.md.",
+            },
+            {
+              object,
+              property: "PerformanceObserver",
+              message:
+                "PerformanceObserver is not allowed in Platform or @okouai/ui. Measure explicitly at command boundaries or offline; see docs/react.md and docs/app/resize-observer.md.",
+            },
+          ];
         }),
       ],
     },

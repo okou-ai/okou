@@ -215,6 +215,12 @@ internal sealed interface WorkflowEdit {
                     else -> original.subject != value.subject
                 }
 
+        val hasRawInputChange: Boolean
+            get() =
+                changed ||
+                    (value.trigger.source == RuleSource.Calendar &&
+                        original.calendarId != value.calendarId)
+
         override val canSave
             get() = (id == null || changed) && value.valid
 

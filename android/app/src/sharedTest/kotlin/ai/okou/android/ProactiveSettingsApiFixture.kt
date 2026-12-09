@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 
 internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
@@ -17,13 +18,21 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var suggestionsEnabled = false
     @Volatile var suggestionsNeedsTimezone = false
     @Volatile var cardsEnabled = false
+    @Volatile var whatsNew = true
+    @Volatile var offers = true
+    @Volatile var systemUpdates = true
     @Volatile var readStatus = 200
+    @Volatile var sourcesReadStatus = 200
     @Volatile var morningWriteStatus = 200
     @Volatile var suggestionsWriteStatus = 200
+    @Volatile var sourceWriteStatus = 200
+    @Volatile var loseSourceWriteResponse = false
     @Volatile var commitBeforeError = false
     @Volatile var scheduleError = false
     @Volatile var beforeMorningRead: () -> Unit = {}
     @Volatile var beforeMorningWrite: () -> Unit = {}
+    @Volatile var beforeSourcesReadResponse: () -> Unit = {}
+    @Volatile var beforeSourceWriteResponse: (ProactiveSetting) -> Unit = {}
     val reads = CopyOnWriteArrayList<String>()
     val writes = CopyOnWriteArrayList<Pair<ProactiveSetting, Boolean>>()
 
@@ -50,12 +59,14 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
                     verifyRead(request, "suggestions")
                     suggestions(if (suggestionsEligible) readStatus else 403)
                 }
-                "/api/feed/sources" -> {
-                    verifyRead(request, "feed-sources")
-                    jsonResponse(
-                        """{"suggestions":$cardsEnabled,"whatsNew":true,"offers":true,"systemUpdates":true}""",
-                    )
-                }
+                "/api/feed/sources" ->
+                    if (request.method == "PATCH") writeSource(request)
+                    else {
+                        verifyRead(request, "feed-sources")
+                        val response = sources(sourcesReadStatus)
+                        beforeSourcesReadResponse()
+                        response
+                    }
                 "/api/preferences/proactive-suggestions/with-feed" -> {
                     assertEquals("PUT", request.method)
                     val choice = request.enabled()
@@ -70,6 +81,39 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
             }
         }
     }
+
+    private fun writeSource(request: RecordedRequest): MockResponse {
+        assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
+        val (key, value) =
+            Json.parseToJsonElement(request.body.readUtf8()).jsonObject.entries.single()
+        val enabled = value.jsonPrimitive.boolean
+        val (setting, save) =
+            when (key) {
+                "whatsNew" -> ProactiveSetting.WhatsNew to { whatsNew = enabled }
+                "offers" -> ProactiveSetting.Offers to { offers = enabled }
+                "systemUpdates" -> ProactiveSetting.SystemUpdates to { systemUpdates = enabled }
+                else -> error("Unexpected source patch: $key")
+            }
+        writes += setting to enabled
+        val code = sourceWriteStatus
+        if (code == 200 || commitBeforeError) save()
+        val response =
+            if (loseSourceWriteResponse)
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            else sources(code)
+        beforeSourceWriteResponse(setting)
+        return response
+    }
+
+    private fun sources(code: Int): MockResponse =
+        if (code == 200)
+            jsonResponse(
+                """{"suggestions":$cardsEnabled,"whatsNew":$whatsNew,"offers":$offers,"systemUpdates":$systemUpdates}""",
+            )
+        else
+            jsonResponse("""{"error":{"code":"FIXTURE","message":"Unavailable"}}""")
+                .setResponseCode(code)
+                .apply { if (code == 429) setHeader("Retry-After", "0") }
 
     private fun verifyRead(request: RecordedRequest, resource: String) {
         assertEquals("GET", request.method)

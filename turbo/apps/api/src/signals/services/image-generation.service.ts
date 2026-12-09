@@ -1,4 +1,5 @@
 import { settle } from "../utils";
+import { isStaticSvg } from "./static-svg";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { platformPaidRunCreditAccess$ } from "./platform-paid-run.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
@@ -83,6 +84,7 @@ const OPENAI_IMAGE_PRICING_CATEGORIES = [
   "tokens.input.image",
   "tokens.output.image",
 ] as const;
+const FAL_IMAGE_COST_CATEGORY = "fal.cost_microusd";
 const IMAGE_PRICING_CATEGORIES = [
   FAL_OUTPUT_IMAGE_CATEGORY,
   FAL_OUTPUT_MEGAPIXEL_CATEGORY,
@@ -91,22 +93,18 @@ const IMAGE_PRICING_CATEGORIES = [
   ...FLUX_2_PRO_PRICING_CATEGORIES,
   ...IDEOGRAM_4_PRICING_CATEGORIES,
   ...OPENAI_IMAGE_PRICING_CATEGORIES,
+  FAL_IMAGE_COST_CATEGORY,
 ] as const;
 
 const IMAGE_QUALITIES = ["low", "medium", "high", "auto"] as const;
 const OPENAI_IMAGE_QUALITIES = [...IMAGE_QUALITIES, "xhigh", "max"] as const;
 const IMAGE_BACKGROUNDS = ["auto", "opaque", "transparent"] as const;
 const IMAGE_OUTPUT_FORMATS = ["png", "webp", "jpeg"] as const;
+const IMAGE_ARTIFACT_FORMATS = [...IMAGE_OUTPUT_FORMATS, "svg"] as const;
 const IMAGE_MODERATIONS = ["auto", "low"] as const;
 const IMAGE_SAFETY_TOLERANCES = ["1", "2", "3", "4", "5", "6"] as const;
 const IMAGE_INPUT_FIDELITIES = ["low", "high"] as const;
 const MAX_SOURCE_IMAGE_URLS = 10;
-const STANDARD_GPT_IMAGE_SIZES = [
-  "auto",
-  "1024x1024",
-  "1536x1024",
-  "1024x1536",
-] as const;
 const FAL_IMAGE_OUTPUT_FORMATS = ["png", "jpeg"] as const;
 const FAL_IMAGE_ASPECT_RATIOS = [
   "21:9",
@@ -123,7 +121,6 @@ const FAL_IMAGE_ASPECT_RATIOS = [
 const OPENAI_IMAGE_MODEL_CONFIG = {
   sourceImageInput: "image_urls",
   provider: "openai",
-  sizeMode: "flexible",
   sizeParameter: undefined,
   outputFormats: IMAGE_OUTPUT_FORMATS,
   pricingCategories: OPENAI_IMAGE_PRICING_CATEGORIES,
@@ -138,11 +135,120 @@ const OPENAI_IMAGE_MODEL_CONFIG = {
   supportsSafetyTolerance: false,
   supportsEnhancePrompt: false,
   supportsMaskImage: true,
-  supportsInputFidelity: false,
   supportsImagePromptStrength: false,
 } as const;
 
+const EXPANDED_FAL_IMAGE_MODEL_CONFIG = {
+  ...OPENAI_IMAGE_MODEL_CONFIG,
+  provider: "fal",
+  pricingCategories: [FAL_IMAGE_COST_CATEGORY],
+  billingMode: "fal_cost",
+  supportsModeration: false,
+  supportsMaskImage: false,
+  supportsQuality: false,
+  supportsBackground: false,
+  supportsOutputCompression: false,
+  supportsTransparentBackground: false,
+} as const;
+
 const IMAGE_MODEL_CONFIGS = {
+  "recraft/recraft-v4.1-vector": {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "recraft-v4.1-vector",
+    endpointId: "fal-ai/recraft/v4.1/text-to-vector",
+    imageToImageEndpointId: "fal-ai/recraft/v4.1/text-to-vector",
+    microUsdPerUnit: 80_000,
+    sendsNumImages: false,
+    sendsOutputFormat: false,
+    sourceImageInput: "image_url",
+    outputFormats: ["svg"],
+  },
+  "bytedance-seed/seedream-5-5": {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "seedream-5.5",
+    endpointId: "bytedance/seedream/v5.5/text-to-image",
+    imageToImageEndpointId: "bytedance/seedream/v5.5/edit",
+    microUsdPerUnit: 30_000,
+    outputFormats: ["png", "jpeg"],
+    supportsBackground: true,
+    supportsTransparentBackground: true,
+  },
+  "krea/krea-2-large": {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "krea-2-large",
+    endpointId: "krea/v2/large/text-to-image",
+    imageToImageEndpointId: "krea/v2/large/text-to-image",
+    microUsdPerUnit: 1000,
+    sizeParameter: "aspect_ratio",
+    aspectRatios: ["1:1", "4:3", "3:2", "16:9", "2.35:1", "4:5", "2:3", "9:16"],
+    sendsNumImages: false,
+    sendsOutputFormat: false,
+    sourceImageInput: "image_style_references",
+    outputFormats: ["png"],
+  },
+  "google/gemini-nano-banana-2.1": {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "nano-banana-2.1",
+    endpointId: "google/nano-banana-2.1",
+    imageToImageEndpointId: "google/nano-banana-2.1/edit",
+    microUsdPerUnit: 1_000_000,
+    sizeParameter: "aspect_ratio",
+    aspectRatios: [
+      "auto",
+      "21:9",
+      "16:9",
+      "3:2",
+      "4:3",
+      "5:4",
+      "1:1",
+      "4:5",
+      "3:4",
+      "2:3",
+      "9:16",
+      "4:1",
+      "1:4",
+      "8:1",
+      "1:8",
+    ],
+  },
+  "black-forest-labs/flux-3-1-image": {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "flux-3.1-image",
+    endpointId: "blackforestlabs/flux-3.1/text-to-image",
+    imageToImageEndpointId: "blackforestlabs/flux-3.1/edit-image",
+    microUsdPerUnit: 30_000,
+    sizeParameter: "aspect_ratio",
+    aspectRatios: [
+      "auto",
+      "21:9",
+      "2:1",
+      "16:9",
+      "3:2",
+      "7:5",
+      "4:3",
+      "5:4",
+      "1:1",
+      "4:5",
+      "3:4",
+      "5:7",
+      "2:3",
+      "9:16",
+      "1:2",
+    ],
+    sendsNumImages: false,
+    outputFormats: ["png", "jpeg"],
+    supportsQuality: true,
+  },
+  "openai/gpt-image-2.6-sunburst": {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "gpt-image-2.6-sunburst",
+    endpointId: "openai/gpt-image-2.6/sunburst/text-to-image",
+    imageToImageEndpointId: "openai/gpt-image-2.6/sunburst/edit",
+    microUsdPerUnit: 1_000_000,
+    supportsQuality: true,
+    supportsBackground: true,
+    supportsTransparentBackground: true,
+  },
   "gpt-image-2.5-flare": {
     ...OPENAI_IMAGE_MODEL_CONFIG,
     alias: "gpt-image-2.5-flare",
@@ -161,7 +267,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "openai/gpt-image-2/edit",
     sourceImageInput: "image_urls",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: undefined,
     outputFormats: IMAGE_OUTPUT_FORMATS,
     pricingCategories: FAL_QUALITY_SIZE_IMAGE_PRICING_CATEGORIES,
@@ -176,31 +281,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: false,
     supportsEnhancePrompt: false,
     supportsMaskImage: true,
-    supportsInputFidelity: false,
-    supportsImagePromptStrength: false,
-  },
-  "gpt-image-1": {
-    alias: "gpt-image-1",
-    endpointId: "fal-ai/gpt-image-1/text-to-image",
-    imageToImageEndpointId: "fal-ai/gpt-image-1/edit-image",
-    sourceImageInput: "image_urls",
-    provider: "fal",
-    sizeMode: "standard",
-    sizeParameter: undefined,
-    outputFormats: IMAGE_OUTPUT_FORMATS,
-    pricingCategories: FAL_QUALITY_SIZE_IMAGE_PRICING_CATEGORIES,
-    billingMode: "quality_size_image",
-    supportsTransparentBackground: true,
-    supportsOutputCompression: false,
-    supportsModeration: false,
-    supportsQuality: true,
-    supportsBackground: true,
-    usesOpenAiByok: true,
-    supportsSeed: false,
-    supportsSafetyTolerance: false,
-    supportsEnhancePrompt: false,
-    supportsMaskImage: false,
-    supportsInputFidelity: true,
     supportsImagePromptStrength: false,
   },
   "fal-ai/flux-pro/v1.1": {
@@ -209,7 +289,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "fal-ai/flux-pro/v1.1/redux",
     sourceImageInput: "image_url",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "image_size",
     outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: [FAL_OUTPUT_MEGAPIXEL_CATEGORY],
@@ -224,7 +303,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: true,
     supportsEnhancePrompt: true,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: true,
   },
   "fal-ai/flux-pro/v1.1-ultra": {
@@ -233,7 +311,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "fal-ai/flux-pro/v1.1-ultra/redux",
     sourceImageInput: "image_url",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "aspect_ratio",
     outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
@@ -248,7 +325,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: true,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: true,
   },
   [FLUX_2_PRO_MODEL]: {
@@ -257,7 +333,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: `${FLUX_2_PRO_MODEL}/edit`,
     sourceImageInput: "image_urls",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "image_size",
     outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: FLUX_2_PRO_PRICING_CATEGORIES,
@@ -272,7 +347,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: true,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: false,
   },
   [QWEN_IMAGE_3_MODEL]: {
@@ -281,7 +355,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "alibaba/qwen-image-3/edit",
     sourceImageInput: "image_urls",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "image_size",
     outputFormats: IMAGE_OUTPUT_FORMATS,
     pricingCategories: FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
@@ -296,7 +369,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: false,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: false,
   },
   [IDEOGRAM_4_MODEL]: {
@@ -305,7 +377,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: `${IDEOGRAM_4_MODEL}/image-to-image`,
     sourceImageInput: "image_url",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "image_size",
     outputFormats: FAL_IMAGE_OUTPUT_FORMATS,
     pricingCategories: IDEOGRAM_4_PRICING_CATEGORIES,
@@ -320,7 +391,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: false,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: false,
   },
   "fal-ai/bytedance/seedream/v4/text-to-image": {
@@ -329,7 +399,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "fal-ai/bytedance/seedream/v4/edit",
     sourceImageInput: "image_urls",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "image_size",
     outputFormats: ["png"],
     pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
@@ -344,7 +413,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: false,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: false,
   },
   [NANO_BANANA_2_MODEL]: {
@@ -353,7 +421,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "fal-ai/nano-banana-2/edit",
     sourceImageInput: "image_urls",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "aspect_ratio",
     outputFormats: IMAGE_OUTPUT_FORMATS,
     pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
@@ -368,7 +435,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: true,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: false,
   },
   [NANO_BANANA_2_LITE_MODEL]: {
@@ -377,7 +443,6 @@ const IMAGE_MODEL_CONFIGS = {
     imageToImageEndpointId: "google/nano-banana-2-lite/edit",
     sourceImageInput: "image_urls",
     provider: "fal",
-    sizeMode: "flexible",
     sizeParameter: "aspect_ratio",
     outputFormats: IMAGE_OUTPUT_FORMATS,
     pricingCategories: [FAL_OUTPUT_IMAGE_CATEGORY],
@@ -392,7 +457,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsSafetyTolerance: true,
     supportsEnhancePrompt: false,
     supportsMaskImage: false,
-    supportsInputFidelity: false,
     supportsImagePromptStrength: false,
   },
 } as const satisfies Record<SelectableImageModel, unknown>;
@@ -402,7 +466,7 @@ const L = logger("ImageGeneration");
 
 type ImageQuality = (typeof OPENAI_IMAGE_QUALITIES)[number];
 type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
-type ImageOutputFormat = (typeof IMAGE_OUTPUT_FORMATS)[number];
+type ImageOutputFormat = (typeof IMAGE_ARTIFACT_FORMATS)[number];
 type ImageModeration = (typeof IMAGE_MODERATIONS)[number];
 type ImageSafetyTolerance = (typeof IMAGE_SAFETY_TOLERANCES)[number];
 type ImageInputFidelity = (typeof IMAGE_INPUT_FIDELITIES)[number];
@@ -696,15 +760,6 @@ function validateImageSize(
   const pixels = width * height;
   const modelConfig = IMAGE_MODEL_CONFIGS[model];
 
-  if (
-    modelConfig.sizeMode === "standard" &&
-    !hasString(STANDARD_GPT_IMAGE_SIZES, size)
-  ) {
-    return badRequest(
-      `Unsupported image size for ${modelConfig.alias}: ${size}. Use auto, 1024x1024, 1536x1024, or 1024x1536`,
-    );
-  }
-
   if (longEdge > IMAGE_IO_MAX_EDGE) {
     return badRequest(
       `Unsupported image size: ${size}; max edge is ${IMAGE_IO_MAX_EDGE}px`,
@@ -803,7 +858,8 @@ function parseImageQuality(
 ): ImageQuality | ErrorResponse {
   const quality = readString(body, "quality", "medium");
   const qualities =
-    modelConfig.provider === "openai"
+    modelConfig.provider === "openai" ||
+    modelConfig.alias === "gpt-image-2.6-sunburst"
       ? OPENAI_IMAGE_QUALITIES
       : IMAGE_QUALITIES;
   if (!includesString(qualities, quality)) {
@@ -838,8 +894,13 @@ function parseImageOutputOptions(
   modelConfig: ImageModelConfig,
   background: ImageBackground,
 ): ImageOutputOptions | ErrorResponse {
-  const outputFormat = readString(body, "outputFormat", "png");
-  if (!includesString(IMAGE_OUTPUT_FORMATS, outputFormat)) {
+  const defaultFormat = modelConfig.outputFormats[0];
+  const requestedFormat = readString(body, "outputFormat", defaultFormat);
+  const outputFormat =
+    defaultFormat === "svg" && requestedFormat === "png"
+      ? defaultFormat
+      : requestedFormat;
+  if (!includesString(IMAGE_ARTIFACT_FORMATS, outputFormat)) {
     return badRequest(`Unsupported image output format: ${outputFormat}`);
   }
   if (!hasString(modelConfig.outputFormats, outputFormat)) {
@@ -986,11 +1047,16 @@ function parseSourceImageUrls(
   if (sourceImageUrls.length === 0) {
     return sourceImageUrls;
   }
+  if (modelConfig.alias === "recraft-v4.1-vector") {
+    return badRequest("Recraft V4.1 Vector generates from a text prompt");
+  }
   const maxSourceImageUrls =
-    modelConfig.provider === "openai"
+    modelConfig.provider === "openai" ||
+    modelConfig.alias === "gpt-image-2.6-sunburst"
       ? 16
       : modelConfig.alias === "nano-banana-2" ||
-          modelConfig.alias === "nano-banana-2-lite"
+          modelConfig.alias === "nano-banana-2-lite" ||
+          modelConfig.alias === "nano-banana-2.1"
         ? NANO_BANANA_2_MAX_SOURCE_IMAGE_URLS
         : modelConfig.alias === "flux-2-pro"
           ? FLUX_2_PRO_MAX_SOURCE_IMAGE_URLS
@@ -1040,7 +1106,7 @@ function parseInputFidelity(
   body: Record<string, unknown>,
   modelConfig: ImageModelConfig,
   hasSourceImages: boolean,
-): ImageInputFidelity | ErrorResponse | undefined {
+): ErrorResponse | undefined {
   const inputFidelity = readOptionalStringFromKeys(body, [
     "inputFidelity",
     "input_fidelity",
@@ -1057,12 +1123,7 @@ function parseInputFidelity(
   if (!hasSourceImages) {
     return badRequest("inputFidelity requires imageUrl");
   }
-  if (!modelConfig.supportsInputFidelity) {
-    return badRequest(
-      `inputFidelity is not supported for ${modelConfig.alias}`,
-    );
-  }
-  return inputFidelity;
+  return badRequest(`inputFidelity is not supported for ${modelConfig.alias}`);
 }
 
 function parseImagePromptStrength(
@@ -1207,7 +1268,7 @@ export function parseImageOptions(
     enhancePrompt,
     sourceImageUrls,
     maskImageUrl,
-    inputFidelity,
+    inputFidelity: undefined,
     imagePromptStrength,
   };
 }
@@ -1275,6 +1336,9 @@ function readNumber(value: unknown): number | undefined {
 }
 
 function contentTypeForFormat(format: ImageOutputFormat): string {
+  if (format === "svg") {
+    return "image/svg+xml";
+  }
   if (format === "webp") {
     return "image/webp";
   }
@@ -1356,12 +1420,18 @@ function parseFalQueueHandle(value: unknown): FalImageQueueHandle | null {
   };
 }
 
-function nearestFalAspectRatio(width: number, height: number): string {
+function nearestFalAspectRatio(
+  width: number,
+  height: number,
+  aspectRatios: readonly string[],
+): string {
   const requestedRatio = width / height;
-  let bestRatio: (typeof FAL_IMAGE_ASPECT_RATIOS)[number] =
-    FAL_IMAGE_ASPECT_RATIOS[0];
+  let bestRatio = "16:9";
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const ratio of FAL_IMAGE_ASPECT_RATIOS) {
+  for (const ratio of aspectRatios) {
+    if (ratio === "auto") {
+      continue;
+    }
     const [ratioWidth, ratioHeight] = ratio.split(":").map(Number) as [
       number,
       number,
@@ -1376,7 +1446,6 @@ function nearestFalAspectRatio(width: number, height: number): string {
 }
 
 function falImageSize(options: ImageOptions) {
-  const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
   if (options.size === "auto") {
     if (
       options.sourceImageUrls.length > 0 &&
@@ -1384,23 +1453,23 @@ function falImageSize(options: ImageOptions) {
     ) {
       return "auto";
     }
-    if (modelConfig.sizeMode === "standard") {
-      return "1024x1024";
-    }
     return "landscape_4_3";
   }
   const parsed = parseSize(options.size);
   if (!parsed) {
     return "landscape_4_3";
   }
-  if (modelConfig.sizeMode === "standard") {
-    return options.size;
-  }
   return parsed;
 }
 
 function falAspectRatio(options: ImageOptions): string {
+  const config = IMAGE_MODEL_CONFIGS[options.model];
+  const ratios =
+    "aspectRatios" in config ? config.aspectRatios : FAL_IMAGE_ASPECT_RATIOS;
   if (options.size === "auto") {
+    if ("aspectRatios" in config) {
+      return config.aspectRatios[0];
+    }
     if (
       options.model === NANO_BANANA_2_MODEL ||
       options.model === NANO_BANANA_2_LITE_MODEL
@@ -1413,13 +1482,20 @@ function falAspectRatio(options: ImageOptions): string {
   if (!parsed) {
     return "16:9";
   }
-  return nearestFalAspectRatio(parsed.width, parsed.height);
+  return nearestFalAspectRatio(parsed.width, parsed.height, ratios);
 }
 
 function falSourceImageInput(
   modelConfig: ImageModelConfig,
   sourceImageUrls: readonly string[],
 ): Record<string, unknown> {
+  if (modelConfig.sourceImageInput === "image_style_references") {
+    return {
+      image_style_references: sourceImageUrls.map((url) => {
+        return { image_url: url };
+      }),
+    };
+  }
   return modelConfig.sourceImageInput === "image_url"
     ? { image_url: sourceImageUrls[0] }
     : { image_urls: sourceImageUrls };
@@ -1441,7 +1517,11 @@ function falImageCountInput(options: ImageOptions): Record<string, unknown> {
   const providerSelectsCount =
     options.model === FLUX_2_PRO_MODEL ||
     (options.model === IDEOGRAM_4_MODEL && options.sourceImageUrls.length > 0);
-  return providerSelectsCount ? {} : { num_images: 1 };
+  const config = IMAGE_MODEL_CONFIGS[options.model];
+  return providerSelectsCount ||
+    ("sendsNumImages" in config && !config.sendsNumImages)
+    ? {}
+    : { num_images: 1 };
 }
 
 function falQualityInput(
@@ -1456,7 +1536,9 @@ function falQualityInput(
       expansion_model: "None",
     };
   }
-  return modelConfig.supportsQuality ? { quality: options.quality } : {};
+  return modelConfig.supportsQuality && modelConfig.alias !== "flux-3.1-image"
+    ? { quality: options.quality }
+    : {};
 }
 
 export interface ImageProviderReferences {
@@ -1476,8 +1558,15 @@ function falImageInput(
       : { image_size: falImageSize(options) }),
     ...falImageCountInput(options),
     ...(hasString(modelConfig.outputFormats, options.outputFormat) &&
-    modelConfig.alias !== "seedream4"
+    modelConfig.alias !== "seedream4" &&
+    !("sendsOutputFormat" in modelConfig && !modelConfig.sendsOutputFormat)
       ? { output_format: options.outputFormat }
+      : {}),
+    ...(modelConfig.alias === "flux-3.1-image"
+      ? { resolution: falResolutionTier(options.size).toLowerCase() }
+      : {}),
+    ...(modelConfig.alias === "nano-banana-2.1"
+      ? { resolution: falResolutionTier(options.size) }
       : {}),
     ...(options.model === NANO_BANANA_2_MODEL ? { resolution: "1K" } : {}),
     ...falQualityInput(options, modelConfig),
@@ -1502,9 +1591,6 @@ function falImageInput(
     ...(modelConfig.supportsMaskImage && references.maskImageUrl
       ? { mask_image_url: references.maskImageUrl }
       : {}),
-    ...(modelConfig.supportsInputFidelity && options.inputFidelity
-      ? { input_fidelity: options.inputFidelity }
-      : {}),
     ...(modelConfig.supportsImagePromptStrength &&
     options.imagePromptStrength !== undefined
       ? { image_prompt_strength: options.imagePromptStrength }
@@ -1512,8 +1598,20 @@ function falImageInput(
   };
 }
 
+function falResolutionTier(size: string): "1K" | "2K" {
+  const dimensions = parseSize(size);
+  return dimensions && dimensions.width * dimensions.height > 2_100_000
+    ? "2K"
+    : "1K";
+}
+
 function falImageEndpointId(options: ImageOptions): string {
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
+  if (modelConfig.alias === "flux-3.1-image" && options.quality === "low") {
+    return options.sourceImageUrls.length > 0
+      ? "blackforestlabs/flux-3.1/fast/edit-image"
+      : "blackforestlabs/flux-3.1/fast/text-to-image";
+  }
   return options.sourceImageUrls.length > 0
     ? modelConfig.imageToImageEndpointId
     : modelConfig.endpointId;
@@ -1595,7 +1693,10 @@ export async function getFalImageBillableUnits(
   signal: AbortSignal,
 ): Promise<number | ErrorResponse | undefined> {
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
-  if (modelConfig.billingMode !== "flux_2_processed_megapixel") {
+  if (
+    modelConfig.billingMode !== "flux_2_processed_megapixel" &&
+    modelConfig.billingMode !== "fal_cost"
+  ) {
     return undefined;
   }
   const url = falQueueResponseUrl(responseUrl);
@@ -1761,6 +1862,21 @@ function falBillingEntries(
   falBillableUnits: number | undefined,
 ): readonly ImageBillingEntry[] | ErrorResponse {
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
+  if (modelConfig.billingMode === "fal_cost") {
+    if (falBillableUnits === undefined) {
+      return badGateway("Fal returned no billing details", "NO_BILLING_UNITS");
+    }
+    const rate =
+      modelConfig.alias === "flux-3.1-image" && options.quality === "low"
+        ? modelConfig.microUsdPerUnit / 2
+        : modelConfig.microUsdPerUnit;
+    return [
+      {
+        category: FAL_IMAGE_COST_CATEGORY,
+        quantity: Math.round(falBillableUnits * rate),
+      },
+    ];
+  }
   if (modelConfig.billingMode === "flux_2_processed_megapixel") {
     if (falBillableUnits === undefined) {
       throw new Error("FLUX.2 Pro requires Fal billable units");
@@ -1864,7 +1980,14 @@ export async function downloadFalImage(
     normalizeImageContentType(result.image.contentType) ??
     normalizeImageContentType(response.headers.get("content-type")) ??
     contentTypeForFormat(options.outputFormat);
-  const outputFormat = formatForContentType(contentType);
+  const outputFormat =
+    options.outputFormat === "svg" ? "svg" : formatForContentType(contentType);
+  if (outputFormat === "svg" && !isStaticSvg(imageBytes)) {
+    return badGateway(
+      "Fal returned an unsupported SVG",
+      "INVALID_IMAGE_FORMAT",
+    );
+  }
   const imageSize =
     result.image.width && result.image.height
       ? `${result.image.width}x${result.image.height}`
@@ -2063,7 +2186,10 @@ function recordedImage(
     // Models such as seedream4 only emit PNG. Serving the stored object
     // through Cloudflare Image Resizing negotiates AVIF/WebP per request, so
     // pages embedding this image download a fraction of the PNG bytes.
-    embedUrl: artifact.isPrivate ? undefined : r2ImageTransformUrl(url, {}),
+    embedUrl:
+      artifact.isPrivate || params.generation.outputFormat === "svg"
+        ? undefined
+        : r2ImageTransformUrl(url, {}),
     creditsCharged: chargeCredits
       ? estimateImageCredits(
           params.generation.model,

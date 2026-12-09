@@ -107,6 +107,8 @@ export const remoteDevicesContract = c.router({
     body: object({ displayName: deviceName }).strict(),
     responses: { ...errors, 200: device },
   },
+  // Retained for installed older iOS clients until the iOS compatibility floor
+  // passes the release that removed connection moves.
   moveConnection: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/connections/:kind/:connectionId",

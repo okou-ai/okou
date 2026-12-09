@@ -51,7 +51,6 @@
     "@tiptap/pm": 3,
     "@tiptap/react": 3,
     "@ungap/structured-clone": 1,
-    "@zip.js/zip.js": 5,
     "ably": 1,
     "anchorme": 1,
     "bail": 1,
@@ -109,6 +108,7 @@
     "nth-check": 1,
     "onnxruntime-web": 5,
     "orderedmap": 3,
+    "p-limit": 1,
     "parse-entities": 1,
     "parse-numeric-range": 1,
     "parse5": 1,
@@ -148,8 +148,6 @@
     "style-to-js": 1,
     "style-to-object": 1,
     "tailwind-merge": 3,
-    "tldts": 1,
-    "tldts-core": 1,
     "trough": 1,
     "unified": 1,
     "unist-util-filter": 1,
@@ -165,6 +163,7 @@
     "vite:preload-helper": 5,
     "w3c-keyname": 3,
     "web-namespaces": 1,
+    "yocto-queue": 1,
     "zod": 4,
     "zwitch": 1
   }

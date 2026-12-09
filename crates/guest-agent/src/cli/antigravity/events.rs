@@ -1,7 +1,7 @@
 //! Translate Antigravity ACP notifications and prompt results into the Guest
 //! message/event contract.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
 use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
@@ -10,13 +10,64 @@ use serde_json::{Map, Value, json};
 use crate::cli::CliFailureDiagnostic;
 use crate::cli::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
+use crate::failure_diagnostics::{is_explicit_disk_full_message, stderr_reports_disk_full};
 
 use super::acp::{AcpNotification, JsonRpcError};
 
 const MAX_TOOL_CALLS: usize = 65_536;
-const QUOTA_NOTICE_PREFIX: &str = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
+const QUOTA_NOTICE_PREFIX: &str = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
+const MODEL_QUOTA_EXHAUSTED_PREFIX: &str = "You have exhausted your quota on this model.";
+const FIVE_HOUR_LIMIT_PREFIX: &str = "5-hour usage limit reached";
+const FIVE_HOUR_THIRD_PARTY_LIMIT_PREFIX: &str = "5-hour third-party usage limit reached";
+const USAGE_LIMIT_REACHED_PREFIX: &str = "Usage limit reached";
+const AI_CREDITS_LOW_NOTICE: &str = "Your AI credits balance is too low to continue.";
+const PREPAID_BALANCE_INSUFFICIENT_NOTICE: &str =
+    "Your organization's prepaid balance is insufficient. Contact your administrator to add funds.";
+const HIGH_TRAFFIC_PREFIX: &str =
+    "Our servers are experiencing high traffic right now, please try again in a minute.";
+const REQUEST_FAILED_CODE_PREFIX: &str = "request failed (code ";
+const STANDALONE_WARNING_PREFIX: &str = "⚠ ";
 const USAGE_LIMIT_MESSAGE: &str = "Google reported an Antigravity usage limit";
+const RATE_LIMITED_MESSAGE: &str = "Google rate-limited Antigravity";
+const INSUFFICIENT_CREDITS_MESSAGE: &str = "Google reported insufficient Antigravity credits";
+const TERMINAL_NOTICE_START: &str = "\n⚠ ";
+const EXECUTOR_ERROR_PREFIX: &str = "agent executor error: ";
+const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
+const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Google account";
+const AUTH_EXPIRED_PREFIX_LOWER: &str = "authentication expired";
+const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
+const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
+const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
+const MAX_FAILED_TO_ACTION_BYTES: usize = 64;
+const EXECUTOR_WRAPPER_PREFIXES: &[&str] = &[
+    EXECUTOR_ERROR_PREFIX,
+    "building toolbox: ",
+    "generating and executing: ",
+    "pre-invocation hook: ",
+];
+const EXECUTOR_LEAF_PREFIXES: &[&str] = &[
+    "A response attempt was discarded ",
+    "A response attempt was blocked ",
+];
+const GRPC_HTTP_STATUS_NAMES: &[&str] = &[
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+    "OVERLOADED",
+];
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct UsageTotals {
@@ -73,44 +124,122 @@ impl UsageTotals {
     }
 }
 
-struct ActiveText<'a> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PromptFailure {
+    Reported(Option<FailureReason>, &'static str),
+    Opaque { disk_full: bool },
+}
+
+impl PromptFailure {
+    pub(super) fn details(self) -> (Option<FailureReason>, &'static str) {
+        match self {
+            Self::Reported(reason, message) => (reason, message),
+            Self::Opaque { .. } => (None, EXECUTION_ERROR_MESSAGE),
+        }
+    }
+
+    fn from_pair((reason, message): (Option<FailureReason>, &'static str)) -> Self {
+        Self::Reported(reason, message)
+    }
+
+    pub(super) fn disk_full_signal(self, stderr: &[String]) -> bool {
+        match self {
+            Self::Reported(..) => false,
+            Self::Opaque { disk_full } => disk_full || stderr_reports_disk_full(stderr),
+        }
+    }
+
+    pub(super) fn disk_probe_policy(self) -> crate::error::CliDiskProbe {
+        use crate::error::CliDiskProbe;
+        match self {
+            Self::Reported(..) => CliDiskProbe::Never,
+            Self::Opaque { disk_full: true } => CliDiskProbe::Always,
+            Self::Opaque { disk_full: false } => CliDiskProbe::IfStderrExplicit,
+        }
+    }
+}
+
+pub(super) fn rpc_disk_probe_policy(error: &JsonRpcError) -> crate::error::CliDiskProbe {
+    classify_rpc_error(error).disk_probe_policy()
+}
+
+pub(super) struct LatchedOrphanedNotice {
+    pub(super) events: Vec<Value>,
+    pub(super) failure: PromptFailure,
+}
+
+pub(super) struct ProjectedNotification {
+    pub(super) events: Vec<Value>,
+    /// True when the notification carries active non-error turn progress for
+    /// the current prompt (reasoning/thought chunks, visible assistant text
+    /// appended outside candidate error notices, or non-duplicate activity on
+    /// a tool call started in the current prompt). Async session metadata and
+    /// updates for tool calls inherited from already-settled prompts stay false.
+    pub(super) turn_progress: bool,
+    /// True when a non-empty `agent_message_chunk` delta leaves a complete,
+    /// recognized terminal prompt notice buffered in the projector.
+    pub(super) notice_text_appended: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolState {
+    /// Observed via non-terminal `tool_call_update` before `tool_use` emission.
+    PendingUse { started_at_prompt: u64 },
+    /// `tool_use` emitted; awaiting a terminal status to emit `tool_result`.
+    Active { started_at_prompt: u64 },
+    /// Both `tool_use` and `tool_result` emitted.
+    Completed,
+}
+
+impl ToolState {
+    fn started_at_prompt(self) -> Option<u64> {
+        match self {
+            Self::PendingUse { started_at_prompt } | Self::Active { started_at_prompt } => {
+                Some(started_at_prompt)
+            }
+            Self::Completed => None,
+        }
+    }
+}
+
+struct ActiveText {
     text: String,
-    preview: Option<AssistantTextStream<'a>>,
+    preview: Option<AssistantTextStream>,
+    standalone_notice_disarmed: bool,
 }
 
 pub(super) struct EventProjector<'a> {
     model: &'a str,
     session_id: Option<String>,
     output: Option<SessionOutputSender>,
-    masker: &'a SecretMasker,
-    active_text: Option<ActiveText<'a>>,
+    active_text: Option<ActiveText>,
     next_message_seq: u64,
-    active_tools: HashSet<String>,
-    completed_tools: HashSet<String>,
+    tools: HashMap<String, ToolState>,
     last_text: String,
-    /// Whether the latest projected output is Antigravity's quota notice.
-    ends_with_quota_notice: bool,
+    /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
+    /// and durable text while waiting to see whether it ends the turn.
+    pending_notice: String,
+    /// Selected terminal RPC failure, or a prompt failure latched from a settled `"\n⚠ ..."` prompt error
+    /// or a flushed standalone `"⚠ ..."` quota/credit notice, cleared only when
+    /// subsequent non-error progress or a non-error settled reply proves the
+    /// session recovered.
+    settled_prompt_failure: Option<PromptFailure>,
     usage: UsageTotals,
     completed_prompts: u64,
 }
 
 impl<'a> EventProjector<'a> {
-    pub(super) fn new(
-        model: &'a str,
-        output: Option<SessionOutputSender>,
-        masker: &'a SecretMasker,
-    ) -> Self {
+    pub(super) fn new(model: &'a str, output: Option<SessionOutputSender>) -> Self {
         Self {
             model,
             session_id: None,
             output,
-            masker,
             active_text: None,
             next_message_seq: 0,
-            active_tools: HashSet::new(),
-            completed_tools: HashSet::new(),
+            tools: HashMap::new(),
             last_text: String::new(),
-            ends_with_quota_notice: false,
+            pending_notice: String::new(),
+            settled_prompt_failure: None,
             usage: UsageTotals::default(),
             completed_prompts: 0,
         }
@@ -130,11 +259,27 @@ impl<'a> EventProjector<'a> {
         &mut self,
         notification: &AcpNotification,
     ) -> Result<Vec<Value>, AgentError> {
+        self.project_notification_with_progress(notification)
+            .map(|projected| projected.events)
+    }
+
+    pub(super) fn project_notification_with_progress(
+        &mut self,
+        notification: &AcpNotification,
+    ) -> Result<ProjectedNotification, AgentError> {
         if notification.method != "session/update" {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+                notice_text_appended: false,
+            });
         }
         let Some(params) = notification.params.as_ref().and_then(Value::as_object) else {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+                notice_text_appended: false,
+            });
         };
         if let Some(expected) = self.session_id.as_deref()
             && let Some(actual) = params.get("sessionId").and_then(Value::as_str)
@@ -145,28 +290,101 @@ impl<'a> EventProjector<'a> {
             ));
         }
         let Some(update) = params.get("update").and_then(Value::as_object) else {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+                notice_text_appended: false,
+            });
         };
         let Some(kind) = update.get("sessionUpdate").and_then(Value::as_str) else {
-            return Ok(Vec::new());
+            return Ok(ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+                notice_text_appended: false,
+            });
         };
 
-        match kind {
+        let projected = match kind {
             "agent_message_chunk" => {
+                let before_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
+                let mut non_empty_delta = false;
                 if let Some(delta) = extract_text_chunk(update) {
-                    self.append_text_delta(delta)?;
+                    non_empty_delta = !delta.is_empty();
+                    self.project_text_delta(delta)?;
                 }
-                Ok(Vec::new())
+                let turn_progress = self.active_text.as_ref().is_some_and(|active| {
+                    active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
+                });
+                let notice_text_appended = non_empty_delta && self.has_pending_terminal_notice();
+                ProjectedNotification {
+                    events: Vec::new(),
+                    turn_progress,
+                    notice_text_appended,
+                }
             }
-            "tool_call" => self.handle_tool_call(update),
-            "tool_call_update" => self.handle_tool_call_update(update),
-            _ => Ok(Vec::new()),
+            "agent_thought_chunk" => {
+                let turn_progress =
+                    extract_text_chunk(update).is_some_and(|text| !text.trim().is_empty());
+                if turn_progress {
+                    self.release_pending_notice();
+                }
+                ProjectedNotification {
+                    events: Vec::new(),
+                    turn_progress,
+                    notice_text_appended: false,
+                }
+            }
+            "tool_call" => {
+                let (events, turn_progress) = self.handle_tool_call(update)?;
+                ProjectedNotification {
+                    events,
+                    turn_progress,
+                    notice_text_appended: false,
+                }
+            }
+            "tool_call_update" => {
+                let (events, turn_progress) = self.handle_tool_call_update(update)?;
+                ProjectedNotification {
+                    events,
+                    turn_progress,
+                    notice_text_appended: false,
+                }
+            }
+            _ => ProjectedNotification {
+                events: Vec::new(),
+                turn_progress: false,
+                notice_text_appended: false,
+            },
+        };
+        if projected.turn_progress {
+            self.clear_terminal_prompt_failure();
         }
+        Ok(projected)
     }
 
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
+        let stop_reason = result.get("stopReason").and_then(Value::as_str);
+        let mut settled_with_terminal_notice = false;
+        let pending = std::mem::take(&mut self.pending_notice);
+        if !pending.is_empty() {
+            if stop_reason == Some("end_turn")
+                && let Some(detail) = terminal_notice_detail(&pending)
+            {
+                self.settled_prompt_failure
+                    .get_or_insert_with(|| classify_executor_error(detail));
+                settled_with_terminal_notice = true;
+            } else if stop_reason == Some("cancelled") && pending.starts_with("\n⚠") {
+                // Drop complete or truncated error notices racing with cancellation
+                // while preserving ordinary trailing `\n` prose.
+            } else {
+                self.append_text_delta(&pending);
+            }
+        }
         let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
+        if let Some((text_event, non_error_prose)) = self.flush_active_text_with_status() {
+            if stop_reason == Some("end_turn") && !settled_with_terminal_notice && non_error_prose {
+                self.settled_prompt_failure = None;
+            }
             events.push(text_event);
         }
         if let Some(usage) = result.get("usage") {
@@ -176,17 +394,74 @@ impl<'a> EventProjector<'a> {
         events
     }
 
-    /// Finish after every prompt settled. Antigravity reports an exhausted
-    /// Google AI subscription quota as the final assistant text of a normally
-    /// ended prompt, so that notice turns the settled Run into a usage limit.
+    pub(super) fn has_terminal_prompt_failure(&self) -> bool {
+        self.settled_prompt_failure.is_some()
+    }
+
+    pub(super) fn settled_disk_full_signal(&self, stderr: &[String]) -> bool {
+        self.settled_prompt_failure
+            .is_some_and(|failure| failure.disk_full_signal(stderr))
+    }
+
+    pub(super) fn has_pending_notice_candidate(&self) -> bool {
+        self.pending_notice.starts_with("\n⚠") || self.has_standalone_quota_or_credit_notice()
+    }
+
+    /// Recognize a complete notice without classifying it before the prompt settles.
+    pub(super) fn has_pending_terminal_notice(&self) -> bool {
+        terminal_notice_detail(&self.pending_notice).is_some()
+            || self.has_standalone_quota_or_credit_notice()
+    }
+
+    fn has_standalone_quota_or_credit_notice(&self) -> bool {
+        (self.pending_notice.is_empty() || self.pending_notice == "\n")
+            && self.active_text.as_ref().is_some_and(|active| {
+                !active.standalone_notice_disarmed
+                    && standalone_quota_or_credit_failure(&active.text).is_some()
+            })
+    }
+
+    /// Latch a buffered complete terminal notice when an orphaned steered
+    /// `session/prompt` did not receive its JSON-RPC response, dropping raw
+    /// `"\n⚠ ..."` notice text while flushing any safe preceding prose (or a
+    /// standalone quota/credit notice) and preserving any earlier unrecovered
+    /// prompt failure.
+    pub(super) fn latch_orphaned_terminal_notice(&mut self) -> Option<LatchedOrphanedNotice> {
+        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
+            let failure = *self
+                .settled_prompt_failure
+                .get_or_insert_with(|| classify_executor_error(detail));
+            self.pending_notice.clear();
+            let events = self.flush_active_text().into_iter().collect();
+            return Some(LatchedOrphanedNotice { events, failure });
+        }
+        if self.has_standalone_quota_or_credit_notice() {
+            self.release_pending_notice();
+            let events = self.flush_active_text().into_iter().collect();
+            let failure = self.settled_prompt_failure?;
+            return Some(LatchedOrphanedNotice { events, failure });
+        }
+        None
+    }
+
+    fn clear_terminal_prompt_failure(&mut self) {
+        self.settled_prompt_failure = None;
+        if let Some(active) = self.active_text.as_mut() {
+            active.standalone_notice_disarmed = true;
+        }
+    }
+
+    /// Finish after every prompt settled, accounting for failures that ACP
+    /// reports as assistant text followed by a normal prompt response.
     pub(super) fn finish_settled(&mut self) -> (Vec<Value>, Option<CliFailureDiagnostic>) {
+        self.release_pending_notice();
         let mut events = Vec::new();
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
-        if self.ends_with_quota_notice {
-            let (result, diagnostic) =
-                self.error_result(Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE);
+        if let Some(failure) = self.settled_prompt_failure {
+            let (reason, message) = failure.details();
+            let (result, diagnostic) = self.error_result(reason, message);
             events.push(result);
             return (events, Some(diagnostic));
         }
@@ -205,18 +480,35 @@ impl<'a> EventProjector<'a> {
         (events, None)
     }
 
+    /// Flush safe partial assistant text after a prompt JSON-RPC error, cancel
+    /// timeout, or unexpected transport disconnect, dropping any complete or
+    /// truncated `"\n⚠ ..."` terminal notice so raw provider details do not leak.
+    pub(super) fn flush_after_rpc_error(&mut self) -> Vec<Value> {
+        if self.pending_notice.starts_with("\n⚠") {
+            self.pending_notice.clear();
+        } else {
+            self.release_pending_notice();
+        }
+        self.flush_active_text().into_iter().collect()
+    }
+
+    pub(super) fn finish_failure(
+        &mut self,
+        failure: PromptFailure,
+    ) -> (Vec<Value>, CliFailureDiagnostic) {
+        let mut events = self.flush_after_rpc_error();
+        self.settled_prompt_failure = Some(failure);
+        let (reason, message) = failure.details();
+        let (result, diagnostic) = self.error_result(reason, message);
+        events.push(result);
+        (events, diagnostic)
+    }
+
     pub(super) fn finish_rpc_error(
         &mut self,
         error: &JsonRpcError,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
-            events.push(text_event);
-        }
-        let (reason, safe_message) = classify_rpc_error(error);
-        let (result, diagnostic) = self.error_result(reason, safe_message);
-        events.push(result);
-        (events, diagnostic)
+        self.finish_failure(classify_rpc_error(error))
     }
 
     fn error_result(
@@ -247,12 +539,25 @@ impl<'a> EventProjector<'a> {
         (Value::Object(fields), diagnostic)
     }
 
-    pub(super) fn flush_active_text(&mut self) -> Option<Value> {
+    fn flush_active_text(&mut self) -> Option<Value> {
+        self.flush_active_text_with_status()
+            .map(|(event, _non_error_prose)| event)
+    }
+
+    fn flush_active_text_with_status(&mut self) -> Option<(Value, bool)> {
         let active = self.active_text.take()?;
         if active.text.is_empty() {
             return None;
         }
-        self.ends_with_quota_notice = is_quota_notice(&active.text);
+        let non_error_prose = if !active.standalone_notice_disarmed
+            && let Some(failure) = standalone_quota_or_credit_failure(&active.text)
+        {
+            self.settled_prompt_failure
+                .get_or_insert_with(|| PromptFailure::from_pair(failure));
+            false
+        } else {
+            !active.text.trim().is_empty()
+        };
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -261,108 +566,174 @@ impl<'a> EventProjector<'a> {
                 json!(format!("{}:0", preview.finish())),
             );
         }
-        Some(event)
+        Some((event, non_error_prose))
     }
 
-    fn append_text_delta(&mut self, delta: &str) -> Result<(), AgentError> {
+    fn project_text_delta(&mut self, delta: &str) -> Result<(), AgentError> {
         if delta.is_empty() {
             return Ok(());
         }
-        let current_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
+        let current_len = self
+            .active_text
+            .as_ref()
+            .map_or(0, |a| a.text.len())
+            .saturating_add(self.pending_notice.len());
         if current_len.saturating_add(delta.len()) > ORDINARY_CLI_STDOUT_MAX_LINE_BYTES {
             return Err(AgentError::Execution(
                 "Antigravity response exceeded the guest message limit".into(),
             ));
         }
+        if self.pending_notice.is_empty() && !delta.contains('\n') {
+            self.append_text_delta(delta);
+            return Ok(());
+        }
+        let mut buf = std::mem::take(&mut self.pending_notice);
+        buf.push_str(delta);
+        if let Some(split_at) = find_potential_terminal_notice_start(&buf)
+            && let Some((prefix, pending)) = buf.split_at_checked(split_at)
+        {
+            if !prefix.is_empty() {
+                self.append_text_delta(prefix);
+            }
+            self.pending_notice = pending.to_owned();
+        } else {
+            self.append_text_delta(&buf);
+        }
+        Ok(())
+    }
+
+    fn release_pending_notice(&mut self) {
+        if !self.pending_notice.is_empty() {
+            let notice = std::mem::take(&mut self.pending_notice);
+            self.append_text_delta(&notice);
+        }
+    }
+
+    fn append_text_delta(&mut self, delta: &str) {
         let active = self.active_text.get_or_insert_with(|| ActiveText {
             text: String::new(),
-            preview: self
-                .output
-                .clone()
-                .map(|sender| AssistantTextStream::new(sender, self.masker)),
+            preview: self.output.clone().map(AssistantTextStream::new),
+            standalone_notice_disarmed: false,
         });
         active.text.push_str(delta);
         if let Some(preview) = active.preview.as_mut() {
             preview.push(0, delta);
         }
-        Ok(())
     }
 
-    fn handle_tool_call(&mut self, update: &Map<String, Value>) -> Result<Vec<Value>, AgentError> {
-        let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
-            events.push(text_event);
-        }
-        let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
-            return Err(AgentError::Execution(
-                "Missing Antigravity toolCallId".into(),
-            ));
-        };
-        if self.completed_tools.contains(tool_call_id) || self.active_tools.contains(tool_call_id) {
-            return Ok(events);
-        }
-        let tool_use = self.project_new_tool_use(tool_call_id, update)?;
-        self.active_tools.insert(tool_call_id.to_owned());
-        self.ends_with_quota_notice = false;
-        events.push(tool_use);
-        Ok(events)
-    }
-
-    fn handle_tool_call_update(
+    fn handle_tool_call(
         &mut self,
         update: &Map<String, Value>,
-    ) -> Result<Vec<Value>, AgentError> {
+    ) -> Result<(Vec<Value>, bool), AgentError> {
         let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
             return Err(AgentError::Execution(
                 "Missing Antigravity toolCallId".into(),
             ));
         };
         let status = update.get("status").and_then(Value::as_str);
-        if !matches!(status, Some("completed" | "failed")) {
-            return Ok(Vec::new());
+        let terminal = is_terminal_tool_status(status);
+        let existing = self.tools.get(tool_call_id).copied();
+        let duplicate = matches!(existing, Some(ToolState::Completed))
+            || (!terminal && matches!(existing, Some(ToolState::Active { .. })));
+        let started_at_prompt = existing
+            .and_then(ToolState::started_at_prompt)
+            .unwrap_or(self.completed_prompts);
+        let inherited = started_at_prompt < self.completed_prompts;
+        let hold_standalone_notice =
+            (duplicate || inherited) && self.has_standalone_quota_or_credit_notice();
+        if ((!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none())
+            && !hold_standalone_notice
+        {
+            self.release_pending_notice();
         }
-        if self.completed_tools.contains(tool_call_id) {
-            return Ok(Vec::new());
+        let mut events = Vec::new();
+        if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
+            events.push(text_event);
+        }
+        if duplicate {
+            return Ok((events, false));
+        }
+        // Fast tools can finish before ACP observes an in-progress snapshot, so
+        // agy emits their first and only notification as a terminal `tool_call`.
+        if !matches!(existing, Some(ToolState::Active { .. })) {
+            events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
+        }
+        if terminal {
+            self.set_tool_state(tool_call_id, ToolState::Completed)?;
+            events.push(project_tool_result(tool_call_id, status, update));
+        } else {
+            self.set_tool_state(tool_call_id, ToolState::Active { started_at_prompt })?;
+        }
+        Ok((events, !inherited))
+    }
+
+    fn handle_tool_call_update(
+        &mut self,
+        update: &Map<String, Value>,
+    ) -> Result<(Vec<Value>, bool), AgentError> {
+        let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
+            return Err(AgentError::Execution(
+                "Missing Antigravity toolCallId".into(),
+            ));
+        };
+        let existing = self.tools.get(tool_call_id).copied();
+        if matches!(existing, Some(ToolState::Completed)) {
+            return Ok((Vec::new(), false));
+        }
+        let started_at_prompt = existing
+            .and_then(ToolState::started_at_prompt)
+            .unwrap_or(self.completed_prompts);
+        let inherited = started_at_prompt < self.completed_prompts;
+        let status = update.get("status").and_then(Value::as_str);
+        if !is_terminal_tool_status(status) {
+            if !inherited {
+                self.release_pending_notice();
+            }
+            if existing.is_none() {
+                self.set_tool_state(tool_call_id, ToolState::PendingUse { started_at_prompt })?;
+            }
+            return Ok((Vec::new(), !inherited));
         }
 
+        let hold_standalone_notice = inherited && self.has_standalone_quota_or_credit_notice();
+        if (!inherited || terminal_notice_detail(&self.pending_notice).is_none())
+            && !hold_standalone_notice
+        {
+            self.release_pending_notice();
+        }
         let mut events = Vec::new();
-        if !self.active_tools.remove(tool_call_id) {
-            if let Some(text_event) = self.flush_active_text() {
+        if !matches!(existing, Some(ToolState::Active { .. })) {
+            if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
                 events.push(text_event);
             }
-            events.push(self.project_new_tool_use(tool_call_id, update)?);
+            events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
         }
-        self.completed_tools.insert(tool_call_id.to_owned());
-        self.ends_with_quota_notice = false;
+        self.set_tool_state(tool_call_id, ToolState::Completed)?;
+        events.push(project_tool_result(tool_call_id, status, update));
+        Ok((events, !inherited))
+    }
 
-        let is_error = status == Some("failed")
-            || update
-                .get("rawOutput")
-                .and_then(|raw| raw.get("exit_code"))
-                .and_then(Value::as_i64)
-                .is_some_and(|code| code != 0);
-        let content = extract_tool_output(update, is_error);
-        events.push(json!({
-            "type": "user",
-            "message": {
-                "role": "user",
-                "content": [{
-                    "type": "tool_result",
-                    "tool_use_id": tool_call_id,
-                    "content": content,
-                    "is_error": is_error,
-                }]
-            }
-        }));
-        Ok(events)
+    fn set_tool_state(&mut self, tool_call_id: &str, state: ToolState) -> Result<(), AgentError> {
+        if let Some(existing) = self.tools.get_mut(tool_call_id) {
+            *existing = state;
+            return Ok(());
+        }
+        if self.tools.len() >= MAX_TOOL_CALLS {
+            return Err(AgentError::Execution(
+                "Antigravity tool call count exceeded the guest limit".into(),
+            ));
+        }
+        self.tools.insert(tool_call_id.to_owned(), state);
+        Ok(())
     }
 
     fn project_new_tool_use(
         &mut self,
         tool_call_id: &str,
+        already_tracked: bool,
         update: &Map<String, Value>,
     ) -> Result<Value, AgentError> {
-        if self.active_tools.len() + self.completed_tools.len() >= MAX_TOOL_CALLS {
+        if !already_tracked && self.tools.len() >= MAX_TOOL_CALLS {
             return Err(AgentError::Execution(
                 "Antigravity tool call count exceeded the guest limit".into(),
             ));
@@ -407,6 +778,36 @@ fn extract_text_chunk(update: &Map<String, Value>) -> Option<&str> {
     content.get("text").and_then(Value::as_str)
 }
 
+fn is_terminal_tool_status(status: Option<&str>) -> bool {
+    matches!(status, Some("completed" | "failed"))
+}
+
+fn project_tool_result(
+    tool_call_id: &str,
+    status: Option<&str>,
+    update: &Map<String, Value>,
+) -> Value {
+    let is_error = status == Some("failed")
+        || update
+            .get("rawOutput")
+            .and_then(|raw| raw.get("exit_code"))
+            .and_then(Value::as_i64)
+            .is_some_and(|code| code != 0);
+    let content = extract_tool_output(update, is_error);
+    json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": tool_call_id,
+                "content": content,
+                "is_error": is_error,
+            }]
+        }
+    })
+}
+
 fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
     if let Some(raw) = update.get("rawOutput") {
         if let Some(output) = raw.get("output").and_then(Value::as_str) {
@@ -438,13 +839,176 @@ fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
     }
 }
 
-/// Match the complete notice, e.g. `⚠ Individual quota reached. Please upgrade
-/// your subscription to increase your limits. Resets in 68h12m36s.`
-fn is_quota_notice(text: &str) -> bool {
-    text.trim()
+/// Match a standalone `⚠ <quota or credit notice>` emitted without a leading
+/// newline.
+fn standalone_quota_or_credit_failure(text: &str) -> Option<(Option<FailureReason>, &'static str)> {
+    text.trim_start()
+        .strip_prefix(STANDALONE_WARNING_PREFIX)
+        .map(str::trim_end)
+        .and_then(classify_quota_or_credit_detail)
+}
+
+/// True while `text` can still end as Antigravity's standalone quota/credit notice.
+fn is_standalone_notice_candidate(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.is_empty() || STANDALONE_WARNING_PREFIX.starts_with(trimmed) {
+        return true;
+    }
+    let Some(rest) = trimmed.strip_prefix(STANDALONE_WARNING_PREFIX) else {
+        return false;
+    };
+    let rest = rest.trim_end();
+    rest.is_empty() || is_quota_or_credit_detail_prefix(rest)
+}
+
+fn classify_quota_or_credit_detail(detail: &str) -> Option<(Option<FailureReason>, &'static str)> {
+    if detail.contains('\n') {
+        return None;
+    }
+    let detail = detail.trim();
+    if detail
         .strip_prefix(QUOTA_NOTICE_PREFIX)
         .and_then(|reset| reset.strip_suffix('.'))
         .is_some_and(is_reset_duration)
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if detail == MODEL_QUOTA_EXHAUSTED_PREFIX
+        || detail
+            .strip_prefix(MODEL_QUOTA_EXHAUSTED_PREFIX)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .is_some_and(is_reset_sentence)
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if [FIVE_HOUR_LIMIT_PREFIX, FIVE_HOUR_THIRD_PARTY_LIMIT_PREFIX]
+        .iter()
+        .any(|prefix| {
+            detail
+                .strip_prefix(prefix)
+                .is_some_and(is_valid_five_hour_limit_tail)
+        })
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if detail == USAGE_LIMIT_REACHED_PREFIX
+        || detail
+            .strip_prefix(USAGE_LIMIT_REACHED_PREFIX)
+            .is_some_and(|rest| {
+                rest == "." || rest.strip_prefix(". ").is_some_and(is_reset_sentence)
+            })
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if detail == AI_CREDITS_LOW_NOTICE || detail == PREPAID_BALANCE_INSUFFICIENT_NOTICE {
+        return Some((
+            Some(FailureReason::ProviderInsufficientCredits),
+            INSUFFICIENT_CREDITS_MESSAGE,
+        ));
+    }
+    None
+}
+
+fn is_quota_or_credit_detail_prefix(after_start: &str) -> bool {
+    if after_start.contains('\n') {
+        return false;
+    }
+    if QUOTA_NOTICE_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(QUOTA_NOTICE_PREFIX) {
+        return is_reset_duration_with_period_prefix(rest);
+    }
+    if MODEL_QUOTA_EXHAUSTED_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(MODEL_QUOTA_EXHAUSTED_PREFIX) {
+        return rest.is_empty() || rest.strip_prefix(' ').is_some_and(is_reset_sentence_prefix);
+    }
+    for prefix in [FIVE_HOUR_LIMIT_PREFIX, FIVE_HOUR_THIRD_PARTY_LIMIT_PREFIX] {
+        if prefix.starts_with(after_start) {
+            return true;
+        }
+        if let Some(rest) = after_start.strip_prefix(prefix) {
+            return is_valid_five_hour_limit_tail_prefix(rest);
+        }
+    }
+    if USAGE_LIMIT_REACHED_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(USAGE_LIMIT_REACHED_PREFIX) {
+        return rest.is_empty()
+            || rest == "."
+            || rest
+                .strip_prefix(". ")
+                .is_some_and(is_reset_sentence_prefix);
+    }
+    AI_CREDITS_LOW_NOTICE.starts_with(after_start)
+        || PREPAID_BALANCE_INSUFFICIENT_NOTICE.starts_with(after_start)
+}
+
+fn is_valid_five_hour_limit_tail(rest: &str) -> bool {
+    rest.is_empty()
+        || rest == "."
+        || rest
+            .strip_prefix(". ")
+            .or_else(|| rest.strip_prefix(" — "))
+            .or_else(|| rest.strip_prefix(" - "))
+            .is_some_and(|tail| !tail.trim().is_empty())
+        || rest
+            .strip_prefix(" (")
+            .and_then(|tail| tail.strip_suffix(')'))
+            .is_some_and(|tail| !tail.trim().is_empty())
+}
+
+fn is_valid_five_hour_limit_tail_prefix(rest: &str) -> bool {
+    if rest.is_empty()
+        || ". ".starts_with(rest)
+        || " — ".starts_with(rest)
+        || " - ".starts_with(rest)
+        || " (".starts_with(rest)
+    {
+        return true;
+    }
+    rest.starts_with(". ")
+        || rest.starts_with(" — ")
+        || rest.starts_with(" - ")
+        || rest.starts_with(" (")
+}
+
+fn is_reset_sentence(sentence: &str) -> bool {
+    ["Resets in ", "Your quota will reset after "]
+        .iter()
+        .any(|prefix| {
+            sentence
+                .strip_prefix(prefix)
+                .and_then(|reset| reset.strip_suffix('.'))
+                .is_some_and(is_reset_duration)
+        })
+}
+
+fn is_reset_sentence_prefix(sentence: &str) -> bool {
+    ["Resets in ", "Your quota will reset after "]
+        .iter()
+        .any(|prefix| {
+            prefix.starts_with(sentence)
+                || sentence
+                    .strip_prefix(prefix)
+                    .is_some_and(is_reset_duration_with_period_prefix)
+        })
+}
+
+fn is_reset_duration_with_period_prefix(rest: &str) -> bool {
+    if rest.is_empty() {
+        return true;
+    }
+    if let Some(duration) = rest.strip_suffix('.') {
+        return is_reset_duration(duration);
+    }
+    rest.len() <= 32
+        && rest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'h' | b'm' | b's'))
 }
 
 /// Descending whole hour, minute and second fields such as `68h12m36s`.
@@ -463,23 +1027,590 @@ fn is_reset_duration(duration: &str) -> bool {
     fields > 0 && rest.is_empty()
 }
 
-fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static str) {
-    let msg_lower = error.message.to_ascii_lowercase();
-    if msg_lower.starts_with("authentication required")
-        || msg_lower.starts_with("authentication failed")
+fn terminal_notice_detail(candidate: &str) -> Option<&str> {
+    let detail = candidate
+        .strip_prefix(TERMINAL_NOTICE_START)?
+        .strip_suffix('\n')?;
+    is_recognized_prompt_error(detail).then_some(detail)
+}
+
+fn find_potential_terminal_notice_start(buf: &str) -> Option<usize> {
+    buf.match_indices('\n')
+        .map(|(idx, _)| idx)
+        .find(|&idx| buf.get(idx..).is_some_and(is_potential_terminal_notice))
+}
+
+fn is_potential_terminal_notice(buf: &str) -> bool {
+    if buf.is_empty() {
+        return false;
+    }
+    if TERMINAL_NOTICE_START.starts_with(buf) {
+        return true;
+    }
+    let Some(after_start) = buf.strip_prefix(TERMINAL_NOTICE_START) else {
+        return false;
+    };
+    if after_start.contains(TERMINAL_NOTICE_START) {
+        return false;
+    }
+    if buf.ends_with('\n') && terminal_notice_detail(buf).is_some() {
+        return true;
+    }
+    is_recognized_prompt_error_prefix(after_start)
+}
+
+fn unwrap_executor_wrappers(mut text: &str) -> (&str, bool) {
+    let mut unwrapped = false;
+    while let Some(rest) = EXECUTOR_WRAPPER_PREFIXES
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix))
     {
-        (
+        text = rest;
+        unwrapped = true;
+    }
+    (text, unwrapped)
+}
+
+fn is_recognized_prompt_error(detail: &str) -> bool {
+    if detail.is_empty() || detail.contains(TERMINAL_NOTICE_START) {
+        return false;
+    }
+    if detail == "executor is not idle" {
+        return true;
+    }
+    if let Some(rest) = detail.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
+        let rest = rest.strip_prefix('\n').unwrap_or(rest);
+        return !rest.trim().is_empty() && !rest.contains('\n');
+    }
+    let (inner, unwrapped) = unwrap_executor_wrappers(detail);
+    if unwrapped && is_valid_executor_error_body(inner) {
+        return true;
+    }
+    if EXECUTOR_LEAF_PREFIXES.iter().any(|prefix| {
+        inner
+            .strip_prefix(prefix)
+            .is_some_and(is_valid_executor_error_body)
+    }) {
+        return true;
+    }
+    is_failed_to_prompt_error(inner)
+        || is_http_error_detail(inner)
+        || is_auth_expired_detail(inner)
+        || classify_quota_or_credit_detail(inner).is_some()
+}
+
+fn is_valid_executor_error_body(body: &str) -> bool {
+    if body.trim().is_empty() {
+        return false;
+    }
+    if !body.contains('\n') {
+        return true;
+    }
+    if is_http_error_detail(body) {
+        return true;
+    }
+    match body.split_once('\n') {
+        None => true,
+        Some((first, second)) => {
+            !first.trim().is_empty()
+                && !second.contains('\n')
+                && (second
+                    .strip_prefix(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
+                    .is_some_and(|rest| !rest.trim().is_empty())
+                    || (first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX)
+                        && !second.trim().is_empty()))
+        }
+    }
+}
+
+fn is_valid_executor_error_body_prefix(body: &str) -> bool {
+    if !body.contains('\n') {
+        return true;
+    }
+    if is_http_error_detail_prefix(body) {
+        return true;
+    }
+    match body.split_once('\n') {
+        None => true,
+        Some((first, second)) => {
+            !first.trim().is_empty()
+                && !second.contains('\n')
+                && (OUTPUT_RETRIES_EXHAUSTED_PREFIX.starts_with(second)
+                    || second.starts_with(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
+                    || first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX))
+        }
+    }
+}
+
+fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
+    if "executor is not idle".starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
+        let rest = rest.strip_prefix('\n').unwrap_or(rest);
+        return !rest.contains('\n');
+    }
+    if PRE_INVOCATION_HOOK_STOP_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    let (inner, unwrapped) = unwrap_executor_wrappers(after_start);
+    if unwrapped && is_valid_executor_error_body_prefix(inner) {
+        return true;
+    }
+    if EXECUTOR_WRAPPER_PREFIXES
+        .iter()
+        .any(|prefix| prefix.starts_with(inner))
+    {
+        return true;
+    }
+    if EXECUTOR_LEAF_PREFIXES.iter().any(|prefix| {
+        prefix.starts_with(inner)
+            || inner
+                .strip_prefix(prefix)
+                .is_some_and(is_valid_executor_error_body_prefix)
+    }) {
+        return true;
+    }
+    is_failed_to_prompt_error_prefix(inner)
+        || is_http_error_detail_prefix(inner)
+        || is_auth_expired_detail_prefix(inner)
+        || is_quota_or_credit_detail_prefix(inner)
+}
+
+fn starts_with_auth_expired(value: &str) -> bool {
+    value
+        .get(..AUTH_EXPIRED_PREFIX_LOWER.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(AUTH_EXPIRED_PREFIX_LOWER))
+        && value
+            .as_bytes()
+            .get(AUTH_EXPIRED_PREFIX_LOWER.len())
+            .is_none_or(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+}
+
+fn is_auth_expired_detail(detail: &str) -> bool {
+    !detail.contains('\n') && starts_with_auth_expired(detail)
+}
+
+fn is_auth_expired_detail_prefix(after_start: &str) -> bool {
+    if after_start.contains('\n') {
+        return false;
+    }
+    if after_start.len() < AUTH_EXPIRED_PREFIX_LOWER.len() {
+        return AUTH_EXPIRED_PREFIX_LOWER
+            .get(..after_start.len())
+            .is_some_and(|expected| after_start.eq_ignore_ascii_case(expected));
+    }
+    is_auth_expired_detail(after_start)
+}
+
+fn is_failed_to_action_byte(byte: u8) -> bool {
+    byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b' ' | b'_' | b'-')
+}
+
+fn is_valid_failed_to_action(action: &str) -> bool {
+    !action.is_empty()
+        && action.len() <= MAX_FAILED_TO_ACTION_BYTES
+        && action.bytes().all(is_failed_to_action_byte)
+        && action.bytes().any(|byte| byte.is_ascii_lowercase())
+}
+
+fn is_failed_to_prompt_error(detail: &str) -> bool {
+    let Some(after_failed) = detail.strip_prefix("failed to ") else {
+        return false;
+    };
+    let Some((action, rest)) = after_failed.split_once(": ") else {
+        return false;
+    };
+    is_valid_failed_to_action(action)
+        && !rest.trim().is_empty()
+        && (!rest.contains('\n') || is_http_error_detail(rest))
+}
+
+fn is_failed_to_prompt_error_prefix(after_start: &str) -> bool {
+    if "failed to ".starts_with(after_start) {
+        return true;
+    }
+    let Some(after_failed) = after_start.strip_prefix("failed to ") else {
+        return false;
+    };
+    if let Some((action, rest)) = after_failed.split_once(": ") {
+        return is_valid_failed_to_action(action)
+            && (!rest.contains('\n') || is_http_error_detail_prefix(rest));
+    }
+    if after_failed.contains('\n') {
+        return false;
+    }
+    if let Some(action) = after_failed.strip_suffix(':') {
+        return is_valid_failed_to_action(action);
+    }
+    after_failed.len() <= MAX_FAILED_TO_ACTION_BYTES
+        && after_failed.bytes().all(is_failed_to_action_byte)
+}
+
+fn parse_http_error_status_code(code_str: &str) -> Option<u16> {
+    if code_str.len() != 3 || !code_str.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let code = code_str.parse::<u16>().ok()?;
+    (400..=599).contains(&code).then_some(code)
+}
+
+fn contains_markdown_code_fence(text: &str) -> bool {
+    text.split('\n')
+        .any(|line| line.trim_start().starts_with("```"))
+}
+
+fn is_http_code_suffix_prefix(rest: &str) -> bool {
+    if let Some((code_str, message)) = rest.split_once("): ") {
+        return parse_http_error_status_code(code_str).is_some()
+            && !contains_markdown_code_fence(message);
+    }
+    if rest.contains('\n') {
+        return false;
+    }
+    if rest.len() <= 3 {
+        return rest.bytes().all(|byte| byte.is_ascii_digit())
+            && rest
+                .as_bytes()
+                .first()
+                .is_none_or(|byte| matches!(byte, b'4' | b'5'));
+    }
+    let Some((code_str, tail)) = rest.split_at_checked(3) else {
+        return false;
+    };
+    parse_http_error_status_code(code_str).is_some() && "): ".starts_with(tail)
+}
+
+fn is_genai_status_details_trailer(line: &str) -> bool {
+    let Some((_, after_status)) = line.split_once(", Status: ") else {
+        return false;
+    };
+    let Some((status_name, details)) = after_status.split_once(", Details: ") else {
+        return false;
+    };
+    !status_name.trim().is_empty() && !details.trim().is_empty()
+}
+
+fn parse_genai_http_error(detail: &str) -> Option<(u16, &str)> {
+    let (status_str, message) = detail
+        .strip_prefix("Error ")
+        .and_then(|http| http.split_once(", Message: "))?;
+    let code = parse_http_error_status_code(status_str)?;
+    if message.trim().is_empty() || contains_markdown_code_fence(message) {
+        return None;
+    }
+    if let Some((before_last_nl, last_line)) = message.rsplit_once('\n')
+        && (before_last_nl
+            .split('\n')
+            .any(is_genai_status_details_trailer)
+            || !is_genai_status_details_trailer(last_line))
+    {
+        return None;
+    }
+    Some((code, message))
+}
+
+fn is_genai_http_error_detail_prefix(after_start: &str) -> bool {
+    if let Some((status_str, message)) = after_start
+        .strip_prefix("Error ")
+        .and_then(|http| http.split_once(", Message: "))
+    {
+        if parse_http_error_status_code(status_str).is_none()
+            || contains_markdown_code_fence(message)
+        {
+            return false;
+        }
+        // Once a completed `, Status: ..., Details: ...` line is followed by
+        // another line, treat the buffered block as normal prose.
+        if let Some((before_last_nl, _)) = message.rsplit_once('\n') {
+            return !before_last_nl
+                .split('\n')
+                .any(is_genai_status_details_trailer);
+        }
+        return true;
+    }
+    if after_start.contains('\n') {
+        return false;
+    }
+    if "Error ".starts_with(after_start) {
+        return true;
+    }
+    let Some(after_error) = after_start.strip_prefix("Error ") else {
+        return false;
+    };
+    let Some((status, rest)) = after_error.split_at_checked(3) else {
+        return after_error.bytes().all(|byte| byte.is_ascii_digit())
+            && after_error
+                .as_bytes()
+                .first()
+                .is_none_or(|byte| matches!(byte, b'4' | b'5'));
+    };
+    parse_http_error_status_code(status).is_some() && ", Message: ".starts_with(rest)
+}
+
+fn parse_codeassist_grpc_http_error(detail: &str) -> Option<(u16, &str)> {
+    let (status_name, rest) = detail.split_once(" (code ")?;
+    if !GRPC_HTTP_STATUS_NAMES.contains(&status_name) {
+        return None;
+    }
+    let (code_str, message) = rest.split_once("): ")?;
+    let code = parse_http_error_status_code(code_str)?;
+    (!message.trim().is_empty() && !contains_markdown_code_fence(message))
+        .then_some((code, message))
+}
+
+fn is_codeassist_grpc_http_error_prefix(after_start: &str) -> bool {
+    if let Some((status_name, rest)) = after_start.split_once(" (code ") {
+        return GRPC_HTTP_STATUS_NAMES.contains(&status_name) && is_http_code_suffix_prefix(rest);
+    }
+    if after_start.contains('\n') {
+        return false;
+    }
+    GRPC_HTTP_STATUS_NAMES.iter().any(|name| {
+        name.starts_with(after_start)
+            || after_start
+                .strip_prefix(name)
+                .is_some_and(|rest| " (code ".starts_with(rest))
+    })
+}
+
+fn parse_request_failed_http_error(detail: &str) -> Option<(u16, &str)> {
+    let rest = detail.strip_prefix(REQUEST_FAILED_CODE_PREFIX)?;
+    let (code_str, message) = rest.split_once("): ")?;
+    let code = parse_http_error_status_code(code_str)?;
+    (!message.trim().is_empty() && !contains_markdown_code_fence(message))
+        .then_some((code, message))
+}
+
+fn is_request_failed_http_error_prefix(after_start: &str) -> bool {
+    if REQUEST_FAILED_CODE_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    let Some(rest) = after_start.strip_prefix(REQUEST_FAILED_CODE_PREFIX) else {
+        return false;
+    };
+    is_http_code_suffix_prefix(rest)
+}
+
+fn parse_high_traffic_error(detail: &str) -> Option<Option<&str>> {
+    let rest = detail.strip_prefix(HIGH_TRAFFIC_PREFIX)?;
+    if rest.is_empty() {
+        return Some(None);
+    }
+    let inner = rest.strip_prefix(" (")?.strip_suffix(')')?;
+    if inner.trim().is_empty() || inner.contains(")\n") {
+        return None;
+    }
+    if inner.contains('\n') && extract_http_error(inner).is_none() {
+        return None;
+    }
+    Some(Some(inner))
+}
+
+fn is_high_traffic_error_prefix(after_start: &str) -> bool {
+    if HIGH_TRAFFIC_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    let Some(rest) = after_start.strip_prefix(HIGH_TRAFFIC_PREFIX) else {
+        return false;
+    };
+    if rest.is_empty() || " (".starts_with(rest) {
+        return true;
+    }
+    let Some(after_open) = rest.strip_prefix(" (") else {
+        return false;
+    };
+    if after_open.contains(")\n") {
+        return false;
+    }
+    !after_open.contains('\n')
+        || is_codeassist_grpc_http_error_prefix(after_open)
+        || is_request_failed_http_error_prefix(after_open)
+        || is_genai_http_error_detail_prefix(after_open)
+}
+
+fn extract_http_error(detail: &str) -> Option<(u16, &str)> {
+    parse_genai_http_error(detail)
+        .or_else(|| parse_codeassist_grpc_http_error(detail))
+        .or_else(|| parse_request_failed_http_error(detail))
+}
+
+fn is_http_error_detail(detail: &str) -> bool {
+    extract_http_error(detail).is_some() || parse_high_traffic_error(detail).is_some()
+}
+
+fn is_http_error_detail_prefix(after_start: &str) -> bool {
+    is_genai_http_error_detail_prefix(after_start)
+        || is_codeassist_grpc_http_error_prefix(after_start)
+        || is_request_failed_http_error_prefix(after_start)
+        || is_high_traffic_error_prefix(after_start)
+}
+
+fn is_overload_message(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "model_capacity_exhausted",
+        "prefill_queue_overloaded",
+        "overloaded_too_many_retries",
+        "server_overloaded",
+        "overloaded_error",
+        "status: overloaded",
+        "no capacity available",
+        "at capacity",
+        "high demand",
+    ]
+    .iter()
+    .any(|token| lower.contains(token))
+        || contains_ascii_word(&lower, "overloaded")
+}
+
+fn contains_ascii_word(haystack: &str, word: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let is_word_byte = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    haystack.match_indices(word).any(|(start, _)| {
+        let before_ok = start
+            .checked_sub(1)
+            .and_then(|idx| bytes.get(idx))
+            .is_none_or(|byte| !is_word_byte(byte));
+        let after_ok = bytes
+            .get(start + word.len())
+            .is_none_or(|byte| !is_word_byte(byte));
+        before_ok && after_ok
+    })
+}
+
+fn classify_http_error(status: u16, message: &str) -> (Option<FailureReason>, &'static str) {
+    match status {
+        400 if message.starts_with("The input token count ")
+            && message.contains("exceeds the maximum number of tokens allowed") =>
+        {
+            (
+                Some(FailureReason::ContextWindowExceeded),
+                "Antigravity exceeded the model context window",
+            )
+        }
+        401 if starts_with_auth_expired(message) => (
+            Some(FailureReason::ReconnectRequired),
+            AUTHENTICATION_ERROR_MESSAGE,
+        ),
+        401 => (
             Some(FailureReason::InvalidCredentials),
-            "Antigravity requires a signed-in Google account",
+            AUTHENTICATION_ERROR_MESSAGE,
+        ),
+        429 => {
+            let quota_candidate = message
+                .rsplit_once(", Status: ")
+                .filter(|(_, tail)| tail.contains(", Details: "))
+                .map_or(message, |(head, _)| head);
+            if let Some(classified) = classify_quota_or_credit_detail(quota_candidate) {
+                return classified;
+            }
+            if is_overload_message(message) {
+                return (
+                    Some(FailureReason::ProviderOverloaded),
+                    OVERLOADED_ERROR_MESSAGE,
+                );
+            }
+            (
+                Some(FailureReason::ProviderRateLimited),
+                RATE_LIMITED_MESSAGE,
+            )
+        }
+        529 => (
+            Some(FailureReason::ProviderOverloaded),
+            OVERLOADED_ERROR_MESSAGE,
+        ),
+        503 if is_overload_message(message) => (
+            Some(FailureReason::ProviderOverloaded),
+            OVERLOADED_ERROR_MESSAGE,
+        ),
+        500..=599 => (
+            Some(FailureReason::ProviderServerError),
+            "Antigravity's model provider returned a server error",
+        ),
+        _ => (None, EXECUTION_ERROR_MESSAGE),
+    }
+}
+
+fn classify_executor_error(detail: &str) -> PromptFailure {
+    let (cause, _) = unwrap_executor_wrappers(detail);
+    let cause = cause
+        .strip_prefix("failed to ")
+        .and_then(|after_failed| after_failed.split_once(": "))
+        .filter(|(action, _)| is_valid_failed_to_action(action))
+        .map_or(cause, |(_, rest)| rest);
+
+    if let Some(inner) = parse_high_traffic_error(cause) {
+        if let Some((429, message)) = inner.and_then(extract_http_error) {
+            return PromptFailure::from_pair(classify_http_error(429, message));
+        }
+        return PromptFailure::Reported(
+            Some(FailureReason::ProviderOverloaded),
+            OVERLOADED_ERROR_MESSAGE,
+        );
+    }
+    if let Some((status, message)) = extract_http_error(cause) {
+        return PromptFailure::from_pair(classify_http_error(status, message));
+    }
+    if let Some(classified) = classify_quota_or_credit_detail(cause) {
+        return PromptFailure::from_pair(classified);
+    }
+    if starts_with_auth_expired(cause) {
+        PromptFailure::Reported(
+            Some(FailureReason::ReconnectRequired),
+            AUTHENTICATION_ERROR_MESSAGE,
         )
-    } else if error.message.starts_with("RESOURCE_EXHAUSTED")
-        || error.message.starts_with("429 Too Many Requests")
-    {
-        (
-            Some(FailureReason::ProviderRateLimited),
-            USAGE_LIMIT_MESSAGE,
+    } else if cause.starts_with(
+        "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
+    ) {
+        PromptFailure::Reported(
+            Some(FailureReason::OutputTokenLimit),
+            "Antigravity exceeded the model output token limit",
+        )
+    } else if cause.starts_with("A response attempt was blocked by content safety filters") {
+        PromptFailure::Reported(
+            Some(FailureReason::SafetyPolicyRefusal),
+            "Antigravity's model provider blocked the response under its safety policy",
         )
     } else {
-        (None, "Antigravity reported an execution error")
+        PromptFailure::Opaque { disk_full: is_explicit_disk_full_message(detail) }
+    }
+}
+
+fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
+    let msg_lower = error.message.to_ascii_lowercase();
+    if starts_with_auth_expired(&error.message) {
+        PromptFailure::Reported(
+            Some(FailureReason::ReconnectRequired),
+            AUTHENTICATION_ERROR_MESSAGE,
+        )
+    } else if msg_lower.starts_with("authentication required")
+        || msg_lower.starts_with("authentication failed")
+    {
+        PromptFailure::Reported(
+            Some(FailureReason::InvalidCredentials),
+            AUTHENTICATION_ERROR_MESSAGE,
+        )
+    } else if let Some(rest) = error
+        .message
+        .strip_prefix("RESOURCE_EXHAUSTED")
+        .or_else(|| error.message.strip_prefix("429 Too Many Requests"))
+        .filter(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with(' '))
+    {
+        let tail = rest
+            .trim_start()
+            .strip_prefix("(code 429)")
+            .unwrap_or(rest)
+            .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
+        PromptFailure::from_pair(classify_http_error(429, tail))
+    } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
+        PromptFailure::from_pair(classified)
+    } else if error.is_request_rejection() || extract_http_error(&error.message).is_some() {
+        // Parse, request, method and parameter rejections are explained by the peer.
+        PromptFailure::Reported(None, EXECUTION_ERROR_MESSAGE)
+    } else {
+        PromptFailure::Opaque {
+            disk_full: error.has_explicit_disk_full_signal(),
+        }
     }
 }

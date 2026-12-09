@@ -5,70 +5,90 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouMotion
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
+import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settingsDetailsStacked
-import ai.okou.android.settingsRowClickable
+import ai.okou.android.settingsRowRipple
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
-import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +99,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Instant
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Composable
@@ -86,6 +108,14 @@ internal fun WorkspaceSettingsProgress(
     destination: SettingsDestination,
     model: WorkspaceSettingsModel,
 ) {
+    if (destination == SettingsDestination.FeatureSwitches) {
+        val state by model.featureSwitches.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_feature_switches_refreshing,
+            visible = state.catalog.refreshing,
+        )
+        return
+    }
     val label =
         when (destination) {
             SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
@@ -104,6 +134,25 @@ internal fun WorkspaceSettingsProgress(
 }
 
 @Composable
+internal fun WorkspaceSettingsVisibility(
+    model: WorkspaceSettingsModel?,
+    destination: SettingsDestination?,
+) {
+    if (model == null || destination == null) return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    SideEffect {
+        model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
+    }
+    DisposableEffect(model) {
+        onDispose {
+            model.visible(null)
+            model.builtInTools?.leaveSettings()
+            model.proactive?.leaveSettings()
+        }
+    }
+}
+
+@Composable
 internal fun WorkspaceSettingsFeedback(
     model: WorkspaceSettingsModel,
     preferences: MemberPreferencesModel?,
@@ -111,17 +160,11 @@ internal fun WorkspaceSettingsFeedback(
     destination: SettingsDestination,
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    SideEffect { model.visible(destination.takeIf { active }) }
-    DisposableEffect(model) {
-        onDispose { model.visible(null) }
-    }
-    if (!active) return
+    if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
 
     val state by model.uiState.collectAsStateWithLifecycle()
     val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()
     val tools = model.builtInTools
-    val proactive = model.proactive
     val refreshError =
         when (destination) {
             SettingsDestination.ModelAccounts ->
@@ -157,10 +200,6 @@ internal fun WorkspaceSettingsFeedback(
                 }
             else -> null
         }
-    val proactiveFailure =
-        if (destination == SettingsDestination.ProactiveServices && proactive != null)
-            proactive.saveFailures.collectAsStateWithLifecycle().value.firstOrNull()
-        else null
     PaneFeedback(
         errors =
             listOf(
@@ -187,17 +226,6 @@ internal fun WorkspaceSettingsFeedback(
                         }
                     }
                 },
-                proactiveFailure?.let { receipt ->
-                    PaneFeedbackError(receipt.order) {
-                        PaneFeedbackFailure(
-                            snackbar,
-                            receipt,
-                            stringResource(receipt.value.message),
-                        ) {
-                            proactive?.dismissSaveFailure(receipt)
-                        }
-                    }
-                },
                 preferences?.let { memberPreferenceSaveError(it, snackbar) },
             ),
     )
@@ -207,17 +235,22 @@ private val SettingsNotice.message: Int
     get() =
         when (this) {
             SettingsNotice.ModelAccountSwitchFailed -> R.string.settings_account_switch_failed
+            SettingsNotice.ModelAccountResetFailed -> R.string.settings_account_reset_failed
+            SettingsNotice.ModelAccountResetNothingToReset ->
+                R.string.settings_account_reset_nothing
+            SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
+            SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
+            SettingsNotice.FeatureSwitchRefreshFailed ->
+                R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
             SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_rolled_back
             SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
-        }
-
-private val ProactiveSetting.message: Int
-    get() =
-        when (this) {
-            ProactiveSetting.MorningBrief -> R.string.settings_morning_brief_save_failed
-            ProactiveSetting.Suggestions -> R.string.settings_suggestions_save_failed
+            SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
+            SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
+            SettingsNotice.WhatsNewSaveFailed -> R.string.settings_whats_new_save_failed
+            SettingsNotice.OffersSaveFailed -> R.string.settings_offers_save_failed
+            SettingsNotice.SystemUpdatesSaveFailed -> R.string.settings_system_updates_save_failed
         }
 
 internal fun settingsRefreshError(
@@ -237,6 +270,7 @@ internal fun WorkspaceSettingsDataPage(
     workspace: String,
     model: WorkspaceSettingsModel?,
     viewportHeight: Dp,
+    snackbar: SnackbarHostState,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
@@ -257,36 +291,81 @@ internal fun WorkspaceSettingsDataPage(
                 state,
                 viewportHeight,
                 { model?.activate(it) },
-                actionsEnabled,
+                openOnWeb = settingsWebClick("model", snackbar),
+                actionsEnabled = actionsEnabled,
                 waitingForWorkspace = model == null,
+                resetAccount = { model?.reset(it) },
             )
         SettingsDestination.CreditBalance ->
-            CreditBalance(workspace, state, waitingForWorkspace = model == null)
+            CreditBalance(
+                workspace,
+                state,
+                openOnWeb = settingsWebClick("usage", snackbar),
+                waitingForWorkspace = model == null,
+            )
         else -> Unit
     }
 }
 
 @Composable
-internal fun SettingsWebAction(label: String, section: String) {
-    TextButton(onClick = settingsWebClick(section)) {
+private fun SettingsWebAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(onClick = onClick, modifier = modifier) {
         Text(label)
     }
 }
 
+private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
+
+internal fun githubCommitUrl(commitSha: String): HttpUrl =
+    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
+
 @Composable
-internal fun settingsWebClick(section: String): () -> Unit {
-    val browser = LocalUriHandler.current
-    val context = LocalContext.current
-    return {
-        val url =
+internal fun DeveloperOptionsPage(
+    snackbar: SnackbarHostState,
+    commitSha: String = BuildConfig.GIT_COMMIT_SHA,
+    pushDiagnostics: @Composable (() -> Unit)? = null,
+    featureSwitches: @Composable (() -> Unit)? = null,
+) {
+    val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
+    SettingsGroup {
+        SettingsRow(
+            stringResource(R.string.settings_developer_build_commit),
+            leading = {},
+            supportingText = commitSha,
+            supportingTextStyle =
+                MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            trailingIcon = R.drawable.ic_open_in_new,
+            onClick = settingsWebClick(commitUrl, snackbar),
+        )
+    }
+    featureSwitches?.invoke()
+    pushDiagnostics?.invoke()
+}
+
+@Composable
+internal fun settingsWebClick(section: String, snackbar: SnackbarHostState): () -> Unit {
+    val url =
+        remember(section) {
             BuildConfig.WEB_ORIGIN.toHttpUrl()
                 .newBuilder()
                 .addQueryParameter("settings", section)
                 .build()
-        try {
-            browser.openUri(url.toString())
-        } catch (_: IllegalArgumentException) {
-            Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
+        }
+    return settingsWebClick(url, snackbar)
+}
+
+@Composable
+private fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val browserUnavailable = stringResource(R.string.browser_unavailable)
+    return {
+        if (!openWebLink(context, url)) {
+            scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
         }
     }
 }
@@ -302,30 +381,6 @@ internal fun SettingsDetailStatus(
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = color,
         style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-@Composable
-internal fun SettingsWriteStatus(
-    text: String,
-    messages: List<String>,
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    val style = MaterialTheme.typography.bodyMedium
-    val textMeasurer = rememberTextMeasurer(cacheSize = messages.size)
-    SettingsDetailStatus(
-        text,
-        modifier.fillMaxWidth().layout { measurable, constraints ->
-            val textConstraints = Constraints(maxWidth = constraints.maxWidth)
-            val reservedHeight = messages.maxOf {
-                textMeasurer.measure(it, style, constraints = textConstraints).size.height
-            }
-            val content = measurable.measure(constraints)
-            val height = constraints.constrainHeight(maxOf(content.height, reservedHeight))
-            layout(content.width, height) { content.placeRelative(0, 0) }
-        },
-        color = color,
     )
 }
 
@@ -364,7 +419,7 @@ internal fun SettingsPlaceholder(
                             Modifier.width(width)
                                 .height(14.dp)
                                 .background(
-                                    MaterialTheme.colorScheme.surfaceVariant,
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
                                     RoundedCornerShape(8.dp),
                                 ),
                         )
@@ -375,16 +430,68 @@ internal fun SettingsPlaceholder(
     }
 }
 
+private val defaultModelAccountProviders =
+    listOf(ModelAccountProvider.ChatGPT, ModelAccountProvider.Claude)
+
+@get:StringRes
+private val ModelAccountProvider.title: Int
+    get() =
+        when (this) {
+            ModelAccountProvider.ChatGPT -> R.string.settings_account_provider_chatgpt
+            ModelAccountProvider.Claude -> R.string.settings_account_provider_claude
+            ModelAccountProvider.GoogleAi -> R.string.settings_account_provider_google_ai
+        }
+
 @Composable
 internal fun ModelAccounts(
     workspace: String,
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
     activateAccount: (String) -> Unit,
+    openOnWeb: () -> Unit,
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
+    resetAccount: (String) -> Unit = {},
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
+    var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
+    var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
+    val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
+    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
+    LaunchedEffect(confirmResetAccountId, confirmResetCredits != null) {
+        if (confirmResetAccountId != null && confirmResetCredits == null) {
+            confirmResetAccountId = null
+        }
+    }
+    if (confirmResetAccount != null && confirmResetCredits != null) {
+        val provider = confirmResetAccount.provider
+        val accountIndex =
+            accounts
+                .filter { it.provider == provider }
+                .indexOfFirst { it.id == confirmResetAccount.id } + 1
+        val accountName = accountDisplayName(confirmResetAccount, accountIndex)
+        val remaining =
+            NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
+                .format(confirmResetCredits)
+        val resetBusy =
+            !actionsEnabled ||
+                confirmResetAccount.id in state.resetting ||
+                (provider != null && state.switching[provider] == confirmResetAccount.id)
+        OkouConfirmationDialog(
+            title = stringResource(R.string.settings_account_reset_title),
+            confirm = stringResource(R.string.settings_account_reset_action),
+            onDismiss = { confirmResetAccountId = null },
+            onConfirm = {
+                val id = confirmResetAccount.id
+                confirmResetAccountId = null
+                resetAccount(id)
+            },
+            confirmEnabled = !resetBusy,
+        ) {
+            Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
+        }
+    }
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
             R.string.settings_accounts_empty,
@@ -396,7 +503,7 @@ internal fun ModelAccounts(
                 )
             },
         ) {
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), "model")
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), openOnWeb)
         }
         return
     }
@@ -409,14 +516,22 @@ internal fun ModelAccounts(
                     state.accounts.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 )
-            ModelAccountProvider.entries.forEach { provider ->
-                SettingsSection(provider.name) { SettingsPlaceholder(visible = showSkeleton) }
+            defaultModelAccountProviders.forEach { provider ->
+                SettingsSection(stringResource(provider.title)) {
+                    SettingsPlaceholder(visible = showSkeleton)
+                }
             }
         }
         else -> {
-            for (provider in ModelAccountProvider.entries) {
-                val group = accounts.filter { it.provider == provider }
-                SettingsSection(provider.name) {
+            val groups = accounts.groupBy { it.provider }
+            val providers =
+                if (ModelAccountProvider.GoogleAi in groups)
+                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
+                else defaultModelAccountProviders
+            for (provider in providers) {
+                val group = groups[provider].orEmpty()
+                val providerName = stringResource(provider.title)
+                SettingsSection(providerName) {
                     SettingsGroup {
                         if (group.isEmpty()) {
                             Text(
@@ -424,44 +539,76 @@ internal fun ModelAccounts(
                                 Modifier.padding(16.dp).heightIn(min = 24.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
-                        }
-                        group.forEachIndexed { index, account ->
-                            key(account.id) {
-                                if (index > 0) HorizontalDivider()
-                                val switch = state.switching[provider]
-                                ModelAccountRow(
-                                    account,
-                                    provider,
-                                    index + 1,
-                                    switch == account.id,
-                                    switch != null,
-                                    actionsEnabled,
-                                    activateAccount,
-                                )
+                        } else {
+                            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                                group.forEachIndexed { index, account ->
+                                    key(account.id) {
+                                        if (index > 0) HorizontalDivider()
+                                        val switch = state.switching[provider]
+                                        ModelAccountRow(
+                                            account,
+                                            providerName,
+                                            index + 1,
+                                            switch == account.id,
+                                            switch != null,
+                                            account.id in state.resetting,
+                                            confirmResetAccountId == account.id &&
+                                                confirmResetCredits != null,
+                                            pendingResetFocusAccountId == account.id,
+                                            actionsEnabled,
+                                            activateAccount,
+                                            openOnWeb,
+                                            { restoreFocus ->
+                                                confirmResetAccountId = account.id
+                                                pendingResetFocusAccountId =
+                                                    account.id.takeIf { restoreFocus }
+                                            },
+                                            {
+                                                if (pendingResetFocusAccountId == account.id) {
+                                                    pendingResetFocusAccountId = null
+                                                }
+                                            },
+                                            nowMillis,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), "model")
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), openOnWeb)
         }
     }
 }
 
 @Composable
+private fun accountDisplayName(
+    account: RecoverySubscriptionsSubscriptionsItem,
+    index: Int,
+): String =
+    account.accountEmail?.takeIf(String::isNotBlank)
+        ?: account.workspaceName?.takeIf(String::isNotBlank)
+        ?: stringResource(R.string.settings_model_account_fallback, index)
+
+@Composable
 private fun ModelAccountRow(
     account: RecoverySubscriptionsSubscriptionsItem,
-    provider: ModelAccountProvider,
+    providerName: String,
     index: Int,
     switching: Boolean,
     groupSwitching: Boolean,
+    resetting: Boolean,
+    resetDialogOpen: Boolean,
+    restoreFocusAfterReset: Boolean,
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
+    openOnWeb: () -> Unit,
+    requestReset: (restoreFocus: Boolean) -> Unit,
+    onResetFocusRestored: () -> Unit,
+    nowMillis: () -> Long,
 ) {
-    val name =
-        account.accountEmail?.takeIf(String::isNotBlank)
-            ?: account.workspaceName?.takeIf(String::isNotBlank)
-            ?: stringResource(R.string.settings_model_account_fallback, index)
+    val name = accountDisplayName(account, index)
     val selection =
         when {
             account.isActive == true -> stringResource(R.string.settings_account_current)
@@ -469,56 +616,112 @@ private fun ModelAccountRow(
             switching -> stringResource(R.string.settings_account_switching)
             else -> stringResource(R.string.settings_account_select)
         }
+    val colors = MaterialTheme.colorScheme
     val isActive = account.isActive == true
+    val selectionEnabled = actionsEnabled && !account.needsReconnect
+    val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
-    val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
-    Row(
-        Modifier.fillMaxWidth()
-            .semantics { if (groupSwitching) disabled() }
-            .settingsRowClickable(
-                enabled = actionsEnabled && !account.needsReconnect,
-                onClick = { if (!groupSwitching) activateAccount(account.id) },
-            )
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val resetCredits = account.availableResetCredits()
+    val showReset = resetCredits != null
+    val rowFocus = remember { FocusRequester() }
+    val reconnectFocus = remember { FocusRequester() }
+    val resetButtonFocus = remember { FocusRequester() }
+    var resetFocused by remember { mutableStateOf(false) }
+    // Capture focus before Compose detaches a hidden reset button.
+    val restoreHiddenResetFocus = !showReset && resetFocused
+    LaunchedEffect(
+        resetDialogOpen,
+        resetting,
+        showReset,
+        account.needsReconnect,
+        restoreFocusAfterReset,
+        restoreHiddenResetFocus,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge)
-            account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
-                Text(
-                    it.replaceFirstChar { letter -> letter.titlecase() },
-                    style = selectionStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (restoreFocusAfterReset) {
+            if (resetDialogOpen || resetting) return@LaunchedEffect
+            onResetFocusRestored()
+            if (!showReset || !resetButtonFocus.requestFocus()) {
+                if (!rowFocus.requestFocus() && account.needsReconnect) {
+                    reconnectFocus.requestFocus()
+                }
             }
-            if (showStacked) Text(selection, style = selectionStyle, fontWeight = selectionWeight)
+        } else if (restoreHiddenResetFocus) {
+            resetFocused = false
+            if (!rowFocus.requestFocus() && account.needsReconnect) {
+                reconnectFocus.requestFocus()
+            }
         }
-        if (!showStacked) {
-            Text(selection, style = selectionStyle, fontWeight = selectionWeight)
+    }
+    CompositionLocalProvider(LocalContentColor provides foreground) {
+        Row(
+            Modifier.fillMaxWidth()
+                .focusRequester(rowFocus)
+                .semantics { if (groupSwitching) disabled() }
+                .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
+                .selectable(
+                    selected = isActive,
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = selectionEnabled,
+                    role = Role.RadioButton,
+                    onClick = { if (!groupSwitching) activateAccount(account.id) },
+                )
+                .heightIn(min = 56.dp)
+                .padding(ListItemDefaults.ContentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
+                        Text(
+                            it.replaceFirstChar { letter -> letter.titlecase() },
+                            style = selectionStyle,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        selection,
+                        color = foreground,
+                        style = selectionStyle,
+                    )
+                }
+            }
+            RadioButton(
+                selected = isActive,
+                onClick = null,
+                enabled = selectionEnabled && !groupSwitching,
+            )
         }
     }
 
     Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+            .animateContentSize(OkouMotion.ContentSize),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_reconnect), "model")
+            SettingsWebAction(
+                stringResource(R.string.settings_accounts_web_reconnect),
+                openOnWeb,
+                Modifier.focusRequester(reconnectFocus),
+            )
         } else {
             val quotas = account.quotas()
+            val currentTime = nowMillis()
             when {
                 quotas.isEmpty() ->
                     SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
-                showStacked -> quotas.forEach { QuotaView(it, Modifier.fillMaxWidth()) }
+                showStacked ->
+                    quotas.forEach { QuotaView(it, Modifier.fillMaxWidth(), currentTime) }
                 else ->
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        for (quota in quotas) QuotaView(quota, Modifier.weight(1f))
+                        for (quota in quotas) QuotaView(quota, Modifier.weight(1f), currentTime)
                     }
             }
             val providerCredits = account.subscriptionCredits
@@ -534,8 +737,22 @@ private fun ModelAccountRow(
                             stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
                         else -> formatBalance(credits.balance)
                     }
-                SettingsDetailStatus(
-                    stringResource(R.string.settings_provider_credit_balance, provider.name, value),
+                SettingsDetailRow(
+                    stringResource(R.string.settings_provider_credit_balance, providerName),
+                    value,
+                )
+            }
+            if (resetCredits != null) {
+                ModelAccountResetSection(
+                    credits = resetCredits,
+                    expiresAt = account.resetCreditExpiresAt(currentTime),
+                    nowMillis = currentTime,
+                    resetting = resetting,
+                    enabled = actionsEnabled && !resetting && !switching,
+                    stacked = showStacked,
+                    resetButtonFocus = resetButtonFocus,
+                    onResetFocusChanged = { resetFocused = it },
+                    onRequestReset = { requestReset(resetFocused) },
                 )
             }
         }
@@ -543,25 +760,91 @@ private fun ModelAccountRow(
 }
 
 @Composable
-private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
+private fun ModelAccountResetSection(
+    credits: Long,
+    expiresAt: Instant?,
+    nowMillis: Long,
+    resetting: Boolean,
+    enabled: Boolean,
+    stacked: Boolean,
+    resetButtonFocus: FocusRequester,
+    onResetFocusChanged: (Boolean) -> Unit,
+    onRequestReset: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val locale = LocalLocale.current.platformLocale
+    val countText = NumberFormat.getIntegerInstance(locale).format(credits)
+    val expiration: @Composable (Modifier) -> Unit = { modifier ->
+        if (expiresAt != null) {
+            Text(
+                expiryLabel(expiresAt, locale, nowMillis),
+                modifier,
+                color = colors.onSurfaceVariant,
+                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
+    val action: @Composable () -> Unit = {
+        val resetLabelText = stringResource(R.string.settings_account_reset_action)
+        val resettingLabelText = stringResource(R.string.settings_account_resetting)
+        WithButtonFocusOutline(colors.onSurface) {
+            OkouActionButton(
+                label = if (resetting) resettingLabelText else resetLabelText,
+                onClick = onRequestReset,
+                enabled = enabled,
+                treatment = OkouActionTreatment.Text,
+                layoutLabels = listOf(resetLabelText, resettingLabelText),
+                modifier =
+                    Modifier.focusRequester(resetButtonFocus)
+                        .onFocusChanged { onResetFocusChanged(it.isFocused) }
+                        .heightIn(min = 48.dp)
+                        .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+    SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            expiration(Modifier.fillMaxWidth())
+            action()
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.weight(1f)) { expiration(Modifier.fillMaxWidth()) }
+            action()
+        }
+    }
+}
+
+@Composable
+internal fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
+    val seconds = quota.windowSeconds
+    return when {
+        seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
+            stringResource(R.string.settings_weekly_quota)
+        seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
+            stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
+        seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
+            stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
+        seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
+            stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
+        seconds == null && quota.period == QuotaPeriod.Short ->
+            stringResource(R.string.settings_hour_quota, 5)
+        else -> stringResource(R.string.settings_quota)
+    }
+}
+
+@Composable
+private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: Long) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
-    val seconds = quota.windowSeconds
-    val label =
-        when {
-            seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
-                stringResource(R.string.settings_weekly_quota)
-            seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
-                stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
-            seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
-                stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
-            seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
-                stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
-            seconds == null && quota.period == QuotaPeriod.Short ->
-                stringResource(R.string.settings_hour_quota, 5)
-            else -> stringResource(R.string.settings_quota)
-        }
+    val label = modelAccountQuotaLabel(quota)
     val remaining = quota.remaining
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -574,7 +857,6 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
                 Text(
                     percent,
                     style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -591,7 +873,7 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
         }
         if (quota.resetAt != null) {
             Text(
-                resetLabel(quota.resetAt, locale),
+                resetLabel(quota.resetAt, locale, nowMillis),
                 style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = colors.onSurfaceVariant,
             )
@@ -602,25 +884,52 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
 }
 
 @Composable
-private fun resetLabel(value: Instant, locale: Locale): String {
-    val resetAt = Date(value.toEpochMilliseconds())
+private fun resetLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_quota_resets_today,
+        otherRes = R.string.settings_quota_resets,
+    )
+
+@Composable
+private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_account_reset_expires_today,
+        otherRes = R.string.settings_account_reset_expires,
+    )
+
+@Composable
+private fun formatRelativeDateTime(
+    value: Instant,
+    locale: Locale,
+    nowMillis: Long,
+    @StringRes todayRes: Int,
+    @StringRes otherRes: Int,
+): String {
+    val target = Date(value.toEpochMilliseconds())
     val calendar = Calendar.getInstance(locale)
+    calendar.timeInMillis = nowMillis
     val today = calendar.get(Calendar.JULIAN_DAY)
-    calendar.time = resetAt
+    calendar.time = target
     val days = calendar.get(Calendar.JULIAN_DAY) - today
-    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(resetAt)
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(target)
     return when {
-        days == 0 -> stringResource(R.string.settings_quota_resets_today, time)
+        days == 0 -> stringResource(todayRes, time)
         days in 1..6 ->
             stringResource(
-                R.string.settings_quota_resets,
-                SimpleDateFormat("EEE", locale).format(resetAt),
+                otherRes,
+                SimpleDateFormat("EEE", locale).format(target),
                 time,
             )
         else ->
             stringResource(
-                R.string.settings_quota_resets,
-                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(resetAt),
+                otherRes,
+                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(target),
                 time,
             )
     }
@@ -630,6 +939,7 @@ private fun resetLabel(value: Instant, locale: Locale): String {
 private fun CreditBalance(
     workspace: String,
     state: WorkspaceSettingsState,
+    openOnWeb: () -> Unit,
     waitingForWorkspace: Boolean,
 ) {
     val member = state.usagePack.value
@@ -673,7 +983,7 @@ private fun CreditBalance(
             } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
         }
     }
-    SettingsWebAction(stringResource(R.string.settings_credit_web), "usage")
+    SettingsWebAction(stringResource(R.string.settings_credit_web), openOnWeb)
 }
 
 @Composable
@@ -695,19 +1005,13 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
     val typography = MaterialTheme.typography
     SettingsGroup {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     formatBalance(balance),
-                    Modifier.weight(1f, fill = false),
-                    style =
-                        typography.headlineSmall.copy(
-                            fontSize = 24.sp,
-                            lineHeight = 32.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
+                    style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
@@ -718,13 +1022,7 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
                 )
             }
             breakdown.forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(label, Modifier.weight(1f), style = typography.bodyMedium)
-                    Text(
-                        formatBalance(value),
-                        style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
+                SettingsDetailRow(label, formatBalance(value))
             }
         }
     }

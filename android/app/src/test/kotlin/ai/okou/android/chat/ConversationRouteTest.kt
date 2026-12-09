@@ -14,8 +14,10 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
 import android.content.ClipboardManager
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.ViewGroup
@@ -28,15 +30,19 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -157,7 +163,6 @@ class ConversationRouteTest {
         val mcpPrompt = "Please check the release date."
         val clientName = "Fixture MCP client"
         val reply = """{"status":"ready"}"""
-        val followups = """[{"prompt":"Review the checklist"}]"""
         val rows =
             listOf(
                     historyEventWire(
@@ -195,12 +200,6 @@ class ConversationRouteTest {
                         scrollEventId(23),
                         23,
                         payload = """{"content":${JsonPrimitive(reply)}}""",
-                    ),
-                    historyEventWire(
-                        scrollEventId(29),
-                        29,
-                        type = "output.followups",
-                        payload = """{"content":${JsonPrimitive(followups)}}""",
                     ),
                     historyEventWire(
                         scrollEventId(31),
@@ -241,8 +240,7 @@ class ConversationRouteTest {
         assertEquals(HistoryPhase.Ready, history.phase)
         assertTrue(scrollEventId(31) in history.transcript?.persistedIds.orEmpty())
         compose.onNodeWithText(reply).assertIsDisplayed()
-        compose.onNodeWithText(authored).assertIsDisplayed()
-        compose.onNodeWithText(referenceTitle).assertIsDisplayed()
+        compose.onNodeWithText("$authored$referenceTitle").assertIsDisplayed()
         compose.onNodeWithText(file).assertIsDisplayed()
         compose.onNodeWithText(mcpPrompt).assertIsDisplayed()
         compose
@@ -261,12 +259,10 @@ class ConversationRouteTest {
                 "internal-file-id",
                 "opaqueKey",
                 "inputTokens",
-                "Review the checklist",
             )) {
             compose.onNodeWithText(internal, substring = true).assertDoesNotExist()
         }
         compose.onNodeWithTag("message_${scrollEventId(31)}").assertDoesNotExist()
-        compose.onNodeWithTag("message_${scrollEventId(29)}").assertDoesNotExist()
     }
 
     @Test
@@ -412,7 +408,11 @@ class ConversationRouteTest {
         compose.waitForIdle()
         assertEquals(2, fixture.readRequests.get())
         compose.runOnIdle { visible.value = true }
-        compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 3 } }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                fixture.readRequests.get() >= 3 && model.history.uiState.value.confirmation != null
+            }
+        }
         assertEquals(3, fixture.readRequests.get())
         val beforeBackground = checkNotNull(model.history.uiState.value.confirmation).revision
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
@@ -424,7 +424,11 @@ class ConversationRouteTest {
         }
         assertEquals(3, fixture.readRequests.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 4 } }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                fixture.readRequests.get() >= 4 && model.history.uiState.value.confirmation != null
+            }
+        }
         assertEquals(4, fixture.readRequests.get())
         compose.onNodeWithTag("conversation").performScrollToIndex(0)
         compose.runOnIdle { visible.value = false }
@@ -549,6 +553,7 @@ class ConversationRouteTest {
                         emptyList(),
                         presentation,
                         recoveryInProgress = true,
+                        output = output,
                     )
                 } else null
             OkouTheme {
@@ -763,7 +768,7 @@ class ConversationRouteTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun mixedQueueScrollsInServerOrderWithoutMovingTheTranscript() {
+    fun queueScrollsThroughAutomationsInServerOrderWithoutMovingTheTranscript() {
         val events =
             listOf(
                 historyEventWire(
@@ -795,8 +800,8 @@ class ConversationRouteTest {
                         scrollEventId(seq),
                         seq.toLong(),
                         CHAT_IN_PROJECT,
-                        "input.prompt",
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Waiting message $seq"}]}}""",
+                        "input.automation",
+                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Waiting automation $seq"}]}}""",
                         run = null,
                     )
                 }
@@ -829,22 +834,28 @@ class ConversationRouteTest {
         }
         compose.waitUntilExactlyOneExists(hasText("Keep reading this reply"), 10_000)
         val reply = compose.onNodeWithText("Keep reading this reply").assertIsDisplayed()
+        compose.onNodeWithText("First waiting message").assertIsDisplayed()
         val beforeScroll = reply.getUnclippedBoundsInRoot()
         compose.runOnIdle { queueOpen.value = true }
-        compose.waitUntilExactlyOneExists(hasText("First waiting message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_queue"), 10_000)
         val queue = compose.onNodeWithTag("conversation_queue").assertIsDisplayed()
-        queue.performScrollToIndex(1)
+        compose.onNodeWithText("Queue (5)").assertIsDisplayed()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose
-            .onNodeWithText(compose.activity.getString(R.string.conversation_queue_automation))
+            .onNode(
+                hasText(compose.activity.getString(R.string.conversation_queue_automation)) and
+                    hasAnyAncestor(hasTestTag("message_${scrollEventId(41)}")),
+                useUnmergedTree = true,
+            )
             .assertIsDisplayed()
         compose
             .onNode(hasContentDescription("Skip this automation, Morning brief"))
             .assertIsDisplayed()
-        queue.performScrollToIndex(4)
-        compose.onNodeWithText("Waiting message 44").assertIsDisplayed()
+        queue.performScrollToIndex(3)
+        compose.onNodeWithText("Waiting automation 44").assertIsDisplayed()
         compose.runOnIdle { queueOpen.value = false }
         assertEquals(beforeScroll, reply.assertIsDisplayed().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("First waiting message").assertIsDisplayed()
     }
 
     @Test
@@ -927,13 +938,15 @@ class ConversationRouteTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @Config(qualifiers = "en-rUS-w400dp-h320dp-notnight")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstReplyPreservesAnOlderAnchorAndDefersReadUntilJumpingToLatest() {
         val received = AtomicInteger(12)
         val feedback = SnackbarHostState()
         val model = openScrollHistory(received, feedback = feedback)
         val readCount = fixture.readRequests.get()
         compose.onNodeWithTag("conversation").performScrollToIndex(7)
+        val jump = compose.onNodeWithTag("conversation_jump")
         val anchor = compose.onNodeWithTag("message_${scrollEventId(6)}").assertIsDisplayed()
         val bounds = anchor.getUnclippedBoundsInRoot()
         compose.runOnIdle {
@@ -947,20 +960,39 @@ class ConversationRouteTest {
         compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         receiveFirstReply(model, received)
+        val surface =
+            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerLow
+        val newReplyPixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
+        assertEquals(surface, newReplyPixels[newReplyPixels.width / 2, newReplyPixels.height / 6])
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         assertEquals(readCount, fixture.readRequests.get())
-        compose.onNodeWithTag("conversation_jump").performClick()
-        val reply = compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.onNodeWithTag("conversation").assertIsFocused()
-        val fade =
+        val fadeWhileScrolled =
             compose
                 .onNodeWithTag("conversation_reading_fade")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
-        assertEquals(24f, (fade.bottom - fade.top).value, 1f)
-        assertTrue(reply.getUnclippedBoundsInRoot().bottom <= fade.top)
+        assertEquals(24f, (fadeWhileScrolled.bottom - fadeWhileScrolled.top).value, 1f)
+        val jumpBounds = jump.getUnclippedBoundsInRoot()
+        val feedbackBounds =
+            compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
+        assertEquals(8f, (feedbackBounds.top - jumpBounds.bottom).value, 1f)
+        jump.performClick()
+        compose.onNodeWithText("The first reply").assertIsDisplayed()
+        compose.onNodeWithTag("conversation").assertIsFocused()
+        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
-        compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
+        jump.assertDoesNotExist()
+
+        compose.onNodeWithTag("conversation").performScrollToIndex(7)
+        val latestPixels =
+            jump
+                .assertContentDescriptionEquals(
+                    compose.activity.getString(R.string.conversation_jump_latest),
+                )
+                .assertIsDisplayed()
+                .captureToImage()
+                .toPixelMap()
+        assertEquals(surface, latestPixels[latestPixels.width / 2, latestPixels.height / 6])
     }
 
     @Test
@@ -1292,7 +1324,7 @@ class ConversationRouteTest {
 
     private fun receiveFirstReply(model: ChatListModel, received: AtomicInteger) {
         received.incrementAndGet()
-        compose.runOnIdle { model.history.refresh() }
+        compose.runOnIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
         compose.waitUntilExactlyOneExists(
             hasTestTag("conversation_jump") and
                 hasContentDescription(compose.activity.getString(R.string.conversation_new_reply)),
@@ -1333,7 +1365,7 @@ class ConversationRouteTest {
         val advanceAfterComposition = AtomicBoolean()
         val service =
             object : ConversationHistoryService {
-                override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)

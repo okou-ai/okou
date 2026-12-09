@@ -1,0 +1,19 @@
+{
+  "role": "assistant",
+  "api": "openai-completions",
+  "provider": "openrouter",
+  "model": "@preset/okou-1-0",
+  "content": [],
+  "stopReason": "error",
+  "errorMessage": "{\"error\":{\"message\":\"This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://example.invalid/policy before retrying.\"}}",
+  "diagnostics": [
+    {
+      "type": "okou_model_request",
+      "details": {
+        "transportAttempts": 1,
+        "httpStatus": 200,
+        "failureReason": "safety_policy_refusal"
+      }
+    }
+  ]
+}

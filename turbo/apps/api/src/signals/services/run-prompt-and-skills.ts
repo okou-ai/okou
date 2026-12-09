@@ -10,12 +10,14 @@ export interface SystemPromptVariables {
   readonly continuationContext?: string;
   readonly generationTemplatePrompt?: string;
   readonly computerUseContext?: string;
+  readonly threadWorkspaceContext?: string;
   readonly phoneUseContext?: string;
   readonly suggestionFeedback?: string;
   readonly connectors?: string;
   readonly codexImageUpload?: string;
   readonly builtInImageModel?: string;
   readonly presentationPreference?: string;
+  readonly antigravityRuntimeOverrides?: string;
   readonly restrictedExplicitContent?: string;
 }
 
@@ -79,12 +81,14 @@ export function renderRunPrompts(part: RunPrompt): RenderedRunPrompts {
       variables.continuationContext,
       variables.generationTemplatePrompt,
       variables.computerUseContext,
+      variables.threadWorkspaceContext,
       variables.phoneUseContext,
       variables.suggestionFeedback,
       variables.connectors,
       variables.codexImageUpload,
       variables.builtInImageModel,
       variables.presentationPreference,
+      variables.antigravityRuntimeOverrides,
       // Keep the product policy last, after all caller and integration text.
       variables.restrictedExplicitContent,
     ]

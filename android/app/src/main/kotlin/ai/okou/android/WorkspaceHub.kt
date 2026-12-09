@@ -1,0 +1,340 @@
+package ai.okou.android
+
+import ai.okou.android.artifacts.ArtifactCatalogBody
+import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactCatalogState
+import ai.okou.android.artifacts.ArtifactFilter
+import ai.okou.android.artifacts.ArtifactItem
+import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.ArtifactTypeFilterButton
+import ai.okou.android.artifacts.rememberArtifactRefreshFeedback
+import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.SearchConnectorHit
+import ai.okou.android.chat.SearchMessageHit
+import ai.okou.android.chat.SearchRead
+import ai.okou.android.chat.SearchWorkflowHit
+import ai.okou.android.chat.WorkspaceSearchInputFocus
+import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.WorkspaceSearchScreen
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.searchCatalog
+import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorCatalogBody
+import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorFilterButton
+import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.connectorDirectorySections
+import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.ConnectorDirectoryState
+import ai.okou.android.state.WorkflowDraftAction
+import ai.okou.android.state.WorkflowScope
+import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.workflows.WorkflowCatalogBody
+import ai.okou.android.workflows.WorkflowModel
+import ai.okou.android.workflows.WorkflowScopeFilterButton
+import ai.okou.android.workflows.WorkflowState
+import ai.okou.android.workflows.matches
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal enum class HubDetailKind {
+    Artifact,
+    Workflow,
+    Connector,
+}
+
+@Composable
+internal fun WorkspaceHubPane(
+    listState: State<ChatListUiState>,
+    listOwner: ChatListModel?,
+    chats: ChatListModel?,
+    searchState: ChatSearchState,
+    workspaceSearch: WorkspaceSearchModel?,
+    artifacts: ArtifactCatalogModel?,
+    artifactState: ArtifactCatalogState,
+    artifactPage: ArtifactPageState,
+    artifactPosition: LazyListState,
+    artifactReturnFocus: DirectoryReturnFocus,
+    artifactRefreshAnnouncements: PaneReadAnnouncements,
+    artifactSelectedId: String?,
+    workflows: WorkflowModel?,
+    workflowState: WorkflowState?,
+    workflowRoute: WorkflowsRoute,
+    workflowPosition: LazyListState,
+    workflowReturnFocus: DirectoryReturnFocus,
+    workflowDirectoryAnnouncements: PaneReadAnnouncements,
+    connectors: ConnectorModel?,
+    connectorState: ConnectorUiState,
+    connectorDirectory: ConnectorDirectoryState,
+    connectorFilter: ConnectorBrowseFilter?,
+    connectorPosition: LazyListState,
+    connectorReturnFocus: DirectoryReturnFocus,
+    connectorAnnouncements: PaneReadAnnouncements,
+    connectorSelectedSlug: String?,
+    searchInputFocus: WorkspaceSearchInputFocus,
+    wide: Boolean,
+    workspaceReady: Boolean,
+    startupRecovery: (@Composable () -> Unit)?,
+    searchWorkflowsAvailable: Boolean,
+    searchArtifactsAvailable: Boolean,
+    searchConnectorsAvailable: Boolean,
+    handoffPending: Boolean,
+    createError: Int?,
+    onSelectType: (WorkspaceSearchType) -> Boolean,
+    guardResultNavigation: (() -> Unit) -> Unit = { it() },
+    actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
+    onOpenChat: (ConfirmedChat) -> Unit,
+    onOpenMessage: (SearchMessageHit) -> Unit,
+    onOpenSearchWorkflow: (SearchWorkflowHit) -> Unit,
+    onOpenSearchArtifact: (String, ArtifactPreviewVisit?) -> Unit,
+    onOpenSearchConnector: (SearchConnectorHit) -> Unit,
+    onSelectArtifactFilter: (ArtifactFilter) -> Unit,
+    onSelectArtifactItem: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
+    onSelectWorkflowScope: (WorkflowScope) -> Unit,
+    onSelectWorkflowItem: (String) -> Unit,
+    onCreateWorkflow: (Boolean) -> Unit,
+    onWorkflowDraftFocusRestored: () -> Unit,
+    onSelectConnectorConnectedOnly: (Boolean) -> Unit,
+    onSelectConnectorCategory: (String?) -> Unit,
+    onSelectConnectorItem: (ConnectorEntry) -> Unit,
+) {
+    val interactive = LocalWorkspacePaneInteractive.current
+    val inactiveReturnFocus = if (interactive) null else remember { DirectoryReturnFocus() }
+    val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
+    val allKeyword =
+        searchState.keyword.takeIf {
+            searchState.type == WorkspaceSearchType.All && it.isNotEmpty()
+        }
+    val workflowRead =
+        remember(
+            workflowState?.catalog,
+            workflowState?.catalogRefreshing,
+            workflowState?.catalogFailure,
+            allKeyword,
+        ) {
+            allKeyword?.let { workflowState?.searchCatalog(it) }
+        }
+    val connectorRead =
+        remember(
+            connectorState.connected,
+            connectorState.matches,
+            connectorState.slug,
+            connectorState.accounts,
+            allKeyword,
+        ) {
+            allKeyword?.let(connectorState::searchCatalog)
+        }
+    val connectorReadStartedAt =
+        remember(connectorState.connected.startedAt, connectorState.matches, allKeyword) {
+            if (allKeyword == null) return@remember null
+            val matchStart =
+                connectorState.matches
+                    ?.takeIf { it.filter == ConnectorBrowseFilter.of(allKeyword, null) }
+                    ?.entries
+                    ?.startedAt
+            listOfNotNull(connectorState.connected.startedAt, matchStart).maxByOrNull {
+                it.elapsedNow()
+            }
+        }
+    val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
+    val resolvedWorkflowState = workflowState ?: remember { WorkflowState() }
+    val workflowEditing = resolvedWorkflowState.editing != null
+    val workflowWriting = resolvedWorkflowState.writing
+    val artifactQuery = ArtifactQuery(artifactPage.filter, searchState.keyword)
+    val artifactFilterFocus = remember { FocusRequester() }
+    val workflowFilterFocus = remember { FocusRequester() }
+    val connectorFilterFocus = remember { FocusRequester() }
+    val toolStartupRecovery = startupRecovery.takeIf { chats == null }
+    val connectorCategories =
+        connectorState.browse.data?.categories
+            ?: connectorState.matches
+                ?.takeIf { it.filter == connectorFilter }
+                ?.entries
+                ?.data
+                ?.categories
+                .orEmpty()
+    val trailingFilter: (@Composable (onMenuOpened: () -> Unit) -> Unit)? =
+        when (searchState.type) {
+            WorkspaceSearchType.Artifacts -> {
+                { onMenuOpened ->
+                    ArtifactTypeFilterButton(
+                        filter = artifactPage.filter,
+                        onFilter = onSelectArtifactFilter,
+                        onMenuOpened = onMenuOpened,
+                        focusRequester = artifactFilterFocus,
+                        enabled = !workflowWriting,
+                    )
+                }
+            }
+            WorkspaceSearchType.Workflows -> {
+                { onMenuOpened ->
+                    WorkflowScopeFilterButton(
+                        scope = workflowRoute.scope,
+                        onScope = onSelectWorkflowScope,
+                        onMenuOpened = onMenuOpened,
+                        focusRequester = workflowFilterFocus,
+                        enabled = !workflowEditing && !workflowWriting,
+                    )
+                }
+            }
+            WorkspaceSearchType.Connectors -> {
+                { onMenuOpened ->
+                    ConnectorFilterButton(
+                        connectedOnly = connectorDirectory.connected,
+                        category = connectorDirectory.category,
+                        categories = connectorCategories,
+                        setConnectedOnly = onSelectConnectorConnectedOnly,
+                        setCategory = onSelectConnectorCategory,
+                        onMenuOpened = onMenuOpened,
+                        focusRequester = connectorFilterFocus,
+                        enabled = !workflowWriting,
+                    )
+                }
+            }
+            else -> null
+        }
+
+    WorkspaceSearchScreen(
+        state = listState.value,
+        search = searchState,
+        searchInputFocus = searchInputFocus,
+        resolveMessageChats = { ids -> listOwner?.resolveSearchChats(ids) ?: emptySet() },
+        onOpen = onOpenChat,
+        remote = remote,
+        workflowResults = workflowRead,
+        connectorResults = connectorRead,
+        workflowReadStartedAt = workflowState?.catalogStartedAt,
+        connectorReadStartedAt = connectorReadStartedAt,
+        workspacePreparation =
+            when {
+                workspaceReady -> null
+                startupRecovery != null && chats == null -> SearchRead.Failed
+                else -> SearchRead.Loading
+            },
+        recentlyOpened = recents.orEmpty(),
+        onOpenMessage = onOpenMessage,
+        restoreResultFocus =
+            artifactSelectedId == null && workflowRoute.id == null && connectorSelectedSlug == null,
+        onOpenWorkflow = if (!searchWorkflowsAvailable) null else onOpenSearchWorkflow,
+        onOpenArtifact = if (!searchArtifactsAvailable) null else onOpenSearchArtifact,
+        onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
+        workflowCount = workflowState?.catalog?.size,
+        connectedServiceCount = connectorState.connected.data?.size,
+        typesEnabled = !workflowWriting,
+        onSelectType = onSelectType,
+        guardResultNavigation = guardResultNavigation,
+        actionErrors = actionErrors,
+        trailingFilter = trailingFilter,
+        startupRecovery = startupRecovery,
+        includeToolbar = false,
+        artifactsTab = { clearQuery, fallbackFocus ->
+            val refreshSnackbar =
+                rememberArtifactRefreshFeedback(
+                    artifactQuery,
+                    artifactState,
+                    artifactRefreshAnnouncements,
+                )
+            ArtifactCatalogBody(
+                model = artifacts,
+                state = artifactState,
+                refreshSnackbar = refreshSnackbar,
+                query = artifactQuery,
+                hasPendingInput = searchState.hasPendingInput,
+                onFilter = onSelectArtifactFilter,
+                onClearQuery = clearQuery,
+                position = artifactPosition,
+                selectedId = artifactSelectedId.takeIf { wide },
+                returnFocus = inactiveReturnFocus ?: artifactReturnFocus,
+                fallbackFocus = fallbackFocus,
+                filterFocus = artifactFilterFocus,
+                onSelect = onSelectArtifactItem,
+                startupRecovery = toolStartupRecovery.takeIf { artifactSelectedId == null || wide },
+            )
+        },
+        workflowsTab = { clearQuery, fallbackFocus ->
+            val canNavigate = !workflowEditing && !workflowWriting && !handoffPending
+            val draftFocusAction = workflowRoute.draftReturn?.action
+            WorkflowCatalogBody(
+                state = resolvedWorkflowState,
+                scope = workflowRoute.scope,
+                selectedId = workflowRoute.id.takeIf { wide },
+                keyword = searchState.keyword,
+                hasPendingInput = searchState.hasPendingInput,
+                position = workflowPosition,
+                announced = workflowDirectoryAnnouncements,
+                canNavigate = canNavigate,
+                canCreate = workspaceReady && workflows != null,
+                waitingForWorkspace = workflows == null,
+                startupRecovery = toolStartupRecovery.takeIf { workflowRoute.id == null || wide },
+                keepCreateFocus =
+                    !workflowEditing &&
+                        !workflowWriting &&
+                        handoffPending &&
+                        draftFocusAction == WorkflowDraftAction.Create,
+                createError = createError,
+                onCreate = onCreateWorkflow,
+                restoreCreateFocus =
+                    interactive &&
+                        !handoffPending &&
+                        draftFocusAction == WorkflowDraftAction.Create,
+                onCreateFocusRestored = onWorkflowDraftFocusRestored,
+                onScope = onSelectWorkflowScope,
+                onClearQuery = clearQuery,
+                onSelect = onSelectWorkflowItem,
+                rowStillPresent = { id ->
+                    workflows?.state?.value?.catalog?.any {
+                        it.id == id && it.matches(workflowRoute.scope, searchState.keyword)
+                    } != false
+                },
+                returnFocus = inactiveReturnFocus ?: workflowReturnFocus,
+                fallbackFocus = fallbackFocus,
+                filterFocus = workflowFilterFocus,
+            )
+        },
+        connectorsTab = { clearQuery, fallbackFocus ->
+            ConnectorCatalogBody(
+                connectedOnly = connectorDirectory.connected,
+                category = connectorDirectory.category,
+                query = searchState.keyword,
+                hasPendingInput = searchState.hasPendingInput,
+                state = connectorState,
+                filter = connectorFilter,
+                position = connectorPosition,
+                announcements = connectorAnnouncements,
+                selected = connectorSelectedSlug.takeIf { wide },
+                returnFocus = inactiveReturnFocus ?: connectorReturnFocus,
+                fallbackFocus = fallbackFocus,
+                filterFocus = connectorFilterFocus,
+                rowStillPresent = { slug ->
+                    val latest = connectors?.uiState?.value
+                    latest == null ||
+                        connectorDirectorySections(
+                                state = latest,
+                                connectedOnly = connectorDirectory.connected,
+                                category = connectorDirectory.category,
+                                filter = connectorFilter,
+                                query = searchState.keyword,
+                            )
+                            ?.containsSlug(slug) == true
+                },
+                waitingForWorkspace = connectors == null,
+                startupRecovery =
+                    toolStartupRecovery.takeIf { connectorSelectedSlug == null || wide },
+                onClearQuery = clearQuery,
+                setConnectedOnly = onSelectConnectorConnectedOnly,
+                setCategory = onSelectConnectorCategory,
+                open = onSelectConnectorItem,
+            )
+        },
+    )
+}

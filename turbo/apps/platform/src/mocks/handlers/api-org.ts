@@ -8,10 +8,11 @@ import { orgOpenrouterPresetContract } from "@okouai/api-contracts/contracts/org
 import { http, HttpResponse } from "msw";
 import { mockApi } from "../msw-contract.ts";
 
-// Mock org data — default to admin role for development
+// Mock org data — default to admin role and pro tier (matching defaultBillingStatus)
 let mockOrg: OrgResponse = {
   id: "org_1",
   name: "User 12345678",
+  tier: "pro",
   role: "admin",
 };
 
@@ -27,6 +28,7 @@ export function resetMockOrg(): void {
   mockOrg = {
     id: "org_1",
     name: "User 12345678",
+    tier: "pro",
     role: "admin",
   };
 }

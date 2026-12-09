@@ -1,5 +1,25 @@
 import type { ReactNode } from "react";
 import { cn } from "@okouai/ui";
+import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
+
+const brushPath = "views/okou-page/assets/";
+const brushes = Object.freeze({
+  pinkDash: platformStaticAssetUrl(
+    `${brushPath}capability-brush-dash-pink-127fc053998e.webp`,
+  ),
+  blueDrop: platformStaticAssetUrl(
+    `${brushPath}capability-brush-drop-blue-06bf56f326af.webp`,
+  ),
+  amberDash: platformStaticAssetUrl(
+    `${brushPath}capability-brush-dash-amber-bccb11acd52f.webp`,
+  ),
+  amberLoop: platformStaticAssetUrl(
+    `${brushPath}capability-brush-loop-amber-8bdf2fa282ac.webp`,
+  ),
+  greenStripe: platformStaticAssetUrl(
+    `${brushPath}capability-brush-stripe-green-88ef4000abd2.webp`,
+  ),
+});
 
 /**
  * The capability cards' art: a cut-paper collage per card. Each is a few
@@ -14,8 +34,8 @@ import { cn } from "@okouai/ui";
  *
  * A card's two colours, `paper` and `ink`, are registered per theme in
  * `views/css/index.css`; the art root selects its card's pair into
- * `--capability-paper` and `--capability-ink`, and every tone below is one of
- * those mixed toward the card's ground. The drawing is decoration: it is
+ * `--capability-paper` and `--capability-ink`, for the flat shapes. The brush images
+ * use theme-specific opacity over those fills. The drawing is decoration: it is
  * hidden from assistive technology and lets the pointer through to the card's
  * cover.
  *
@@ -26,7 +46,7 @@ import { cn } from "@okouai/ui";
  */
 type CapabilityCard = "people" | "research" | "create" | "workflow";
 
-/* The tones: two of paper for the sheets, three of ink for brush and line. */
+/* The flat paper and ink tones below the transparent brush images. */
 const PAPER =
   "bg-[color-mix(in_oklab,var(--capability-paper)_62.5%,var(--color-muted))]";
 const PAPER_DEEP = "bg-(--capability-paper)";
@@ -34,43 +54,49 @@ const BRUSH =
   "bg-[color-mix(in_oklab,var(--capability-ink)_57%,var(--color-muted))]";
 const BRUSH_DEEP =
   "bg-[color-mix(in_oklab,var(--capability-ink)_80%,var(--color-muted))]";
-const INK = "bg-(--capability-ink)";
 
 /** The texture inside a shape drifts a few pixels while the card is active. */
 const DRIFT =
   "motion-safe:transition-[translate] motion-safe:duration-1300 motion-safe:ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-safe:capability-active:translate-x-[-5px] motion-safe:capability-active:translate-y-[3px]";
 
-/**
- * One cut-paper shape: a flat tone, and a brush texture laid into it as an
- * alpha mask over a span of the stroke's tone. `brush` carries the mask's
- * image, size and position; a shape without one is plain paper.
- */
+/** Position the image in the same oversize layer that drifts inside the paper. */
 function Shape({
   className,
   fill = PAPER,
-  stroke = BRUSH,
   brush,
+  imageClassName,
+  layerClassName,
   still = false,
   children,
 }: {
   readonly className: string;
   readonly fill?: string;
-  readonly stroke?: string;
   readonly brush?: string;
+  readonly imageClassName?: string;
+  readonly layerClassName?: string;
   readonly still?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
     <span className={cn("absolute block overflow-hidden", fill, className)}>
-      {brush !== undefined && (
-        <i
+      {brush && (
+        <span
           className={cn(
-            "absolute -inset-[30%] [mask-repeat:no-repeat]",
-            stroke,
-            brush,
+            "absolute -inset-[30%] overflow-hidden",
             !still && DRIFT,
+            layerClassName,
           )}
-        />
+        >
+          <img
+            alt=""
+            draggable={false}
+            src={brush}
+            className={cn(
+              "absolute top-(--brush-y) left-(--brush-x) h-auto max-w-none -translate-x-(--brush-x) -translate-y-(--brush-y)",
+              imageClassName,
+            )}
+          />
+        </span>
       )}
       {children}
     </span>
@@ -81,7 +107,6 @@ function Shape({
 
 const FIGURE =
   "absolute inset-0 block motion-safe:transition-[translate] motion-safe:duration-900 motion-safe:ease-[cubic-bezier(0.2,0.8,0.2,1)]";
-const DASH = "[mask-image:var(--okou-capability-brush-dash)]";
 
 function PeopleCollage() {
   return (
@@ -94,11 +119,13 @@ function PeopleCollage() {
       >
         <Shape
           className="top-[112px] left-[10px] h-[96px] w-[112px] rounded-t-full"
-          brush={cn(DASH, "[mask-size:250px_auto] [mask-position:30%_40%]")}
+          brush={brushes.pinkDash}
+          imageClassName="w-[250px] [--brush-x:30%] [--brush-y:40%] opacity-60 dark:opacity-16"
         />
         <Shape
           className="top-[58px] left-[43px] size-[46px] rounded-full"
-          brush={cn(DASH, "[mask-size:150px_auto] [mask-position:70%_30%]")}
+          brush={brushes.pinkDash}
+          imageClassName="w-[150px] [--brush-x:70%] [--brush-y:30%] opacity-60 dark:opacity-16"
         />
       </span>
       <span
@@ -109,11 +136,13 @@ function PeopleCollage() {
       >
         <Shape
           className="top-[106px] left-[170px] h-[96px] w-[112px] rounded-t-full"
-          brush={cn(DASH, "[mask-size:250px_auto] [mask-position:80%_60%]")}
+          brush={brushes.pinkDash}
+          imageClassName="w-[250px] [--brush-x:80%] [--brush-y:60%] opacity-60 dark:opacity-16"
         />
         <Shape
           className="top-[52px] left-[203px] size-[46px] rounded-full"
-          brush={cn(DASH, "[mask-size:150px_auto] [mask-position:20%_70%]")}
+          brush={brushes.pinkDash}
+          imageClassName="w-[150px] [--brush-x:20%] [--brush-y:70%] opacity-60 dark:opacity-16"
         />
       </span>
       {/* The figure in front is a tone deeper, with a sliver of the ground
@@ -127,14 +156,14 @@ function PeopleCollage() {
         <Shape
           className="top-[98px] left-[72px] h-[110px] w-[150px] rounded-t-full [box-shadow:0_-3px_0_0_color-mix(in_oklab,var(--capability-paper)_18%,var(--color-muted)),-3px_0_0_0_color-mix(in_oklab,var(--capability-paper)_18%,var(--color-muted)),3px_0_0_0_color-mix(in_oklab,var(--capability-paper)_18%,var(--color-muted))]"
           fill={PAPER_DEEP}
-          stroke={BRUSH_DEEP}
-          brush={cn(DASH, "[mask-size:290px_auto] [mask-position:50%_30%]")}
+          brush={brushes.pinkDash}
+          imageClassName="w-[290px] [--brush-x:50%] [--brush-y:30%] opacity-100 dark:opacity-23"
         />
         <Shape
           className="top-[30px] left-[117px] size-[60px] rounded-full [box-shadow:0_0_0_3px_color-mix(in_oklab,var(--capability-paper)_18%,var(--color-muted))]"
           fill={PAPER_DEEP}
-          stroke={BRUSH_DEEP}
-          brush={cn(DASH, "[mask-size:190px_auto] [mask-position:45%_55%]")}
+          brush={brushes.pinkDash}
+          imageClassName="w-[190px] [--brush-x:45%] [--brush-y:55%] opacity-100 dark:opacity-23"
         />
       </span>
     </span>
@@ -143,32 +172,30 @@ function PeopleCollage() {
 
 /* ───────────────────────────── Research ───────────────────────────── */
 
-const DROP =
-  "[mask-image:var(--okou-capability-brush-drop)] [mask-size:200px_auto]";
 const BARS = [
   {
     box: "top-[124px] left-[34px] h-[60px]",
-    brush: "[mask-position:20%_30%]",
+    brush: "[--brush-x:20%] [--brush-y:30%]",
   },
   {
     box: "top-[96px] left-[74px] h-[90px]",
-    brush: "[mask-position:35%_60%]",
+    brush: "[--brush-x:35%] [--brush-y:60%]",
   },
   {
     box: "top-[112px] left-[114px] h-[70px]",
-    brush: "[mask-position:50%_20%]",
+    brush: "[--brush-x:50%] [--brush-y:20%]",
   },
   {
     box: "top-[68px] left-[154px] h-[120px]",
-    brush: "[mask-position:62%_50%]",
+    brush: "[--brush-x:62%] [--brush-y:50%]",
   },
   {
     box: "top-[88px] left-[194px] h-[100px]",
-    brush: "[mask-position:76%_35%]",
+    brush: "[--brush-x:76%] [--brush-y:35%]",
   },
   {
     box: "top-[44px] left-[234px] h-[140px]",
-    brush: "[mask-position:90%_60%]",
+    brush: "[--brush-x:90%] [--brush-y:60%]",
   },
 ] as const;
 
@@ -182,8 +209,12 @@ function Bars({ magnified = false }: { readonly magnified?: boolean }) {
             key={box}
             className={cn("w-[28px] rounded-t-[9px]", box)}
             fill={magnified ? BRUSH : PAPER}
-            stroke={magnified ? INK : BRUSH}
-            brush={cn(DROP, brush)}
+            brush={brushes.blueDrop}
+            imageClassName={cn(
+              "w-[200px]",
+              brush,
+              magnified ? "dark:opacity-28" : "opacity-43 dark:opacity-18",
+            )}
           />
         );
       })}
@@ -216,7 +247,6 @@ function ResearchCollage() {
 
 /* ────────────────────────────── Create ────────────────────────────── */
 
-const LOOP = "[mask-image:var(--okou-capability-brush-loop)]";
 const SHEET =
   "h-[96px] w-[128px] rounded-[12px] [box-shadow:0_0_0_3px_color-mix(in_oklab,var(--capability-paper)_13%,var(--color-muted))]";
 const PEAK = "[clip-path:polygon(50%_0,100%_100%,0_100%)]";
@@ -238,7 +268,9 @@ function CreateCollage() {
             SHEET,
             "top-[10px] left-[62px] motion-safe:transition-[translate] motion-safe:duration-700 motion-safe:ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-safe:capability-active:translate-x-[-8px] motion-safe:capability-active:translate-y-[-7px]",
           )}
-          brush="rotate-90 [mask-image:var(--okou-capability-brush-dash)] [mask-size:230px_auto] [mask-position:30%_22%]"
+          brush={brushes.amberDash}
+          layerClassName="rotate-90"
+          imageClassName="w-[230px] [--brush-x:30%] [--brush-y:22%] opacity-32 dark:opacity-16"
           still
         />
         <Shape
@@ -248,22 +280,22 @@ function CreateCollage() {
           <Shape
             className="top-[12px] left-[94px] size-[22px] rounded-full"
             fill={BRUSH_DEEP}
-            stroke={INK}
-            brush={cn(LOOP, "[mask-size:80px_auto] [mask-position:50%_50%]")}
+            brush={brushes.amberLoop}
+            imageClassName="w-[80px] [--brush-x:50%] [--brush-y:50%] dark:opacity-12"
             still
           />
           <Shape
             className={cn(PEAK, "top-[30px] left-[20px] h-[66px] w-[88px]")}
             fill={BRUSH}
-            stroke={INK}
-            brush={cn(LOOP, "[mask-size:160px_auto] [mask-position:45%_55%]")}
+            brush={brushes.amberLoop}
+            imageClassName="w-[160px] [--brush-x:45%] [--brush-y:55%] dark:opacity-23"
             still
           />
           <Shape
             className={cn(PEAK, "top-[60px] left-[-8px] h-[36px] w-[60px]")}
             fill={BRUSH_DEEP}
-            stroke={INK}
-            brush={cn(LOOP, "[mask-size:160px_auto] [mask-position:70%_30%]")}
+            brush={brushes.amberLoop}
+            imageClassName="w-[160px] [--brush-x:70%] [--brush-y:30%] dark:opacity-12"
             still
           />
         </Shape>
@@ -274,7 +306,6 @@ function CreateCollage() {
 
 /* ───────────────────────────── Workflow ───────────────────────────── */
 
-const STRIPE = "[mask-image:var(--okou-capability-brush-stripe)]";
 const STEP =
   "[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--capability-paper)_18%,var(--color-muted))]";
 
@@ -331,11 +362,13 @@ function WorkflowCollage() {
       </svg>
       <Shape
         className={cn(STEP, "top-[24px] left-[10px] size-[68px] rounded-full")}
-        brush={cn(STRIPE, "[mask-size:150px_auto] [mask-position:30%_40%]")}
+        brush={brushes.greenStripe}
+        imageClassName="w-[150px] [--brush-x:30%] [--brush-y:40%] opacity-45 dark:opacity-21"
       />
       <Shape
         className={cn(STEP, "top-[18px] left-[180px] size-[68px] rounded-full")}
-        brush={cn(STRIPE, "[mask-size:150px_auto] [mask-position:75%_60%]")}
+        brush={brushes.greenStripe}
+        imageClassName="w-[150px] [--brush-x:75%] [--brush-y:60%] opacity-45 dark:opacity-21"
       />
       <Shape
         className={cn(
@@ -343,8 +376,8 @@ function WorkflowCollage() {
           "top-[59px] left-[91px] size-[74px] rotate-[7deg] rounded-[16px]",
         )}
         fill={PAPER_DEEP}
-        stroke={BRUSH_DEEP}
-        brush={cn(STRIPE, "[mask-size:170px_auto] [mask-position:55%_50%]")}
+        brush={brushes.greenStripe}
+        imageClassName="w-[170px] [--brush-x:55%] [--brush-y:50%] opacity-71 dark:opacity-29"
       />
     </span>
   );

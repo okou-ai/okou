@@ -1,4 +1,3 @@
-import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import type { SandboxStartupPath } from "@okouai/api-contracts/contracts/runner-primitives";
 import {
@@ -12,10 +11,8 @@ import {
   bigint,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { chatThreads } from "../schema/chat-thread";
-import { workflowAutomations } from "../schema/workflow";
 import type {
   AgentRunLaunchSnapshot,
   AgentRunResult,
@@ -45,14 +42,6 @@ export function agentRunColumns() {
     storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
     launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),
     sandboxId: varchar("sandbox_id", { length: 255 }),
-    // One of: "reused" | "featureDisabled" | "noSessionId" | "noReuseKey" |
-    // "poolMiss" | "profileMismatch" | "deviceLimitMismatch" | "unparkFailed".
-    // Null means unknown (old runner or historical row); "noSessionId" is a
-    // legacy ambiguous result.
-    sandboxReuseResult: varchar("sandbox_reuse_result", { length: 50 }),
-    // Final home reuse outcome; retain the existing physical storage name.
-    // Null means the runner did not reach a reliable decision.
-    homeReuseResult: varchar("workspace_reuse_result", { length: 50 }),
     // Actual settled resource reported through the dedicated Run startup API.
     // Old producers and runs without an accepted report remain unknown.
     sandboxStartupPath: varchar("sandbox_startup_path", {
@@ -70,35 +59,20 @@ export function agentRunColumns() {
     startedAt: timestamp("started_at"),
     completedAt: timestamp("completed_at"),
     // Immutable assigned Runner identity. ID/generation is the authority;
-    // hostname is advisory locality and version is diagnostic.
+    // hostname is advisory locality.
     // Null covers historical, rollout-omitting, and non-official executions.
     runnerId: uuid("runner_id"),
     runnerHeartbeatGeneration: bigint("runner_heartbeat_generation", {
       mode: "number",
     }),
     runnerHostname: varchar("runner_hostname", { length: 255 }),
-    runnerVersion: varchar("runner_version", { length: 128 }),
-    activeInputEnabled: boolean("active_input_enabled")
-      .default(false)
-      .notNull(),
     runnerGroup: varchar("runner_group", { length: 255 }),
     // Null discriminators identify accepted lifecycle-only history where all
     // product metadata is absent. Product runs write both fields together.
     triggerSource: varchar("trigger_source", { length: 20 }),
     autonomyBudget: integer("autonomy_budget"),
-    workflowAutomationId: uuid("workflow_automation_id").references(
-      (): AnyPgColumn => {
-        return workflowAutomations.id;
-      },
-      { onDelete: "set null" },
-    ),
     modelProvider: varchar("model_provider", { length: 100 }),
     modelProviderId: uuid("model_provider_id"),
-    // Proven upstream identity at admission, never a token/ciphertext hash.
-    // Null historical bindings cannot authorize failed-run account management.
-    modelProviderAccountIdentity: varchar("model_provider_account_identity", {
-      length: 64,
-    }),
     modelProviderCredentialScope: varchar("model_provider_credential_scope", {
       length: 20,
     }),
@@ -107,18 +81,7 @@ export function agentRunColumns() {
     modelRuntimeModel: varchar("model_runtime_model", { length: 255 }),
     /** Immutable usage identity; independent of the mutable selected projection. */
     modelUsageProvider: text("model_usage_provider"),
-    /** Inclusive execution-time category boundary; NULL for personal subscriptions. */
-    modelLongContextMinTotalInputTokens: integer(
-      "model_long_context_min_total_input_tokens",
-    ),
     builtInModelKeyId: uuid("built_in_model_key_id"),
-    reasoningEffort: varchar("reasoning_effort", {
-      length: 20,
-    }).$type<ReasoningEffort>(),
-    /** Historical runs can still hold the retired `ultrafast` tier. */
-    codexServiceTier: varchar("codex_service_tier", {
-      length: 20,
-    }).$type<CodexServiceTier | "ultrafast">(),
     /** Built-in image model default snapshotted for this run. */
     selectedImageModel: varchar("selected_image_model", { length: 255 }),
     chatThreadId: uuid("chat_thread_id").references(
@@ -131,7 +94,5 @@ export function agentRunColumns() {
     firstAssistantEventAcknowledgedAt: timestamp(
       "first_assistant_event_acknowledged_at",
     ),
-    summary: text("summary"),
-    triggerBrief: text("trigger_brief"),
   };
 }

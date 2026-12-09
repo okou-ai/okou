@@ -263,7 +263,7 @@ final class NotificationTests: XCTestCase {
     let mounted = WorkspaceStore(
       client: data.client, webURL: fixture.http.baseURL,
       sharedSync: ChatSync(client: data.client, cache: emptyCache))
-    defer { mounted.close() }
+    defer { await mounted.close().value }
     await mounted.list.restoreCached()
     let service = notifications()
     let shared = NotificationWorkspace(
@@ -366,7 +366,7 @@ final class NotificationTests: XCTestCase {
     let service = notifications()
     let chat = ChatLinkFixture()
     let store = chat.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(ChatLinkFixture.homeID)
     let userID = identity.state.withLock { $0.userID }
@@ -413,7 +413,7 @@ final class NotificationTests: XCTestCase {
     let service = notifications()
     let chat = ChatLinkFixture()
     let initial = chat.workspace()
-    defer { initial.close() }
+    defer { await initial.close().value }
     let userID = identity.state.withLock { $0.userID }
     let destination = try XCTUnwrap(
       NotificationDestination(
@@ -432,7 +432,7 @@ final class NotificationTests: XCTestCase {
     XCTAssertEqual(authentication.activeWorkspaceID, "org_two")
     XCTAssertNil(initial.selectedThreadID)
     let target = chat.workspace()
-    defer { target.close() }
+    defer { await target.close().value }
     await service.update(
       workspace: NotificationWorkspace(
         scopeID: "second", userID: userID, workspaceID: "org_two", client: identity.api.client,

@@ -1,6 +1,6 @@
 import { command, computed, state } from "ccstate";
 import { onRef } from "../utils.ts";
-import { refreshThirdPartySubscriptionsIfStale$ } from "../external/third-party-subscriptions.ts";
+import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import {
   openSettingsDialogAt$,
   settingsDialogOpen$,
@@ -42,7 +42,7 @@ export const previewSidebarSubscriptionUsage$ = command(
     }
     set(internalSidebarSubscriptionOpen$, open);
     if (open) {
-      set(refreshThirdPartySubscriptionsIfStale$);
+      set(reloadThirdPartySubscriptions$);
     }
   },
 );

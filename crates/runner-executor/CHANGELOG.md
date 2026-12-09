@@ -1,5 +1,119 @@
 # Changelog
 
+## [0.30.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.0...runner-executor-v0.30.1) (2026-12-09)
+
+## [0.30.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.17...runner-executor-v0.30.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+## [0.29.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.16...runner-executor-v0.29.17) (2026-12-08)
+
+## [0.29.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.15...runner-executor-v0.29.16) (2026-12-08)
+
+## [0.29.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.14...runner-executor-v0.29.15) (2026-12-08)
+
+## [0.29.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.13...runner-executor-v0.29.14) (2026-12-08)
+
+
+### Refactoring
+
+* **runner-executor:** own storage batch buffers during apply ([#54999](https://github.com/okou-ai/okou/issues/54999)) ([e53ee88](https://github.com/okou-ai/okou/commit/e53ee88821587a5e71c9a3ceb33ef3f08bbab7b1)) [#54990](https://github.com/okou-ai/okou/issues/54990)
+
+## [0.29.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.12...runner-executor-v0.29.13) (2026-12-08)
+
+## [0.29.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.11...runner-executor-v0.29.12) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** clarify rootfs directory descriptor ownership ([#54972](https://github.com/okou-ai/okou/issues/54972)) ([d3193f0](https://github.com/okou-ai/okou/commit/d3193f05c21bc4b13fc27016d3f1fc6955e7129b))
+
+## [0.29.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.10...runner-executor-v0.29.11) (2026-12-07)
+
+## [0.29.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.9...runner-executor-v0.29.10) (2026-12-07)
+
+## [0.29.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.8...runner-executor-v0.29.9) (2026-12-07)
+
+## [0.29.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.7...runner-executor-v0.29.8) (2026-12-07)
+
+## [0.29.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.6...runner-executor-v0.29.7) (2026-12-07)
+
+## [0.29.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.5...runner-executor-v0.29.6) (2026-12-07)
+
+## [0.29.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.4...runner-executor-v0.29.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.29.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.3...runner-executor-v0.29.4) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+## [0.29.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.2...runner-executor-v0.29.3) (2026-12-07)
+
+## [0.29.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.1...runner-executor-v0.29.2) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-network:** share bounded axiom diagnostic ingestion ([#54659](https://github.com/okou-ai/okou/issues/54659)) ([1a35d76](https://github.com/okou-ai/okou/commit/1a35d76bd503bdd418c60a2cc7788cd8d65d1154)) [#54654](https://github.com/okou-ai/okou/issues/54654)
+
+
+### Performance Improvements
+
+* **runner:** inline bounded fresh storage archives across eligible starts ([#54642](https://github.com/okou-ai/okou/issues/54642)) ([5d6667e](https://github.com/okou-ai/okou/commit/5d6667e0322fd262a5fe4893046be287fc053a38))
+
+## [0.29.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.0...runner-executor-v0.29.1) (2026-12-06)
+
+## [0.29.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.27...runner-executor-v0.29.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+## [0.28.27](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.26...runner-executor-v0.28.27) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** surface reconnect_required and post-reconnect recovery ([#54469](https://github.com/okou-ai/okou/issues/54469)) ([8e5c328](https://github.com/okou-ai/okou/commit/8e5c328177abdbed107ec7b8bde163cba3038cb0))
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
+## [0.28.26](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.25...runner-executor-v0.28.26) (2026-12-05)
+
+## [0.28.25](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.24...runner-executor-v0.28.25) (2026-12-05)
+
+## [0.28.24](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.23...runner-executor-v0.28.24) (2026-12-05)
+
+## [0.28.23](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.22...runner-executor-v0.28.23) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-executor:** share guest runtime preparation outcomes ([#54329](https://github.com/okou-ai/okou/issues/54329)) ([d34ed4d](https://github.com/okou-ai/okou/commit/d34ed4d0b154ca9d702a9364bbce619eba1ba461))
+
+## [0.28.22](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.21...runner-executor-v0.28.22) (2026-12-04)
+
+## [0.28.21](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.20...runner-executor-v0.28.21) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.28.20](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.19...runner-executor-v0.28.20) (2026-12-04)
 
 ## [0.28.19](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.18...runner-executor-v0.28.19) (2026-12-03)

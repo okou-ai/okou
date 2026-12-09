@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_share_snapshot_hint">선택한 메시지만 공유됩니다. 새 메시지는 추가되지 않습니다.</string>
+    <string name="conversation_share_title">대화 공유</string>
+    <string name="conversation_share_all">모두 선택</string>
+    <string name="conversation_share_clear">모두 선택 해제</string>
+    <string name="conversation_share_preview">미리보기</string>
+    <string name="conversation_share_selected">%1$d개 선택됨</string>
+    <string name="conversation_share_empty">공유할 수 있는 메시지가 없습니다.</string>
+    <string name="conversation_share_create">링크 만들기</string>
+    <string name="conversation_share_creating">링크 만드는 중…</string>
+    <string name="conversation_share_link_ready">링크가 생성됨</string>
+    <string name="conversation_share_private_hint">나만 이 링크를 열 수 있습니다.</string>
+    <string name="conversation_share_workspace_hint">원래 워크스페이스의 멤버가 이 링크를 열 수 있습니다.</string>
+    <string name="conversation_share_selection_changed">일부 메시지를 더 이상 사용할 수 없습니다. 선택 항목을 확인하세요.</string>
+    <string name="conversation_share_too_large">공유할 메시지 수를 줄이세요.</string>
+    <string name="conversation_share_failed">링크를 만들지 못했습니다. 선택 항목은 유지됩니다.</string>
+    <string name="conversation_share_unconfirmed">링크 생성을 확인하지 못했습니다. ‘링크 만들기’를 선택해 원래 요청을 확인하세요.</string>
+    <string name="conversation_share_access_changed">액세스 범위가 변경되었습니다. 링크를 열 수 있는 사용자를 확인하세요.</string>
+</resources>

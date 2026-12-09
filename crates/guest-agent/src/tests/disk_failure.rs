@@ -1,10 +1,14 @@
 //! First-completion attribution with a genuinely exhausted private home mount.
 
 use super::*;
+use guest_agent::cli::codex_app_server::{CodexAppServerError, JsonRpcError, JsonRpcId};
+use guest_agent::error::CliDiskProbe;
+use guest_agent::failure_diagnostics::DiskEvidence;
 use guest_contracts::session_history_identity::SessionHistorySourceRef;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -125,82 +129,476 @@ async fn assert_full_home_completions() -> TestResult {
         assert_eq!(error.raw_os_error(), Some(libc::ENOSPC));
     }
 
+    struct FullHomeCase {
+        label: &'static str,
+        framework: env::Framework,
+        exit_code: i32,
+        detail_source: FailureDetailSource,
+        failure_message: Option<&'static str>,
+        explicit_disk_full_signal: bool,
+        codex_failure: Option<guest_contracts::codex_failure::CodexFailureEvidence>,
+        reason: Option<FailureReason>,
+        termination: Option<CliTerminationReason>,
+        expected_reason: Option<&'static str>,
+    }
+
     // Reuse this one exhausted filesystem to retain the existing cause
     // precedence and successful/cancelled completion contracts under pressure.
-    for (index, (label, exit_code, reason, termination, expected_reason)) in [
-        (
-            "disk-full",
-            1,
-            None,
-            None,
-            Some("guest_home_filesystem_full"),
-        ),
-        (
-            "provider-rate-limit",
-            1,
-            Some(FailureReason::ProviderRateLimited),
-            None,
-            Some("provider_rate_limited"),
-        ),
-        (
-            "timeout",
-            AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
-            Some(FailureReason::ExecutionTimeout),
-            Some(CliTerminationReason::ExecutionTimeout),
-            Some("execution_timeout"),
-        ),
-        (
-            "cancelled",
-            1,
-            None,
-            Some(CliTerminationReason::UserCancellation),
-            None,
-        ),
-        ("completed", 0, None, None, None),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let native_only_metadata =
+        session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
+    let cases = [
+        FullHomeCase {
+            label: "disk-full",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: true,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("guest_home_filesystem_full"),
+        },
+        FullHomeCase {
+            label: "antigravity-fallback-exit",
+            framework: env::Framework::Antigravity,
+            exit_code: 2,
+            detail_source: FailureDetailSource::FallbackExitCode,
+            failure_message: Some("Antigravity exited without a terminal result"),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("guest_home_filesystem_full"),
+        },
+        FullHomeCase {
+            label: "antigravity-sanitized-disk-signal",
+            framework: env::Framework::Antigravity,
+            exit_code: 1,
+            detail_source: FailureDetailSource::AntigravityResult,
+            failure_message: Some("Antigravity reported an execution error"),
+            explicit_disk_full_signal: true,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("guest_home_filesystem_full"),
+        },
+        FullHomeCase {
+            label: "unrecognized-pi-provider-error",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some("error"),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "pi-partial-answer-mentions-disk",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some("SQLITE_FULL"),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "post-result-reap-fallback-exit",
+            framework: env::Framework::Pi,
+            exit_code: 143,
+            detail_source: FailureDetailSource::FallbackExitCode,
+            failure_message: None,
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: Some(CliTerminationReason::PostResultReap),
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "claude-http-400-echoing-disk-keyword",
+            framework: env::Framework::ClaudeCode,
+            exit_code: 1,
+            detail_source: FailureDetailSource::ClaudeResult,
+            failure_message: Some(
+                r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
+            ),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "claude-stderr-http-400-echoing-disk-keyword",
+            framework: env::Framework::ClaudeCode,
+            exit_code: 1,
+            detail_source: FailureDetailSource::Stderr,
+            failure_message: Some(
+                r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
+            ),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "codex-remote-compaction-echoing-disk-keyword",
+            framework: env::Framework::Codex,
+            exit_code: 1,
+            detail_source: FailureDetailSource::CodexJsonl,
+            failure_message: Some(
+                "Error running remote compact task: unexpected status 400 Bad Request: SQLITE_FULL",
+            ),
+            explicit_disk_full_signal: false,
+            codex_failure: Some(guest_contracts::codex_failure::CodexFailureEvidence {
+                reported_stage: Some(
+                    guest_contracts::codex_failure::CodexFailureStage::RemoteCompaction,
+                ),
+                native_kind: Some(guest_contracts::codex_failure::CodexNativeFailureKind::Other),
+                http_status: None,
+            }),
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "provider-rate-limit",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some("error"),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: Some(FailureReason::ProviderRateLimited),
+            termination: None,
+            expected_reason: Some("provider_rate_limited"),
+        },
+        FullHomeCase {
+            label: "timeout",
+            framework: env::Framework::Pi,
+            exit_code: AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: Some(FailureReason::ExecutionTimeout),
+            termination: Some(CliTerminationReason::ExecutionTimeout),
+            expected_reason: Some("execution_timeout"),
+        },
+        FullHomeCase {
+            label: "cancelled",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: Some(CliTerminationReason::UserCancellation),
+            expected_reason: None,
+        },
+        FullHomeCase {
+            label: "completed",
+            framework: env::Framework::Pi,
+            exit_code: 0,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: None,
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: None,
+        },
+    ];
+    for (index, case) in cases.into_iter().enumerate() {
         let mut config = config.clone();
         let run_id = format!("48210000-0000-4000-8000-{index:012}");
         config.run_id.clone_from(&run_id);
-        let mut diagnostic = FailureDiagnostic::new(
-            FailureClass::CliNonzero,
-            AgentFramework::Pi,
-            PromptMetadata::from_prompt(&config.prompt),
-        )
-        .with_cli_exit_code(exit_code)
-        .with_failure_detail_source(FailureDetailSource::PiResult);
-        if let Some(reason) = reason {
-            diagnostic = diagnostic.with_failure_reason(reason);
-        }
-        if let Some(termination) = termination {
-            diagnostic =
-                diagnostic.with_cli_termination(CliTerminationDiagnostic::new(termination));
-        }
+        config.framework = case.framework;
+        config.cli_agent_type = case.framework.agent_type().to_string();
+        let case_metadata = match case.framework {
+            env::Framework::Pi => &metadata,
+            _ => &native_only_metadata,
+        };
+        let cli_result = cli::CliExecutionResult {
+            exit_code: case.exit_code,
+            cli_observed_exit: None,
+            stderr_lines: match case.detail_source {
+                FailureDetailSource::Stderr => case
+                    .failure_message
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                _ if case.framework == env::Framework::Pi => {
+                    vec![r#"{"type":"pi_preparation_timing","phase":"model_runtime","durationMs":1,"outcome":"success"}"#.into()]
+                }
+                _ => Vec::new(),
+            },
+            last_event_sequence: Some(23),
+            event_delivery: None,
+            heartbeat: None,
+            jsonl_result: None,
+            post_result_cleanup_jsonl_result: None,
+            failure_diagnostic: case
+                .failure_message
+                .filter(|_| case.detail_source != FailureDetailSource::Stderr)
+                .map(|message| cli::CliFailureDiagnostic {
+                    message: message.into(),
+                    source: case.detail_source,
+                    failure_reason: case.reason,
+                    codex_failure: case.codex_failure,
+                }),
+            control_error: matches!(
+                case.termination,
+                Some(
+                    CliTerminationReason::ExecutionTimeout | CliTerminationReason::UserCancellation
+                )
+            )
+            .then(|| AgentError::NativeCliFailure {
+                message: ENOSPC_MESSAGE.into(),
+                disk_probe: CliDiskProbe::Always,
+            }),
+            cli_termination: case.termination.map(CliTerminationDiagnostic::new),
+            disk_full_signal: case.explicit_disk_full_signal,
+        };
+        let last_event_sequence = cli_result.last_event_sequence;
+        let failure =
+            failure_diagnostics::select_cli_failure(&config, Some(case_metadata), &Ok(cli_result));
+        let exit_code = failure.as_ref().map_or(0, |failure| failure.exit_code);
         let request = record_first_completion(
             server,
             &guest_paths,
             config,
-            &metadata,
             exit_code,
-            (exit_code != 0).then_some(diagnostic),
+            CompletionState {
+                last_event_sequence,
+                failure_message: failure.as_ref().map(|failure| failure.message.as_str()),
+                disk_evidence: failure
+                    .as_ref()
+                    .map_or(DiskEvidence::None, |failure| failure.disk_evidence),
+                failure_diagnostic: failure.as_ref().map(|failure| failure.diagnostic.clone()),
+                session_metadata: Some(case_metadata),
+            },
         )
         .await?;
-        assert_eq!(request["runId"], run_id, "{label}");
-        assert_eq!(request["exitCode"], exit_code);
+        assert_eq!(request["runId"], run_id, "{}", case.label);
+        assert_eq!(request["exitCode"], case.exit_code, "{}", case.label);
         assert_eq!(
             request
                 .get("failureReason")
                 .and_then(serde_json::Value::as_str),
-            expected_reason,
-            "{label}"
+            case.expected_reason,
+            "{}",
+            case.label
         );
-        assert_eq!(request["completion"]["cliAgentType"], "pi");
-        assert_eq!(request["completion"]["cliAgentSessionId"], SESSION_ID);
         assert_eq!(
-            request["completion"]["cliAgentSessionHistoryDisposition"],
-            "native_only"
+            request["completion"]["cliAgentType"],
+            case.framework.agent_type(),
+            "{}",
+            case.label
+        );
+        assert_eq!(
+            request["completion"]["cliAgentSessionId"], SESSION_ID,
+            "{}",
+            case.label
+        );
+        assert_eq!(
+            request["completion"]["cliAgentSessionHistoryDisposition"], "native_only",
+            "{}",
+            case.label
+        );
+    }
+
+    // A rejected request can quote arbitrary input. A storage error reported by
+    // the server or a lost transport can corroborate this exhausted mount.
+    config.framework = env::Framework::Codex;
+    config.cli_agent_type = "codex".into();
+    let codex_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
+    for (error, expected_reason) in [
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32602,
+                    message: "Invalid params: unrecognized model 'SQLITE_FULL'".into(),
+                    data: None,
+                }),
+            },
+            "unknown",
+        ),
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32603,
+                    message: "Persisting turn failed: SQLITE_FULL".into(),
+                    data: None,
+                }),
+            },
+            "guest_home_filesystem_full",
+        ),
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32603,
+                    message: "Internal error".into(),
+                    data: Some(json!({
+                        "detail": "SQLITE_FULL: database or disk is full"
+                    })),
+                }),
+            },
+            "guest_home_filesystem_full",
+        ),
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32603,
+                    message: "Internal error".into(),
+                    data: Some(json!({
+                        "params": {"prompt": "Explain SQLITE_FULL"}
+                    })),
+                }),
+            },
+            "unknown",
+        ),
+        (
+            CodexAppServerError::Disconnected {
+                method: "turn/start".into(),
+            },
+            "guest_home_filesystem_full",
+        ),
+    ] {
+        let failure = failure_diagnostics::select_cli_failure(&config, None, &Err(error.into()))
+            .expect("RPC failure");
+        let request = record_first_completion(
+            server,
+            &guest_paths,
+            config.clone(),
+            1,
+            CompletionState {
+                last_event_sequence: None,
+                failure_message: Some(&failure.message),
+                disk_evidence: failure.disk_evidence,
+                failure_diagnostic: Some(failure.diagnostic),
+                session_metadata: Some(&codex_metadata),
+            },
+        )
+        .await?;
+        assert_eq!(
+            request["failureReason"], expected_reason,
+            "{}",
+            failure.message
+        );
+    }
+
+    // Corroborate CLI pipe failures whether the child had already exited or
+    // Guest still had to reap it. Unrelated cleanup cannot borrow disk evidence.
+    for (framework, error, termination, expected_reason) in [
+        (
+            env::Framework::ClaudeCode,
+            AgentError::Io(io::Error::from(io::ErrorKind::BrokenPipe)),
+            None,
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::ClaudeCode,
+            AgentError::Io(io::Error::from(io::ErrorKind::BrokenPipe)),
+            Some(CliTerminationReason::InitialPromptStdin),
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::Pi,
+            AgentError::NativeCliFailure {
+                message: "Pi RPC stdout closed before the command was acknowledged".into(),
+                disk_probe: CliDiskProbe::Always,
+            },
+            None,
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::Pi,
+            AgentError::NativeCliFailure {
+                message: "[PI_HANDOFF_BOUNDARY_MISSING] Pi RPC stdout closed before RPC startup"
+                    .into(),
+                disk_probe: CliDiskProbe::Always,
+            },
+            Some(CliTerminationReason::StdoutIngestion),
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::Pi,
+            AgentError::NativeCliFailure {
+                message:
+                    "[PI_HANDOFF_BOUNDARY_INVALID] Pi RPC stdout was not JSON before RPC startup"
+                        .into(),
+                disk_probe: CliDiskProbe::IfStderrExplicit,
+            },
+            Some(CliTerminationReason::StdoutIngestion),
+            "unknown",
+        ),
+        (
+            env::Framework::ClaudeCode,
+            AgentError::Io(io::Error::from(io::ErrorKind::NotFound)),
+            None,
+            "unknown",
+        ),
+    ] {
+        let mut execution_config = config.clone();
+        execution_config.framework = framework;
+        execution_config.cli_agent_type = framework.agent_type().to_string();
+        let result = if let Some(reason) = termination {
+            Ok(cli::CliExecutionResult {
+                exit_code: 1,
+                cli_observed_exit: None,
+                stderr_lines: Vec::new(),
+                last_event_sequence: Some(23),
+                event_delivery: None,
+                heartbeat: None,
+                jsonl_result: None,
+                post_result_cleanup_jsonl_result: None,
+                failure_diagnostic: None,
+                control_error: Some(error),
+                cli_termination: Some(CliTerminationDiagnostic::new(reason)),
+                disk_full_signal: false,
+            })
+        } else {
+            Err(error)
+        };
+        let failure = failure_diagnostics::select_cli_failure(&execution_config, None, &result)
+            .expect("CLI I/O failure");
+        let request = record_first_completion(
+            server,
+            &guest_paths,
+            execution_config,
+            1,
+            CompletionState {
+                last_event_sequence: Some(23),
+                failure_message: Some(&failure.message),
+                disk_evidence: failure.disk_evidence,
+                failure_diagnostic: Some(failure.diagnostic),
+                session_metadata: Some(match framework {
+                    env::Framework::Pi => &metadata,
+                    _ => &native_only_metadata,
+                }),
+            },
+        )
+        .await?;
+        assert_eq!(
+            request["failureReason"], expected_reason,
+            "{}",
+            failure.message
         );
     }
 
@@ -249,9 +647,8 @@ async fn record_first_completion(
     server: &MockServer,
     guest_paths: &paths::GuestPaths,
     config: env::GuestConfig,
-    metadata: &session_metadata::CapturedSessionMetadata,
     exit_code: i32,
-    diagnostic: Option<FailureDiagnostic>,
+    state: CompletionState<'_>,
 ) -> TestResult<serde_json::Value> {
     server.reset_async().await;
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -278,14 +675,8 @@ async fn record_first_completion(
         when.method(POST).path("/api/webhooks/run/telemetry");
         then.status(200).json_body(json!({}));
     });
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        guest_paths,
-        Arc::clone(&masker),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), guest_paths, http.clone());
     let runtime = GuestRuntime {
         config,
         paths: guest_paths.clone(),
@@ -294,16 +685,10 @@ async fn record_first_completion(
         process_control_endpoint: None,
     };
     let (actual_exit, _) = complete_execution(
-        &masker,
         exit_code,
         exit_code,
         Duration::ZERO,
-        CompletionState {
-            last_event_sequence: Some(23),
-            failure_message: (exit_code != 0).then_some(ENOSPC_MESSAGE),
-            failure_diagnostic: diagnostic,
-            session_metadata: Some(metadata),
-        },
+        state,
         &telemetry,
         &runtime,
     )

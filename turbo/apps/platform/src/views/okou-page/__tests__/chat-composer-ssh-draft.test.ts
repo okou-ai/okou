@@ -1,5 +1,6 @@
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -51,7 +52,11 @@ async function newConversation(hosts: (typeof host1 | typeof host2)[]) {
     });
   });
   context.mocks.browser.matchMedia(true);
-  await setupPage({ context, path: "/?compose=1" });
+  await setupPage({
+    context,
+    path: "/?compose=1",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   return { creation: created.promise };
 }
 
@@ -151,7 +156,11 @@ async function directory(configuredCount: number) {
   context.mocks.api(sshConnectionsContract.summary, ({ respond }) => {
     return respond(200, { configuredCount });
   });
-  await setupPage({ context, path: "/" });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   click(await findFastControl("button", "Connectors"));
   click(await findFastControl("button", "Add connectors"));
   const search = await screen.findByPlaceholderText("Find connectors...");

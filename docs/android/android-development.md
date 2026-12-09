@@ -141,9 +141,10 @@ memory metrics distinct from Java heap measurements.
 ## Native Presentation
 
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
-External OAuth should retain its own system-browser/session and server-receipt
-verification contract. Do not render provider credentials or first-party
-application flows as an unowned embedded website.
+Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
+for browser launches. External OAuth stays in the browser's session and uses
+server-receipt verification. Keep provider credentials and first-party
+application flows out of embedded WebViews.
 
 Use the generated Android Material 3 Tonal Spot scheme. Palette identifiers
 follow the shared workspace preferences. Shared brand
@@ -254,12 +255,14 @@ providers explicitly unexported. Review external Intent values, URI grants,
 deep links and sensitive actions at their actual authorization boundary.
 
 The source-manifest audit in `.github/scripts/checks/android_launcher.py`
-recognizes only the app's reviewed `.MainActivity` and its single MAIN/LAUNCHER
-filter. It rejects additional public components, data filters and extra routes
-in Android source manifests. Semgrep still scans the source; result handling
-exempts only its `exported_activity` audit finding inside that validated
-component, in both JSON gating and SARIF publication. Other rules, files,
-locations and malformed findings remain subject to the existing checks.
+recognizes only the app's reviewed `.MainActivity` (single MAIN/LAUNCHER
+filter) and `.ShareEntryActivity` (`ACTION_SEND` and `ACTION_SEND_MULTIPLE`
+with `CATEGORY_DEFAULT` and `mimeType="*/*"`). It rejects additional public
+components, extra data filters, and extra routes in Android source manifests.
+Semgrep still scans the source; result handling exempts only its
+`exported_activity` audit finding inside those validated components, in both
+JSON gating and SARIF publication. Other rules, files, locations and malformed
+findings remain subject to the existing checks.
 
 Adding a public entry or new Intent handling needs security review, including
 input validation and authorization of the reachable operation. The manifest

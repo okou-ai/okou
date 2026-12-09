@@ -16,8 +16,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -111,8 +114,19 @@ class ForYouStartupRootTest {
         openFeedWithAccess()
         val heading = app.getString(R.string.for_you_read_failed)
         compose.waitUntilExactlyOneExists(hasText(heading), 10_000)
-        compose.onNodeWithText(heading).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.for_you)).assertIsDisplayed()
+        val headingNode = compose.onNodeWithText(heading).assertIsDisplayed()
+        val artwork = compose.onNodeWithTag("content-read-failure-illustration").assertIsDisplayed()
+        val topBar = compose.onNodeWithText(app.getString(R.string.for_you)).assertIsDisplayed()
+        val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
+        val artBounds = artwork.getUnclippedBoundsInRoot()
+        val headingBounds = headingNode.getUnclippedBoundsInRoot()
+        val topBarBounds = topBar.getUnclippedBoundsInRoot()
+        assertTrue(artBounds.top >= topBarBounds.bottom)
+        assertTrue(headingBounds.bottom <= rootBounds.bottom)
+        assertTrue(
+            "Viewport layout places failure artwork with a 2:3 vertical split",
+            artBounds.top - topBarBounds.bottom < rootBounds.bottom - headingBounds.bottom,
+        )
         compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
 
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
@@ -140,6 +154,38 @@ class ForYouStartupRootTest {
         compose.waitUntilExactlyOneExists(hasText(message), 10_000)
         compose.onNodeWithText(message).assertIsDisplayed()
         compose.onNodeWithText(NEXT_SUGGESTION_TITLE).assertIsDisplayed()
+    }
+
+    @Test
+    fun busyCardActionShowsOverlayProgressIndicator() {
+        openFeedWithAccess()
+        compose.waitUntilExactlyOneExists(hasText(FIRST_SUGGESTION_TITLE), 10_000)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.feed.beforeFeedback = {
+            started.countDown()
+            release.await()
+        }
+        val progress =
+            compose.onNodeWithContentDescription(app.getString(R.string.for_you_action_processing))
+        progress.assertDoesNotExist()
+        try {
+            compose
+                .onNodeWithText(app.getString(R.string.for_you_later))
+                .performScrollTo()
+                .performClick()
+            compose.waitUntil(10_000) { started.count == 0L }
+            compose.waitUntilExactlyOneExists(
+                hasContentDescription(app.getString(R.string.for_you_action_processing)),
+                10_000,
+            )
+            progress.assertIsDisplayed()
+        } finally {
+            release.countDown()
+        }
+        compose.waitUntilExactlyOneExists(hasText(NEXT_SUGGESTION_TITLE), 10_000)
+        compose.mainClock.advanceTimeBy(300L)
+        progress.assertDoesNotExist()
     }
 
     private fun openFeedWithAccess() {

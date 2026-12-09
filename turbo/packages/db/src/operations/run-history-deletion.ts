@@ -2,7 +2,7 @@ import { count, sql } from "drizzle-orm";
 import { literal, number, object } from "zod";
 import { agentRuns } from "../runtime/agent-run";
 import { usageEvent } from "../runtime/usage-event";
-import { agentRunCallbacks } from "../schema/agent-run-callback";
+import { agentRunCallbacks } from "../runtime/agent-run-callback";
 import { blobs } from "../schema/blob";
 
 /** One admitted threadless Run owns at most one historical blob reference. */
@@ -43,11 +43,6 @@ export function deleteThreadlessRunHistorySql(input: {
           ${sql.param(input.cancellationRecoveryCompleted, agentRuns.cancellationRecoveryCompleted)}
         AND trigger_source IS NOT NULL AND chat_thread_id IS NULL
         AND NOT EXISTS (
-          SELECT 1 FROM ${agentRunCallbacks}
-          WHERE ${agentRunCallbacks.runId} = locked_run.id
-            AND ${agentRunCallbacks.status} = 'pending'
-        )
-        AND NOT EXISTS (
           SELECT 1 FROM ${usageEvent}
           WHERE ${usageEvent.runId} = locked_run.id
             AND ${usageEvent.status} = 'pending'
@@ -55,7 +50,6 @@ export function deleteThreadlessRunHistorySql(input: {
     ), removed_callbacks AS (
       DELETE FROM ${agentRunCallbacks}
       WHERE ${agentRunCallbacks.runId} IN (SELECT id FROM eligible_run)
-        AND ${agentRunCallbacks.status} <> 'pending'
       RETURNING ${agentRunCallbacks.id}
     ), detached_usage AS (
       UPDATE ${usageEvent} SET ${sql.identifier(usageEvent.runId.name)} = NULL

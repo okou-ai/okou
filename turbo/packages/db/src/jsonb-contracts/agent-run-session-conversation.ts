@@ -1,8 +1,6 @@
 import type { PersistedStorageMount } from "../types";
 import type { JsonValue } from "./shared";
 
-export type AgentRunVars = JsonValue;
-export type AgentRunSecretNames = string[];
 export interface AgentRunLaunchSnapshotV1 {
   schemaVersion: 1;
   framework: "claude-code" | "codex" | "pi";

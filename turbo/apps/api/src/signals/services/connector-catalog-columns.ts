@@ -7,6 +7,7 @@ import {
   type ConnectorCatalogArtifactConnector,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type { ConnectorCatalogPermissionSummary } from "@okouai/connectors/connector-catalog/entry-columns";
+import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
@@ -59,12 +60,38 @@ export const connectorCatalogRuntimeColumns = Object.freeze({
   firewall: entry.firewall,
 });
 
-export const connectorCatalogExecutionColumns = Object.freeze({
+export const connectorCatalogExecutionEntryColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
-  skillSourceVersionId,
   firewall: entry.firewall,
 });
+
+export const connectorCatalogExecutionColumns = Object.freeze({
+  ...connectorCatalogExecutionEntryColumns,
+  skillSourceVersionId,
+});
+
+export const connectorCatalogSkillPublicationColumns = Object.freeze({
+  bundle: entry.skillContentBundle,
+  sourceVersionId: entry.skillContentBundleSourceVersionId,
+});
+
+export function hasPreparedConnectorCatalogSkill(
+  sourceVersionId: string | null,
+  publication: {
+    readonly bundle: ContentBundle | null;
+    readonly sourceVersionId: string | null;
+  } | null,
+): boolean {
+  // A bundled Skill can be backfilled at the same hash. Only cache the
+  // immutable reference after its publication is bound to that version.
+  return (
+    sourceVersionId === null ||
+    (publication !== null &&
+      publication.bundle !== null &&
+      publication.sourceVersionId === sourceVersionId)
+  );
+}
 
 export type ConnectorCatalogResolutionConnector = Omit<
   ConnectorCatalogArtifactConnector,

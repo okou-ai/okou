@@ -12,7 +12,10 @@ final class SubscriptionAuthorizationTests: XCTestCase {
   func testUsageResetRetriesOneIdempotencyKeyAfterAnUncertainResponse() async throws {
     let keys = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("subscription-reset") {
+      if request.httpMethod == "POST",
+        request.url?.path
+          == "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)/subscription-reset"
+      {
         let key = try XCTUnwrap(authBody(request)["idempotencyKey"])
         let count = keys.withLock {
           $0.append(key)
@@ -22,7 +25,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
           ? ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Connection lost\"}}")
           : ChatHTTPResponse(body: "{\"outcome\":\"alreadyRedeemed\"}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }
@@ -39,11 +42,13 @@ final class SubscriptionAuthorizationTests: XCTestCase {
   func testReconnectDoesNotUseACachedAccountWhenItsRequiredRefreshFails() async throws {
     let failing = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET", request.url?.path == "/api/me/3rd-party-subscriptions"
+      else { throw URLError(.unsupportedURL) }
       if failing.withLock({ $0 }) {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Accounts unavailable\"}}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }
@@ -61,24 +66,26 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let quotaGate = ModelResponseGate()
     let quotaStarted = expectation(description: "Quota is still loading after model refresh")
     let linked = Mutex(false)
+    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      let path = request.url!.path
-      if path.hasSuffix("/sessions") { return authSession(code: false) }
-      if path.hasSuffix("/complete") {
+      switch (request.httpMethod, request.url?.path) {
+      case ("POST", sessionsPath):
+        return authSession(code: false)
+      case ("POST", sessionsPath + "/complete"):
         linked.withLock { $0 = true }
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
-      }
-      if path == "/api/me/3rd-party-subscriptions" {
+      case ("GET", "/api/me/3rd-party-subscriptions"):
         quotaStarted.fulfill()
         await quotaGate.wait()
         return ChatHTTPResponse(body: ModelHTTPFixtures.subscriptions)
+      default:
+        var response = try ModelHTTPFixtures.response(request)
+        if request.url?.path == "/api/v2/models", linked.withLock({ $0 }) {
+          response.body = response.body.replacingOccurrences(
+            of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
+        }
+        return response
       }
-      var response = try XCTUnwrap(ModelHTTPFixtures.response(path))
-      if path == "/api/user-model-preference", linked.withLock({ $0 }) {
-        response.body = response.body.replacingOccurrences(
-          of: "\"selectedModel\":\"codex-model\"", with: "\"selectedModel\":\"claude-model\"")
-      }
-      return response
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })
@@ -114,16 +121,17 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let scheduled = expectation(description: "Codex poll scheduled")
     let clock = SubscriptionAuthorizationClock(didSchedule: { scheduled.fulfill() })
     let completed = expectation(description: "Codex token completion")
+    let sessionsPath = "/api/model-providers/codex/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
-      if path.hasSuffix("/sessions") { return authSession(code: true) }
-      if path.hasSuffix("/complete") {
+      if request.httpMethod == "POST", path == sessionsPath { return authSession(code: true) }
+      if request.httpMethod == "POST", path == sessionsPath + "/complete" {
         XCTAssertEqual(try authBody(request)["sessionToken"], "synthetic-session-token")
         XCTAssertNil(try authBody(request)["authorizationCode"])
         completed.fulfill()
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(
       client: fixture.client, authNow: { clock.now }, authSleep: clock.sleep, didFail: { _ in })
@@ -143,16 +151,17 @@ final class SubscriptionAuthorizationTests: XCTestCase {
   func testClaudeRequiresCodeAndKeepsReconnectAccountIdentity() async throws {
     let started = Mutex<[String: String]>([:])
     let submitted = Mutex<[String: String]>([:])
+    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/sessions") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         started.withLock { $0 = (try? authBody(request)) ?? [:] }
         return authSession(code: false)
       }
-      if request.url!.path.hasSuffix("/complete") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
         submitted.withLock { $0 = (try? authBody(request)) ?? [:] }
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
       }
-      return try XCTUnwrap(ModelHTTPFixtures.response(request.url!.path))
+      return try ModelHTTPFixtures.response(request)
     }
     let store = PersonalSubscriptionStore(client: fixture.client, didFail: { _ in })
     defer { store.close() }
@@ -174,13 +183,14 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let gate = ModelResponseGate()
     let began = expectation(description: "Authorization start")
     let cancelled = expectation(description: "Late session cancelled")
+    let sessionsPath = "/api/model-providers/codex/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/sessions") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         began.fulfill()
         await gate.wait()
         return authSession(code: true)
       }
-      if request.url!.path.hasSuffix("/cancel") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
         XCTAssertEqual(try authBody(request)["sessionToken"], "synthetic-session-token")
         cancelled.fulfill()
         return ChatHTTPResponse(body: "{\"status\":\"cancelled\"}")
@@ -306,12 +316,15 @@ final class SubscriptionAuthorizationTests: XCTestCase {
 
   func testFailedClaudeCodeCanRetryAndCancelClearsAllTransientState() async throws {
     let cancelled = expectation(description: "Cancel pending Claude session")
+    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/sessions") { return authSession(code: false) }
-      if request.url!.path.hasSuffix("/complete") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
+        return authSession(code: false)
+      }
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
         return ChatHTTPResponse(status: 400, body: "{\"error\":{\"message\":\"Invalid code\"}}")
       }
-      if request.url!.path.hasSuffix("/cancel") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
         cancelled.fulfill()
         return ChatHTTPResponse(body: "{\"status\":\"cancelled\"}")
       }
@@ -340,14 +353,17 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let completionGate = ModelResponseGate()
     let completing = expectation(description: "Claude completion in flight")
     let cancelled = expectation(description: "Expired session cancelled")
+    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/sessions") { return authSession(code: false, expires: 1) }
-      if request.url!.path.hasSuffix("/complete") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
+        return authSession(code: false, expires: 1)
+      }
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
         completing.fulfill()
         await completionGate.wait()
         return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
       }
-      if request.url!.path.hasSuffix("/cancel") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
         cancelled.fulfill()
         return ChatHTTPResponse(body: "{\"status\":\"cancelled\"}")
       }
@@ -388,8 +404,9 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     })
     let expired = expectation(description: "Expired session cancelled")
     let closed = expectation(description: "The retried session is cancelled during cleanup")
+    let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/sessions") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         let body = try authBody(request)
         let count = sessions.withLock {
           $0.append(body)
@@ -397,7 +414,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
         }
         return authSession(code: false, expires: 1, token: "reconnect-session-\(count)")
       }
-      if request.url!.path.hasSuffix("/cancel") {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
         switch try authBody(request)["sessionToken"] {
         case "reconnect-session-1": expired.fulfill()
         case "reconnect-session-2": closed.fulfill()

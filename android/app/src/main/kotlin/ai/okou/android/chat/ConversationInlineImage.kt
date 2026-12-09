@@ -1,11 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.artifacts.messageArtifactLink
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import ai.okou.android.artifacts.VideoPlayBadge
+import ai.okou.android.artifacts.fileArtifactKind
+import ai.okou.android.artifacts.isExternalVideoSource
+import ai.okou.android.artifacts.parseMessageArtifact
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -31,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +70,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,19 +108,14 @@ internal fun ConversationInlineImage(
                 remember(artifacts.threadId, source, width) {
                     InlineImageRequest(artifacts.threadId, source, width)
                 }
-            val result by
-                remember(reader, request) { reader.observe(request) }
-                    .collectAsStateWithLifecycle(initialValue = reader.get(request))
             var visible by remember { mutableStateOf(false) }
-            if (visible) {
-                DisposableEffect(reader, request) {
-                    reader.retainVisible(request)
-                    onDispose { reader.releaseVisible(request) }
-                }
-                LaunchedEffect(reader, request, result == null) {
-                    if (result == null) reader.request(request)
-                }
-            }
+            val result =
+                if (visible) {
+                    val loaded by
+                        remember(reader, request) { reader.observe(request) }
+                            .collectAsStateWithLifecycle(initialValue = reader.get(request))
+                    loaded
+                } else reader.get(request)
             VisibleImage(
                 result,
                 visible,
@@ -130,18 +127,23 @@ internal fun ConversationInlineImage(
             else state?.result?.status ?: InlineImageStatus.Loading
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
+        val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
         val imageOpacity by
             animateFloatAsState(
                 if (bitmap != null) 1f else 0f,
                 animationSpec =
                     if (state?.visible == true && state.result?.newlyLoaded == true)
-                        tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+                        tween(OkouMotion.Short3, easing = OkouMotion.Enter)
                     else snap(),
                 label = "Inline image opacity",
             )
-        val description = alt.ifBlank { grant?.filename ?: stringResource(R.string.artifact_image) }
-        val outerArtifact =
-            outerLink?.let(::messageArtifactLink)?.takeIf { it.startsWith("/artifacts/") }
+        val description = alt.ifBlank {
+            grant?.filename
+                ?: stringResource(
+                    if (isVideo) R.string.artifact_video else R.string.artifact_image,
+                )
+        }
+        val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
         val outer = outerLink?.let(::conversationLink)
         val action: (() -> Unit)? =
             when {
@@ -151,6 +153,14 @@ internal fun ConversationInlineImage(
                 }
                 outer != null && links != null -> {
                     { links.open(outer, focusKey) }
+                }
+                isVideo -> {
+                    {
+                        (artifacts.openInlineVideo ?: artifacts.openInlineImage ?: artifacts.open)(
+                            grant.previewId,
+                            focusKey,
+                        )
+                    }
                 }
                 else -> {
                     { (artifacts.openInlineImage ?: artifacts.open)(grant.previewId, focusKey) }
@@ -164,16 +174,28 @@ internal fun ConversationInlineImage(
                 action != null
         val statusLabel =
             when (status) {
-                InlineImageStatus.Loading -> stringResource(R.string.inline_image_loading)
+                InlineImageStatus.Loading ->
+                    stringResource(
+                        if (isVideo) R.string.inline_video_loading
+                        else R.string.inline_image_loading,
+                    )
                 InlineImageStatus.Ready -> null
                 InlineImageStatus.MissingThumbnail ->
-                    stringResource(R.string.inline_image_no_thumbnail)
-                InlineImageStatus.Unavailable -> stringResource(R.string.inline_image_unavailable)
+                    if (isVideo) null else stringResource(R.string.inline_image_no_thumbnail)
+                InlineImageStatus.Unavailable ->
+                    stringResource(
+                        if (isVideo) R.string.inline_video_unavailable
+                        else R.string.inline_image_unavailable,
+                    )
             }
         val actionLabel =
-            if (opensLink) stringResource(R.string.inline_image_open_link)
-            else stringResource(R.string.inline_image_view_original)
+            when {
+                opensLink -> stringResource(R.string.inline_image_open_link)
+                isVideo -> stringResource(R.string.artifact_play)
+                else -> stringResource(R.string.inline_image_view_original)
+            }
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
+        val playableVideo = isVideo && !opensLink && action != null
         val focus = remember { FocusRequester() }
         val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
@@ -214,7 +236,8 @@ internal fun ConversationInlineImage(
                     interactionSource = null,
                     indication = ChatPressRipple,
                     role = if (opensLink) null else Role.Button,
-                    onClickLabel = actionLabel.takeIf { opensLink || showFallbackAction },
+                    onClickLabel =
+                        actionLabel.takeIf { opensLink || showFallbackAction || isVideo },
                     onClick = action,
                 )
             else if (find != null) Modifier.focusable() else Modifier
@@ -243,7 +266,7 @@ internal fun ConversationInlineImage(
                     }
                 }
                 .clip(shape)
-                .background(colors.surfaceVariant)
+                .background(colors.surfaceContainerHigh)
                 .border(1.dp, colors.outlineVariant, shape)
                 .semantics {
                     contentDescription = description
@@ -259,6 +282,9 @@ internal fun ConversationInlineImage(
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = imageOpacity },
                     contentScale = ContentScale.Fit,
                 )
+                if (playableVideo) {
+                    VideoPlayBadge(modifier = Modifier.testTag("inline_video_play_badge"))
+                }
             } else {
                 val base = with(density) { 16.sp.toDp() }
                 val narrow = frameWidth - 24.dp < base * 10
@@ -268,29 +294,35 @@ internal fun ConversationInlineImage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (!narrow)
+                    if (playableVideo && showFallbackAction) {
+                        VideoPlayBadge(
+                            modifier = Modifier.testTag("inline_video_play_badge"),
+                            size = if (narrow) 36.dp else 44.dp,
+                            iconSize = if (narrow) 20.dp else 22.dp,
+                        )
+                    } else if (!narrow) {
                         Icon(
-                            painterResource(R.drawable.ic_image),
+                            painterResource(
+                                if (isVideo) R.drawable.ic_videocam else R.drawable.ic_image,
+                            ),
                             null,
                             Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,
                         )
+                    }
                     if (!hideDescription)
                         Text(
                             description,
-                            style =
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
+                            style = MaterialTheme.typography.titleSmall,
                             color = colors.onSurfaceVariant,
                             maxLines = if (narrow) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
                     if (statusLabel != null) InlineImageCaption(statusLabel)
-                    if (showFallbackAction) InlineImageCaption(actionLabel, isAction = true)
+                    if (showFallbackAction && (!playableVideo || !narrow)) {
+                        InlineImageCaption(actionLabel, isAction = true)
+                    }
                 }
             }
             if (externalBadge) {
@@ -313,6 +345,13 @@ internal fun ConversationInlineImage(
     }
 }
 
+private fun isKnownInlineVideoSource(source: String): Boolean {
+    if (isExternalVideoSource(source)) return true
+    if (parseMessageArtifact(source)?.kind == ArtifactKind.Video) return true
+    val filename = source.substringBefore('#').substringAfterLast('/')
+    return fileArtifactKind("", filename) == ArtifactKind.Video
+}
+
 private data class VisibleImage(
     val result: InlineImageState?,
     val visible: Boolean,
@@ -323,7 +362,7 @@ private data class VisibleImage(
 private fun InlineImageCaption(label: String, isAction: Boolean = false) {
     Text(
         label,
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        style = MaterialTheme.typography.bodySmall,
         color =
             if (isAction) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurfaceVariant,

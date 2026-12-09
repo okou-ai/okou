@@ -1,5 +1,593 @@
 # Changelog
 
+## [8.929.0](https://github.com/okou-ai/okou/compare/core-v8.928.1...core-v8.929.0) (2026-12-09)
+
+
+### Features
+
+* **app:** add contextual composer placeholders ([#55250](https://github.com/okou-ai/okou/issues/55250)) ([21996d8](https://github.com/okou-ai/okou/commit/21996d8bbbba6ce59f533db5dfdc081b1e77327a))
+
+## [8.928.1](https://github.com/okou-ai/okou/compare/core-v8.928.0...core-v8.928.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mail:** load batch email cards from one stored batch read ([#55217](https://github.com/okou-ai/okou/issues/55217)) ([2a6070a](https://github.com/okou-ai/okou/commit/2a6070a5d804713c7640a4348c06384915e6e483))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.1
+
+## [8.928.0](https://github.com/okou-ai/okou/compare/core-v8.927.1...core-v8.928.0) (2026-12-09)
+
+
+### Features
+
+* rename built-in auto model display name to okou ([#55180](https://github.com/okou-ai/okou/issues/55180)) ([097c6b3](https://github.com/okou-ai/okou/commit/097c6b3e21c8e5ea6f7f77778c21dcd83f0463a4))
+
+
+### Bug Fixes
+
+* **wechat:** treat idle qr poll deadline as waiting ([#55190](https://github.com/okou-ai/okou/issues/55190)) ([b0620a9](https://github.com/okou-ai/okou/commit/b0620a975e12b1333bf3abb10242c20c71705a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.0
+
+## [8.927.1](https://github.com/okou-ai/okou/compare/core-v8.927.0...core-v8.927.1) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.3.0
+
+## [8.927.0](https://github.com/okou-ai/okou/compare/core-v8.926.4...core-v8.927.0) (2026-12-09)
+
+
+### Features
+
+* **chat:** store workspace in thread meta and retire legacy remote toggles ([#55164](https://github.com/okou-ai/okou/issues/55164)) ([a0aad8b](https://github.com/okou-ai/okou/commit/a0aad8bf2ec24eee4b588f48156ccf78726e13cc))
+
+
+### Reverts
+
+* **app:** remove checkbox context from artifact previews ([#55174](https://github.com/okou-ai/okou/issues/55174)) ([d19835e](https://github.com/okou-ai/okou/commit/d19835e526926281d908c7a38baf7935d8c8d12d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.2.0
+
+## [8.926.4](https://github.com/okou-ai/okou/compare/core-v8.926.3...core-v8.926.4) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.1.0
+
+## [8.926.3](https://github.com/okou-ai/okou/compare/core-v8.926.2...core-v8.926.3) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.0.0
+
+## [8.926.2](https://github.com/okou-ai/okou/compare/core-v8.926.1...core-v8.926.2) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.2
+
+## [8.926.1](https://github.com/okou-ai/okou/compare/core-v8.926.0...core-v8.926.1) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.1
+
+## [8.926.0](https://github.com/okou-ai/okou/compare/core-v8.925.2...core-v8.926.0) (2026-12-08)
+
+
+### Features
+
+* **app:** add checkbox context from artifact previews ([#55102](https://github.com/okou-ai/okou/issues/55102)) ([459a0e5](https://github.com/okou-ai/okou/commit/459a0e501ec41024bd362835b6dad9176dda0cc4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.0
+
+## [8.925.2](https://github.com/okou-ai/okou/compare/core-v8.925.1...core-v8.925.2) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.180.0
+
+## [8.925.1](https://github.com/okou-ai/okou/compare/core-v8.925.0...core-v8.925.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
+## [8.925.0](https://github.com/okou-ai/okou/compare/core-v8.924.0...core-v8.925.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network settings in one dialog ([#55065](https://github.com/okou-ai/okou/issues/55065)) ([304604a](https://github.com/okou-ai/okou/commit/304604ae81bbe7b9af34dbdb536fc39eea742075))
+
+## [8.924.0](https://github.com/okou-ai/okou/compare/core-v8.923.1...core-v8.924.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network creation in one dialog ([#55057](https://github.com/okou-ai/okou/issues/55057)) ([d633cd0](https://github.com/okou-ai/okou/commit/d633cd06836523f9cc19b65542fb5b616e52d584))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.179.0
+
+## [8.923.1](https://github.com/okou-ai/okou/compare/core-v8.923.0...core-v8.923.1) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.178.0
+
+## [8.923.0](https://github.com/okou-ai/okou/compare/core-v8.922.6...core-v8.923.0) (2026-12-08)
+
+
+### Features
+
+* enable thread workspace and remote devices feature switches ([#55045](https://github.com/okou-ai/okou/issues/55045)) ([30f3b8c](https://github.com/okou-ai/okou/commit/30f3b8cfab74284ffad10217b6350f8be9bceae3))
+
+## [8.922.6](https://github.com/okou-ai/okou/compare/core-v8.922.5...core-v8.922.6) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.177.0
+
+## [8.922.5](https://github.com/okou-ai/okou/compare/core-v8.922.4...core-v8.922.5) (2026-12-08)
+
+
+### Refactoring
+
+* **api,app,db:** retire activity debug views and add last_thread_run_meta ([#54976](https://github.com/okou-ai/okou/issues/54976)) ([b19d80c](https://github.com/okou-ai/okou/commit/b19d80ca752a6dac89cb0c8721c2b95b0441bd63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.176.1
+
+## [8.922.4](https://github.com/okou-ai/okou/compare/core-v8.922.3...core-v8.922.4) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.176.0
+
+## [8.922.3](https://github.com/okou-ai/okou/compare/core-v8.922.2...core-v8.922.3) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.175.0
+
+## [8.922.2](https://github.com/okou-ai/okou/compare/core-v8.922.1...core-v8.922.2) (2026-12-07)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.174.0
+
+## [8.922.1](https://github.com/okou-ai/okou/compare/core-v8.922.0...core-v8.922.1) (2026-12-07)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.173.0
+
+## [8.922.0](https://github.com/okou-ai/okou/compare/core-v8.921.0...core-v8.922.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.1
+
+## [8.921.0](https://github.com/okou-ai/okou/compare/core-v8.920.0...core-v8.921.0) (2026-12-07)
+
+
+### Features
+
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.0
+
+## [8.920.0](https://github.com/okou-ai/okou/compare/core-v8.919.0...core-v8.920.0) (2026-12-07)
+
+
+### Features
+
+* **app:** show create shortcuts in slash search ([#54839](https://github.com/okou-ai/okou/issues/54839)) ([26fef48](https://github.com/okou-ai/okou/commit/26fef487d839b9eb3f855e18cdf51bbf7d46f450))
+* **core:** enable daily check-ins for all users ([#54842](https://github.com/okou-ai/okou/issues/54842)) ([16c38fd](https://github.com/okou-ai/okou/commit/16c38fdedd3eb6d7f500a3b27c4ee07329742bb9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.1
+
+## [8.919.0](https://github.com/okou-ai/okou/compare/core-v8.918.0...core-v8.919.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.0
+
+## [8.918.0](https://github.com/okou-ai/okou/compare/core-v8.917.3...core-v8.918.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.4
+
+## [8.917.3](https://github.com/okou-ai/okou/compare/core-v8.917.2...core-v8.917.3) (2026-12-07)
+
+
+### Refactoring
+
+* retire legacy antigravity dedicated-worker paths and ci env ([#54791](https://github.com/okou-ai/okou/issues/54791)) ([212502b](https://github.com/okou-ai/okou/commit/212502bbc38294a6df38af11afb9ed3d17d6145d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.3
+
+## [8.917.2](https://github.com/okou-ai/okou/compare/core-v8.917.1...core-v8.917.2) (2026-12-07)
+
+
+### Refactoring
+
+* **billing:** retire app redemption flows ([#54141](https://github.com/okou-ai/okou/issues/54141)) ([090d33a](https://github.com/okou-ai/okou/commit/090d33a6e2aec11a9e44cf129633364a555e92bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.2
+
+## [8.917.1](https://github.com/okou-ai/okou/compare/core-v8.917.0...core-v8.917.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **platform:** localize google ai errors and fix reset card, framework label, and dialog races ([#54750](https://github.com/okou-ai/okou/issues/54750)) ([72508b9](https://github.com/okou-ai/okou/commit/72508b9712dfdacffa1c83482b53c99a5f8d6e28))
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.1
+
+## [8.917.0](https://github.com/okou-ai/okou/compare/core-v8.916.3...core-v8.917.0) (2026-12-07)
+
+
+### Features
+
+* run codex subscriptions on native codex and retire the codex execution switch ([#54685](https://github.com/okou-ai/okou/issues/54685)) ([6d6f676](https://github.com/okou-ai/okou/commit/6d6f676cab42543ff83a46ae5907cf0637c5bb67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.0
+
+## [8.916.3](https://github.com/okou-ai/okou/compare/core-v8.916.2...core-v8.916.3) (2026-12-06)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.169.1
+
+## [8.916.2](https://github.com/okou-ai/okou/compare/core-v8.916.1...core-v8.916.2) (2026-12-06)
+
+
+### Refactoring
+
+* retire api-side memory mount path persistence ([#54628](https://github.com/okou-ai/okou/issues/54628)) ([4017094](https://github.com/okou-ai/okou/commit/40170946bcd7855fda5795eebf95236e07de8ded))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.169.0
+
+## [8.916.1](https://github.com/okou-ai/okou/compare/core-v8.916.0...core-v8.916.1) (2026-12-06)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.168.0
+
+## [8.916.0](https://github.com/okou-ai/okou/compare/core-v8.915.6...core-v8.916.0) (2026-12-06)
+
+
+### Features
+
+* **core:** enable composer quick actions for staff workspaces ([#54492](https://github.com/okou-ai/okou/issues/54492)) ([5014c51](https://github.com/okou-ai/okou/commit/5014c51c33c9618084ebc86cc043c7ea05b94ce1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.3
+
+## [8.915.6](https://github.com/okou-ai/okou/compare/core-v8.915.5...core-v8.915.6) (2026-12-05)
+
+
+### Refactoring
+
+* **api:** remove unused run list and run detail routes ([#54425](https://github.com/okou-ai/okou/issues/54425)) ([b72b925](https://github.com/okou-ai/okou/commit/b72b92522b05eab38ffeb69e70e0f30a845db652))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.2
+
+## [8.915.5](https://github.com/okou-ai/okou/compare/core-v8.915.4...core-v8.915.5) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.1
+
+## [8.915.4](https://github.com/okou-ai/okou/compare/core-v8.915.3...core-v8.915.4) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.167.0
+
+## [8.915.3](https://github.com/okou-ai/okou/compare/core-v8.915.2...core-v8.915.3) (2026-12-05)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.3
+
+## [8.915.2](https://github.com/okou-ai/okou/compare/core-v8.915.1...core-v8.915.2) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.2
+
+## [8.915.1](https://github.com/okou-ai/okou/compare/core-v8.915.0...core-v8.915.1) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.1
+
+## [8.915.0](https://github.com/okou-ai/okou/compare/core-v8.914.0...core-v8.915.0) (2026-12-04)
+
+
+### Features
+
+* **app:** choose the presentation format in the composer ([#54193](https://github.com/okou-ai/okou/issues/54193)) ([85ee723](https://github.com/okou-ai/okou/commit/85ee7231630e1798d3ee873088daceb899ae8d34))
+
+
+### Performance Improvements
+
+* **app:** serve built-in template catalogs via api ([#54238](https://github.com/okou-ai/okou/issues/54238)) ([3740421](https://github.com/okou-ai/okou/commit/37404210a3bcd62deb7e2ac18e14cfef7457d01c))
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.166.0
+
+## [8.914.0](https://github.com/okou-ai/okou/compare/core-v8.913.0...core-v8.914.0) (2026-12-04)
+
+
+### Features
+
+* **app:** remove zip preview and gate direct download for unsupported chat files ([#54213](https://github.com/okou-ai/okou/issues/54213)) ([d7bb3f3](https://github.com/okou-ai/okou/commit/d7bb3f3b425ffee41840869dc7d606bb600e6f4c))
+* roll out free-plan generation limits and remove their switches ([#54212](https://github.com/okou-ai/okou/issues/54212)) ([3206085](https://github.com/okou-ai/okou/commit/3206085a6a32c51e74cd7f404fd73b323e6213bb))
+
+## [8.913.0](https://github.com/okou-ai/okou/compare/core-v8.912.1...core-v8.913.0) (2026-12-04)
+
+
+### Features
+
+* **app:** add an image model picker to the composer ([#54194](https://github.com/okou-ai/okou/issues/54194)) ([c718469](https://github.com/okou-ai/okou/commit/c7184699b00a80e8c968d5da910b8ced8ca2a270))
+* **core:** roll out follow-up placeholder to all users ([#54199](https://github.com/okou-ai/okou/issues/54199)) ([92cdb23](https://github.com/okou-ai/okou/commit/92cdb23aa567917f4e4e0c14b5465877c654e480))
+* **platform:** lay out built-in tools as two-column cards ([#54187](https://github.com/okou-ai/okou/issues/54187)) ([5b6b9e9](https://github.com/okou-ai/okou/commit/5b6b9e9daa33dad25688d71ce5b6d1bd3fdd1b18))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.3
+
+## [8.912.1](https://github.com/okou-ai/okou/compare/core-v8.912.0...core-v8.912.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **image:** retire gpt image 1 ([#54173](https://github.com/okou-ai/okou/issues/54173)) ([5374092](https://github.com/okou-ai/okou/commit/5374092d81cbbfb287aa9fb6a31ab4e2baf3fc9f))
+
+
+### Refactoring
+
+* remove chatLatestTurnScrollRoom feature switch ([#54183](https://github.com/okou-ai/okou/issues/54183)) ([76d3c94](https://github.com/okou-ai/okou/commit/76d3c9412000c418a7dde1b0c35ee2f055117d73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.2
+
+## [8.912.0](https://github.com/okou-ai/okou/compare/core-v8.911.0...core-v8.912.0) (2026-12-04)
+
+
+### Features
+
+* roll out the email integration and remove its feature switch ([#54165](https://github.com/okou-ai/okou/issues/54165)) ([b1db4ee](https://github.com/okou-ai/okou/commit/b1db4ee1c1732edabb36af5a48c77e8c3c1e5975))
+
+
+### Refactoring
+
+* remove the artifact sharing roles feature switch ([#54163](https://github.com/okou-ai/okou/issues/54163)) ([2af2b01](https://github.com/okou-ai/okou/commit/2af2b01e3d3af29b56eeae906e5410b104017835))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.1
+
+## [8.911.0](https://github.com/okou-ai/okou/compare/core-v8.910.1...core-v8.911.0) (2026-12-04)
+
+
+### Features
+
+* enable private marketing prefill review for all browser users ([#54151](https://github.com/okou-ai/okou/issues/54151)) ([36078a7](https://github.com/okou-ai/okou/commit/36078a7df0088bf9dc8521685038a4c1437a76fe))
+* expose the free image quota switch in lab beta ([#54145](https://github.com/okou-ai/okou/issues/54145)) ([ae29220](https://github.com/okou-ai/okou/commit/ae29220c2e70f5f6a075914b097c4a07f61ef561))
+
+## [8.910.1](https://github.com/okou-ai/okou/compare/core-v8.910.0...core-v8.910.1) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.165.0
+
+## [8.910.0](https://github.com/okou-ai/okou/compare/core-v8.909.0...core-v8.910.0) (2026-12-04)
+
+
+### Features
+
+* **app:** enable google drive picker for staff workspaces ([#54136](https://github.com/okou-ai/okou/issues/54136)) ([ee85e9c](https://github.com/okou-ai/okou/commit/ee85e9c8cc602ccbb6d068c45bbc8f57278f0448))
+
+
+### Bug Fixes
+
+* allow lab overrides for four beta switches ([#54134](https://github.com/okou-ai/okou/issues/54134)) ([bcbe280](https://github.com/okou-ai/okou/commit/bcbe2800bf0175a8a513c0c7c4924d4524b3ab81))
+
+
+### Refactoring
+
+* **billing:** retire the gift redemption feature switches ([#54142](https://github.com/okou-ai/okou/issues/54142)) ([ec12d75](https://github.com/okou-ai/okou/commit/ec12d75f965a30b8eda88f1ce71e9bd6e35dfdeb))
+
 ## [8.909.0](https://github.com/okou-ai/okou/compare/core-v8.908.0...core-v8.909.0) (2026-12-04)
 
 

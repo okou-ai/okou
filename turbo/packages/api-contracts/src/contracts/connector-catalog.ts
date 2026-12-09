@@ -288,8 +288,22 @@ export const connectorCatalogContract = c.router({
     method: "GET",
     path: "/api/connector-catalog/status",
     headers: authHeadersSchema,
+    query: object({
+      slugs: string()
+        .refine((value) => {
+          const slugs = value.split(",");
+          return (
+            slugs.length <= 50 &&
+            slugs.every((slug) => {
+              return connectorSlugSchema.safeParse(slug).success;
+            })
+          );
+        }, "Expected up to 50 comma-separated connector slugs")
+        .optional(),
+    }).optional(),
     responses: {
       200: publicConnectorCatalogStatusResponseSchema,
+      400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       503: apiErrorSchema,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   runnerVncContract,
   type RunnerVncResolveRequest,
@@ -12,6 +13,7 @@ import { mockEnv } from "../../../../lib/env";
 import { chatRemoteAccessRoutes } from "../../chat-remote-access";
 import { runnerVncRoutes } from "../../runner-vnc";
 import { vncConnectionsRoutes } from "../../vnc-connections";
+import { updateFeatureSwitchesForUser } from "./feature-switches";
 import { createRouteMocks } from "./route-test";
 import { useSecretKmsProbe } from "./secret-kms-probe";
 
@@ -120,6 +122,9 @@ export function createVncRuntimeApi(context: TestContext) {
     connectionId: string,
     enabled: boolean,
   ) {
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: false,
+    });
     authenticate(owner);
     const remote = setupApp({ context, routes: chatRemoteAccessRoutes })(
       chatRemoteAccessContract,

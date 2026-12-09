@@ -294,7 +294,9 @@ class ApiClientTest {
                 SignedTransferClient(callTimeout = 5.seconds).use { transfers ->
                     val update = async { failure<ApiFailure.UpdateRequired> { api.organization() } }
                     val transfer = async {
-                        failure<ApiFailure.Http> { transfers.download(server.url("/signed"), 32) }
+                        failure<SignedTransferHttpException> {
+                            transfers.download(server.url("/signed"), 32)
+                        }
                     }
                     assertNull(update.await().requirement.minimumSupportedVersion)
                     assertEquals(RequiredUpdate(null), api.updateRequired.value)

@@ -17,7 +17,7 @@ import {
   resolveOwnedArtifactAccessTarget$,
   updateArtifactVisibility$,
 } from "../services/artifact-access.service";
-import { sendEmailOutboxItem$ } from "../services/email-common.service";
+import { sendEmail$ } from "../services/email-common.service";
 import { hostedSiteWorkspaceAccounts } from "../services/hosted-site-share-directory.service";
 import {
   consumeHostedSiteSharingQuota$,
@@ -144,17 +144,12 @@ const searchShareAccounts$ = command(
       { artifactId, userId: auth.userId, orgId: auth.orgId },
       signal,
     );
-    if (!target || target.targetKind === "legacy-html-deployment") {
-      return notFound("Artifact not found");
-    }
-    if (target.audienceRole && target.currentVisibility === "public") {
-      return notFound("Artifact not found");
-    }
     if (
-      !target.audienceRole &&
-      !get(queryOf(artifactAccessContract.searchShareAccounts)).query
+      !target ||
+      target.targetKind === "legacy-html-deployment" ||
+      target.currentVisibility === "public"
     ) {
-      return badRequestMessage("Search requires at least two characters");
+      return notFound("Artifact not found");
     }
     const limited = await set(
       sharingAdmission$,
@@ -244,8 +239,8 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.status === "not_found") {
     return notFound("Artifact not found");
   }
-  if (result.outboxId) {
-    waitUntil(set(sendEmailOutboxItem$, result.outboxId, signal));
+  if (result.invitation) {
+    waitUntil(set(sendEmail$, result.invitation, signal));
   }
   return { status: 200 as const, body: { share: result.share } };
 });

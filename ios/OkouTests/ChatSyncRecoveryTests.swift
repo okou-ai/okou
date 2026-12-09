@@ -11,7 +11,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
   func testStartupAndHealthyForegroundKeepTheListUntilAnActualChange() async {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace { _ in }
-    defer { store.close() }
+    defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh([.startup])
     XCTAssertEqual(store.list.threads.first?.title, "Saved chat")
@@ -33,7 +33,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
   func testListChangeReceivedInBackgroundIsReadOnReturn() async {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace { _ in }
-    defer { store.close() }
+    defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh([.threadList])
     store.setPhase(.background)
@@ -50,7 +50,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
   func testStartupDeferredByBackgroundStillReadsTheListOnReturn() async {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace { _ in }
-    defer { store.close() }
+    defer { await store.close().value }
     store.setPhase(.background)
     await store.refresh([.startup])
     fixture.state.value.withLock { $0.title = "Startup completed on return" }
@@ -111,7 +111,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
   func testContinuityGapAndManualRefreshReadChangesAfterAPreservedResume() async {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace { _ in }
-    defer { store.close() }
+    defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh([.startup])
     fixture.state.value.withLock { $0.title = "Recovered after a continuity gap" }
@@ -137,8 +137,9 @@ final class ChatSyncRecoveryTests: XCTestCase {
       try Task.checkCancellation()
     }
     defer {
-      store.close()
+      let closing = store.close()
       retry.open()
+      await closing.value
     }
     await store.refresh([.threadList])
     store.selectChat(SyncRecoveryFixture.threadID)
@@ -165,7 +166,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
       let fixture = SyncRecoveryFixture()
       let delays = Mutex<[Duration]>([])
       let store = fixture.workspace { delay in delays.withLock { $0.append(delay) } }
-      defer { store.close() }
+      defer { await store.close().value }
       await store.refresh([.threadList])
       fixture.state.value.withLock {
         $0.listFailures = 1
@@ -185,7 +186,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
   func testExhaustedReadRetriesKeepChatsAvailableAndManualRetryClearsTheSyncError() async {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace { _ in }
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh([.threadList])
     store.selectChat(SyncRecoveryFixture.threadID)
     let before = fixture.state.value.withLock { state in
@@ -223,10 +224,6 @@ final class ChatSyncRecoveryTests: XCTestCase {
 
   func testBackgroundCancelsListIndicatorAndHistoryReadsAndForegroundCatchesUp() async throws {
     let paths: [(String, ChatInvalidation)] = [
-      (
-        "/api/chat-threads/\(SyncRecoveryFixture.threadID)",
-        .history(threadID: SyncRecoveryFixture.threadID)
-      ),
       ("/api/chat-threads/snapshot", .threadList),
       ("/api/indicators", .readCursor),
       (
@@ -239,8 +236,9 @@ final class ChatSyncRecoveryTests: XCTestCase {
       let store = fixture.workspace { _ in }
       let response = SyncRecoveryGate()
       defer {
-        store.close()
+        let closing = store.close()
         response.open()
+        await closing.value
       }
       store.setPhase(.active)
       await store.refresh([.threadList])
@@ -310,8 +308,9 @@ final class ChatSyncRecoveryTests: XCTestCase {
       try Task.checkCancellation()
     }
     defer {
-      store.close()
+      let closing = store.close()
       retry.open()
+      await closing.value
     }
     store.setPhase(.active)
     await store.refresh([.threadList])
@@ -335,8 +334,9 @@ final class ChatSyncRecoveryTests: XCTestCase {
     let store = fixture.workspace { _ in }
     let response = SyncRecoveryGate()
     defer {
-      store.close()
+      let closing = store.close()
       response.open()
+      await closing.value
     }
     await store.refresh([.threadList])
     store.selectChat(SyncRecoveryFixture.threadID)
@@ -381,7 +381,7 @@ final class ChatSyncRecoveryTests: XCTestCase {
   func testActionFailureIsNotResubmittedOrErasedBySuccessfulAutomaticReads() async throws {
     let fixture = SyncRecoveryFixture()
     let store = fixture.workspace { _ in }
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh([.threadList])
     let thread = try XCTUnwrap(store.list.threads.first)
     fixture.state.value.withLock { $0.renameOffline = true }
@@ -491,7 +491,7 @@ private final class SyncRecoveryFixture: Sendable {
             "lastSeqId":\(messages.count)},"hasMore":false}
             """)
       case "/api/chat-threads/\(Self.threadID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(Self.threadID)/rename":
         let offline = state.value.withLock {
           $0.renameRequests += 1

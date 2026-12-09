@@ -4,7 +4,7 @@ use sandbox_mock::MockSandboxOverrides;
 use std::sync::atomic::AtomicBool;
 
 #[tokio::test]
-async fn late_blank_handoff_carries_only_a_small_fresh_artifact_and_its_permit() {
+async fn late_handoff_retains_bounded_fresh_archives_and_their_permits() {
     let mut state = 24301_u32;
     let content = (0..96 * 1024)
         .map(|_| {
@@ -14,15 +14,15 @@ async fn late_blank_handoff_carries_only_a_small_fresh_artifact_and_its_permit()
             state as u8
         })
         .collect::<Vec<_>>();
-    let oversized = tarball_with_contents(&content);
-    assert!(oversized.len() > 64 * 1024);
+    let medium = tarball_with_contents(&content);
+    assert!(medium.len() > 64 * 1024);
     let small = tarball_bytes();
 
-    for (blank, archive, retain, fail_staging) in [
-        (true, &small, true, false),
-        (true, &small, true, true),
-        (false, &small, false, false),
-        (true, &oversized, false, false),
+    for (mode, archive, retain, fail_staging) in [
+        ("blank", &small, true, false),
+        ("blank", &small, true, true),
+        ("fresh_inlining", &medium, true, false),
+        ("default", &small, false, false),
     ] {
         let temp = tempfile::tempdir().unwrap();
         let home = home_at(&temp);
@@ -82,10 +82,10 @@ async fn late_blank_handoff_carries_only_a_small_fresh_artifact_and_its_permit()
             Arc::new(AtomicBool::new(false)),
         )
         .unwrap();
-        let application = if blank {
-            application.with_blank_startup()
-        } else {
-            application
+        let application = match mode {
+            "blank" => application.with_blank_startup(),
+            "fresh_inlining" => application.with_fresh_archive_inlining(),
+            _ => application,
         };
         populate_cache_for_guest(
             &mut prepared,
@@ -161,13 +161,15 @@ async fn late_blank_handoff_carries_only_a_small_fresh_artifact_and_its_permit()
 
 #[tokio::test]
 async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() {
-    for (cache_state, guest_eligible, abort) in [
-        ("missing", true, false),
-        ("warm", true, false),
-        ("locked", true, false),
-        ("missing", true, true),
-        ("warm", true, true),
-        ("warm", false, false),
+    for (cache_state, guest_eligible, abort, blank_startup) in [
+        ("missing", true, false, false),
+        ("warm", true, false, false),
+        ("locked", true, false, false),
+        ("missing", true, true, false),
+        ("warm", true, true, false),
+        ("warm", false, false, false),
+        ("warm", true, false, true),
+        ("warm", false, false, true),
     ] {
         let temp = tempfile::tempdir().unwrap();
         let home = home_at(&temp);
@@ -199,10 +201,11 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
         };
         let mut storages = Vec::new();
         let mut requests = Vec::new();
+        let mount_root = if blank_startup { "/home/user" } else { "/mnt" };
         for index in 0..FRESH_DELIVERY_PER_RUN_LIMIT {
             let server = GatedResponse::start(archive.clone()).await;
             storages.push(storage_entry_with_archive_size(
-                format!("/mnt/fresh-{index}"),
+                format!("{mount_root}/fresh-{index}"),
                 server.url.clone(),
                 &format!("fresh-{index}"),
                 "v1",
@@ -210,18 +213,27 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             ));
             requests.push(server);
         }
+        let ordinary_mount = format!("{mount_root}/ordinary");
         storages.push(storage_entry(
-            "/mnt/ordinary".into(),
+            ordinary_mount.clone(),
             ordinary_url.into(),
             "ordinary",
             "v1",
         ));
-        storages.push(storage_entry(
-            "/mnt/ready-decoded".into(),
-            "https://example.test/decoded".into(),
-            "ready-decoded",
-            "v1",
-        ));
+        let decoded_mounts = if blank_startup { 3 } else { 1 };
+        // Saturated early delivery needs decoded inputs. Force them into the
+        // continuation for the Blank cases so the first phase can inline.
+        for index in 0..decoded_mounts {
+            storages.push(storage_entry(
+                format!("{mount_root}/ready-decoded-{index}"),
+                format!(
+                    "https://example.test/decoded?{}",
+                    "q".repeat(if blank_startup { 35_000 } else { 0 })
+                ),
+                "ready-decoded",
+                "v1",
+            ));
+        }
         let mut plan = plan_from_entries(storages, Vec::new(), None);
         let admission = FreshArchiveDeliveryAdmission::new();
         let mut telemetry = new_telemetry();
@@ -235,7 +247,7 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
         )
         .await
         .unwrap();
-        assert_eq!(plan.decoded_mount_count(), 1);
+        assert_eq!(plan.decoded_mount_count(), decoded_mounts);
         if cache_state != "missing" {
             // Seed the observed header delay without sleeping in this test.
             let mut phase = FreshArchivePhaseGuard::new(
@@ -288,6 +300,11 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             Arc::new(AtomicBool::new(false)),
         )
         .unwrap();
+        let application = if blank_startup {
+            application.with_blank_startup()
+        } else {
+            application
+        };
         let task = tokio::spawn({
             let sandbox = sandbox.clone();
             let home = home.clone();
@@ -324,14 +341,22 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             .await
             .unwrap()
             .unwrap();
-        assert!(input.decoded_tail.is_none());
-        assert_eq!(input.initial.files.len(), 1);
+        if blank_startup && guest_eligible {
+            assert_eq!(
+                input.decoded_tail.as_ref().unwrap().files.len(),
+                decoded_mounts
+            );
+            assert!(input.initial.files.is_empty());
+        } else {
+            assert!(input.decoded_tail.is_none());
+            assert_eq!(input.initial.files.len(), decoded_mounts);
+        }
         let ordinary = input
             .initial
             .manifest
             .storages
             .iter()
-            .find(|entry| entry.mount_path == "/mnt/ordinary")
+            .find(|entry| entry.mount_path == ordinary_mount)
             .unwrap();
         let expected_url = if cache_state == "warm" {
             format!("file://{}", guest_archive_path("ordinary", "v1"))
@@ -339,6 +364,12 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             ordinary_url.into()
         };
         assert_eq!(ordinary.archive_url.as_deref(), Some(expected_url.as_str()));
+        let ordinary_path = guest_archive_path("ordinary", "v1");
+        let inlined = blank_startup && guest_eligible;
+        assert_eq!(
+            input.pending_archives.inline_source_bytes(&ordinary_path),
+            inlined.then_some(archive.as_slice())
+        );
         let readiness = input.initial.manifest.archive_readiness;
         assert_eq!(readiness.is_some(), guest_eligible);
         if let Some(readiness) = &readiness {
@@ -350,13 +381,11 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
                     .flat_map(|batch| batch.files)
                     .map(|file| file.path)
                     .collect::<Vec<_>>();
-                assert_eq!(
-                    paths,
-                    [
-                        guest_archive_path("fresh-0", "v1"),
-                        guest_archive_path("ordinary", "v1"),
-                    ]
-                );
+                let mut expected = vec![guest_archive_path("fresh-0", "v1")];
+                if !inlined {
+                    expected.push(ordinary_path);
+                }
+                assert_eq!(paths, expected);
                 assert_eq!(
                     admission.permits.available_permits(),
                     FRESH_DELIVERY_RUNNER_LIMIT - FRESH_DELIVERY_PER_RUN_LIMIT + 1
@@ -421,7 +450,7 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
                 .collect::<Vec<_>>();
             assert_eq!(
                 files.len(),
-                FRESH_DELIVERY_PER_RUN_LIMIT + usize::from(cache_state == "warm"),
+                FRESH_DELIVERY_PER_RUN_LIMIT + usize::from(cache_state == "warm" && !inlined),
             );
             assert!(files.iter().all(|file| file.content == archive));
             if let Some(readiness) = readiness {
@@ -826,7 +855,27 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
                     .unwrap();
                 assert!(input.initial.manifest.archive_readiness.is_none());
                 assert!(input.decoded_tail.is_none());
-                assert!(input.pending_archives.is_empty());
+                assert_eq!(input.pending_archives.is_fresh(), inline);
+                assert_eq!(
+                    admission.permits.available_permits(),
+                    FRESH_DELIVERY_RUNNER_LIMIT - usize::from(inline)
+                );
+                if inline {
+                    let pending_path = guest_archive_path("pending", "v1");
+                    assert_eq!(
+                        input.pending_archives.inline_source_bytes(&pending_path),
+                        Some(bytes.as_slice())
+                    );
+                    let encoded = input.pending_archives.inline_input(b"{}").unwrap();
+                    let (_, payload) =
+                        guest_contracts::storage_files::split_input(&encoded).unwrap();
+                    let sources =
+                        guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
+                    assert_eq!(sources.get(pending_path.as_str()), Some(&bytes.as_slice()));
+                } else {
+                    assert!(input.pending_archives.is_empty());
+                }
+                drop(input);
             } else {
                 assert!(
                     tokio::time::timeout(Duration::from_secs(5), receive)
@@ -842,9 +891,14 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
             assert_eq!(result.is_ok(), failure == "ineligible");
             if failure == "ineligible" {
                 let calls = sandbox.write_files_calls();
-                assert_eq!(calls.len(), 2);
-                assert_eq!(calls[0].files[0].content, warm);
-                assert_eq!(calls[1].files[0].content, bytes);
+                if inline {
+                    assert_eq!(calls.len(), 1);
+                    assert_eq!(calls[0].files[0].content, warm);
+                } else {
+                    assert_eq!(calls.len(), 2);
+                    assert_eq!(calls[0].files[0].content, warm);
+                    assert_eq!(calls[1].files[0].content, bytes);
+                }
             }
             assert!(sandbox.private_write_files_calls().is_empty());
             assert!(sandbox.private_write_file_calls().is_empty());
@@ -994,6 +1048,172 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
             FRESH_DELIVERY_RUNNER_LIMIT
         );
         server.task.finish().await;
+        admission.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn fresh_only_handoff_retains_multi_archive_batch_up_to_limit_and_tracks_permits() {
+    let medium_storage = vec![0x3Au8; 96 * 1024];
+    let medium_artifact = vec![0x7Cu8; 80 * 1024];
+    let large_half = vec![0x55u8; CACHE_MAX_SIZE as usize];
+    assert!(large_half.len() * 2 > GUEST_STAGE_BATCH_MAX_BYTES);
+
+    for (enable_inlining, storage_body, artifact_body, retain, fail_staging) in [
+        (true, &medium_storage, &medium_artifact, true, false),
+        (true, &medium_storage, &medium_artifact, true, true),
+        (false, &medium_storage, &medium_artifact, false, false),
+        (true, &large_half, &large_half, false, false),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let cache = decoded::DecodedCache::new(home.clone());
+        let admission = FreshArchiveDeliveryAdmission::new();
+        let mut telemetry = new_telemetry();
+        let server = MockServer::start_async().await;
+        let get_storage = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/fresh-storage.tar.gz");
+                then.status(200).body(storage_body.clone());
+            })
+            .await;
+        let get_artifact = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/fresh-artifact.tar.gz");
+                then.status(200).body(artifact_body.clone());
+            })
+            .await;
+        let mut fresh_artifact = artifact_entry(
+            "/home/user/fresh-artifact".into(),
+            server.url("/fresh-artifact.tar.gz"),
+            "fresh-artifact",
+            "v1",
+        );
+        fresh_artifact.archive_size = Some(artifact_body.len() as u64);
+        let mut aliased_artifact = artifact_entry(
+            "/home/user/fresh-storage-alias".into(),
+            server.url("/fresh-storage.tar.gz"),
+            "fresh-storage",
+            "v1",
+        );
+        aliased_artifact.archive_size = Some(storage_body.len() as u64);
+        let mut plan = plan_from_entries(
+            vec![storage_entry_with_archive_size(
+                "/home/user/fresh-storage".into(),
+                server.url("/fresh-storage.tar.gz"),
+                "fresh-storage",
+                "v1",
+                Some(storage_body.len() as u64),
+            )],
+            vec![fresh_artifact, aliased_artifact],
+            None,
+        );
+        let delivery = prepare_fresh_archive_delivery(
+            &mut plan,
+            &home,
+            &admission,
+            &CancellationToken::new(),
+            &mut telemetry,
+            Some(&cache),
+        )
+        .await
+        .unwrap();
+        let mut prepared = PreparedStorage { plan, delivery };
+        let sandbox = MockSandbox::new("fresh-only-handoff");
+        let (send, receive) = oneshot::channel();
+        let application = GuestApplication::new(
+            send,
+            temp.path().join("runtime"),
+            "fresh-only-handoff".into(),
+            Duration::from_secs(5),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let application = if enable_inlining {
+            application.with_fresh_archive_inlining()
+        } else {
+            application
+        };
+        populate_cache_for_guest(
+            &mut prepared,
+            &sandbox,
+            &home,
+            &mut telemetry,
+            &cache,
+            application,
+        )
+        .await
+        .unwrap();
+        get_storage.assert_calls_async(1).await;
+        get_artifact.assert_calls_async(1).await;
+
+        let input = receive.await.unwrap();
+        let storage_path = guest_archive_path("fresh-storage", "v1");
+        let artifact_path = guest_archive_path("fresh-artifact", "v1");
+        assert!(input.initial.manifest.archive_readiness.is_none());
+        assert_eq!(input.pending_archives.is_fresh(), retain);
+        assert_eq!(
+            input.pending_archives.source_count(),
+            if retain { 2 } else { 0 }
+        );
+        assert_eq!(
+            admission.permits.available_permits(),
+            FRESH_DELIVERY_RUNNER_LIMIT - if retain { 2 } else { 0 }
+        );
+        if retain {
+            assert!(sandbox.write_files_calls().is_empty());
+            let manifest = serde_json::to_vec(&input.initial.manifest).unwrap();
+            let encoded = input.pending_archives.inline_input(&manifest).unwrap();
+            let (_, payload) = guest_contracts::storage_files::split_input(&encoded).unwrap();
+            let sources = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
+            assert_eq!(
+                sources.get(storage_path.as_str()),
+                Some(&storage_body.as_slice())
+            );
+            assert_eq!(
+                sources.get(artifact_path.as_str()),
+                Some(&artifact_body.as_slice())
+            );
+            if fail_staging {
+                sandbox.push_write_file_result(Err(sandbox_write_file_error("fresh stage failed")));
+            }
+            let stage_result = input.pending_archives.stage(&sandbox, &mut telemetry).await;
+            if fail_staging {
+                assert!(
+                    stage_result
+                        .expect_err("fresh staging failure must propagate")
+                        .to_string()
+                        .contains("fresh stage failed")
+                );
+            } else {
+                stage_result.unwrap();
+            }
+            let ops = telemetry.pending_ops_snapshot();
+            assert_op_count(&ops, STORAGE_CACHE_STAGE_TOTAL, 1);
+            assert_op(&ops, STORAGE_CACHE_STAGE_TOTAL, !fail_staging);
+            assert_op_count(
+                &ops,
+                STORAGE_CACHE_FRESH_DELIVERY_STAGED,
+                if fail_staging { 0 } else { 2 },
+            );
+        } else {
+            assert!(input.pending_archives.is_empty());
+            let staged_paths: HashSet<_> = sandbox
+                .write_files_calls()
+                .into_iter()
+                .flat_map(|call| call.files.into_iter().map(|file| file.path))
+                .collect();
+            assert_eq!(staged_paths, HashSet::from([storage_path, artifact_path]));
+            let ops = telemetry.pending_ops_snapshot();
+            assert_op_count(&ops, STORAGE_CACHE_STAGE_TOTAL, 1);
+            assert_op(&ops, STORAGE_CACHE_STAGE_TOTAL, true);
+            assert_op_count(&ops, STORAGE_CACHE_FRESH_DELIVERY_STAGED, 2);
+        }
+        assert_eq!(
+            admission.permits.available_permits(),
+            FRESH_DELIVERY_RUNNER_LIMIT
+        );
+        cache.shutdown().await;
         admission.shutdown().await;
     }
 }

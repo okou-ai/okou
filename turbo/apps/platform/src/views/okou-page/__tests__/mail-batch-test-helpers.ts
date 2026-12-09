@@ -3,7 +3,12 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { waitFor, within } from "@testing-library/react";
+import {
+  mailDraftBatchSchema,
+  type MailDraftBatch,
+} from "@okouai/core/mail-draft-batch";
+import { fireEvent, waitFor, within } from "@testing-library/react";
+import { state } from "ccstate";
 import { expect } from "vitest";
 
 import { queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
@@ -38,16 +43,108 @@ export function singleMailUrl(id: string): string {
   return `https://app.okou.ai/mail/drafts/${id}`;
 }
 
-export function batchMailPath(ids: readonly string[], title?: string): string {
-  const query = new URLSearchParams({ ids: ids.join(",") });
-  if (title !== undefined) {
-    query.set("title", title);
-  }
-  return `/mail/drafts/batch?${query.toString()}`;
+/** This case's stored batches by ID, as `okou mail batch-send` creates them. */
+const storedBatches$ = state<ReadonlyMap<string, MailDraftBatch>>(new Map());
+
+function storeBatch(
+  context: TestContext,
+  batchId: string,
+  batch: MailDraftBatch,
+): void {
+  context.store.set(storedBatches$, (current) => {
+    return new Map(current).set(batchId, batch);
+  });
 }
 
-export function batchMailUrl(ids: readonly string[], title?: string): string {
-  return `https://app.okou.ai${batchMailPath(ids, title)}`;
+/** One stable ID per normalized membership and title, like a stored batch. */
+function storedBatchId(batch: MailDraftBatch): string {
+  const key = JSON.stringify([batch.mailDraftIds, batch.title]);
+  let hex = "";
+  for (let seed = 0; seed < 4; seed += 1) {
+    let hash = 0x81_1c_9d_c5 ^ seed;
+    for (let index = 0; index < key.length; index += 1) {
+      hash = Math.imul(hash ^ key.charCodeAt(index), 0x01_00_01_93) >>> 0;
+    }
+    hex += hash.toString(16).padStart(8, "0");
+  }
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Stores the batch and returns the short review path the CLI would print. */
+export function batchMailPath(
+  context: TestContext,
+  ids: readonly string[],
+  title?: string,
+): string {
+  const batch = mailDraftBatchSchema.parse({ mailDraftIds: ids, title });
+  const batchId = storedBatchId(batch);
+  storeBatch(context, batchId, batch);
+  return batchMailRefPath(batchId);
+}
+
+export function batchMailUrl(
+  context: TestContext,
+  ids: readonly string[],
+  title?: string,
+): string {
+  return `https://app.okou.ai${batchMailPath(context, ids, title)}`;
+}
+
+export function batchMailRefPath(batchId: string): string {
+  return `/mail/drafts/batch?batch=${batchId}`;
+}
+
+export function batchMailRefUrl(batchId: string): string {
+  return `https://app.okou.ai${batchMailRefPath(batchId)}`;
+}
+
+/**
+ * API-owned batch reads. Like the API, each read reports every member's
+ * current provider and status from `drafts`, and null for a missing member.
+ */
+function mockBatchReads(
+  context: TestContext,
+  drafts: ReadonlyMap<string, MailDraft>,
+): string[] {
+  const reads: string[] = [];
+  context.mocks.api(mailContract.getBatch, ({ params, respond }) => {
+    reads.push(params.batchId);
+    const batch = context.store.get(storedBatches$).get(params.batchId);
+    if (!batch) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Mail draft batch not found" },
+      });
+    }
+    return respond(200, {
+      title: batch.title,
+      drafts: batch.mailDraftIds.map((mailDraftId) => {
+        const draft = drafts.get(mailDraftId);
+        return {
+          mailDraftId,
+          provider: draft?.provider ?? null,
+          status: draft?.status ?? null,
+        };
+      }),
+    });
+  });
+  return reads;
+}
+
+/** Stores batches under explicit IDs; every read recorded is an HTTP request. */
+export function installBatchRefApi(
+  context: TestContext,
+  initial: Iterable<
+    readonly [
+      string,
+      { readonly mailDraftIds: string[]; readonly title: string },
+    ]
+  >,
+  drafts: ReadonlyMap<string, MailDraft> = new Map(),
+) {
+  for (const [batchId, batch] of initial) {
+    storeBatch(context, batchId, mailDraftBatchSchema.parse(batch));
+  }
+  return { reads: mockBatchReads(context, drafts) };
 }
 
 export function batchGmailDraft(
@@ -154,7 +251,9 @@ export function installBatchMailApi(
     return respond(204);
   });
 
-  return { drafts, reads, sends, discards };
+  const batchReads = mockBatchReads(context, drafts);
+
+  return { drafts, reads, sends, discards, batchReads };
 }
 
 export function mailButton(
@@ -200,6 +299,23 @@ export async function findBatchSendButton(
     }
     return button;
   });
+}
+
+export function scrollBatchList(panel: HTMLElement, end = true): void {
+  const viewport = within(panel).getByTestId("mail-draft-batch-scroll");
+  Object.defineProperties(viewport, {
+    clientHeight: { configurable: true, value: 400 },
+    scrollHeight: {
+      configurable: true,
+      get: () => {
+        return (
+          within(viewport).getAllByTestId("mail-draft-batch-row").length * 56
+        );
+      },
+    },
+  });
+  viewport.scrollTop = end ? viewport.scrollHeight - viewport.clientHeight : 0;
+  fireEvent.scroll(viewport);
 }
 
 export function batchRow(panel: HTMLElement, id: string): HTMLElement {

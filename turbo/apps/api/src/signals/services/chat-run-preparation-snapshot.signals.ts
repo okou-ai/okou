@@ -2,7 +2,11 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEventTerminalPredicate,
+  chatEvents,
+} from "@okouai/db/schema/chat-event";
+import { chatEventSequences } from "@okouai/db/schema/chat-event-sequence";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import {
   memberMemories,
@@ -10,12 +14,14 @@ import {
 } from "@okouai/db/schema/member-memory";
 import { phoneUseDevices, phoneUseGrants } from "@okouai/db/schema/phone-use";
 import { projects } from "@okouai/db/schema/project";
+import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { computed } from "ccstate";
 import {
   and,
   asc,
   count,
+  desc,
   eq,
   exists,
   inArray,
@@ -23,7 +29,6 @@ import {
   isNull,
   lt,
   ne,
-  not,
   notExists,
   notInArray,
   or,
@@ -63,8 +68,6 @@ import {
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
 import { queuedThreadInputCondition } from "./chat-queued-event.service";
-import { runOwnedChatEventCondition } from "./chat-event-type.service";
-import { visibleChatEventCondition } from "./chat-event-visibility.service";
 import {
   contextJsonProjection,
   contextJsonRows,
@@ -149,19 +152,11 @@ function buildPreparationTables(
           canonicalChatInputModelSelection(modelSelection).as(
             "model_selection",
           ),
-        sourceAutonomyBudget: agentRuns.autonomyBudget,
+        autonomyBudget: sql`${chatEvents.autonomyBudget}`
+          .mapWith(nullableDriverValueDecoder(chatEvents.autonomyBudget))
+          .as("event_autonomy_budget"),
       })
       .from(chatEvents)
-      .leftJoin(
-        agentRuns,
-        and(
-          eq(chatEvents.contextType, "agent_run"),
-          eq(agentRuns.id, chatEvents.contextId),
-          requestInput?.sourceAutonomyBudget === undefined
-            ? undefined
-            : ne(chatEvents.id, requestInput.id),
-        ),
-      )
       .where(queuedThreadInputCondition(claim.chatThreadId))
       .orderBy(asc(chatEvents.seqId))
       .limit(1),
@@ -202,63 +197,72 @@ function pickedPromptColumns(
   };
 }
 
+const promptHistorySchema = zEnum([
+  "completed_predecessor",
+  "no_run_events",
+  "read",
+]);
+
+const predecessorImageModelSchema = object({
+  selectedImageModel: string().nullable(),
+});
+
+function predecessorImageModelSql() {
+  const predecessor = new QueryBuilder()
+    .select({
+      imageModel: contextJsonProjection({
+        selectedImageModel: agentRuns.selectedImageModel,
+      }),
+    })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.id, chatThreads.frameworkSessionRunId),
+        eq(agentRuns.orgId, chatThreads.orgId),
+        eq(agentRuns.userId, chatThreads.userId),
+        eq(agentRuns.chatThreadId, chatThreads.id),
+      ),
+    );
+  return sql`CASE WHEN ${eq(chatThreads.framework, "codex")} THEN (${predecessor}) END`.mapWith(
+    nullableDriverValueDecoder(
+      zodDriverValueDecoder(predecessorImageModelSchema),
+    ),
+  );
+}
+
+function threadPromptHistorySql() {
+  const query = new QueryBuilder();
+  const latestTerminalEventType = query
+    .select({ eventType: chatEvents.eventType })
+    .from(chatEvents)
+    .where(
+      and(
+        eq(chatEvents.chatThreadId, chatThreads.id),
+        chatEventTerminalPredicate(chatEvents.eventType),
+      ),
+    )
+    // Match `idx_chat_events_thread_run_terminal_created` DESC NULLS LAST order.
+    .orderBy(
+      sql`${chatEvents.createdAt} DESC NULLS LAST`,
+      desc(chatEvents.seqId),
+    )
+    .limit(1);
+  return sql`CASE (${latestTerminalEventType})
+    WHEN 'run.completed' THEN 'completed_predecessor'
+    WHEN 'run.failed' THEN 'read'
+    WHEN 'run.cancelled' THEN 'read'
+    ELSE 'no_run_events'
+  END`;
+}
+
 function pickedPromptHistory(
   head: ReturnType<typeof buildPreparationTables>["head"],
   hasCapacity: SQL,
 ) {
-  const query = new QueryBuilder();
-  const predecessor = exists(
-    query
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, chatThreads.frameworkSessionRunId),
-          eq(agentRuns.chatThreadId, chatThreads.id),
-          eq(agentRuns.userId, chatThreads.userId),
-          eq(agentRuns.status, "completed"),
-          exists(
-            query
-              .select({ id: chatEvents.id })
-              .from(chatEvents)
-              .where(
-                and(
-                  eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
-                  eq(chatEvents.runId, agentRuns.id),
-                  runOwnedChatEventCondition(),
-                  visibleChatEventCondition(),
-                ),
-              ),
-          ),
-        ),
-      ),
-  );
-  // Incomplete recovery needs an event in this Chat that can anchor a Run.
-  // Leave visibility and status checks to recovery when such an event exists.
-  const hasRunEvents = exists(
-    query
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, chatThreads.id),
-          isNotNull(chatEvents.runId),
-          runOwnedChatEventCondition(),
-        ),
-      ),
-  );
   return sql`CASE WHEN ${hasCapacity}
     AND ${inArray(head.contextType, ["web", "agent_run"])}
-    THEN CASE
-      WHEN ${isNotNull(chatThreads.frameworkSessionRunId)} AND ${predecessor}
-        THEN 'completed_predecessor'
-      WHEN NOT ${hasRunEvents} THEN 'no_run_events'
-      ELSE 'read'
-    END ELSE 'read' END`.mapWith(
-    zodEnumDriverValueDecoder(
-      zEnum(["completed_predecessor", "no_run_events", "read"]),
-    ),
-  );
+    THEN ${threadPromptHistorySql()}
+    ELSE 'read' END`.mapWith(zodEnumDriverValueDecoder(promptHistorySchema));
 }
 
 function pickedPhoneUseGrant(hasCapacity: SQL) {
@@ -322,6 +326,41 @@ function currentProjectOwner(needed?: SQL) {
     eq(projects.userId, chatThreads.userId),
     eq(projects.orgId, chatThreads.orgId),
     needed,
+  );
+}
+
+const workspaceHost = alias(computerUseHosts, "workspace_host");
+const workspaceDevice = alias(remoteDevices, "workspace_device");
+
+const threadWorkspaceHostColumns = Object.freeze({
+  connectionId: workspaceHost.id,
+});
+
+const threadWorkspaceDeviceColumns = Object.freeze({
+  deviceId: workspaceDevice.id,
+  computerName: workspaceDevice.displayName,
+});
+
+function threadWorkspaceHostJoin(needed?: SQL) {
+  return and(
+    needed,
+    isNotNull(chatThreads.workspace),
+    eq(
+      workspaceHost.id,
+      sql`(${chatThreads.workspace} ->> 'connectionId')::uuid`,
+    ),
+    eq(workspaceHost.orgId, chatThreads.orgId),
+    eq(workspaceHost.userId, chatThreads.userId),
+    isNull(workspaceHost.revokedAt),
+  );
+}
+
+function threadWorkspaceDeviceJoin(needed?: SQL) {
+  return and(
+    needed,
+    eq(workspaceDevice.id, workspaceHost.remoteDeviceId),
+    eq(workspaceDevice.orgId, workspaceHost.orgId),
+    eq(workspaceDevice.userId, workspaceHost.userId),
   );
 }
 
@@ -424,11 +463,11 @@ function preparationSnapshotQuery(
       revision: memberMemoryHeadFields.revision,
       archiveCache: memberMemoryHeadFields.archiveCache,
       thread: pickedThreadColumns,
+      predecessorImageModel: predecessorImageModelSql(),
       titled: threadTitled,
-      computerUseHostGrant: {
-        hostId: computerUseHosts.id,
-        displayName: computerUseHosts.displayName,
-      },
+      threadWorkspaceHost: threadWorkspaceHostColumns,
+      threadWorkspaceDevice: threadWorkspaceDeviceColumns,
+      threadWorkspace: chatThreads.workspace,
       phoneUseGrant: {
         deviceId: phoneGrant.deviceId,
         grantId: phoneGrant.grantId,
@@ -457,16 +496,8 @@ function preparationSnapshotQuery(
         eq(chatThreads.orgId, owner.orgId),
       ),
     )
-    .leftJoin(
-      computerUseHosts,
-      and(
-        hasCapacity,
-        eq(computerUseHosts.id, chatThreads.computerUseHostId),
-        eq(computerUseHosts.orgId, chatThreads.orgId),
-        eq(computerUseHosts.userId, chatThreads.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
+    .leftJoin(workspaceHost, threadWorkspaceHostJoin(hasCapacity))
+    .leftJoin(workspaceDevice, threadWorkspaceDeviceJoin(hasCapacity))
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(projects, pickedProjectJoin(head, hasCapacity, requestInput))
     .leftJoin(
@@ -506,14 +537,16 @@ function materializePreparationSnapshot(
     id: chatThreadId.toLowerCase(),
     userId,
     titled: row.titled,
+    predecessorImageModel: row.predecessorImageModel,
   };
   // Only this request's actual FIFO head may use its canonical input facts.
   const owned = requestInput?.id === picked.id ? requestInput : undefined;
   const pickedEvent: PickedThreadInputEvent = {
     ...picked,
     chatThreadId: thread.id,
-    sourceAutonomyBudget:
-      owned?.sourceAutonomyBudget ?? picked.sourceAutonomyBudget,
+    autonomyBudget: owned
+      ? (owned.sourceAutonomyBudget ?? null)
+      : picked.autonomyBudget,
     userMessage: owned ? owned.userMessage : picked.userMessage,
     modelSelection: owned ? owned.modelSelection : picked.modelSelection,
     requiredOfficialWorkflowIds: owned
@@ -525,7 +558,16 @@ function materializePreparationSnapshot(
       promptHistory,
       isPlatformTaskThread: row.isPlatformTaskThread,
       captureNetworkBodies: row.captureNetworkBodies,
-      computerUseHostGrant: row.computerUseHostGrant,
+      threadWorkspace:
+        row.threadWorkspaceHost &&
+        row.threadWorkspaceDevice &&
+        row.threadWorkspace !== null
+          ? {
+              ...row.threadWorkspaceHost,
+              ...row.threadWorkspaceDevice,
+              path: row.threadWorkspace.path,
+            }
+          : null,
       phoneUseGrant: row.phoneUseGrant,
       ...pickedProjectFacts(
         thread.projectId,
@@ -544,10 +586,24 @@ const memoryRevisionColumns = Object.freeze({
   archiveSize: memberMemoryHeadFields.revision.archiveSize,
 });
 
-export const firstEnqueuedChatPreparationSchema = object({
+export const enqueuedChatPreparationSchema = object({
   activeCount: pgInt8ToSafeIntegerSchema,
   thread: contextProjectionSchema(pickedThreadColumns),
+  predecessorImageModel: predecessorImageModelSchema.nullable(),
   titled: boolean(),
+  promptHistory: promptHistorySchema,
+  isPlatformTaskThread: boolean(),
+  threadWorkspaceHost: contextProjectionSchema(
+    threadWorkspaceHostColumns,
+  ).nullable(),
+  threadWorkspaceDevice: contextProjectionSchema(
+    threadWorkspaceDeviceColumns,
+  ).nullable(),
+  threadWorkspace: object({
+    connectionId: uuid(),
+    path: string(),
+  }).nullable(),
+  phoneUseGrant: object({ deviceId: uuid(), grantId: uuid() }).nullable(),
   currentProject: contextProjectionSchema(currentProjectColumns).nullable(),
   memory: object({ storageId: uuid(), hasHead: boolean() }).nullable(),
   revision: contextProjectionSchema(memoryRevisionColumns)
@@ -559,7 +615,7 @@ export const firstEnqueuedChatPreparationSchema = object({
 });
 
 /** Scalar read owned by normal input publication, whose CTEs share one snapshot. */
-export function firstEnqueuedChatPreparationSql(
+export function enqueuedChatPreparationSql(
   input: EnqueuedChatInputFacts,
   claimId: string,
 ) {
@@ -568,27 +624,39 @@ export function firstEnqueuedChatPreparationSql(
     .select({ count: count() })
     .from(activeAgentRuns)
     .where(eq(activeAgentRuns.orgId, input.orgId));
-  const earlierEvents = query
+  const activeRun = query
+    .select({ runId: activeAgentRuns.runId })
+    .from(activeAgentRuns)
+    .where(eq(activeAgentRuns.chatThreadId, input.chatThreadId));
+  const earlierQueuedInputs = query
     .select({ id: chatEvents.id })
     .from(chatEvents)
-    .where(eq(chatEvents.chatThreadId, input.chatThreadId));
-  const phoneGrants = query
-    .select({ id: phoneUseGrants.id })
-    .from(phoneUseGrants)
-    .where(
-      and(
-        eq(phoneUseGrants.orgId, input.orgId),
-        eq(phoneUseGrants.userId, input.userId),
-        eq(phoneUseGrants.threadId, input.chatThreadId),
-      ),
-    );
+    .where(queuedThreadInputCondition(input.chatThreadId));
+  const snapshotLastSeqId = query
+    .select({ lastSeqId: chatEventSequences.lastSeqId })
+    .from(chatEventSequences)
+    .where(eq(chatEventSequences.chatThreadId, input.chatThreadId));
+  const phoneGrant = pickedPhoneUseGrant(sql`true`);
   const { memory, revision, archiveCache } = memberMemoryHeadFields;
   const facts = query
     .select({
       preparation: sql`jsonb_build_object(
         'activeCount', (${activeCount})::text,
         'thread', ${contextJsonProjection(pickedThreadColumns)},
+        'predecessorImageModel', ${predecessorImageModelSql()},
         'titled', ${threadTitled},
+        'promptHistory', ${threadPromptHistorySql()},
+        'isPlatformTaskThread', ${platformTaskThreadCondition({
+          ...input,
+          threadId: input.chatThreadId,
+        })},
+        'threadWorkspaceHost', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
+          ${contextJsonProjection(threadWorkspaceHostColumns)} END,
+        'threadWorkspaceDevice', CASE WHEN ${isNotNull(workspaceDevice.id)} THEN
+          ${contextJsonProjection(threadWorkspaceDeviceColumns)} END,
+        'threadWorkspace', ${chatThreads.workspace},
+        'phoneUseGrant', CASE WHEN ${isNotNull(phoneGrant.grantId)} THEN
+          jsonb_build_object('deviceId', ${phoneGrant.deviceId}, 'grantId', ${phoneGrant.grantId}) END,
         'currentProject', CASE WHEN ${isNotNull(projects.id)} THEN ${contextJsonProjection(currentProjectColumns)} END,
         'memory', CASE WHEN ${isNotNull(memory.storageId)} THEN jsonb_build_object(
           'storageId', ${memory.storageId}, 'hasHead', ${memory.hasHead}) END,
@@ -596,9 +664,12 @@ export function firstEnqueuedChatPreparationSql(
           ${contextJsonProjection(memoryRevisionColumns)} || jsonb_build_object('isEmpty', ${revision.isEmpty}) END,
         'archiveCache', CASE WHEN ${isNotNull(archiveCache.cacheKey)} THEN
           ${contextJsonProjection(archiveCache)} END
-      )`.mapWith(zodDriverValueDecoder(firstEnqueuedChatPreparationSchema)),
+      )`.mapWith(zodDriverValueDecoder(enqueuedChatPreparationSchema)),
     })
     .from(chatThreads)
+    .leftJoin(workspaceHost, threadWorkspaceHostJoin())
+    .leftJoin(workspaceDevice, threadWorkspaceDeviceJoin())
+    .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(
       projects,
       currentProjectOwner(currentProjectNotCaptured(input.projectReferences)),
@@ -611,22 +682,16 @@ export function firstEnqueuedChatPreparationSql(
         eq(chatThreads.id, input.chatThreadId),
         eq(chatThreads.orgId, input.orgId),
         eq(chatThreads.userId, input.userId),
-        notExists(earlierEvents),
-        isNull(chatThreads.computerUseHostId),
-        notExists(phoneGrants),
-        not(
-          platformTaskThreadCondition({
-            ...input,
-            threadId: input.chatThreadId,
-          }),
-        ),
+        notExists(activeRun),
+        notExists(earlierQueuedInputs),
       ),
     );
-  // The reservation observes concurrent appends even if this statement's
-  // snapshot cannot see them. The first position and winning idle lease prove
-  // there was no earlier queue head or launch hidden by that snapshot.
-  return sql`CASE WHEN (SELECT seq_id FROM inserted) = 1
-    AND (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+  // The sequence reservation observes concurrent appends even when this
+  // statement's snapshot cannot see them. Winning the idle lease and matching
+  // snapshot last_seq_id + 1 proves no concurrent append or earlier head was
+  // hidden by that snapshot.
+  return sql`CASE WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
+    AND COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
     THEN (${facts}) END`;
 }
 
@@ -635,7 +700,7 @@ export type EnqueuedChatPreparation = ReturnType<
 >;
 
 export function materializeEnqueuedChatPreparation(
-  row: zInfer<typeof firstEnqueuedChatPreparationSchema>,
+  row: zInfer<typeof enqueuedChatPreparationSchema>,
   input: EnqueuedChatInputFacts,
   event: {
     readonly contextType: "web" | "agent_run";
@@ -655,17 +720,13 @@ export function materializeEnqueuedChatPreparation(
           ...event,
           id: input.id,
           eventType: "input.prompt",
-          sourceAutonomyBudget: null,
+          autonomyBudget: input.sourceAutonomyBudget ?? null,
           userMessage: null,
           modelSelection: null,
           requiredOfficialWorkflowIds: null,
         },
         captureNetworkBodies: input.captureNetworkBodies,
-        isPlatformTaskThread: false,
-        phoneUseGrant: null,
-        computerUseHostGrant: null,
         projectReferences: [],
-        promptHistory: "no_run_events",
       },
       input.chatThreadId,
       input.userId,

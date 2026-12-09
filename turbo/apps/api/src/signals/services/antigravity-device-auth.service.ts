@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { AntigravityDeviceAuthMode } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
+import { HttpStatusError } from "@okouai/connectors/accept";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
@@ -15,9 +17,17 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { logger } from "../../lib/log";
+import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { safeJsonParse, safeSync, settle, tapError } from "../utils";
+import {
+  safeJsonParse,
+  safeSync,
+  settle,
+  settleIncludingAbort,
+  tapError,
+} from "../utils";
 import {
   decryptPersistentSecretValue,
   decryptSecretValue,
@@ -28,12 +38,20 @@ import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
+import {
+  AntigravityCloudCodeForbiddenError,
+  fetchAntigravitySubscriptionMetadata,
+} from "./antigravity-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import {
   upsertPersonalModelProviderAccount$,
   type PersonalProviderAccountErrorResponse,
   type PersonalProviderAccountMutation,
 } from "./model-provider-account.service";
+import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
+
+const L = logger("antigravity-device-auth.service");
 
 // Google OAuth for the official Antigravity desktop client, as used by
 // NoeFabris/opencode-antigravity-auth. Internal staff pilot only.
@@ -54,6 +72,7 @@ const SCOPES = [
   AICODE_SCOPE,
 ].join(" ");
 const SESSION_TTL_SECONDS = 15 * 60;
+const INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS = 2000;
 const CONNECTOR_TYPE = "antigravity";
 const SOURCE = "antigravity-device-auth";
 const ACTIVE_STATUSES = [
@@ -76,7 +95,7 @@ const providerStateSchema = object({
 });
 
 const tokenResponseSchema = object({
-  access_token: string().min(1),
+  access_token: string().trim().min(1),
   refresh_token: string().min(1).optional(),
   expires_in: number().optional(),
   scope: string(),
@@ -109,6 +128,7 @@ type CompleteResult =
       };
     }
   | { readonly status: "invalid_token"; readonly message: string }
+  | { readonly status: "session_ended"; readonly message: string }
   | { readonly status: "forbidden"; readonly message: string }
   | {
       readonly status: "auth_error";
@@ -378,6 +398,7 @@ async function exchangeAuthorizationCode(
   return {
     accessToken: tokens.data.access_token,
     refreshToken: tokens.data.refresh_token,
+    expiresIn: tokens.data.expires_in,
   };
 }
 
@@ -418,6 +439,50 @@ const failSession$ = command(
   },
 );
 
+async function readInitialSubscriptionMetadata(
+  args: Owner & { readonly accessToken: string },
+  signal: AbortSignal,
+): Promise<PersonalProviderAccountMetadata> {
+  // The one-time Google code has already been exchanged. Both optional Cloud
+  // Code reads share a deadline so a stalled response cannot hold the grant.
+  const lookupSignal = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
+  ]);
+  const result = await settleIncludingAbort(
+    fetchAntigravitySubscriptionMetadata(
+      { accessToken: args.accessToken },
+      lookupSignal,
+    ),
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    const error = result.error;
+    L.warn("failed to read initial antigravity subscription metadata", {
+      errorName: error instanceof Error ? error.name : "unknown",
+      ...(error instanceof AntigravityCloudCodeForbiddenError
+        ? error.logFields
+        : error instanceof HttpStatusError
+          ? { upstreamStatus: error.status }
+          : {}),
+      orgId: args.orgId,
+      userId: args.userId,
+    });
+    return {};
+  }
+  const metadata = result.value;
+  if (!metadata) {
+    return {};
+  }
+  const { subscriptionUsage, ...plan } = metadata;
+  return {
+    ...plan,
+    ...(subscriptionUsage
+      ? { subscriptionUsageCache: buildUsageCacheSnapshot(metadata) }
+      : {}),
+  };
+}
+
 const importClaimedSession$ = command(
   async (
     { get, set },
@@ -441,6 +506,7 @@ const importClaimedSession$ = command(
     if (!client) {
       return await fail(new Error("Google AI sign-in is not configured"));
     }
+    const exchangeStartedAt = nowDate().getTime();
     const tokens = await settle(
       exchangeAuthorizationCode(
         {
@@ -464,10 +530,24 @@ const importClaimedSession$ = command(
     if (!identity.ok) {
       return await fail(identity.error);
     }
+    const subscriptionMetadata = await readInitialSubscriptionMetadata(
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        accessToken: tokens.value.accessToken,
+      },
+      signal,
+    );
     const featureSwitchContext = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
     );
     signal.throwIfAborted();
+    const initialTokenExpiresAt =
+      typeof tokens.value.expiresIn === "number" &&
+      Number.isFinite(tokens.value.expiresIn) &&
+      tokens.value.expiresIn > 0
+        ? new Date(exchangeStartedAt + tokens.value.expiresIn * 1000)
+        : null;
     const imported = await settle(
       set(
         upsertPersonalModelProviderAccount$,
@@ -483,10 +563,17 @@ const importClaimedSession$ = command(
           authMethod: null,
           secretValues: {
             ANTIGRAVITY_REFRESH_TOKEN: tokens.value.refreshToken,
+            ...(initialTokenExpiresAt
+              ? { [ANTIGRAVITY_FIREWALL_SECRET]: tokens.value.accessToken }
+              : {}),
           },
           metadata: {
             externalAccountId: identity.value.id,
             accountEmail: identity.value.email,
+            ...(initialTokenExpiresAt
+              ? { tokenExpiresAt: initialTokenExpiresAt }
+              : {}),
+            ...subscriptionMetadata,
           },
           mode: accountMutation(args.providerState),
           featureSwitchContext,
@@ -509,9 +596,18 @@ const importClaimedSession$ = command(
         },
         signal,
       );
+      if (imported.value.status === 400) {
+        return {
+          status: "session_ended",
+          message: imported.value.body.error.message,
+        };
+      }
       return { status: "auth_error", response: imported.value };
     }
-    return { status: "complete", body: imported.value };
+    return {
+      status: "complete",
+      body: imported.value,
+    };
   },
 );
 
@@ -544,7 +640,7 @@ export const completeAntigravityDeviceAuth$ = command(
   ): Promise<CompleteResult> => {
     const session = await set(loadSession$, args, args.sessionToken, signal);
     if (session === null) {
-      return { status: "invalid_token", message: "Invalid sign-in session" };
+      return { status: "session_ended", message: "Invalid sign-in session" };
     }
     if (session === "missing") {
       return { status: "forbidden", message: "Sign-in session not found" };
@@ -558,12 +654,12 @@ export const completeAntigravityDeviceAuth$ = command(
       });
       signal.throwIfAborted();
       return {
-        status: "invalid_token",
+        status: "session_ended",
         message: "Sign-in expired. Start again.",
       };
     }
     if (session.status !== "awaiting_user_approval") {
-      return { status: "invalid_token", message: "Sign-in is not pending" };
+      return { status: "session_ended", message: "Sign-in is not pending" };
     }
     const providerState = await decodeProviderState(session);
     signal.throwIfAborted();
@@ -596,7 +692,7 @@ export const completeAntigravityDeviceAuth$ = command(
     signal.throwIfAborted();
     if (!claimed) {
       return {
-        status: "invalid_token",
+        status: "session_ended",
         message: "Sign-in is already completing",
       };
     }
@@ -632,11 +728,26 @@ export const cancelAntigravityDeviceAuth$ = command(
   },
 );
 
+export function antigravityDeviceAuthSessionEnded(message: string) {
+  return {
+    status: 400 as const,
+    body: {
+      error: {
+        message,
+        code: ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+      },
+    },
+  };
+}
+
 export function antigravityDeviceAuthUnavailable(message: string) {
   return {
     status: 503 as const,
     body: {
-      error: { message, code: "ANTIGRAVITY_DEVICE_AUTH_UNAVAILABLE" },
+      error: {
+        message,
+        code: ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.UNAVAILABLE,
+      },
     },
   };
 }

@@ -90,6 +90,7 @@ final class PermissionBatchTests: XCTestCase {
     await card.confirm()
     XCTAssertNil(card.error)
     let requests = fixture.state.withLock { $0.requests.filter { $0.httpMethod != "GET" } }
+    XCTAssertEqual(requests.compactMap(\.httpMethod), ["PUT", "POST"])
     XCTAssertEqual(
       requests.compactMap { $0.url?.path }, ["/api/connector-permissions", "/api/chat/events"])
     let write = try XCTUnwrap(requests.first)
@@ -166,8 +167,8 @@ final class PermissionBatchTests: XCTestCase {
         "/api/connector-permissions"
       ]
       .sorted())
-    XCTAssertEqual(
-      requests[..<continuation].dropFirst(lastWrite + 1).map { $0.url!.path }, [metadata])
+    // The continuation keeps the chat's saved access, so it follows the last write directly.
+    XCTAssertEqual(requests[..<continuation].dropFirst(lastWrite + 1).map { $0.url!.path }, [])
     gate.open()
     await confirmation.value
     XCTAssertTrue(conversation.messages.contains { $0.text == "Continue after permissions" })

@@ -18,12 +18,11 @@ pub use output::{
     DecodedExecOutput, ExecOutputStream, decode_exec_output, encode_exec_output,
     encode_exec_output_frame_into,
 };
-pub(crate) use result::encode_exec_result_frame_into_with_prefix;
-pub(crate) use result::encode_exec_result_frame_into_with_type;
 pub use result::{
     DecodedExecResult, ExecCapturedOutput, decode_exec_result, encode_exec_result,
     encode_exec_result_frame_into,
 };
+pub(crate) use result::{encode_exec_result_frame_into_with_prefix, encode_exec_result_payload};
 pub use start::{
     DecodedExecStart, ExecControlPolicy, ExecLifecyclePolicy, ExecOutputPolicy, ExecProcessRole,
     ExecStartEncodeRequest, ExecStreamLimits, ExecTimeoutPolicy, MAX_EXEC_STDIN_BYTES,

@@ -71,7 +71,13 @@ internal fun historyTrigger(
     val hasText = blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
     if (!hasText) blocks.removeAll { it.kind == HistoryBlockKind.Text }
     val brief = workflow?.text("automationBrief")?.trim()?.takeIf { it.isNotEmpty() }
-    if (brief != null && !hasText && blocks.none { it.kind == HistoryBlockKind.Reference })
+    if (
+        brief != null &&
+            !hasText &&
+            blocks.none {
+                it.kind == HistoryBlockKind.Reference || it.kind == HistoryBlockKind.Feedback
+            }
+    )
         blocks.add(0, HistoryBlock(HistoryBlockKind.Text, brief))
 
     val singleLine = automatic && blocks.all { it.kind == HistoryBlockKind.Text }

@@ -20,11 +20,11 @@ git -C "$repo_root" diff --no-renames --name-only -z "$base" HEAD -- > "$changed
 coverage_needed=false
 while IFS= read -r -d '' path; do
   case "$path" in
-    # These exact tests validate web/browser workflows and run independently
+    # These exact tests validate web/Vercel workflows and run independently
     # in Security's workflow-script shards. No directory-wide test exemption:
     # unknown or newly shared scripts must still require coverage.
-    .github/scripts/tests/clerk-test-resource-workflow-test.sh | \
-    .github/scripts/tests/turbo-playwright-runner-workflow-test.sh)
+    .github/scripts/tests/staging-workflow-test.sh | \
+    .github/scripts/tests/web-api-env-action-test.sh)
       continue
       ;;
     crates/* | rust-toolchain | rust-toolchain.toml | .cargo/* | \

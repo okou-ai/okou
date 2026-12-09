@@ -60,7 +60,7 @@ internal class CanonicalBuiltInToolsService(private val api: ApiClient, origin: 
     override suspend fun setEnabled(id: String, enabled: Boolean) =
         !api.write { updatePaidTool(it, id, UpdatePaidTool(!enabled)) }.disabled
 
-    override suspend fun imageModel() = api.read { defaultModelPreference(it) }.selectedImageModel
+    override suspend fun imageModel() = api.read { userModels(it) }.preference.selectedImageModel
 
     override suspend fun selectImageModel(id: String): String? {
         val model =

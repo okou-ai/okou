@@ -111,9 +111,10 @@ final class PermissionActionTests: XCTestCase {
     let started = expectation(description: "Conversation refresh after accepted continuation")
     let synchronize = Mutex(false)
     let fixture = PermissionHTTPFixture { request in
-      if request.url!.path == "/api/chat/events" {
+      if request.httpMethod == "POST", request.url!.path == "/api/chat/events" {
         synchronize.withLock { $0 = true }
-      } else if request.url!.path.hasSuffix("/event-rows"),
+      } else if request.httpMethod == "GET",
+        request.url?.path == "/api/chat-threads/\(PermissionHTTPFixture.threadID)/event-rows",
         synchronize.withLock({ pending in
           guard pending else { return false }
           pending = false
@@ -190,8 +191,9 @@ final class PermissionActionTests: XCTestCase {
     let sent = try XCTUnwrap(requests.first { $0.url!.path == "/api/chat/events" })
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(sent)) as? [String: Any])
-    XCTAssertEqual(body["cloudBrowserEnabled"] as? Bool, false)
-    XCTAssertTrue(body["computerUseHostId"] is NSNull)
+    // The continuation keeps the chat's saved computer access instead of restating it.
+    XCTAssertNil(body["cloudBrowserEnabled"])
+    XCTAssertNil(body["computerUseHostId"])
   }
 
   func testUncertainResumeReadsAcceptedEventBeforeExplicitRetry() async throws {

@@ -24,8 +24,8 @@ export function MarkdownFrame({
         className={cn(
           "wmde-markdown",
           "min-w-0 max-w-full bg-transparent! text-foreground!",
-          // The vendor's unlayered typography outranks normal utilities. Keep
-          // caller-supplied runtime typography authoritative when it is present.
+          // Apply the frame's default typography where the caller supplies no
+          // runtime style.
           style?.fontSize === undefined && "text-[0.875rem]!",
           style?.lineHeight === undefined && "leading-normal!",
           style?.fontFamily === undefined && "font-family-sans!",

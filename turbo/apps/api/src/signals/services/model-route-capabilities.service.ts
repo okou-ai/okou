@@ -2,7 +2,7 @@ import {
   AUTO_SELECTED_MODEL,
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
-import { getCatalogRunModelRouteAccess } from "@okouai/api-contracts/contracts/model-providers";
+import { getCatalogRunModelRouteAccess } from "../../lib/model-provider-config";
 import {
   reasoningEffortSchema,
   type ModelSettings,

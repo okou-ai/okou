@@ -60,23 +60,17 @@ final class ConversationRowMeasurer<Content: View> {
       }
     }
     let unmeasured = missing.filter { preparedMeasurements[$0.id] == nil }
+    guard
+      let hosted = await measureHosted(
+        unmeasured, width: width, warmed: warmed, isCurrent: isCurrent)
+    else { return nil }
     var settledHeights: [ConversationHeightDiskCache.Key: Double] = [:]
-    // Four temporary hosts at a time bound retained views even in an expanded history.
-    for start in stride(from: 0, to: unmeasured.count, by: 4) {
-      let batch = Array(unmeasured[start..<min(start + 4, unmeasured.count)])
-      for row in batch where !warmed.contains(row.id) {
-        await prepareMarkdown(row)
-        guard !Task.isCancelled, isCurrent() else { return nil }
-      }
-      let (heights, settled) = await measure(batch, width: width)
-      guard !Task.isCancelled, isCurrent() else { return nil }
-      for (row, height) in zip(batch, heights) {
-        let key = settled ? keys[row.id] : nil
-        if let key { settledHeights[key] = height }
-        preparedMeasurements[row.id] = Measurement(
-          row: row, width: width, category: category, environment: environment,
-          height: height, diskKey: key)
-      }
+    for result in hosted {
+      let key = result.settled ? keys[result.row.id] : nil
+      if let key { settledHeights[key] = result.height }
+      preparedMeasurements[result.row.id] = Measurement(
+        row: result.row, width: width, category: category, environment: environment,
+        height: result.height, diskKey: key)
     }
     guard !Task.isCancelled, isCurrent() else { return nil }
     return (preparedMeasurements, settledHeights)
@@ -137,71 +131,87 @@ final class ConversationRowMeasurer<Content: View> {
       showsAvatar: avatar, spacing: spacing, workHistory: work, layout: layout)
   }
 
-  func measure(
-    _ rows: [ConversationCollectionRow], width: CGFloat
-  ) async -> (heights: [CGFloat], settled: Bool) {
-    if input()?.defersHostedMeasurement == true, !(await waitForMeasurementFrame()) {
-      return ([], false)
+  /// Measures rows in offscreen hosts until each height repeats on two consecutive passes.
+  ///
+  /// A pass mounts a few new hosts while earlier hosts keep settling, so later rows start
+  /// without waiting for a whole group of earlier rows to settle.
+  private func measureHosted(
+    _ rows: [ConversationCollectionRow], width: CGFloat, warmed: Set<String>,
+    isCurrent: @escaping @MainActor () -> Bool
+  ) async -> [ConversationHostedHeight]? {
+    var queue = rows[...]
+    var live: [ConversationMeasurementHost] = []
+    var results: [ConversationHostedHeight] = []
+    defer { for host in live { host.unmount() } }
+    measuring: while !queue.isEmpty || !live.isEmpty {
+      if !queue.isEmpty, live.count < HostedMeasurementLimits.liveHosts {
+        // Scrolling defers mounting new hosts as well as measuring them.
+        if input()?.defersHostedMeasurement == true {
+          guard await waitForMeasurementFrame(), isCurrent() else { return nil }
+        }
+        var mounted = 0
+        while mounted < HostedMeasurementLimits.newHostsPerPass,
+          live.count < HostedMeasurementLimits.liveHosts, let row = queue.popFirst()
+        {
+          if !warmed.contains(row.id) {
+            await prepareMarkdown(row)
+            guard !Task.isCancelled, isCurrent() else { return nil }
+          }
+          guard let host = mount(row, width: width) else { break measuring }
+          live.append(host)
+          mounted += 1
+        }
+      }
+      // Textual populates its initial state and nested overflow geometry after mounting.
+      // Later asynchronous attachment growth is measured separately by visible cells.
+      guard await waitForMeasurementFrame(), isCurrent() else { return nil }
+      guard let scale = input()?.controller.traitCollection.displayScale else { break }
+      var settling: [ConversationMeasurementHost] = []
+      for host in live {
+        let size = host.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        host.record(Self.pixelHeight(size.height, scale: scale))
+        if host.isSettled || host.passes >= HostedMeasurementLimits.passLimit {
+          results.append(host.retire())
+        } else {
+          settling.append(host)
+        }
+      }
+      live = settling
     }
-    guard let input = input() else { return ([], false) }
+    return results
+  }
+
+  private func mount(
+    _ row: ConversationCollectionRow, width: CGFloat
+  ) -> ConversationMeasurementHost? {
+    guard let input = input() else { return nil }
     let parent = input.controller
     let source = input.source
-    let layout = Self.diskLayout(width: width, traits: parent.traitCollection)
-    var unitSessions: [MessageUnitMeasurements.Session] = []
-    let hosts = rows.map { row in
-      let unitSession: MessageUnitMeasurements.Session?
-      if case .message(let answer, _, _, _, _, false, _, _) = row.content,
-        answer.role == .assistant
-      {
-        let session = MessageUnitMeasurements.Session(
-          cache: source.markdown.unitMeasurements, layout: layout)
-        unitSessions.append(session)
-        unitSession = session
-      } else {
-        unitSession = nil
-      }
-      let host = UIHostingController(
-        rootView: source.content(row, nil)
-          .environment(\.messageUnitMeasurement, unitSession)
-          .fixedSize(horizontal: false, vertical: true))
-      // System bars must not contribute to intrinsic row sizes in the offscreen measurement host.
-      host.safeAreaRegions = []
-      parent.addChild(host)
-      host.view.isUserInteractionEnabled = false
-      host.view.accessibilityElementsHidden = true
-      host.view.frame = CGRect(x: -width * 2, y: 0, width: width, height: 1)
-      parent.view.addSubview(host.view)
-      host.didMove(toParent: parent)
-      return host
+    let unitSession: MessageUnitMeasurements.Session?
+    if case .message(let answer, _, _, _, _, false, _, _) = row.content,
+      answer.role == .assistant
+    {
+      unitSession = MessageUnitMeasurements.Session(
+        cache: source.markdown.unitMeasurements,
+        layout: Self.diskLayout(width: width, traits: parent.traitCollection))
+    } else {
+      unitSession = nil
     }
-    defer {
-      for host in hosts {
-        host.willMove(toParent: nil)
-        host.view.removeFromSuperview()
-        host.removeFromParent()
-      }
-    }
-    var previous: [CGFloat] = []
-    var stableFrames = 0
-    // Textual populates its initial state and nested overflow geometry after mounting.
-    // Later asynchronous attachment growth is measured separately by visible cells.
-    for _ in 0..<30 {
-      guard await waitForMeasurementFrame() else { return (previous, false) }
-      let heights = hosts.map { host in
-        let size = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
-        let height = Self.pixelHeight(size.height, scale: parent.traitCollection.displayScale)
-        host.view.frame.size.height = height
-        host.view.layoutIfNeeded()
-        return height
-      }
-      stableFrames = heights == previous ? stableFrames + 1 : 0
-      previous = heights
-      if stableFrames >= 2 {
-        for session in unitSessions { session.commit() }
-        return (previous, true)
-      }
-    }
-    return (previous, false)
+    let host = UIHostingController(
+      rootView: source.content(row, nil)
+        .environment(\.messageUnitMeasurement, unitSession)
+        .fixedSize(horizontal: false, vertical: true))
+    // System bars must not contribute to intrinsic row sizes in the offscreen measurement host.
+    host.safeAreaRegions = []
+    parent.addChild(host)
+    host.view.isUserInteractionEnabled = false
+    host.view.accessibilityElementsHidden = true
+    host.view.frame = CGRect(x: -width * 2, y: 0, width: width, height: 1)
+    parent.view.addSubview(host.view)
+    host.didMove(toParent: parent)
+    return ConversationMeasurementHost(
+      row: row, controller: host, unitSession: unitSession,
+      fittingSize: { host.sizeThatFits(in: $0) })
   }
 
   func waitForMeasurementFrame() async -> Bool {
@@ -324,5 +334,74 @@ final class ConversationRowMeasurer<Content: View> {
   func close() {
     markdownLookahead?.cancel()
     markdownLookahead = nil
+  }
+}
+
+/// Bounds for pipelined offscreen row measurement.
+private enum HostedMeasurementLimits {
+  /// New hosts mounted per pass, which bounds the layout work a single pass starts.
+  static let newHostsPerPass = 4
+  /// Hosts alive at once, which bounds retained views even in an expanded history.
+  static let liveHosts = 12
+  /// Passes after which a row keeps its latest height without counting as settled.
+  static let passLimit = 30
+}
+
+/// The latest height of one offscreen row and whether it repeated on consecutive passes.
+private struct ConversationHostedHeight {
+  let row: ConversationCollectionRow
+  let height: CGFloat
+  let settled: Bool
+}
+
+/// An offscreen measurement host that is sized on every pass until its height repeats.
+@MainActor
+private final class ConversationMeasurementHost {
+  let row: ConversationCollectionRow
+  private let controller: UIViewController
+  private let unitSession: MessageUnitMeasurements.Session?
+  private let fittingSize: @MainActor (CGSize) -> CGSize
+  private(set) var passes = 0
+  private var height: CGFloat = 0
+  private var repeats = 0
+  private var isMounted = true
+
+  /// A height settles after it repeats on two consecutive passes.
+  var isSettled: Bool { repeats >= 2 }
+
+  init(
+    row: ConversationCollectionRow, controller: UIViewController,
+    unitSession: MessageUnitMeasurements.Session?,
+    fittingSize: @escaping @MainActor (CGSize) -> CGSize
+  ) {
+    self.row = row
+    self.controller = controller
+    self.unitSession = unitSession
+    self.fittingSize = fittingSize
+  }
+
+  func sizeThatFits(_ size: CGSize) -> CGSize { fittingSize(size) }
+
+  func record(_ next: CGFloat) {
+    repeats = passes > 0 && next == height ? repeats + 1 : 0
+    height = next
+    passes += 1
+    controller.view.frame.size.height = next
+    controller.view.layoutIfNeeded()
+  }
+
+  /// Releases the host; settled unit sizes become reusable by later hosts.
+  func retire() -> ConversationHostedHeight {
+    if isSettled { unitSession?.commit() }
+    unmount()
+    return ConversationHostedHeight(row: row, height: height, settled: isSettled)
+  }
+
+  func unmount() {
+    guard isMounted else { return }
+    isMounted = false
+    controller.willMove(toParent: nil)
+    controller.view.removeFromSuperview()
+    controller.removeFromParent()
   }
 }

@@ -35,6 +35,7 @@ use tokio_util::sync::CancellationToken;
 use runner_types::ids::RunId;
 
 use crate::RemoteInitError;
+use crate::guest_rpc::standard_request_deadline;
 use authority::{Authority, CredentialAuth, PreparedAuth, PreparedCredential, Trust};
 pub(crate) use forwarding::ForwardingTrace;
 pub(crate) use forwarding::{DirectTcpIpStream, ForwardingFailure};
@@ -188,13 +189,13 @@ impl SshRuntime {
             return;
         }
         let mut writer = ResponseWriter::new(input);
-        let Some(remaining) = request.remaining_ms.filter(|ms| *ms > 1000) else {
+        let Some(request_deadline) =
+            standard_request_deadline(request.remaining_ms, started, deadline)
+        else {
             send_generic(&scope, &mut writer, ErrorCode::InvalidRequest).await;
             return;
         };
-        scope.deadline = scope
-            .deadline
-            .min(started + Duration::from_millis(remaining.min(60_000)));
+        scope.deadline = request_deadline;
         let work = Scope {
             deadline: scope.deadline - TERMINAL_RESERVE,
             ..scope.clone()

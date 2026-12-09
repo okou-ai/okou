@@ -126,7 +126,6 @@ the acquired resource is owned by that element. Examples include:
 
 - focus, selection, measurement, and scrolling;
 - DOM event listeners;
-- `IntersectionObserver` bound to an element;
 - an editor, iframe, or browser resource whose lifetime matches the element.
 
 The inner command receives the mounted element and an `AbortSignal` that is
@@ -145,9 +144,14 @@ const setRootRef$ = onRef(
 );
 ```
 
-Mount ownership does not justify observing application-owned layout changes.
-Follow the [ResizeObserver guide](app/resize-observer.md) to use CSS, stable
-geometry, and deterministic command triggers.
+Mount ownership does not justify observing DOM layout, visibility, mutations, or
+performance entries as render side effects. `ResizeObserver`,
+`IntersectionObserver`, `MutationObserver`, and `PerformanceObserver` are banned
+by lint in Platform and `@okouai/ui` (test harnesses may still use
+`MutationObserver` for transient DOM assertions). Follow the
+[ResizeObserver guide](app/resize-observer.md) to use CSS, stable geometry,
+pre-rendered media, `document.visibilitychange`, and deterministic setup or
+command triggers instead.
 
 Pass the stable `useSet` result directly to React so the cleanup return value is
 preserved:

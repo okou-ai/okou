@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import {
+  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_PI_MEMORY_MOUNT_PATH,
@@ -524,6 +525,7 @@ describe("okou chat messages command", () => {
   });
 
   it.each([
+    CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
     CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
     CANONICAL_CODEX_MEMORY_MOUNT_PATH,
     CANONICAL_PI_MEMORY_MOUNT_PATH,

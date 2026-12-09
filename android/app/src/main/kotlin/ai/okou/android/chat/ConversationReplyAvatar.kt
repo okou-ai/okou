@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.rememberReducedMotion
 import android.graphics.drawable.Animatable
 import android.view.View
 import android.widget.ImageView
@@ -13,10 +14,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutBoundsHolder
@@ -38,13 +39,11 @@ internal fun ConversationReplyAvatar(phase: ReplyPhase?, animateIn: LayoutBounds
     var playing by remember(animateIn) { mutableStateOf(false) }
     if (animateIn != null) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val reducedMotion = rememberUpdatedState(rememberReducedMotion())
         LaunchedEffect(animateIn, lifecycle) {
-            val motion = coroutineContext[MotionDurationScale]
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // First access starts Android's motion-scale observation.
-                motion?.scaleFactor
                 try {
-                    snapshotFlow { inViewport && motion?.scaleFactor != 0f }
+                    snapshotFlow { inViewport && !reducedMotion.value }
                         .collect {
                             playing = it
                         }

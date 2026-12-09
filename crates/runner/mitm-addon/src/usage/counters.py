@@ -92,18 +92,13 @@ class PendingReportLease:
 
     def release(self) -> None:
         """Decrement the owned counter once and report repeated release."""
-        should_release = False
-        should_log = False
         with self._lock:
-            if self._released:
-                should_log = True
-            else:
-                self._released = True
-                should_release = True
+            was_released = self._released
+            self._released = True
 
-        if should_release:
+        if not was_released:
             _decrement_counter(self._counter)
-        if should_log and _mark_counter_underflow(self._counter):
+        elif _mark_counter_underflow(self._counter):
             _log_counter_underflow(self._counter.name)
 
 

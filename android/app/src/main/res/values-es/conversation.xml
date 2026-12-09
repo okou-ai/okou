@@ -2,12 +2,6 @@
 <resources>
     <string name="conversation_queue_count">Cola (%1$d)</string>
     <string name="conversation_queue_empty">No hay elementos en cola</string>
-    <string name="conversation_queue_message">Mensaje</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="one">Mensaje · %d adjunto</item>
-        <item quantity="many">Mensaje · %d adjuntos</item>
-        <item quantity="other">Mensaje · %d adjuntos</item>
-    </plurals>
     <string name="conversation_run_queued">Esperando para empezar</string>
     <string name="conversation_welcome">¿En qué te gustaría trabajar?</string>
     <string name="conversation_welcome_detail">Cuéntale a Okou qué quieres hacer.</string>
@@ -38,11 +32,9 @@
     <string name="conversation_reply_actions">Acciones de respuesta</string>
     <string name="conversation_copy_reply">Copiar respuesta</string>
     <string name="conversation_reply_copied">Respuesta copiada</string>
-    <string name="conversation_revoke">Retirar mensaje en cola</string>
     <string name="conversation_queue">Cola</string>
     <string name="conversation_queue_automation">Automatización de flujo de trabajo</string>
     <string name="conversation_skip_automation">Omitir esta automatización</string>
-    <string name="conversation_withdraw_failed">No se pudo retirar el mensaje.</string>
     <string name="conversation_skip_failed">No se pudo omitir la automatización.</string>
     <string name="conversation_find">Buscar mensajes</string>
     <string name="conversation_find_turns">Explorar turnos</string>
@@ -58,9 +50,7 @@
         <item quantity="other">%d mensajes encontrados</item>
     </plurals>
     <string name="conversation_link_unavailable">Este enlace de conversación no está disponible</string>
-    <string name="conversation_link_no_browser">Ningún navegador puede abrir este enlace</string>
-    <string name="chat_model_check_required">No se pudo comprobar el modelo guardado.</string>
-    <string name="chat_model_save_rejected">No se pudo guardar el modelo de este chat.</string>
+    <string name="chat_model_save_failed">No se pudo guardar el modelo de este chat.</string>
     <string name="conversation_code_generic">Código</string>
     <string name="conversation_code_copy">Copiar código</string>
     <string name="conversation_code_copied">Código copiado</string>
@@ -79,4 +69,25 @@
     <string name="conversation_code_full">Código completo</string>
     <string name="conversation_code_expand">Ampliar la vista de código</string>
     <string name="conversation_code_collapse">Reducir la vista de código</string>
+    <string name="conversation_feedback_suggestion">Sugerencia</string>
+    <string name="conversation_feedback_email_draft">un borrador de correo electrónico</string>
+    <string name="conversation_feedback_sent_email">un correo enviado</string>
+    <string name="conversation_feedback_reply_one">Citado de tu respuesta</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d parte citada de tu respuesta</item>
+        <item quantity="many">%1$d partes citadas de tu respuesta</item>
+        <item quantity="other">%1$d partes citadas de tu respuesta</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Citado de %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d parte citada de %2$s</item>
+        <item quantity="many">%1$d partes citadas de %2$s</item>
+        <item quantity="other">%1$d partes citadas de %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Reenviado desde «%1$s»</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d parte reenviada desde «%2$s»</item>
+        <item quantity="many">%1$d partes reenviadas desde «%2$s»</item>
+        <item quantity="other">%1$d partes reenviadas desde «%2$s»</item>
+    </plurals>
 </resources>

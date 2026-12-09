@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.6](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.5...runner-rpc-client-v0.5.6) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-rpc-client:** share host response error classification ([#54512](https://github.com/okou-ai/okou/issues/54512)) ([4515f04](https://github.com/okou-ai/okou/commit/4515f043942834f6754a9ca8dda041260e3060a9))
+
 ## [0.5.5](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.4...runner-rpc-client-v0.5.5) (2026-12-02)
 
 

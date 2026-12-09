@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Original-file/CLI quiesce regressions; synthetic fixtures are not native proof."""
 import copy
-import hashlib
 import json
 import pathlib
-import struct
 import subprocess
 import sys
 import unittest
@@ -12,19 +10,15 @@ import uuid
 
 import guest_preparation_report_fixture as fixture
 import quiesce_report as quiesce
-
-
-def frame(kind, payload=b"", sequence=2):
-    raw = struct.pack(">IBI", 5+len(payload), kind, sequence)+payload
-    return dict(message_type=kind, sequence=sequence, raw_hex=raw.hex(),
-                sha256=hashlib.sha256(raw).hexdigest())
+import report_test
 
 
 class QuiesceReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare(self)
-        raw = self.collector["metadata"].pop("native_fixed_restore_policy_json")
-        self.collector["metadata"]["native_quiesce_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_fixed_restore_policy_json", "native_quiesce_policy_json"
+        )
         for value, old, new in (
             (self.values[2], "canonical_fixed_helper", "canonical_quiesce"),
             (self.values[3], "public_restore_polled_pending", "public_repark_polled_pending"),
@@ -36,7 +30,7 @@ class QuiesceReportTests(unittest.TestCase):
             (self.values[8], "running_helper_boundary", "native_busy_resume_boundary"),
         ):
             value[new] = value.pop(old)
-        self.request, self.response = frame(0x05), frame(0x06)
+        self.request, self.response = fixture.frame(0x05), fixture.frame(0x06)
         self.values[2]["request"] = self.request
         self.values[3]["request"] = self.request
         self.values[6].update(request=self.request, response=self.response)
@@ -71,14 +65,14 @@ class QuiesceReportTests(unittest.TestCase):
 
     def test_busy_wrong_ack_payload_and_sequence_are_not_quiescence(self):
         self.validate()
-        for changed in (frame(0xff, b"guest operations still pending: 1"), frame(0x08),
-                        frame(0x06, b"x"), frame(0x06, sequence=3)):
+        for changed in (fixture.frame(0xff, b"guest operations still pending: 1"), fixture.frame(0x08),
+                        fixture.frame(0x06, b"x"), fixture.frame(0x06, sequence=3)):
             with self.subTest(response=changed):
                 self.values[6]["response"] = changed
                 with self.assertRaises(ValueError):
                     self.validate()
         self.values[6]["response"] = self.response
-        for changed in (frame(0x07), frame(0x05, b"x"), frame(0x05, sequence=0)):
+        for changed in (fixture.frame(0x07), fixture.frame(0x05, b"x"), fixture.frame(0x05, sequence=0)):
             with self.subTest(request=changed):
                 for value in (self.values[2], self.values[3], self.values[6]):
                     value["request"] = changed

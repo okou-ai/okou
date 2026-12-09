@@ -15,28 +15,18 @@ import { registeredModelConfig } from "./session-model";
 
 describe("captured Pi execution intent", () => {
   it("preserves dialect requirements through execution and registration helpers", () => {
-    type Codex = Extract<
-      PiAgentModelConfig,
-      { dialect: "openai-codex-responses" }
-    >;
     type Public = Extract<PiAgentModelConfig, { dialect: "openai-responses" }>;
     expectTypeOf<
-      Omit<Codex, "accountId">
-    >().not.toMatchTypeOf<PiAgentModelConfig>();
-    expectTypeOf<
-      Omit<Codex, "accountId">
+      Omit<Public, "transport">
     >().not.toMatchTypeOf<PiAgentStreamConfig>();
-    expectTypeOf<Omit<Codex, "accountId">>().not.toMatchTypeOf<
-      Parameters<typeof registeredModelConfig>[2]
-    >();
-    expectTypeOf<Omit<Codex, "transport">>().not.toMatchTypeOf<
+    expectTypeOf<Omit<Public, "transport">>().not.toMatchTypeOf<
       Parameters<typeof piAgentStreamForConfig>[0]
+    >();
+    expectTypeOf<Omit<Public, "dialect">>().not.toMatchTypeOf<
+      Parameters<typeof registeredModelConfig>[2]
     >();
     expectTypeOf<
       Omit<Public, "serviceTier"> & { serviceTier: "fast" }
-    >().not.toMatchTypeOf<PiAgentModelConfig>();
-    expectTypeOf<
-      Omit<Codex, "serviceTier"> & { serviceTier: "priority" }
     >().not.toMatchTypeOf<PiAgentModelConfig>();
   });
 

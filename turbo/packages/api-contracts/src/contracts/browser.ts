@@ -20,14 +20,6 @@ export { BROWSER_IDLE_LEASE_MINUTES } from "../validators/browser";
 
 const c = initContract();
 
-// Okou always asks Browser Use for its longest provider lifetime and manages
-// reclamation itself through the idle lease below, so a hard provider timeout
-// can never cut a browser short while somebody is still using it.
-export const BROWSER_PROVIDER_TIMEOUT_MINUTES = 240;
-export const BROWSER_SCREEN_WIDTH = 1440;
-export const BROWSER_INITIAL_SCREEN_HEIGHT = 900;
-export const BROWSER_MIN_SCREEN_HEIGHT = 320;
-export const BROWSER_MAX_SCREEN_HEIGHT = 3456;
 // Transient viewer measurements; the API and viewer apply the same raster budget.
 const browserInitialDisplaySchema = object({
   width: number().positive().max(65_536),

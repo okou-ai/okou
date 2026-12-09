@@ -5,7 +5,7 @@
     <string name="chat_resources_back">Kembali ke sumber daya chat</string>
     <string name="artifact_title">Artefak</string>
     <string name="artifact_search">Cari artefak</string>
-    <string name="artifact_return_workspace">Kembali ke ruang kerja</string>
+    <string name="artifact_type_filter">Filter berdasarkan jenis artefak</string>
     <string name="artifact_return_list">Kembali ke daftar artefak</string>
     <string name="artifact_return_preview">Kembali ke pratinjau artefak</string>
     <string name="artifact_all">Semua</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">Pengunduhan tidak tersedia</string>
     <string name="artifact_save_failed">File tidak dapat disimpan</string>
     <string name="artifact_open_website">Buka di browser</string>
-    <string name="artifact_browser_unavailable">Browser tidak dapat dibuka</string>
     <string name="artifact_play_media">Pemutaran media</string>
     <string name="artifact_play">Putar</string>
     <string name="artifact_catalog_access_denied">Anda tidak memiliki akses ke katalog artefak ini</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">Memeriksa akses…</string>
     <string name="artifact_link_unavailable">Akses tautan tidak tersedia</string>
     <string name="artifact_link_load_failed">Tidak dapat memeriksa akses tautan</string>
-    <string name="artifact_link_save_failed">Tidak dapat menyimpan akses. Coba lagi.</string>
-    <string name="artifact_link_verifying">Memeriksa akses saat ini…</string>
-    <string name="artifact_link_verify_failed">Penyimpanan tidak dapat dikonfirmasi. Periksa hasilnya sebelum menyimpan lagi.</string>
+    <string name="artifact_link_save_failed">Tidak dapat menyimpan akses. Perubahan Anda tetap tersimpan.</string>
     <string name="artifact_link_handoff_failed">Tidak dapat membuka panel berbagi Android</string>
     <string name="artifact_link_who_can_view">Siapa yang dapat melihat</string>
     <string name="artifact_workspace_link_hint">Anggota %1$s dapat membuka tautan ini.</string>

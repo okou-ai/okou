@@ -1,4 +1,5 @@
 import { command, computed, state, type Command } from "ccstate";
+import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ComposerConnectorSignals } from "./connectors.ts";
 
 /**
@@ -9,6 +10,7 @@ import type { ComposerConnectorSignals } from "./connectors.ts";
 export interface ComposerConnectHost {
   readonly connector: Pick<ComposerConnectorSignals, "updateConnectorUiState$">;
   readonly refreshConnectors$: Command<void, []>;
+  readonly builtinConnected$: Command<void, [ConnectorSlug]>;
 }
 
 const internalComposerConnectHosts$ = state<

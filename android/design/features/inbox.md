@@ -2,36 +2,33 @@
 
 ## Home toolbar
 
-The chat list is workspace home on phones and wide windows. Place the
+The chat list is workspace home on phones and wide windows. Center its toolbar
+within the pane with a 720dp width cap. Place the
 [workspace avatar](workspace.md#workspace-identity-and-switching) at the
 start, then the [shared search bar](../shared/components.md#search-bars-and-filters)
 using the remaining width, then two separate action slots. Use the [app bar
 insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 - The avatar and first action slot are each 8dp from search. Actions are
-  4dp apart. Without an update, show Filter then More. More lists New
-  Project then Settings. With an update, show Update then More, listing
-  Filter first, then New Project and Settings. Keep the search width
-  stable. The update's [visual states](app-updates.md#entry-and-presentation)
+  4dp apart. Without an update, show Filter and a direct Settings button.
+  With an update, show Update then More, listing Filter then Settings.
+  Keep the search width stable. The update's [visual states](app-updates.md#entry-and-presentation)
   fit the first action slot.
-- The entire search pill opens workspace search, with its own focus and
-  accessible name `Search workspace`. Use one line. At less than five base-font
-  units of text space, shorten the prompt to `Search`. At less than two units,
-  center the search icon. Keep the full accessible name. On search entry,
-  replace the workspace button with an equally sized Back button and
-  preserve the field geometry.
-- Below the bar place Workflows, Connectors, and Artifacts side by side
-  in that order, equal width with 16dp outer margins and 3dp column gaps.
-  Each target is at least 48 × 48dp, with an 8dp radius, 18dp icon and
-  13/20sp single-line text. Use a 5dp gap between icon and label. At a
-  list width up to 19 base-font units, switch all three to icon above
-  label with a 4dp gap. Keep focus, grow height at large text sizes, and
-  announce full labels when ellipsized. These entries follow
-  [cold-start readiness](workspace.md#cold-start-entry-and-readiness).
-- Place [For You](for-you.md#inbox-entry) in the scrolling Inbox before
-  Projects and chat rows. Put New Chat at the list's bottom end as
-  described below. Open a Project's new chat from its row menu or its
-  empty section. See [Project targeting](composer.md#project-target).
+- The entire search pill opens the unified workspace search and tool hub,
+  with its own focus and accessible name `Search workspace`. Use one line.
+  At less than five base-font units of text space, shorten the prompt to
+  `Search`. At less than two units, center the search icon. Keep the full
+  accessible name. Workspace search opens with the expanding search field
+  described in [workspace search](#workspace-search).
+- Place [For You](for-you.md#inbox-entry) in the scrolling Inbox directly
+  below the home toolbar before Projects and chat rows. Do not add a
+  separate Home shortcut bar or Settings fallback entries for Workflows,
+  Connectors, or Artifacts; all three live inside the unified
+  [workspace search](#workspace-search) hub while keeping their contextual
+  entries from conversations, Chat Options, and automation rules. Put New
+  Chat at the list's bottom end as described below. Open a Project's new
+  chat from its row menu or its empty section. See
+  [Project targeting](composer.md#project-target).
 
 ## Filters and bulk read
 
@@ -53,11 +50,16 @@ the row's inner end. Allow both sides to wrap at narrow widths or large
 text. Announce the filter name as a section heading. Returning to Inbox
 restores its previous position and list focus.
 
-Use `DropdownMenu`. Its four filter items use the shared 24dp icons, 12dp
-gap and trailing check for current selection. Put `Mark all as read` at the top,
-with matching alignment. After filter selection return focus to Filter or
-More, whichever opened the menu. System Back in the Filter submenu returns
-to its item in More. Toolbar actions have identical chrome across filters.
+Use `DropdownMenu`. Put `Mark all as read` first, followed by a divider
+and the four filter choices. Put `New Project` last, below a divider after
+`Muted`. The filter choices use the shared 24dp icons, 12dp gap and trailing
+check for current selection. Align the action labels with the filter labels.
+During workspace preparation, allow opening the menu when New Project is
+available and keep the filter choices disabled until the list is ready.
+After filter selection return focus to Filter or More, whichever opened the
+menu. System Back in the Filter submenu returns
+to its item in More. Tap outside or press Tab to close the entire menu.
+Toolbar actions have identical chrome across filters.
 
 Enable Mark all read when the current indicators show an eligible unread
 chat in the workspace, including inside a collapsed Project. The action
@@ -72,6 +74,13 @@ Place Projects before chats outside Projects. In each group show pinned
 chats first, then a thin separator and ordinary chats. Unread, running and
 draft changes update their row without reordering. For confirmed state
 and list sync see [reads and local state](#reads-and-local-state).
+
+Place the first Project or chat row directly below For You when adjacent.
+In a short viewport, the inline New chat action keeps its own spacing
+when it follows For You. Place the first chat outside Projects directly
+below the last Project section, with a 0dp gap in both expanded and
+collapsed states. Keep each Project header and its indented children
+together.
 
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full
@@ -116,29 +125,43 @@ pin order, eligible read toggle, rename, move, mute, archive and delete.
 Project actions include new chat inside, rename, archive or restore, order
 and delete as availability allows.
 
-In a left-to-right list, swipe right for read/unread and left for
-archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
-gestures for Android and vertical drags for list scrolling. Clip the moving
-row and reveal to its full-pill outline.
+In a left-to-right list, swipe a chat right for read/unread and left for
+archive/restore. Swipe a Project header right for `New chat` with the
+edit-square icon. The gesture is available when the Project is not archived
+and the existing new-chat action is available. A left drag on this header
+keeps it stationary and preserves its expansion state. A tap toggles
+expansion. Only the header translates during a right swipe, including when
+the Project is expanded. On a qualifying release, open the existing Project
+new-chat editor with the swiped Project as the default destination and retain
+the shared [workspace draft](composer.md#draft-persistence). Mirror the sides in a
+right-to-left list. Keep screen-edge gestures for Android and vertical drags
+for list scrolling. Clip the moving row and reveal to its full-pill outline.
 
-The row follows horizontal finger displacement 1:1 through 72dp. From
-72dp to 152dp of finger displacement, the row moves progressively less per
-dp, with the rate decreasing linearly from 1 to 0. At 112dp of finger
-displacement the row has moved 102dp. At 152dp and beyond the reveal holds
-at 112dp. Both sides follow the same curve when dragging out or back.
+The row follows the first 40dp of horizontal finger travel 1:1. Resistance
+then builds smoothly. Every additional 50dp of finger travel roughly halves
+the remaining distance to the 112dp reveal limit. A 72dp drag reveals about
+66dp and a 112dp drag reveals about 86dp. Both sides follow the same curve
+when dragging out or back.
 
 Use the selected theme pair before the threshold. From either outer edge
-use a 12dp inset, an 18dp action icon, a 6dp gap and 13/20sp text, all
-clipped to their visible portions. A swipe is ready when the finger's
+use a 12dp inset, an 18dp action icon, a 6dp gap and `labelMedium` (12/16sp,
+weight 500) text, all clipped to their visible portions. A swipe is ready when the finger's
 horizontal displacement is at least 72dp and at least 1.5 times its vertical
 displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use
 `GestureThresholdActivate` haptics. Dragging back out of the ready state
 restores the earlier appearance. Commit only on release while the finger
-still meets those conditions and the held side matches the release. Clear
-the reveal on commit. A short or cancelled gesture returns in 200ms standard
-easing. At reduced motion use immediate state changes and return. The menu
-provides the same actions.
+still meets those conditions and the held side matches the release. A short
+or cancelled gesture returns in 200ms standard easing. When a chat archive
+or restore swipe is accepted, apply the existing optimistic write immediately.
+If the chat leaves the current filter, continue from its visible drag offset
+in the swipe direction over 150ms accelerating exit and close its measured
+list slot over 200ms standard easing. If the row stays in the current filter,
+return it from the drag offset over 200ms standard easing. Recover from an
+early reversal of the archive state from the current offset and slot size.
+At zero animation scale update directly. Keep system-edge gestures, list
+anchoring, and confirmed Undo. Menu actions and background list updates do
+not initiate swipe completion motion.
 
 ## New chat action and list bottom
 
@@ -149,11 +172,14 @@ Use the standard Material 3 `ExtendedFloatingActionButton` with
 `labelLarge`. Use the default elevation, Level 3 (6dp) at rest, focus and
 press and Level 4 (8dp) on hover. Keep the native component's motion.
 
-In normal height pin it 16dp from the end and available bottom. The wide
-composer follows that bottom baseline. Extend the list to the navigation
+In both modes, align the action to the logical end of the row containers
+inside the centered list column, which is capped at 720dp. Use the list
+inset of 16dp below 600dp wide, 24dp in wider single panes, and 12dp in
+two panes. In normal height pin it 16dp from the available bottom. The
+wide composer follows that bottom baseline. Extend the list to the navigation
 safe edge and reserve scroll padding based on the persistent control so
 the last item can clear it by 8dp. Put Snackbar 8dp above the button.
-Measure available height from the tool-entry bottom to the navigation
+Measure available height from the home toolbar bottom to the navigation
 safe edge. Below the larger of 216dp and nine base-font units, place the
 button at the start of the list, end aligned, with 8dp above and below,
 using the list's side padding. Snackbar uses the available bottom edge
@@ -202,19 +228,28 @@ Use the latest toggle if recovery finishes after the user has changed it.
   moved header and scroll only as needed to reveal it. When it leaves the
   filter, focus the list. On failed order or archive, restore confirmation
   and show the originating list's Snackbar.
-- Home More opens New Project even when the list is empty. Use
-  `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
+- A pending Project deletion does not disable another Project's rename,
+  delete, archive or reorder actions. Keep conflicting actions on the same
+  Project unavailable. An in-progress archive reserves that Project; a
+  reorder reserves its source and target until the operation finishes, even
+  if synchronization confirms the new order sooner. Allow independent
+  rename and delete actions on other Projects, while keeping one naming
+  submission and one organization operation at a time. A rejected operation
+  restores only its own unconfirmed change and reports its own failure.
+- The Filter menu opens New Project even when the list is empty. Use
+  `create_new_folder` in the standard 24dp leading icon slot. Use the shared
   adaptive panel, an outlined field labelled `Project name`, and the
   `Cancel` / `Create` action pair. Focus the field on open. Trim ends,
   require nonblank input, and validate the 120-character limit at
-  submission with `Project name must be 120 characters or fewer` under the field. Short
+  submission with `Project name must be 120 characters or fewer.` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
-  and returns to More.
+  and restores keyboard focus to Filter, or to More if an update occupies
+  the Filter slot.
 - For standalone creation, Create freezes the name and disables repeated
   submission and close with `Creating…` in the original action. An unknown
   result checks the same creation with `Checking…`. On rejection or if the
   check ends without confirmation, reenable editing and show
-  `Couldn’t create the project. The name has been kept.` under the field.
+  `Couldn’t create the Project. Your name is kept.` under the field.
   After an inconclusive check the Project may already exist. While the
   result is unconfirmed, submitting the same trimmed name from the retained
   editor checks the original creation again. A matching result confirms it.
@@ -229,38 +264,57 @@ Use the latest toggle if recovery finishes after the user has changed it.
   name in the field with accessibility name `New name`. Saving uses
   `Saving…` in place. Confirmation closes the form and updates list,
   search and app bars. Failure keeps new input and confirmed title and
-  uses field guidance `Could not save. Your changes are still here.`.
-- Project deletion's confirmation explains that its chats move outside
-  the Project and running tasks continue. Show `Deleting…` in the
-  action, or pending feedback under the row if the dialog closed.
-  On confirmation keep chat messages, drafts, runs and original pin
-  order. Recover an unsent Project conversation from workspace New Chat.
-  On failure preserve confirmed membership and explain above actions
-  in the open dialog or by Snackbar if back on list.
+  uses field guidance `Couldn’t save. Your changes are kept.`.
+- Project deletion uses the same destructive confirmation flow as
+  [Delete Chat](#list-writes-and-undo): explain that its chats move outside
+  Projects and running tasks continue. Confirming closes the dialog
+  immediately and optimistically projects the removal—hiding the Project
+  group and moving its chats outside Projects while preserving messages,
+  drafts, active runs, original global pin order, filter visibility, and
+  conversation app-bar Project subtitle synchronization. Recover an unsent
+  Project new-chat draft in workspace New Chat (`Outside Projects`) without
+  losing draft content. Recoverable safe-to-replay failures use the shared
+  bounded automatic retries with the same idempotent operation identity. On
+  terminal failure or unknown result without confirmation, remove only the
+  unconfirmed deletion projection while retaining newer confirmed state,
+  restore the Project group and child membership and order, show one
+  `Couldn’t delete the Project.` Snackbar in the originating list pane,
+  and continue normal sync.
 
 ## List writes and Undo
 
 Project expected changes for archive/restore, pin/unpin and pin order,
-mute/unmute, explicit read/unread, and chat move immediately. Coalesce
-the same pending action on the same object. Continue normal sync under
-the projection. On bounded failure or unknown result remove just the
-failed projection and keep newer confirmed state. Restore the row by
-current filter and order. A separately confirmed matching result settles
-the operation. Show one failure Snackbar from the source pane for a
-failed intended change. See [shared write results](../shared/state-and-feedback.md#write-results-and-reconciliation).
+mute/unmute, explicit read/unread, chat move, and Project organization
+and deletion immediately. Coalesce the same pending action on the same
+object. Continue normal sync under the projection. On bounded failure or
+unknown result remove just the failed projection and keep newer confirmed
+state. Restore the row or Project group by current filter and order. A
+separately confirmed matching result settles the operation. Show one
+failure Snackbar from the source pane for a failed intended change. See
+[shared write results](../shared/state-and-feedback.md#write-results-and-reconciliation).
 
 On confirmed chat archive or restore show `Chat archived` / `Chat unarchived` with
 Undo. On manual read within Unread show `Chat marked as read` with Undo after
 confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
+After a mute or unmute change is confirmed, allow the row menu and subsequent
+actions while unread and running status refreshes continue. Keep repeat or
+conflicting actions gated while the mutation and its confirmation attempt are
+still running; preserve the normal terminal failure behavior. Unmute still
+acknowledges the latest message before changing the mute state.
 Bulk read uses confirmed indicator refresh to update the list after the
-workspace write. A failed request reports `Could not mark chats as read.`
+workspace write. A failed request reports `Couldn’t mark chats as read.`
 
-Start Move from the row or conversation menu. A sole destination can appear
-directly. For multiple destinations use the shared selection panel,
-with `Outside Projects` first for a chat currently in a Project. Cancel restores
-the origin. A move into a collapsed group moves focus to its header.
+Open the shared `Move chat` panel from the row or conversation menu. Show
+`Outside Projects` first when the chat is in a Project, then `New Project`,
+then active Projects in list order except the current one. Show the panel
+even when `New Project` is the only choice. Selecting an existing destination
+moves the chat directly. Selecting `New Project` opens the shared name form.
+`Create and move` creates the Project and moves the same chat in one operation.
+Keep the name on failure and reuse the original operation when checking or
+retrying an uncertain result. Cancel keeps the chat's current destination.
+A move into an existing collapsed group moves focus to its header.
 Retain Project expansion and list anchor. Preserve a global pin order
 across Project moves and deletion. Moving a pin relative to a visible
 neighbor preserves the order of other pins, including hidden ones, and
@@ -271,71 +325,247 @@ confirmation explaining loss of messages and draft, stopping running work,
 and pausing associated automations. On confirmation project the removal.
 Leave an open deleted chat for the list and preserve any other selected
 chat. On failed or unknown result restore the row and show
-`Could not delete the chat.` in the list. Continue normal sync.
+`Couldn’t delete the chat.` in the list. Leaving the Inbox ends that visit's
+feedback, including a failure confirmed after leaving. A deletion from the
+active conversation can still report in the pane it returns to. Continue
+normal sync after feedback retires.
 
 ## Workspace search
 
-Open and focus the shared search input. Search the current workspace,
-including chats inside Projects and archived chats. Use a full page on
-phone or the start pane alongside the current chat or draft on wide.
-Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts`.
-Keep their strip immediately below search. Before a query, All and Chats
-show up to eight recent opens in descending open time, scoped to account
-and workspace and still authorized and unarchived. Otherwise use recent
-chats. After a query, All shows up to three per type with View all.
-Use default IME commitment, focus and clear behavior from [search bars](../shared/components.md#search-bars-and-filters).
+Workspace search is the unified omnibox hub for workspace search and tool
+browsing (Chats, Messages, Artifacts, Workflows, and Connectors). Use the same
+720dp-capped toolbar frame and [font-scaled 48dp-minimum search
+field](../shared/components.md#search-bars-and-filters) as Home. Back occupies
+the workspace avatar's leading slot. Clear appears inside the input when it
+contains text.
 
-| Result   | Label and action                                                                                                                      | Data                                                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat     | Title with Project or archive state, opens directly                                                                                   | Match synchronized local titles. Continue during independent list sync. Indicate local coverage on failure, or unavailable chats with no list. |
-| Message  | Chat title and exact matching excerpt, or image description. Each hit opens its own target block and expands only its collapsed turn. | Query authorized remote hits, keeping same-query results through recovery.                                                                     |
-| Workflow | Name and purpose, then overview with Add to New Chat Draft and View Workflow Details. Append to the existing draft. Run on send.      | Match the valid workspace memory directory locally and refresh at search entry. First or expired read obtains current directory.               |
-| Artifact | Name and type, opens preview                                                                                                          | Query the server catalog by keyword. Load pages and previews as needed.                                                                        |
+Home and workspace search share one toolbar at the top of the list pane.
+The 250ms transition uses the [shared motion curves](../shared/components.md#motion).
 
-Scope remote reads and bounded retry to workspace, query and type. For All,
-preserve successful or cached groups. Search terms and filters retain
-focus during readback. With partial results use the shared bar below
-filters and on terminal failure show `Some search results are temporarily unavailable` once.
-With no usable result use the ordinary failure in the results region.
-Complete successful emptiness uses the shared empty state. A single
-empty type offers `Search all types` keeping the query and focusing All.
-Background changes keep the first visible hit at its offset or preserve
-the prior offset if it disappeared. Starting a different query or type
+| Region                 | Motion at 1×                                                                                                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search field           | Fix the leading edge, top and height. Move the trailing edge between the Home width and a 16dp end inset with 250ms Standard easing.                                                                                                                    |
+| Leading control        | Fade out the workspace avatar or Back over 90ms with Accelerating easing. Fade in its replacement in the same 48dp-minimum slot over 150ms with Decelerating easing after 60ms.                                                                         |
+| Home actions           | Fade out over 90ms with Accelerating easing. On return, fade in from their full bounds over 150ms with Decelerating easing after 100ms.                                                                                                                 |
+| List and search bodies | Fade out the chat list and New Chat action, or the search categories and results, over 90ms with Accelerating easing. Fade in the destination over 160ms with Decelerating easing after 90ms. Keep the panes in place while the IME uses system motion. |
+
+While the search body exits, retain its query and selected category. Disable
+interaction, accessibility and feedback in the outgoing pane as soon as the
+destination changes. Return Home at its retained list position and restore
+keyboard focus where applicable. On a phone, entering search from a
+conversation's connector controls or returning from a search destination
+shows search directly whenever the list pane was absent. In two panes, keep
+the motion inside the start pane. Mirror the geometry in RTL, reverse from
+the visible state on interruption, and settle immediately at zero animation
+scale.
+
+Opening from the Home search pill starts on `All` with input focus and the IME
+open; opening from contextual
+`Manage connectors` starts on `Connectors` with input unfocused and the IME
+hidden. Update the input placeholder to match the selected category (`Search
+workspace`, `Search chats`, `Search messages`, `Search artifacts`, `Search
+workflows`, `Search connectors`). Clearing text keeps the active category, its
+secondary filter, and input focus.
+
+Search the current workspace, including chats inside Projects and archived
+chats. Use a full page on phone or the start pane alongside the detail pane on
+wide windows. Place the fixed ordered categories `All`, `Chats`, `Messages`,
+`Artifacts`, `Workflows`, `Connectors` in the edge-to-edge shared `FilterChip`
+strip immediately below the search pill, never adding or removing chips while
+typing, and start the body directly below the strip's 48dp touch bounds. On
+`All`, `Chats`, and `Messages`, the strip spans edge-to-edge with 16dp internal
+start and end padding. On `Artifacts`, `Workflows`, and `Connectors`, keep a
+48 × 48dp trailing filter `IconButton` (`filter_list`) separated by an 8dp gap
+and 12dp end inset (aligning its 40dp state circle with the 16dp outer edge)
+opening the shared anchored `WorkspaceMenu` for that category's secondary
+filter, tinted with `SecondaryContainer` / `OnSecondaryContainer` whenever a
+non-default filter is active.
+
+Selecting `Messages` with a blank query focuses the search field and opens the
+IME with `Enter a keyword to search`. Selecting any other category chip,
+opening a trailing filter menu, or beginning a user scroll inside the results
+list clears search-input focus and hides the IME.
+
+Group results and loading placeholders into 16dp-inset Material 3 segmented
+[list rows](../shared/components.md#list-rows) per semantic section so card
+outer edges align with group headings and the leading chip at 16dp while row
+text sits at a 32dp inset. Use 8dp top padding on the first group heading and
+12dp on subsequent groups, with 8dp bottom padding below plain headings (0dp
+when a trailing 48dp `View all` or `New` `TextButton` supplies vertical
+clearance). Start unheaded segmented lists and loading skeletons 8dp below the
+filter strip. Before a query, `All` and `Chats` stay strictly local—issuing no
+remote catalog or search requests—and show up to eight recently opened
+authorized unarchived chats in descending open time (falling back to recent
+chats).
+
+In blank `All`, place available `Workflows`, `Connectors`, and `Artifacts`
+[directory entries](../shared/components.md#workspace-search-directory-entries)
+in that order immediately above recents in the same scrolling list. Keep the
+input focused and the IME open on entry from Home. Use the current workspace's
+in-memory workflow catalog size and connected service count when available,
+including a confirmed zero. Otherwise use localized equivalents of
+`Yours & shared` and `Apps & MCP`. Artifacts always uses `Files & sites`.
+The counts never request fresh data, and replacing a subtitle preserves the
+compact card's height. Use the same category selection and IME dismissal as
+the chips, including the workflow write guard. When keyboard navigation
+returns to blank `All` from a directory entered through a card, return focus
+to that available entry. Hide the entries as soon as a non-blank query
+commits or another category is selected.
+
+After a query, show available domain counts on the same six chips. Keep the
+All chip as the aggregate scope label. Show a count for each resolved domain
+and omit it while that domain is pending, failed, or unavailable. A paged
+Artifacts result with a continuation shows `N+`. Expose its lower-bound
+meaning to TalkBack.
+
+In `All`, lead with up to two `Top match` entries for exact or prefix
+workflow names, commands, or connector service names. Rank exact matches
+first and favor personal workflows on ties. Show each promoted row once,
+with its domain label. Use leading domain glyphs throughout the aggregate
+results. Below Top match, show up to two hits per non-empty group
+across `Chats`, `Messages`, `Workflows`, `Artifacts`, and `Connectors` with
+`View all` switching to that category. Dedicated `Artifacts`, `Workflows`, and
+`Connectors` categories host their full browsable catalogs in place (see
+[Artifacts](artifacts-and-sharing.md#artifact-catalog),
+[Workflows](workflows.md#catalog-and-detail), and
+[Connectors](connectors.md#catalog)). Use default IME commitment, focus and
+clear behavior from [search bars](../shared/components.md#search-bars-and-filters).
+
+| Result    | Label and action                                                                                                                      | Data                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat      | Title with Project or archive state, opens directly                                                                                   | Match synchronized local titles. Continue during independent list sync. Indicate local coverage on failure, or unavailable chats with no list.                                            |
+| Message   | Chat title and exact matching excerpt, or image description. Each hit opens its own target block and expands only its collapsed turn. | Query authorized remote hits, keeping same-query results through recovery.                                                                                                                |
+| Workflow  | Name and purpose, opens [workflow detail](workflows.md#catalog-and-detail) directly (`Instructions` / `Automations` + `Use in chat`). | Match personal (`Only me`) above workspace-shared entries from the workspace catalog on non-blank `All` queries and load the full catalog, rules, and connections on the `Workflows` tab. |
+| Artifact  | Name and type, opens [artifact preview](artifacts-and-sharing.md#artifact-previews).                                                  | Query the first server page on non-blank `All` queries; host the full `ArtifactCatalogModel` directory, date groups, type filter, and paging on the `Artifacts` tab.                      |
+| Connector | Service name with account status or description, opens [service detail](connectors.md#service-detail-and-accounts) directly.          | Match connected services (including saved account names and identities) above deduplicated discovery matches on non-blank `All` queries and on the `Connectors` tab.                      |
+
+Scope remote reads and bounded retry to workspace, query and type. For `All`,
+preserve successful or cached groups. Search terms and filters retain focus
+during readback. With partial results use the shared bar below filters and on
+terminal failure show `Some search results are temporarily unavailable.` once.
+With no usable result use the ordinary failure in the results region. Complete
+successful emptiness uses the shared empty state. A single empty search type
+(`Chats` or `Messages`) offers `Search all types` keeping the query and
+focusing `All`. Background changes keep the first visible hit at its offset or
+preserve the prior offset if it disappeared. Starting a different query or type
 shows its results from the top.
 
-On phone, return from chat, message, or workflow draft to query, result
-type, position and available row focus. Android Back first closes IME.
-Toolbar Back exits search to the original list and search control.
-On wide, direct chat and new draft open in detail and the start pane
-returns to its list. Artifact previews are full-page from search in both
-layouts. Returning from source chat first restores preview. Closing an
-artifact preview or workflow detail restores the query, type, results
-position and focus.
+On phone, opening a chat, message, workflow detail, connector detail, or
+artifact preview pushes that destination full screen, and Back returns to the
+omnibox hub with its query, category, secondary filter, scroll position, and
+available row focus intact. Android Back first closes IME; toolbar Back exits
+the hub to the originating workspace list (or originating `Chat Options` sheet
+when entered from `Manage connectors`) and restores entry focus. On wide
+windows, direct chat and new draft open in the detail pane while the start pane
+keeps the omnibox hub or returns to the list according to the active route;
+selecting a workflow, connector, or artifact keeps the omnibox hub in the start
+pane and shows `WorkflowDetail`/`WorkflowEditor`, `ConnectorDetails`, or
+`ArtifactPreview` in the right detail pane (with full-window expand/collapse
+for previews). Guard category switches or closing the hub with the shared
+discard confirmation when an inline wide workflow editor has unsaved changes.
+System Back from a selected workflow, connector, or artifact closes its detail
+and restores focus to the opening row when available, on phones and wide
+windows. A workflow opened from a conversation or its Resources returns to
+that source even when the hub is open. Returning from a source chat first
+restores the artifact preview. From that chat, `Manage connectors` starts a
+separate browse visit on `Connectors`. Back restores the originating `Chat
+Options` sheet and preserves the original artifact and its directory state.
+Starting a workflow draft from the source chat also preserves that browse
+visit. Opening workspace search from the draft starts a separate visit.
+Returning through the workflow restores the original artifact and query.
+Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Open Workspace search on a phone in light and dark themes with English and
+  Simplified Chinese. With the IME up, verify all three directory entries and
+  the beginning of the recents list. Visit each directory and return to
+  `All`. Check that category selection hides the IME, keyboard focus returns
+  to the entry when applicable, and typing and clearing a query toggles the
+  section. Compare cold and warm compact cards at the same width and verify
+  that blank `All` starts no remote catalog or search reads. At 320dp and
+  200% font scale, verify that the entries stack and can be scrolled fully
+  into view. In a wide window, select a directory entry and open a detail
+  alongside the directory.
+- Hold or retry deletion of Project A, then rename and delete Project B from
+  its menu. Settle the requests in either order, including rejecting one;
+  preserve the other Project's pending state, confirmed changes and children.
+  Prevent duplicate deletion of the same Project. While a reorder or archive
+  is pending, allow unrelated Project actions but keep its source/target and
+  repeated organization submissions protected through completion.
+- Hold a status refresh while muting or unmuting a chat. After the chat change
+  is confirmed, reopen its menu and start another valid action. Completing or
+  failing the older refresh must neither unlock a still-pending newer action
+  nor replace its read/unread choice. Before mutation confirmation completes,
+  conflicting actions remain unavailable. Leaving the workspace ends its work.
 - Exercise all filters during loading, empty, and content. Verify shared
   status priority, persisted expansion, leading draft icon, and selection.
+- Open Filter directly and through More when an update is available. Verify
+  New Project appears last, with a divider after Muted and another divider
+  between Mark all as read and Inbox. Check that its icon aligns with the
+  other 24dp icons. Open New Project and cancel with the keyboard. Verify
+  focus returns to the toolbar anchor.
+- Verify Settings opens directly when no update action is visible, and
+  remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
-  search baselines, tool orientation, and both New Chat placements.
-- Verify 1:1 tracking on a short swipe and commit on release just past 72dp.
-  Hold a long swipe through 152dp and check that the row eases into a 112dp
-  reveal. Drag back along the same curve and release inside 72dp to cancel.
+  search baselines and both New Chat placements. At a
+  fixed wide single-pane width, resize across the inline threshold and
+  check that the action stays aligned with the rows' logical end.
+- Verify that adjacent For You and Project rows meet. Check that the first
+  chat outside Projects directly follows the last Project section with the
+  last Project expanded and collapsed.
+- Verify 1:1 tracking through 40dp. At 72dp of finger travel, check the
+  roughly 66dp reveal and ready feedback. Release just past 72dp to commit.
+  Hold at 112dp and 152dp to check the roughly 86dp and 97dp reveals.
+  Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
+- Swipe an expanded and a collapsed Project header with an existing workspace
+  draft. Verify only the header moves, the editor opens once with that Project
+  as the default destination, and the draft and expansion survive Back.
+  Drag in the opposite direction and verify the header stays stationary and
+  keeps its expansion state. Tap it and verify expansion toggles. Check RTL,
+  a short swipe, and an archived Project.
+- Commit a chat archive from Inbox and restore from Archived. Verify there
+  is no release snap, only the affected slot closes, and adjacent items settle
+  at their new locations. In Muted, verify a retained row returns in place.
+  Check rejection, Undo, RTL, and zero animation scale.
 - Create, rename, reorder, archive and restore a Project with an empty
-  or expanded child group and hidden neighbors. Check Project deletion
-  preserves children and pending drafts, and that a failed operation
-  recovers the latest confirmed membership and order. Lose the standalone
+  or expanded child group and hidden neighbors. Confirming Project deletion
+  closes the dialog immediately, removes the Project group with no inline
+  pending row, moves child chats outside Projects while keeping original
+  pin order, active runs, filter visibility, and conversation subtitle
+  sync, and recovers an unsent Project draft in workspace New Chat. Retry
+  recoverable transient deletion failures within the shared bounded budget
+  using the same operation identity; on terminal failure or unknown result
+  without confirmation, restore the latest confirmed Project, child
+  membership, and order with one `Couldn’t delete the Project.` Snackbar
+  in the list pane. Lose the standalone
   creation receipt and exhaust the checks. Verify the failure message and
   retained name. Resubmit that name in the same editor. Cover both a check
   that finds the created Project and a safe replay of the original request.
   Verify one Project in each case.
-- Search with local and remote results, a failed group and no results.
-  Navigate to chat, highlighted message, workflow and artifact, and
-  verify the source route, focus and scroll on Back.
+- Open workspace search from the chat list on a phone and in the wide start
+  pane. Compare the field bounds at rest and midway through opening and Back
+  at default and large font sizes. Check the fixed leading edge, top and
+  height, the leading control handoff, the unclipped action fades and the
+  staggered body fades. Close with a query and a selected category, and check
+  the outgoing content, Home list position, and focus. Interrupt opening with
+  Back, repeat in RTL and at zero animation scale, and verify that exiting
+  content cannot receive additional interaction or claim feedback. On a
+  phone, enter Manage connectors from a conversation and return to search
+  from a detail; both show the search toolbar at its expanded width on entry.
+- Search with local and remote results across all five result domains, a
+  failed group, blank-query local-only `All`, and no results. Switch across all
+  six omnibox categories, exercise IME dismissal on non-`Messages` chip taps,
+  filter menus, and list scroll, navigate to chat, highlighted message,
+  workflow detail, connector detail, and artifact preview, and verify the
+  source route, focus and scroll on Back. With a conversation visible in two
+  panes, open search while an Inbox deletion is pending. Reject the deletion
+  and check that the restored row has no stale Snackbar in search or on
+  returning to the Inbox.

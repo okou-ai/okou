@@ -5,7 +5,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{EventDeliveryResponseState, HttpAttemptFailureKind};
 use std::time::Duration;
 
@@ -48,12 +47,7 @@ async fn codex_app_server_event_delivery_reports_the_highest_successful_sequence
     let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
 
     let execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
 
     let mut logical_sequences = Vec::new();

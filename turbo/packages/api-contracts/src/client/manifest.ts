@@ -3,16 +3,20 @@
 
 export const clientDescriptorManifest = [
   {
+    module: "android-notifications",
+    contracts: ["androidNotificationsContract"],
+  },
+  {
+    module: "android-push-registrations",
+    contracts: ["androidPushRegistrationsContract"],
+  },
+  {
     module: "android-updates",
     contracts: ["androidUpdatesContract"],
   },
   {
     module: "antigravity-device-auth",
     contracts: ["antigravityDeviceAuthContract"],
-  },
-  {
-    module: "antigravity-personal-subscription",
-    contracts: ["antigravityPersonalSubscriptionContract"],
   },
   {
     module: "artifact-access",
@@ -78,8 +82,6 @@ export const clientDescriptorManifest = [
       "billingFeedbackRewardContract",
       "billingInvoicesContract",
       "billingPortalContract",
-      "billingRedeemCodeContract",
-      "billingRedeemContract",
       "billingRestoreContract",
       "billingStatusContract",
       "billingUsagePackCatalogContract",
@@ -104,6 +106,10 @@ export const clientDescriptorManifest = [
   {
     module: "built-in-generation",
     contracts: ["builtInGenerationContract"],
+  },
+  {
+    module: "builtin-templates",
+    contracts: ["builtinTemplatesContract"],
   },
   {
     module: "chat-connector-access",
@@ -163,6 +169,7 @@ export const clientDescriptorManifest = [
       "chatThreadRenameContract",
       "chatThreadUnpinContract",
       "chatThreadUsageContract",
+      "chatThreadWorkspaceContract",
       "chatThreadsContract",
     ],
   },
@@ -199,7 +206,6 @@ export const clientDescriptorManifest = [
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
       "computerUseWriteCommandContract",
-      "runnerAppStateContract",
     ],
   },
   {
@@ -256,7 +262,6 @@ export const clientDescriptorManifest = [
       "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
-      "cronDrainEmailOutboxContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
@@ -265,9 +270,11 @@ export const clientDescriptorManifest = [
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
+      "cronPruneMemoryVersionsContract",
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
+      "cronRefreshCodexTokensContract",
       "cronRenewGmailWatchesContract",
       "cronRenewGoogleCalendarWatchesContract",
       "cronRenewGoogleFormsWatchesContract",
@@ -519,10 +526,6 @@ export const clientDescriptorManifest = [
     contracts: ["linkApprovalWorkflowContract"],
   },
   {
-    module: "logs",
-    contracts: ["logsByIdContract", "logsListContract"],
-  },
-  {
     module: "mail",
     contracts: ["mailContract"],
   },
@@ -569,6 +572,10 @@ export const clientDescriptorManifest = [
   {
     module: "model-catalog",
     contracts: ["modelCatalogContract"],
+  },
+  {
+    module: "models",
+    contracts: ["modelsV2Contract"],
   },
   {
     module: "morning-brief-preference",
@@ -683,15 +690,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "run-routes",
-    contracts: [
-      "runContextContract",
-      "runNetworkLogsContract",
-      "runRunnerContract",
-      "runTelemetryEventsContract",
-      "runsByIdContract",
-      "runsCancelContract",
-      "runsQueueContract",
-    ],
+    contracts: ["runsCancelContract", "runsQueueContract"],
   },
   {
     module: "run-wss",

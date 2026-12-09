@@ -1,13 +1,12 @@
 [package]
 name = "guest-agent"
-version = "0.116.17"
+version = "0.119.9"
 edition.workspace = true
 
 [features]
 test-support = []
 
 [dependencies]
-aho-corasick = { workspace = true, features = ["perf-literal", "std"] }
 api-contracts.workspace = true
 base64 = { workspace = true, features = ["simd-unsafe", "std"] }
 bytes = { workspace = true, features = ["std"] }

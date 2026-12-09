@@ -1,7 +1,4 @@
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { command, computed } from "ccstate";
 import {
   computerUseAuditEventsContract,
@@ -22,10 +19,12 @@ import {
   getComputerUseCommandScreenshotUrl$,
   computerUseAuditEvents,
   listComputerUseHosts$,
+  resolvePipeGrantAccess$,
 } from "../services/computer-use.service";
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import { createComputerUseResultSubscription } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
+import { createPipeGrant } from "../services/pipe-grant";
 import { remoteDeviceMode$ } from "../services/remote-device-access";
 
 const computerUseHostNotAuthorized = Object.freeze({
@@ -133,7 +132,6 @@ const commandCreateInner$ = command(
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        appStateRunner: bodyResult.data.appStateRunner,
         kind: bodyResult.data.kind,
         payload: bodyResult.data,
         timeoutMs: bodyResult.data.timeoutMs,
@@ -145,6 +143,9 @@ const commandCreateInner$ = command(
 
     if (result.status === "no_host") {
       return notFound("No linked computer-use host found");
+    }
+    if (result.status === "device_access_required") {
+      return computerUseHostNotAuthorized;
     }
     if (result.status === "host_ambiguous") {
       return conflict("Multiple active computer-use hosts are online");
@@ -184,7 +185,6 @@ const commandCreateInner$ = command(
       body: {
         commandId: result.commandId,
         status: result.commandStatus,
-        ...(result.directAppState ? { directAppState: true as const } : {}),
         ...(realtime ? { realtime } : {}),
       },
     };
@@ -227,6 +227,9 @@ const writeCommandCreateInner$ = command(
 
     if (result.status === "no_host") {
       return notFound("No linked computer-use host found");
+    }
+    if (result.status === "device_access_required") {
+      return computerUseHostNotAuthorized;
     }
     if (result.status === "host_ambiguous") {
       return conflict("Multiple active computer-use hosts are online");
@@ -291,20 +294,6 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!parsed.ok) {
     return parsed.response;
   }
-  const context = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  if (!isFeatureEnabled(FeatureSwitchKey.DesktopShell, context)) {
-    return {
-      status: 403 as const,
-      body: {
-        error: { code: "FORBIDDEN", message: "Desktop Shell is disabled" },
-      },
-    };
-  }
   if (auth.tokenType !== "agent") {
     return {
       status: 403 as const,
@@ -343,6 +332,9 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         : "No linked computer-use host found",
     );
   }
+  if (result.status === "device_access_required") {
+    return computerUseHostNotAuthorized;
+  }
   if (result.status === "host_ambiguous") {
     return conflict(
       "Multiple computers are online; authorize the intended computer for this run",
@@ -352,9 +344,7 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The authorized computer is offline");
   }
   if (result.status === "host_unsupported") {
-    return conflict(
-      "Enable Shell Access in Developer Tools on an updated Desktop",
-    );
+    return conflict("Update Okou Desktop on this computer to use Shell");
   }
   if (result.status === "shell_authorization_required") {
     return shellAuthorizationRequired;
@@ -492,6 +482,51 @@ const computerUseHostListAuthOptions = {
   requiredCapability: "computer-use:write",
 } as const;
 
+const pipeCreateBody$ = bodyResultOf(desktopShellContract.createPipe);
+const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const parsed = await get(pipeCreateBody$);
+  signal.throwIfAborted();
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  const auth = get(organizationAuthContext$);
+  if (auth.tokenType !== "agent") {
+    return computerUseHostNotAuthorized;
+  }
+  const target = await set(commandTarget$, parsed.data.hostId, signal);
+  if (!target.targetHostId || !target.runId) {
+    return computerUseHostNotAuthorized;
+  }
+  const access = await set(
+    resolvePipeGrantAccess$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      runId: target.runId,
+      deviceMode: target.deviceMode ?? false,
+      targetHostId: target.targetHostId,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (access.status === "not_authorized") {
+    return computerUseHostNotAuthorized;
+  }
+  if (access.status === "host_offline") {
+    return conflict("The authorized computer is offline");
+  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  return {
+    status: 200 as const,
+    body: createPipeGrant({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      port: parsed.data.port,
+      maxTtlSeconds: access.maxTtlSeconds,
+    }),
+  };
+});
+
 export const computerUseRoutes: readonly RouteEntry[] = [
   ...computerUseSessionHostRoutes,
   {
@@ -502,6 +537,17 @@ export const computerUseRoutes: readonly RouteEntry[] = [
         requiredCapability: "computer-use:shell:write",
       },
       shellCreateInner$,
+    ),
+  },
+  {
+    route: desktopShellContract.createPipe,
+    handler: authRoute(
+      {
+        ...computerUseAuthOptions,
+        accept: ["agent"],
+        requiredCapability: "computer-use:shell:write",
+      },
+      pipeCreateInner$,
     ),
   },
   {

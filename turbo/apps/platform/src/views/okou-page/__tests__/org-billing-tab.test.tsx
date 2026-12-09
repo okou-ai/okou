@@ -65,12 +65,17 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   const chooser = await compare();
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   const team = within(chooser).getByRole("article", { name: "Team plan" });
-  expect(pro).toHaveTextContent("3 tasks running at once");
+  expect(pro).toHaveTextContent("3 cloud computers for you");
+  expect(pro).toHaveTextContent(
+    "Slides, docs, images, sites & charts · Download & export",
+  );
+  expect(pro).toHaveTextContent("≈ 200 everyday tasks or ≈ 80 research tasks");
+  expect(team).toHaveTextContent("10 cloud computers");
   expect(pro).toHaveTextContent("Scheduled & app automations");
-  expect(pro).toHaveTextContent("from $20/month");
-  expect(pro).toHaveTextContent("Plan $0 · member packages $20–$200 each");
-  expect(team).toHaveTextContent("from $180/month");
-  expect(team).toHaveTextContent("Plan $160 · member packages $20–$200 each");
+  expect(pro).toHaveTextContent("from $20/month · 21,234 credits");
+  expect(pro).toHaveTextContent("Member packages $20–$200 each");
+  expect(team).toHaveTextContent("from $180/month · 21,234 credits");
+  expect(team).toHaveTextContent("Member packages $20–$200 each");
   expect(chooser).toHaveTextContent(
     "Choose a paid package for each member in the next step, or select No package.",
   );
@@ -905,7 +910,6 @@ test("org-billing-tab-013 A scheduled Team conversion can be revised to Pro afte
     }),
   ).resolves.toHaveTextContent("No package");
   expect(findAction("Review conversion", config)).toBeUndefined();
-  expect(within(config).queryByText("Current plan")).not.toBeInTheDocument();
   click(await action("Back", config));
   const pro = await screen.findByRole("article", { name: "Pro plan" });
   click(await action("Downgrade", pro));

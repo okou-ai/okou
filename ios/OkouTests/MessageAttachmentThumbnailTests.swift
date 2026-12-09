@@ -174,7 +174,11 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let lookups = Mutex(0)
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
+      else { throw URLError(.unsupportedURL) }
       lookups.withLock { $0 += 1 }
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/download\"}")
@@ -211,8 +215,12 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
         body:
           "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/download\",\"previewImageUrl\":\"\(origin)/poster\"}"
       )
@@ -235,7 +243,11 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let denied = Mutex(false)
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
+      else { throw URLError(.unsupportedURL) }
       if denied.withLock({ $0 }) {
         return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
       }

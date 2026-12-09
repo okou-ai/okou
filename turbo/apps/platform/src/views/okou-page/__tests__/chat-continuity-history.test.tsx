@@ -318,12 +318,10 @@ test("chat-continuity-history-007 a thread opened in the side pane shows its own
     await screen.findByText("Main answer")
   ).closest<HTMLElement>("[data-chat-thread-container-id]")!;
   expect(sidePane).toHaveAttribute("data-chat-thread-container-id", side);
-  const sideFollowup = await within(sidePane).findByRole("group", {
-    name: "Keep going",
-  });
-  expect(within(sideFollowup).getByText("Expand the side plan")).toBeVisible();
-  const mainFollowup = await within(mainPane).findByRole("group", {
-    name: "Keep going",
-  });
-  expect(within(mainFollowup).getByText("Expand the main plan")).toBeVisible();
+  await expect(
+    within(sidePane).findByText("Expand the side plan"),
+  ).resolves.toBeVisible();
+  await expect(
+    within(mainPane).findByText("Expand the main plan"),
+  ).resolves.toBeVisible();
 });

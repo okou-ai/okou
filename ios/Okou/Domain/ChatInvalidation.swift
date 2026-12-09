@@ -69,32 +69,16 @@ enum ChatInvalidation: Hashable, Sendable {
 
 enum RealtimeConnectionStatus: Sendable {
   case connecting, connected, unavailable, disconnected
-
-  var label: String {
-    switch self {
-    case .connecting: "Connecting"
-    case .connected: "Connected"
-    case .unavailable: "Live updates unavailable. Pull to refresh."
-    case .disconnected: "Disconnected"
-    }
-  }
 }
 
 enum ChatSynchronizationState: Equatable {
-  case connecting, updating, liveUpdatesUnavailable, updateFailed
+  case updating, updateFailed
 
-  var isFailure: Bool {
-    switch self {
-    case .connecting, .updating: false
-    case .liveUpdatesUnavailable, .updateFailed: true
-    }
-  }
+  var isFailure: Bool { self == .updateFailed }
 
   var label: String {
     switch self {
-    case .connecting: String(localized: "Connecting…")
     case .updating: String(localized: "Updating chats…")
-    case .liveUpdatesUnavailable: String(localized: "Live updates unavailable")
     case .updateFailed: String(localized: "Unable to update chats")
     }
   }

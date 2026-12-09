@@ -11,7 +11,6 @@ import {
 } from "../../../mocks/mock-helpers.ts";
 import {
   chatThreadsContract,
-  chatThreadByIdContract,
   chatThreadComputerUseHostContract,
   chatThreadDraftContract,
   chatThreadModelSelectionContract,
@@ -22,14 +21,11 @@ import {
   MODEL_FIRST_SELECTION_PROVIDER_ID,
   type ChatRunOptionsRequest,
   type ChatThreadServiceTier,
+  type ChatThreadWorkspace,
   type CodexServiceTier,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
-import {
-  runsCancelContract,
-  runsByIdContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import {
   chatThreadFollowupContract,
@@ -115,6 +111,7 @@ interface ThreadListItem {
   selectedModel?: string | null;
   serviceTier?: "priority" | "ultrafast" | null;
   modelSettings?: ModelSettings;
+  workspace?: ChatThreadWorkspace | null;
   computerUseHostId?: string | null;
   cloudBrowserEnabled?: boolean;
 }
@@ -137,6 +134,7 @@ export function threadListSnapshot(threads: readonly ThreadListItem[]) {
       selectedModel: thread.selectedModel ?? null,
       serviceTier: thread.serviceTier ?? null,
       modelSettings: thread.modelSettings ?? {},
+      workspace: thread.workspace ?? null,
       computerUseHostId: thread.computerUseHostId ?? null,
       cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
     };
@@ -352,6 +350,7 @@ export function mockChatLifecycle(
     codexServiceTier?: CodexServiceTier | null;
     modelSettings?: ModelSettings;
     reasoningEffort?: ReasoningEffort | null;
+    workspace?: ChatThreadWorkspace | null;
     computerUseHostId?: string | null;
     cloudBrowserEnabled?: boolean;
     activeRunIds?: string[];
@@ -386,11 +385,6 @@ export function mockChatLifecycle(
      */
     sendGate?:
       Promise<void> | ((message: { prompt?: string }) => Promise<void>);
-    /**
-     * Promise the thread metadata handler awaits before responding. Lets tests
-     * prove event-derived UI does not wait for activeRunIds metadata.
-     */
-    threadGate?: Promise<void>;
     afterInitialEventsList?: () => void;
     onRunCreate?: (
       body: {
@@ -472,6 +466,7 @@ export function mockChatLifecycle(
   let threadTitle: string | null = options?.threadTitle ?? null;
   let { selectedModel, codexServiceTier, modelSettings } =
     initialMockThreadModelSelection(options);
+  const workspace: ChatThreadWorkspace | null = options?.workspace ?? null;
   let computerUseHostId: string | null = options?.computerUseHostId ?? null;
   let cloudBrowserEnabled = options?.cloudBrowserEnabled ?? false;
   let latestThreadEventId: string | null = null;
@@ -634,6 +629,7 @@ export function mockChatLifecycle(
         selectedModel,
         modelSettings,
         serviceTier: codexServiceTier === "fast" ? ("priority" as const) : null,
+        workspace,
         computerUseHostId,
         cloudBrowserEnabled,
       },
@@ -823,15 +819,6 @@ export function mockChatLifecycle(
       }),
     );
   });
-  context.mocks.api(chatThreadByIdContract.get, async ({ respond }) => {
-    if (options?.threadGate) {
-      await options.threadGate;
-    }
-    return respond(200, {
-      lastReadAt: "2026-03-10T00:00:00Z",
-      cancellationRecoveryPending: false,
-    });
-  });
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
     return respond(200, {
       draftUserMessage: null,
@@ -978,48 +965,11 @@ export function mockChatLifecycle(
       : await startRunFromUserMessage(body);
     return respond(201, responseBody);
   });
-  context.mocks.api(logsByIdContract.getById, ({ respond }) => {
-    return respond(200, {
-      id: "a0000000-0000-4000-a000-000000000001",
-      sessionId: "session-1",
-      framework: "claude-code",
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "web",
-      status: runStatus,
-      prompt: "Hello",
-      appendSystemPrompt: null,
-      failureReason: runStatus === "failed" ? "unknown" : undefined,
-      createdAt: "2026-03-10T00:00:00Z",
-      startedAt: "2026-03-10T00:00:01Z",
-      completedAt: null,
-    });
-  });
   context.mocks.api(runsCancelContract.cancel, ({ respond }) => {
     return respond(200, {
       id: "a0000000-0000-4000-a000-000000000001",
       status: "cancelled",
       message: "Run cancelled",
-    });
-  });
-  context.mocks.api(runsByIdContract.getById, ({ respond }) => {
-    return respond(200, {
-      runId: "a0000000-0000-4000-a000-000000000001",
-      status: runStatus,
-      prompt: runPrompt ?? "Hello",
-      source: {
-        providerType: null,
-        runtimeProviderType: null,
-        model: null,
-        credentialScope: null,
-        account: { status: "unknown" },
-      },
-      result: {
-        framework: "pi",
-        frameworkSessionId: "native-session-1",
-        output: resultContent,
-      },
-      createdAt: "2026-03-10T00:00:00Z",
     });
   });
   context.mocks.api(computerUseHostsContract.list, ({ respond }) => {

@@ -1101,7 +1101,7 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
     testOauthDeviceApiProvider,
   ),
   authCodeProviderEntry("todoist", "oauth", todoistProvider),
-  authCodeProviderEntry("vercel", "oauth", vercelProvider),
+  authCodeRefreshProviderEntry("vercel", "oauth", vercelProvider),
   authCodeProviderEntry("webflow", "oauth", webflowProvider),
   authCodeRefreshProviderEntry("meta-ads", "oauth", metaAdsProvider),
   authCodeRefreshTokenRevokeProviderEntry("tiktok", "oauth", tiktokProvider),

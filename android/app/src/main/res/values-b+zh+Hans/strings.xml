@@ -4,7 +4,6 @@
     <string name="auth_check_failed">暂时无法检查工作区。</string>
     <string name="auth_selection_failed">暂时无法进入这个工作区。</string>
     <string name="auth_sign_out_failed">暂时无法退出登录。</string>
-    <string name="composer_restore_draft">恢复保留的草稿</string>
     <string name="controls_stop">停止任务</string>
     <string name="controls_stop_failed">未能停止任务</string>
     <string name="settings">设置</string>
@@ -22,7 +21,7 @@
     <string name="auth_workspace_setup">前往 Web 设置工作区</string>
     <string name="auth_access_removed">此工作区已无法访问</string>
     <string name="auth_access_removed_detail">检查后可选择此账号仍能访问的工作区。</string>
-    <string name="auth_update_required">请更新 Okou 后继续。</string>
+    <string name="auth_update_required">请更新 Okou 后继续</string>
     <string name="auth_unavailable">暂时无法加载工作区</string>
     <string name="auth_check_workspace">检查工作区</string>
     <string name="auth_check_access">检查访问权限</string>
@@ -33,7 +32,7 @@
     <string name="auth_switch_workspace">切换工作区</string>
     <string name="auth_switch_workspace_pending">正在切换工作区</string>
     <string name="auth_switch_workspace_failed">暂时无法切换到此工作区</string>
-    <string name="auth_browser_unavailable">请安装浏览器以打开工作区设置页面。</string>
+    <string name="browser_unavailable">未能打开浏览器</string>
     <string name="preference_color_theme">配色主题</string>
     <string name="preference_language">语言</string>
     <string name="palette_default">默认</string>
@@ -65,19 +64,18 @@
     <string name="instructions_draft_clear_failed">无法清除本地草稿。</string>
     <string name="instructions_save_rejected">未能保存，修改已保留。</string>
     <string name="instructions_invalid">文本含有不支持的字符。</string>
-    <string name="instructions_checking">正在确认保存结果…</string>
     <string name="instructions_save">保存</string>
     <string name="instructions_discard">放弃更改</string>
     <string name="composer_new">新聊天</string>
     <string name="composer_new_project">在项目中新建聊天</string>
     <string name="composer_message">发消息</string>
+    <string name="composer_empty_prompt">想让我帮你做什么？</string>
     <string name="composer_send">发送</string>
     <string name="composer_send_to">发送到</string>
     <string name="composer_use_project_name">使用此名称</string>
     <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。发送到 %2$s</string>
-    <string name="composer_local_failed">草稿更改未能保存到此设备。</string>
     <string name="composer_sending">正在发送…</string>
     <string name="composer_retry">重试发送同一条消息</string>
     <string name="updates_title">应用更新</string>
@@ -137,4 +135,22 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">继续发送会从本次草稿移除以下 %1$d 个附件：</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">对话更新</string>
+    <string name="push_channel_chat_runs_description">已完成和失败的智能体回复</string>
+    <string name="conversation_action_unavailable_title">操作不可用</string>
+    <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
+    <string name="chat_remote_access">远程设备访问</string>
+    <string name="chat_remote_allow">允许访问 1 小时</string>
+    <string name="chat_remote_checking">正在检查请求…</string>
+    <string name="chat_remote_check_failed">无法检查此请求。</string>
+    <string name="chat_remote_approving">正在授权…</string>
+    <string name="chat_remote_approval_failed">无法连接 Okou。</string>
+    <string name="chat_remote_approval_unconfirmed">无法确认授权结果。请让助手重新发起请求。</string>
+    <string name="chat_remote_allowed">已授权访问</string>
+    <string name="chat_remote_sending_followup">已授权访问。正在发送后续消息…</string>
+    <string name="chat_remote_followup_unconfirmed">已授权访问。无法确认后续消息是否已发送。</string>
+    <string name="chat_remote_followup_sent">后续消息已发送</string>
+    <string name="chat_remote_cancelled">已取消请求</string>
+    <string name="chat_remote_browser_handoff">在浏览器中完成 %1$s 授权。</string>
+    <string name="chat_continue_authorization">继续授权</string>
 </resources>

@@ -1,6 +1,7 @@
 import {
   ownedThread,
   currentSnapshotPointer$,
+  previousSnapshotCoverage,
   chatEventRowFromDbRow,
   isCurrentChatEventSnapshotObjectKey,
   isLegacyChatEventSnapshotObjectKey,
@@ -19,7 +20,23 @@ import { env } from "../../lib/env";
 import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
 import { refreshChatEventSnapshotThread$ } from "./cron-snapshot-chat-events.service";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
+
+const BATCH_CHAT_EVENT_ROW_SELECTION = {
+  id: chatEvents.id,
+  chatThreadId: chatEvents.chatThreadId,
+  runId: chatEvents.runId,
+  revokesEventId: chatEvents.revokesEventId,
+  eventType: chatEvents.eventType,
+  payload: chatEvents.payload,
+  failureReason: chatEvents.failureReason,
+  contextType: chatEvents.contextType,
+  contextId: chatEvents.contextId,
+  runEventSequenceNumber: chatEvents.runEventSequenceNumber,
+  runEventId: chatEvents.runEventId,
+  seqId: chatEvents.seqId,
+  createdAt: chatEvents.createdAt,
+} as const;
 
 const SNAPSHOT_URL_TTL_SECONDS = PRESIGNED_URL_TTL_SECONDS;
 /** Cursor that reads a thread from its very first event. */
@@ -53,7 +70,8 @@ interface ChatEventBatchContinuation {
 }
 
 interface ChatEventBatchSnapshotCoverage {
-  readonly lastSeqId: number;
+  /** Null while only a V8 pointer exists (V9 transition, removed in Release 3). */
+  readonly lastSeqId: number | null;
   readonly physicalLastSeqId: number;
 }
 
@@ -208,6 +226,17 @@ export function catchUpChatThreadEvents(args: {
         },
       ),
     );
+    // Chat Event V9 transition (removed in Release 3): until a thread's V9
+    // Snapshot exists, its V8 pointer still bounds which Raw Events may be reclaimed.
+    const previousCoverage = await previousSnapshotCoverage(
+      db,
+      laggingThreadIds.filter((threadId) => {
+        return !snapshotsByThreadId.has(threadId);
+      }),
+    );
+    for (const [threadId, physicalLastSeqId] of previousCoverage) {
+      snapshotsByThreadId.set(threadId, { lastSeqId: null, physicalLastSeqId });
+    }
 
     const { eventThreadIds, continuations, notFoundThreads } =
       resolveBatchContinuations(
@@ -220,21 +249,7 @@ export function catchUpChatThreadEvents(args: {
       continuations.length === 0
         ? []
         : await db
-            .select({
-              id: chatEvents.id,
-              chatThreadId: chatEvents.chatThreadId,
-              runId: chatEvents.runId,
-              revokesEventId: chatEvents.revokesEventId,
-              eventType: chatEvents.eventType,
-              payload: chatEvents.payload,
-              failureReason: chatEvents.failureReason,
-              contextType: chatEvents.contextType,
-              contextId: chatEvents.contextId,
-              runEventSequenceNumber: chatEvents.runEventSequenceNumber,
-              runEventId: chatEvents.runEventId,
-              seqId: chatEvents.seqId,
-              createdAt: chatEvents.createdAt,
-            })
+            .select(BATCH_CHAT_EVENT_ROW_SELECTION)
             .from(chatEvents)
             .where(
               or(
@@ -289,7 +304,19 @@ export function chatThreadEventSnapshot(args: {
       let pointer = await set(currentSnapshotPointer$, args.threadId);
       signal.throwIfAborted();
       if (pointer === null) {
-        return { kind: "snapshot-not-found" };
+        // Chat Event V9 transition (removed in Release 3): publish the V9
+        // Snapshot on demand from the thread's V8 pointer before the cron reaches it.
+        const previous = await previousSnapshotCoverage(db, [args.threadId]);
+        signal.throwIfAborted();
+        if (!previous.has(args.threadId)) {
+          return { kind: "snapshot-not-found" };
+        }
+        await set(refreshChatEventSnapshotThread$, args.threadId, signal);
+        pointer = await set(currentSnapshotPointer$, args.threadId);
+        signal.throwIfAborted();
+        if (pointer === null) {
+          throw new Error("Chat Event Snapshot V9 upgrade did not publish");
+        }
       }
       if (!isCurrentChatEventSnapshotObjectKey(pointer.objectKey)) {
         if (!isLegacyChatEventSnapshotObjectKey(pointer.objectKey)) {

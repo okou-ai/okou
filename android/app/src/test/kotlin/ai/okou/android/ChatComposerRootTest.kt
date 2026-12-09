@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
@@ -17,11 +18,11 @@ import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -30,7 +31,6 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -42,17 +42,18 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -66,8 +67,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -220,6 +222,24 @@ internal abstract class ChatComposerRootTestFixture {
 )
 internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
     @Test
+    fun selectionFromThePreviousFramePreservesAReplacedDraft() {
+        compose.onNodeWithText("New chat").performClick()
+        val input = compose.onNodeWithTag("message_input")
+        input.performTextReplacement("Earlier text")
+        captureOwners()
+        val select =
+            checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
+        val target = ComposerTarget()
+        val composer = checkNotNull(editor)
+        compose.runOnIdle {
+            composer.edit(target, "Restored draft")
+            assertTrue(select(1, 1, false))
+            assertEquals("Restored draft", composer.uiState.value.entry(target).text)
+        }
+        input.assertTextContains("Restored draft")
+    }
+
+    @Test
     fun nextDraftStaysEditableUntilTheAcceptedChatAppearsInTheList() {
         val app = compose.activity.application as ComposerRootApplication
         val listRequested = CountDownLatch(1)
@@ -258,7 +278,6 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             messageText(pending.eventId, first).assertIsDisplayed()
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
-            compose.onNodeWithText(app.getString(R.string.chat_refresh)).assertDoesNotExist()
             send.assertIsNotEnabled()
             input.performTextReplacement(updated)
             assertEquals(
@@ -303,6 +322,90 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(application = DraftModelRootApplication::class)
+    fun effortEditsPreserveUltrafastOnlyWhileTheSelectedModelOffersIt() {
+        val app = compose.activity.application as DraftModelRootApplication
+        app.contextGate.countDown()
+        app.modelFixture.gptFastAvailable = false
+        app.modelFixture.gptUltrafastAvailable = true
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+        val ready = compose.runOnIdle {
+            checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+        }
+        val tail = app.fixture.chats.rowEventTail()
+        fun addChange(seq: Long, kind: String, field: String, value: String) {
+            val event = chatEventWire(id = UUID.randomUUID().toString(), seq = seq, kind = kind)
+            val fields = Json.parseToJsonElement(event).jsonObject
+            tail += seq to JsonObject(fields + (field to JsonPrimitive(value))).toString()
+        }
+        addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
+        addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
+        compose.runOnIdle { ready.chats.refresh() }
+        awaitConversation {
+            ready.chats.uiState.value.confirmedThreads
+                .firstOrNull { it.id == CHAT_PERSONAL }
+                ?.serviceTier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+        }
+
+        val writes = ConcurrentLinkedQueue<JsonObject>()
+        val previous = app.fixture.chats.commandResponse
+        app.fixture.chats.commandResponse = { request ->
+            if (
+                request.requestUrl?.encodedPath ==
+                    "/api/chat-threads/$CHAT_PERSONAL/model-selection"
+            ) {
+                writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                MockResponse().setResponseCode(204)
+            } else previous(request)
+        }
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.onNodeWithTag("chat-options-button").performClick()
+        val modelRow = hasTestTag("chat-options-model") and isEnabled()
+        compose.waitUntilExactlyOneExists(modelRow, 8_000)
+        compose.onNode(modelRow).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Reasoning effort"), 8_000)
+        compose.waitUntilDoesNotExist(hasText("Fast mode"), 8_000)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 1 }
+        assertEquals("high", writes.first().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "Eligible Ultrafast was cleared: ${writes.first()}",
+            "codexServiceTier" !in writes.first(),
+        )
+
+        fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
+            val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+            compose.runOnIdle {
+                ready.settings.defaultModel.foreground(false)
+                app.modelFixture.gptUltrafastAvailable = ultrafast
+                app.modelFixture.gptFastAvailable = !ultrafast
+                ready.settings.defaultModel.foreground(true)
+            }
+            val fast = hasText("Fast mode")
+            if (ultrafast) compose.waitUntilDoesNotExist(fast, 8_000)
+            else compose.waitUntilExactlyOneExists(fast, 8_000)
+        }
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
+        setReasoningEffort(0.95f)
+        awaitConversation { writes.size == 2 }
+        assertEquals("medium", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertEquals(JsonNull, writes.last().getValue("codexServiceTier"))
+
+        // The server can have a newer speed while Android still shows Standard.
+        offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
+        setReasoningEffort(0.05f)
+        awaitConversation { writes.size == 3 }
+        assertEquals("high", writes.last().getValue("reasoningEffort").jsonPrimitive.content)
+        assertTrue(
+            "An effort edit from Standard sent a speed: ${writes.last()}",
+            "codexServiceTier" !in writes.last(),
+        )
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
     fun conversationModelUpdatesImmediatelyAndSendUsesServerSettings() {
         val app = compose.activity.application as DraftModelRootApplication
         app.modelFixture.gptFastMultiplier = 2.75
@@ -313,8 +416,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val release = CountDownLatch(1)
         val releaseUncertainSave = CountDownLatch(1)
         val requests = ConcurrentLinkedQueue<JsonObject>()
-        val events = app.fixture.chats.rowEventTail()
-        val delayedEvents = ConcurrentLinkedQueue<Pair<Long, String>>()
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             if (
@@ -336,46 +437,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                             release.await()
                         }
                         4 -> releaseUncertainSave.await()
-                    }
-                    val seq = 100L + attempt * 2
-                    val model =
-                        chatEventWire(
-                            id = body.getValue("eventId").jsonPrimitive.content,
-                            seq = seq,
-                            kind = "model_selection_updated",
-                        )
-                    val modelFields = buildMap {
-                        put("selectedModel", body.getValue("model"))
-                        body["reasoningEffort"]?.let { effort ->
-                            put(
-                                "modelSettingsPatch",
-                                JsonObject(
-                                    mapOf("model" to body.getValue("model"), "effort" to effort),
-                                ),
-                            )
-                        }
-                    }
-                    val resultEvents = if (attempt == 4) delayedEvents else events
-                    resultEvents +=
-                        seq to
-                            JsonObject(Json.parseToJsonElement(model).jsonObject + modelFields)
-                                .toString()
-                    body["codexServiceTier"]?.let { tier ->
-                        val tierEvent =
-                            chatEventWire(
-                                id = body.getValue("serviceTierEventId").jsonPrimitive.content,
-                                seq = seq + 1,
-                                kind = "service_tier_updated",
-                            )
-                        val serviceTier =
-                            if (tier == JsonNull) JsonNull else JsonPrimitive("priority")
-                        resultEvents +=
-                            (seq + 1) to
-                                JsonObject(
-                                        Json.parseToJsonElement(tierEvent).jsonObject +
-                                            ("serviceTier" to serviceTier),
-                                    )
-                                    .toString()
                     }
                     MockResponse().setResponseCode(204).apply {
                         if (attempt == 4) setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -407,19 +468,24 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasTestTag("message_input") and isEnabled(), 8_000)
             compose.onNodeWithTag("message_input").performTextInput("Preserve this draft")
             openModel()
-            val auto = compose.onNodeWithText("Auto")
+            val auto = compose.onNodeWithText("Okou")
             val gpt = compose.onNodeWithText("GPT 5.6 Sol")
             val fast = compose.onNodeWithText("Fast mode")
+            val picker = compose.onNodeWithTag("model-picker")
+            val saving = hasText("Saving…")
             auto.assertIsSelected()
             fast.assertDoesNotExist()
             gpt.performClick().assertIsSelected()
             fast.assertIsOff()
             compose.onNodeWithText("2.75×", substring = true).assertExists()
             assertTrue(started.await(5, TimeUnit.SECONDS))
+            val pickerBounds = picker.getUnclippedBoundsInRoot()
             fast.performClick().assertIsOn()
             setReasoningEffort(0.05f)
             assertReasoningEffort("High")
             assertEquals(1, requests.size)
+            compose.onNode(saving).assertDoesNotExist()
+            assertEquals(pickerBounds, picker.getUnclippedBoundsInRoot())
 
             closeModel()
             val send = compose.onNodeWithContentDescription("Send")
@@ -432,10 +498,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertTrue(input.keys.none { it in setOf("inputModel", "model", "runOptions") })
             assertEquals(1, requests.size)
 
-            val saveFailure = hasText("Couldn’t save the model for this chat.")
+            val saveFailure =
+                hasText("Couldn’t save the model for this chat. Restored the previous setting.")
             val inModelPicker = hasAnyAncestor(hasTestTag("model-picker"))
-            val needsCheck = hasText("Couldn’t check the saved model.")
-            val saving = hasText("Saving…") or hasText("Checking the save result…")
             val conversationFeedback = hasTestTag("conversation_feedback")
             openModel()
             release.countDown()
@@ -445,7 +510,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             gpt.assertIsSelected()
             assertReasoningEffort("High")
 
-            // The rejection Snackbar can cover the switch once the save footer is gone.
             compose
                 .onNode(
                     SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
@@ -453,19 +517,25 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         hasAnyDescendant(saveFailure),
                 )
                 .performSemanticsAction(SemanticsActions.Dismiss)
-            compose.waitUntilDoesNotExist(saveFailure or saving or needsCheck, 8_000)
+            compose.waitUntilDoesNotExist(saveFailure, 8_000)
             assertEquals(3, requests.size)
             fast.performClick().assertIsOn()
             awaitConversation { requests.size == 4 }
             val uncertainWrite = requests.elementAt(3)
             assertEquals("fast", uncertainWrite.getValue("codexServiceTier").jsonPrimitive.content)
+            closeModel()
             releaseUncertainSave.countDown()
-            compose.waitUntilExactlyOneExists(needsCheck, 8_000)
-            fast.assertIsOn()
-            events.addAll(delayedEvents)
-            compose.onNodeWithText("Try again").performClick()
-            compose.waitUntilDoesNotExist(needsCheck or saving, 8_000)
-            fast.assertIsOn()
+            compose.waitUntilExactlyOneExists(
+                saveFailure and hasAnyAncestor(conversationFeedback),
+                8_000,
+            )
+            compose.onAllNodes(saveFailure).assertCountEquals(1)
+            compose.onNodeWithText("Try again").assertDoesNotExist()
+            compose.waitUntilDoesNotExist(saveFailure, 8_000)
+            openModel()
+            fast.assertIsOff()
+            gpt.assertIsSelected()
+            assertReasoningEffort("High")
             assertEquals(4, requests.size)
             fast.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             fast.assertIsFocused()
@@ -624,7 +694,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         compose.waitUntil(8_000) { compose.onAllNodes(model).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(model).assertTextContains("GPT 5.6 Sol").performClick()
         compose.onNodeWithText("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
-        compose.onNodeWithText("Auto").performClick().assertIsSelected()
+        compose.onNodeWithText("Okou").performClick().assertIsSelected()
         compose
             .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
             .performClick()
@@ -664,7 +734,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasTestTag("model-picker"), 8_000)
             captureOwners()
             assertTrue(catalogStarted.await(5, TimeUnit.SECONDS))
-            compose.onNodeWithText("Auto").assertDoesNotExist()
+            compose.onNodeWithText("Okou").assertDoesNotExist()
 
             releaseCatalog.countDown()
             compose.waitUntilExactlyOneExists(claude and isFocused(), 8_000)
@@ -724,10 +794,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun unversionedJournalShowsStorageFailureWithoutBlockingHistoryOrNavigation() {
+    fun unversionedJournalFallsBackSilentlyAndKeepsComposerEditableAndSendable() {
         val app = compose.activity.application as ComposerRootApplication
         cleanupApplication = app
         app.contextGate.countDown()
+        app.sendGate.countDown()
         compose.onNodeWithText("New chat").performClick()
         compose.onNodeWithTag("message_input").performTextInput("Retained draft before retirement")
         captureOwners()
@@ -742,29 +813,33 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         runBlocking { checkNotNull(app.journalStore).close() }
         val file = checkNotNull(app.journalDirectory.listFiles()).single { it.extension == "json" }
         file.writeText("{}")
-        app.journalStore = ComposerJournalStore(app, app.journalDirectory)
-        val fresh = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
-        replacement = fresh
-        compose.onNodeWithText("New chat").performClick()
+        val disk = Dispatchers.IO.limitedParallelism(1)
+        val read = CountDownLatch(1)
+        disk.dispatch(EmptyCoroutineContext) { read.await() }
         var activity: MainActivity? = null
-        fresh.onActivity { activity = it }
-        captureOwners(checkNotNull(activity))
-        fun assertStorageFailure() {
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodesWithText("Draft changes could not be saved on this device.")
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            compose
-                .onNodeWithText("Draft changes could not be saved on this device.")
-                .assertExists()
-            compose.onNodeWithTag("message_input").assertIsNotEnabled()
-            compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        val early = "Typed before local storage responded"
+        try {
+            app.journalStore = ComposerJournalStore(app, app.journalDirectory, disk)
+            val fresh = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java))
+            replacement = fresh
+            compose.onNodeWithText("New chat").performClick()
+            fresh.onActivity { activity = it }
+            captureOwners(checkNotNull(activity))
+            compose.onNodeWithTag("message_input").assertIsEnabled().performTextInput(early)
+            compose.onNodeWithTag("message_input").assertTextContains(early)
+            assertEquals(null, editor?.uiState?.value?.journal)
+            assertEquals("{}", file.readText())
+        } finally {
+            read.countDown()
         }
-        assertStorageFailure()
-        compose.onNodeWithText("Try again").performClick()
-        assertStorageFailure()
+        awaitConversation {
+            editor?.uiState?.value?.let {
+                it.persistence == ComposerPersistence.Durable && it.canSend(ComposerTarget())
+            } == true
+        }
+        compose.onNodeWithTag("message_input").assertTextContains(early)
+        compose.onNodeWithContentDescription("Send").assertIsEnabled()
+        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
         val chats = compose.runOnIdle {
             checkNotNull(
                     ViewModelProvider(checkNotNull(activity))[SessionModel::class.java]
@@ -782,15 +857,32 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         assertEquals(0, app.fixture.chats.readRequests.get())
         compose.onNodeWithText("Personal chat").performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("No messages yet.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("No messages yet").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("No messages yet.").assertExists()
-        compose.onNodeWithTag("message_input").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithContentDescription("Chats").assertExists()
-        assertEquals("{}", file.readText())
-        assertEquals(0, app.fixture.requests.count { it.method == "POST" })
+        compose.onNodeWithText("No messages yet").assertExists()
+        val input = compose.onNodeWithTag("message_input").assertIsEnabled()
+        val send = compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+
+        // Block AtomicFile from creating either a journal or its temporary file.
+        val directory = app.journalDirectory
+        val saved = directory.resolveSibling(directory.name + "-saved")
+        assertTrue(directory.renameTo(saved))
+        directory.writeText("storage unavailable")
+        try {
+            val prompt = "Sent with failed local draft storage"
+            input.performTextInput(prompt)
+            input.assertTextContains(prompt)
+            compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+            send.assertIsEnabled().performClick()
+            awaitConversation { app.fixture.inputs.size == 1 }
+            assertEquals(
+                prompt,
+                app.fixture.inputs.values.single().getValue("prompt").jsonPrimitive.content,
+            )
+        } finally {
+            assertTrue(directory.delete())
+            assertTrue(saved.renameTo(directory))
+        }
     }
 
     @Test
@@ -1039,25 +1131,23 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             input.assertTextContains(reopenedDraft)
             send.assertIsEnabled()
             assertEquals(newChatDraft, editor?.uiState?.value?.entry(ComposerTarget())?.text)
+            val historyModel = compose.runOnIdle {
+                checkNotNull(
+                        ViewModelProvider(compose.activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready,
+                    )
+                    .chats
+                    .history
+            }
             history.countDown()
-            val withdrawalLabel = app.getString(R.string.conversation_revoke)
-            compose.waitUntilExactlyOneExists(hasTestTag("open_conversation_queue"), 10_000)
-            compose.onNodeWithTag("open_conversation_queue").performClick()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("New conversation").fetchSemanticsNodes().isNotEmpty() &&
-                    compose
-                        .onAllNodesWithTag("message_${pending.eventId}")
-                        .fetchSemanticsNodes()
-                        .size == 1 &&
-                    compose
-                        .onAllNodesWithContentDescription(withdrawalLabel, substring = true)
-                        .fetchSemanticsNodes()
-                        .size == 1
+            awaitConversation {
+                pending.eventId in historyModel.uiState.value.transcript?.pendingInputIds.orEmpty()
             }
             messageText(pending.eventId, prompt).assertIsDisplayed()
-            compose
-                .onNodeWithContentDescription(withdrawalLabel, substring = true)
-                .assertIsDisplayed()
+            compose.onAllNodes(hasTestTag("message_${pending.eventId}")).assertCountEquals(1)
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
             create.countDown()
@@ -1226,9 +1316,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             awaitConversation {
                 pending.eventId in chats.history.uiState.value.transcript?.persistedIds.orEmpty()
             }
-            val queue = hasTestTag("open_conversation_queue")
-            compose.waitUntilExactlyOneExists(queue, 10_000)
-            messageText(pending.eventId, prompt).assertDoesNotExist()
+            messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("New conversation").performClick()
@@ -1238,16 +1326,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.receipt?.eventId ==
                     pending.eventId
             }
-            compose.onNode(queue).performClick()
-            val row = hasTestTag("message_${pending.eventId}")
-            compose.waitUntilExactlyOneExists(row, 10_000)
             messageText(pending.eventId, prompt).assertIsDisplayed()
-            val panel = hasTestTag("conversation_queue")
-            compose
-                .onNode(
-                    hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(panel)),
-                )
-                .performClick()
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithTag("message_input").assertTextContains("Keep this newer draft")
             compose.onNodeWithContentDescription("Send").assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
@@ -1336,7 +1416,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(pendingBody.left, confirmedBody.left)
             assertEquals(pendingBody.right, confirmedBody.right)
             messageDelivery(event, "Sending…").assertDoesNotExist()
-            compose.onNodeWithTag("open_conversation_queue").assertIsDisplayed()
+            compose.onNodeWithText("Waiting to start").assertIsDisplayed()
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithTag("message_input").assertTextContains("Newer draft 你好")
             compose.onNodeWithContentDescription("Send").assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
@@ -1352,92 +1433,18 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun statusConfirmedFirstInputCanBeWithdrawnWhileTheChatListIsHeld() {
-        val app = compose.activity.application as ComposerRootApplication
-        val listStarted = CountDownLatch(1)
-        val releaseList = CountDownLatch(1)
-        app.fixture.beforeListReturn = { containsCreatedChat ->
-            if (containsCreatedChat) {
-                listStarted.countDown()
-                releaseList.await()
-            }
-        }
-        app.fixture.disconnectSend = true
-        val withdrawal = AtomicReference<JsonObject>()
-        val composerResponse = app.fixture.chats.commandResponse
-        app.fixture.chats.commandResponse = { request ->
-            val body =
-                if (
-                    request.method == "POST" &&
-                        request.requestUrl?.encodedPath == "/api/chat/events"
-                )
-                    Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                else null
-            if (body != null && "revokesEventId" in body) {
-                withdrawal.set(body)
-                MockResponse()
-                    .setResponseCode(201)
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(
-                        """{"threadId":${body.getValue("threadId")},"createdAt":"$CHAT_DATE"}""",
-                    )
-            } else composerResponse(request)
-        }
-        app.contextGate.countDown()
-        try {
-            compose.onNodeWithText("New chat").performClick()
-            captureOwners()
-            awaitConversation { editor?.uiState?.value?.journal != null }
-            compose.onNodeWithTag("message_input").performTextInput("Withdraw my first input")
-            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
-            val (eventId, input) = app.fixture.inputs.entries.single()
-            app.sendGate.countDown()
-            awaitConversation {
-                listStarted.count == 0L &&
-                    compose
-                        .onAllNodesWithTag("open_conversation_queue")
-                        .fetchSemanticsNodes()
-                        .size == 1
-            }
-            compose.onNodeWithTag("open_conversation_queue").performClick()
-            compose
-                .onNode(
-                    hasContentDescription(
-                        app.getString(R.string.conversation_revoke),
-                        substring = true,
-                    ) and hasAnyAncestor(hasTestTag("message_$eventId")),
-                )
-                .assertIsDisplayed()
-                .assertIsEnabled()
-                .assertWidthIsEqualTo(48.dp)
-                .assertHeightIsEqualTo(48.dp)
-                .performClick()
-            awaitConversation { withdrawal.get() != null }
-            val request = checkNotNull(withdrawal.get())
-            assertEquals(input.getValue("threadId"), request.getValue("threadId"))
-            assertEquals(eventId, request.getValue("revokesEventId").jsonPrimitive.content)
-            assertEquals(1, app.fixture.inputs.size)
-            compose.onNodeWithTag("message_$eventId").assertDoesNotExist()
-            compose
-                .onNodeWithText(app.getString(R.string.conversation_queue_empty))
-                .assertIsDisplayed()
-        } finally {
-            releaseList.countDown()
-        }
-    }
-
-    @Test
-    fun pendingWithdrawalRemovesOnlyItsCardAndTransfersFocusBeforeHistoryReturns() {
+    fun skippingAutomationTransfersFocusAndLeavesTheManualPromptInTheTranscript() {
         val app = compose.activity.application as ComposerRootApplication
         val api = app.fixture.chats
         val manualId = UUID.randomUUID().toString()
+        val skipId = UUID.randomUUID().toString()
         val automationId = UUID.randomUUID().toString()
         val holdHistory = AtomicBoolean(false)
         val historyRequested = CountDownLatch(1)
         val releaseHistory = CountDownLatch(1)
-        val withdrawals = ConcurrentLinkedQueue<JsonObject>()
-        val manualText = "Withdraw this message"
+        val skips = ConcurrentLinkedQueue<JsonObject>()
+        val manualText = "Keep this manual message"
+        val skipName = "Skip the morning brief"
         val workflowName = "Keep this automation"
         val queuedRows =
             listOf(
@@ -1450,8 +1457,16 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     run = null,
                 ),
                 historyEventWire(
-                    automationId,
+                    skipId,
                     2,
+                    type = "input.automation",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"$skipName"}]}}""",
+                    run = null,
+                ),
+                historyEventWire(
+                    automationId,
+                    3,
                     type = "input.automation",
                     payload =
                         """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"$workflowName"}]}}""",
@@ -1463,26 +1478,27 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val url = checkNotNull(request.requestUrl)
             if (url.pathSegments[2] != CHAT_PERSONAL) otherRows(request)
             else {
-                val withdrawalId =
-                    withdrawals.peek()?.getValue("clientEventId")?.jsonPrimitive?.content
-                val terminalRow = withdrawalId?.let { id ->
+                val skipped = skips.toList()
+                val terminalRows = skipped.mapIndexed { index, event ->
                     historyEventWire(
-                        id,
-                        3,
+                        event.getValue("clientEventId").jsonPrimitive.content,
+                        4L + index,
                         type = "control.revoke",
                         payload = "null",
                         run = null,
-                        revoke = manualId,
+                        revoke = event.getValue("revokesEventId").jsonPrimitive.content,
                     )
                 }
-                val events = queuedRows + listOfNotNull(terminalRow)
+                val events = queuedRows + terminalRows
                 if (holdHistory.compareAndSet(true, false)) {
                     historyRequested.countDown()
                     releaseHistory.await()
                 }
                 val since = url.queryParameter("sinceSeqId")?.toInt() ?: 0
                 val rows = events.drop(since).joinToString(",")
-                val lastId = withdrawalId ?: automationId
+                val lastId =
+                    skipped.lastOrNull()?.getValue("clientEventId")?.jsonPrimitive?.content
+                        ?: automationId
                 jsonResponse(
                     """{"rows":[$rows],"cursor":{"lastEventId":"$lastId","lastSeqId":${events.size}},"hasMore":false}""",
                 )
@@ -1498,7 +1514,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
                 else null
             if (body != null && "revokesEventId" in body) {
-                withdrawals += body
+                skips += body
                 MockResponse().setResponseCode(503)
             } else composerResponse(request)
         }
@@ -1519,44 +1535,72 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         .ready,
                 )
             }
-            val withdraw =
-                compose.onNodeWithContentDescription(
-                    app.getString(R.string.conversation_revoke),
-                    substring = true,
-                )
             awaitConversation {
                 ready.chats.history.uiState.value.phase == HistoryPhase.Ready
             }
+            messageText(manualId, manualText).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.conversation_queue_count, 2))
+                .assertIsDisplayed()
             compose.onNodeWithTag("open_conversation_queue").performClick()
-            withdraw
+            val skipLabel = app.getString(R.string.conversation_skip_automation)
+            val skip = compose.onNodeWithContentDescription("$skipLabel, $skipName")
+            skip
                 .assertIsEnabled()
                 .performSemanticsAction(SemanticsActions.RequestFocus)
                 .assertIsFocused()
             holdHistory.set(true)
             compose.runOnIdle { ready.chats.history.refresh() }
             awaitConversation { historyRequested.count == 0L }
-            withdraw.performClick()
-            compose.onNodeWithTag("message_$manualId").assertDoesNotExist()
+            skip.performClick()
+            compose.onNodeWithTag("message_$skipId").assertDoesNotExist()
             messageText(automationId, workflowName).assertIsDisplayed()
             compose.onNodeWithTag("message_$automationId").assertIsFocused()
             awaitConversation {
                 ready.controls.uiState.value.pending.isEmpty()
             }
             assertEquals(
-                manualId,
-                withdrawals.single().getValue("revokesEventId").jsonPrimitive.content,
+                skipId,
+                skips.single().getValue("revokesEventId").jsonPrimitive.content,
             )
             assertTrue(
-                manualId in ready.chats.history.uiState.value.transcript?.pendingInputIds.orEmpty(),
+                skipId in ready.chats.history.uiState.value.transcript?.pendingInputIds.orEmpty(),
             )
-            messageText(manualId, manualText).assertDoesNotExist()
             messageText(automationId, workflowName).assertIsDisplayed()
             compose.onNodeWithTag("message_$automationId").assertIsFocused()
             releaseHistory.countDown()
             awaitConversation {
-                ready.chats.history.uiState.value.transcript?.pendingInputIds == setOf(automationId)
+                ready.chats.history.uiState.value.transcript?.pendingInputIds ==
+                    setOf(manualId, automationId)
             }
-            messageText(manualId, manualText).assertDoesNotExist()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasAnyDescendant(hasTestTag("conversation_queue"))),
+                )
+                .performClick()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.conversation_queue_count, 1))
+                .assertIsDisplayed()
+            compose
+                .onNodeWithTag("open_conversation_queue")
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithContentDescription("$skipLabel, $workflowName").performClick()
+            awaitConversation {
+                ready.chats.history.uiState.value.transcript?.pendingInputIds == setOf(manualId)
+            }
+            val emptyQueue = "No queued items"
+            compose.onNodeWithText(emptyQueue).assertIsDisplayed()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasAnyDescendant(hasText(emptyQueue))),
+                )
+                .performClick()
+            compose.onNodeWithTag("conversation").assertIsFocused()
+            messageText(manualId, manualText).assertIsDisplayed()
         } finally {
             releaseHistory.countDown()
             instrumentation.resetInTouchMode()
@@ -1564,22 +1608,22 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun recoveredWithdrawalTakesPriorityAndMovesWithTheQueueSheet() {
+    fun recoveredSkipFailureTakesPriorityAndMovesWithTheQueueSheet() {
         val app = compose.activity.application as ComposerRootApplication
         val api = app.fixture.chats
         val queuedId = UUID.randomUUID().toString()
-        val prompt = "Restore this queued message"
+        val prompt = "Restore this automation trigger"
         val queued =
             historyEventWire(
                 queuedId,
                 1,
-                type = "input.prompt",
+                type = "input.automation",
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$prompt"}]}}""",
                 run = null,
             )
         val readsUnavailable = AtomicBoolean(false)
-        val withdrawals = AtomicInteger()
+        val skips = AtomicInteger()
         val listEvents = api.rowEventTail()
         val otherRows = api.historyRows
         api.historyRows = { request ->
@@ -1605,7 +1649,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 else null
             when {
                 body != null && "revokesEventId" in body -> {
-                    withdrawals.incrementAndGet()
+                    skips.incrementAndGet()
                     readsUnavailable.set(true)
                     jsonResponse("{}").setResponseCode(201)
                 }
@@ -1642,12 +1686,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val undo = hasText("Undo")
         compose.waitUntilExactlyOneExists(undo, 10_000)
         compose.onNodeWithTag("open_conversation_queue").performClick()
-        val withdraw =
+        val skip =
             hasContentDescription(
-                app.getString(R.string.conversation_revoke),
+                app.getString(R.string.conversation_skip_automation),
                 substring = true,
             ) and hasAnyAncestor(hasTestTag("message_$queuedId"))
-        compose.onNode(withdraw).assertIsEnabled().performClick()
+        compose.onNode(skip).assertIsEnabled().performClick()
         awaitConversation {
             history.uiState.value.phase == HistoryPhase.Failed &&
                 ready.controls.uiState.value.phases.values.singleOrNull() == RunControlPhase.Unknown
@@ -1657,7 +1701,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         readsUnavailable.set(false)
         compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-        val failure = hasText(app.getString(R.string.conversation_withdraw_failed))
+        val failure = hasText(app.getString(R.string.conversation_skip_failed))
         compose.waitUntilExactlyOneExists(failure, 10_000)
         compose
             .onNode(
@@ -1665,8 +1709,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             )
             .assertIsDisplayed()
         messageText(queuedId, prompt).assertIsDisplayed()
-        compose.onNode(withdraw).assertIsEnabled()
-        assertEquals(1, withdrawals.get())
+        compose.onNode(skip).assertIsEnabled()
+        assertEquals(1, skips.get())
 
         compose.mainClock.advanceTimeBy(2_500)
         compose
@@ -1682,8 +1726,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
         actions.performClick()
         compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
-        awaitConversation { ready.chats.uiState.value.rowActionFailures.any { it.rejected } }
-        val secondError = hasText("Could not update the read status.") and conversationHost
+        awaitConversation {
+            ready.chats.uiState.value.rowActionFailures.any { !it.action.updatesChat }
+        }
+        val secondError = hasText("Couldn’t update the read status.") and conversationHost
         compose.onNode(failure).assertIsDisplayed()
         compose.onNode(secondError).assertDoesNotExist()
 

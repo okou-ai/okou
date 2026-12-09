@@ -63,21 +63,24 @@ impl DeliveryFixture {
             let url = format!("{prefix}{}", "x".repeat(url_bytes - prefix.len()));
             let archive_dir = config.home.storage_cache_dir(&name, &version);
             std::fs::create_dir_all(&archive_dir).unwrap();
-            std::fs::write(archive_dir.join("archive.tar.gz"), &archive).unwrap();
+            if index >= ready {
+                std::fs::write(archive_dir.join("archive.tar.gz"), &archive).unwrap();
+            }
             drop(
                 runner_host::lock::open_lock_file(&config.home.storage_lock(&name, &version))
                     .unwrap(),
             );
-            if index < ready {
-                config
-                    .decoded_cache
-                    .warm_from_archive(&name, &version)
-                    .await
-                    .unwrap();
-                // Real delivery below validates readiness after archive retirement.
-                std::fs::remove_file(archive_dir.join("archive.tar.gz")).unwrap();
-            }
             storages.push(api_storage(&name, mount.to_str().unwrap(), &version, &url));
+        }
+        if ready != 0 {
+            let entries = storages
+                .iter()
+                .take(ready)
+                .map(|entry| (entry.name.as_str(), entry.vas_version_id.as_str()));
+            config
+                .decoded_cache
+                .seed_decoded_archive_fixture(&archive, entries)
+                .unwrap();
         }
         Self {
             root,
@@ -352,16 +355,18 @@ async fn runner_pairs_only_ready_inline_archives_and_decoded_files_that_fit() {
     use storage_files::inline_archives;
 
     let warm_archive_len = 1024 * 1024;
-    for (archive_len, gated, remote, ordered) in [
-        (warm_archive_len, false, false, true),
+    for (archive_len, gated, readiness, remote, ordered) in [
+        (warm_archive_len, false, false, false, true),
         (
             storage_files::MAX_PAYLOAD_BYTES - 32 * 1024,
             false,
             false,
             false,
+            false,
         ),
-        (warm_archive_len, true, false, false),
-        (warm_archive_len, false, true, false),
+        (warm_archive_len, true, false, false, true),
+        (warm_archive_len, true, true, false, false),
+        (warm_archive_len, false, false, true, false),
     ] {
         let mut fixture = DeliveryFixture::new(3, 1, 604).await;
         // Keep both individual archives eligible for the Host cache.
@@ -406,6 +411,15 @@ async fn runner_pairs_only_ready_inline_archives_and_decoded_files_that_fit() {
                 .as_mut()
                 .unwrap()
                 .push_str(&"v".repeat(size));
+        }
+        if readiness {
+            manifest.archive_readiness =
+                Some(guest_contracts::storage_manifest::ArchiveReadiness {
+                    id: uuid::Uuid::new_v4(),
+                    sources: vec![manifest.storages[1].archive_url.clone().unwrap()],
+                    wait_timeout_ms: Some(5_000),
+                    check_only: false,
+                });
         }
         if remote {
             let mut entry = manifest.storages[1].clone();
@@ -465,6 +479,565 @@ async fn runner_pairs_only_ready_inline_archives_and_decoded_files_that_fit() {
                 .any(|(action, _, _)| action == "runner_storage_manifest_ordered_pair"),
             ordered
         );
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn home_mixed_inline_delivery_stages_only_after_a_path_decline() {
+    use super::super::storage::download_storages_sequential;
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use guest_contracts::storage_files::inline_archives;
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    for exit_code in [0, inline_archives::STAGING_REQUIRED_EXIT_CODE, 1] {
+        let mut fixture = DeliveryFixture::new(2, 1, 604).await;
+        fixture.manifest.storages[0].mount_path = "/home/user/mixed-decoded".into();
+        let source = fixture.manifest.storages.pop().unwrap();
+        fixture.manifest.artifacts.push(api_artifact(
+            &source.vas_storage_name,
+            "/home/user/mixed-artifact",
+            "artifact-id",
+            &source.vas_version_id,
+            &source.archive_url,
+        ));
+        let archive = vec![42; 1024 * 1024];
+        let archive_dir = fixture
+            .config
+            .home
+            .storage_cache_dir(&source.vas_storage_name, &source.vas_version_id);
+        std::fs::write(archive_dir.join("archive.tar.gz"), &archive).unwrap();
+        let mut plan =
+            build_storage_plan(&fixture.manifest, Some(&StorageFingerprints::default())).unwrap();
+        assert!(plan.can_retain_home_archives());
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(
+            exit_code,
+            Vec::new(),
+            Vec::new(),
+        )));
+        let sandbox = MockSandbox::with_overrides("home-mixed-inline", overrides);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert!(!pending.is_empty());
+        let files = plan.take_decoded();
+        let result = download_storages_sequential(
+            &sandbox,
+            &context,
+            plan.into_guest_manifest(),
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await;
+        let declined = exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        assert_eq!(result.is_ok(), exit_code == 0 || declined);
+        let calls = sandbox.storage_manifest_calls();
+        assert_eq!(calls.len(), if declined { 2 } else { 1 });
+        let (manifest, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        let mixed = inline_archives::split_mixed_payload(payload)
+            .unwrap()
+            .unwrap();
+        let sources = inline_archives::decode(mixed.archives).unwrap();
+        assert_eq!(sources.values().copied().collect::<Vec<_>>(), [&archive]);
+        assert_eq!(
+            storage_files::decode(mixed.decoded_files).unwrap()[0].mount_path,
+            "/home/user/mixed-decoded"
+        );
+        if declined {
+            let (staged_manifest, decoded) =
+                storage_files::split_input(&calls[1].manifest_json).unwrap();
+            assert_eq!(staged_manifest, manifest);
+            assert_eq!(decoded, mixed.decoded_files);
+            assert_eq!(sandbox.write_files_calls().len(), 1);
+        } else {
+            assert!(sandbox.write_files_calls().is_empty());
+        }
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn home_ordered_pair_with_reused_artifacts_and_removed_mount_inlines_and_falls_back_on_decline()
+ {
+    use super::super::storage::download_storages_sequential;
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use guest_contracts::storage_files::inline_archives;
+    use runner_types::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
+
+    for exit_code in [0, inline_archives::STAGING_REQUIRED_EXIT_CODE, 1] {
+        let mut fixture = DeliveryFixture::new(3, 1, 604).await;
+        for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
+            entry.mount_path = format!("/home/user/home-ordered-{index}");
+        }
+        // Multiple unchanged ReuseOrRepair artifacts carrying remote repair URLs
+        // plus a removed mount must still allow ORDERED_TAG pairing.
+        let mut previous = StorageFingerprints::default();
+        previous.storages.insert(
+            "/home/user/removed-old-skill".into(),
+            StorageFingerprint::new("removed-old", "v0"),
+        );
+        for index in 0..8 {
+            let mount = format!("/home/user/skills/kept-{index}");
+            let name = format!("kept-{index}");
+            fixture.manifest.artifacts.push(api_artifact(
+                &name,
+                &mount,
+                &format!("kept-id-{index}"),
+                "v1",
+                "https://r2.example/repair-only.tar.gz",
+            ));
+            previous
+                .artifacts
+                .insert(mount, StorageFingerprint::new(&name, "v1"));
+        }
+        let warm_archive = vec![7u8; 32 * 1024];
+        for ordinary in &fixture.manifest.storages[1..] {
+            let dir = fixture
+                .config
+                .home
+                .storage_cache_dir(&ordinary.vas_storage_name, &ordinary.vas_version_id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("archive.tar.gz"), &warm_archive).unwrap();
+        }
+
+        let mut plan = build_storage_plan(&fixture.manifest, Some(&previous)).unwrap();
+        assert!(plan.can_retain_home_archives());
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(
+            exit_code,
+            Vec::new(),
+            Vec::new(),
+        )));
+        let sandbox = MockSandbox::with_overrides("home-ordered-inline", overrides);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert_eq!(pending.source_count(), 2);
+        assert!(sandbox.write_files_calls().is_empty());
+
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), 1);
+        let mut manifest = plan.into_guest_manifest();
+        manifest.storages[0]
+            .vas_version_id
+            .as_mut()
+            .unwrap()
+            .push_str(&"d".repeat(60_000));
+        manifest.storages[1]
+            .vas_version_id
+            .as_mut()
+            .unwrap()
+            .push_str(&"w".repeat(6_000));
+
+        let result = download_storages_sequential(
+            &sandbox,
+            &context,
+            manifest,
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await;
+        let declined = exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        assert_eq!(result.is_ok(), exit_code == 0 || declined);
+        let calls = sandbox.storage_manifest_calls();
+        assert_eq!(calls.len(), if declined { 3 } else { 1 });
+
+        let (json, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        let ordered = inline_archives::split_ordered_payload(payload)
+            .unwrap()
+            .expect("expected ORDERED_TAG on first call");
+        let applied: Manifest = serde_json::from_slice(json).unwrap();
+        assert!(
+            applied
+                .cleanup_paths
+                .contains(&"/home/user/removed-old-skill".to_string())
+        );
+        assert_eq!(inline_archives::decode(ordered.archives).unwrap().len(), 2);
+
+        if declined {
+            assert_eq!(sandbox.write_files_calls().len(), 1);
+            assert_eq!(sandbox.write_files_calls()[0].files.len(), 2);
+            // Replay sent ordinary Json + decoded Files.
+            assert!(
+                !calls[1]
+                    .manifest_json
+                    .starts_with(storage_files::INPUT_MAGIC)
+            );
+            assert!(
+                calls[2]
+                    .manifest_json
+                    .starts_with(storage_files::INPUT_MAGIC)
+            );
+        } else {
+            assert!(sandbox.write_files_calls().is_empty());
+        }
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn archive_only_home_inline_declines_and_stages_before_replay() {
+    use super::super::storage::download_storages_sequential;
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use guest_contracts::storage_files::inline_archives;
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    let mut fixture = DeliveryFixture::new(1, 0, 604).await;
+    fixture.manifest.storages[0].mount_path = "/home/user/warm-only".into();
+    let archive = vec![11u8; 8 * 1024];
+    let dir = fixture.config.home.storage_cache_dir(
+        &fixture.manifest.storages[0].vas_storage_name,
+        &fixture.manifest.storages[0].vas_version_id,
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("archive.tar.gz"), &archive).unwrap();
+
+    let mut plan =
+        build_storage_plan(&fixture.manifest, Some(&StorageFingerprints::default())).unwrap();
+    assert!(plan.can_retain_home_archives());
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    overrides.push_storage_manifest_result(Ok(ExecResult::new(
+        inline_archives::STAGING_REQUIRED_EXIT_CODE,
+        Vec::new(),
+        Vec::new(),
+    )));
+    let sandbox = MockSandbox::with_overrides("home-archive-only-decline", overrides);
+    let context = minimal_context();
+    let mut telemetry = test_telemetry(&fixture.config, &context);
+    let (deferred, pending) = populate_cache_retaining_warm_archives(
+        &mut plan,
+        &sandbox,
+        &fixture.config.home,
+        &mut telemetry,
+        None,
+        &fixture.config.decoded_cache,
+    )
+    .await
+    .unwrap();
+    drop(deferred);
+    assert_eq!(pending.source_count(), 1);
+    assert!(sandbox.write_files_calls().is_empty());
+
+    download_storages_sequential(
+        &sandbox,
+        &context,
+        plan.into_guest_manifest(),
+        &[],
+        &mut telemetry,
+        pending,
+    )
+    .await
+    .unwrap();
+
+    let calls = sandbox.storage_manifest_calls();
+    assert_eq!(calls.len(), 2);
+    let (_, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+    assert!(inline_archives::is_archive_payload(payload));
+    assert_eq!(sandbox.write_files_calls().len(), 1);
+    assert!(
+        !calls[1]
+            .manifest_json
+            .starts_with(storage_files::INPUT_MAGIC)
+    );
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn single_mixed_manifest_over_15_mib_splits_into_inline_archive_and_files() {
+    use super::super::storage::download_storages_sequential;
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use guest_contracts::storage_files::inline_archives;
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    // 2 decoded storages (~3.84 MiB each = ~7.68 MiB) + 1 warm archive (8 MiB)
+    // in a <= 64 KiB manifest exceeds 15 MiB combined for MIXED_TAG, so it splits
+    // cleanly into [ARCHIVE_TAG, Files] with zero staging writes.
+    let mut fixture = DeliveryFixture::new(3, 0, 604).await;
+    fixture.manifest.storages[0].mount_path = "/home/user/large-decoded-0".into();
+    fixture.manifest.storages[1].mount_path = "/home/user/large-decoded-1".into();
+    fixture.manifest.storages[2].mount_path = "/home/user/large-warm".into();
+    let chunk = vec![0x5Au8; 240 * 1024];
+    let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+    let mut builder = tar::Builder::new(encoder);
+    for file_idx in 0..16 {
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o644);
+        header.set_size(chunk.len() as u64);
+        header.set_mtime(1);
+        header.set_cksum();
+        builder
+            .append_data(
+                &mut header,
+                format!("chunk-{file_idx:02}.bin"),
+                chunk.as_slice(),
+            )
+            .unwrap();
+    }
+    let decoded_archive = builder.into_inner().unwrap().finish().unwrap();
+    fixture
+        .config
+        .decoded_cache
+        .seed_decoded_archive_fixture(
+            &decoded_archive,
+            fixture.manifest.storages[..2].iter().map(|entry| {
+                (
+                    entry.vas_storage_name.as_str(),
+                    entry.vas_version_id.as_str(),
+                )
+            }),
+        )
+        .unwrap();
+    for entry in &fixture.manifest.storages[..2] {
+        let decoded_dir = fixture
+            .config
+            .home
+            .storage_cache_dir(&entry.vas_storage_name, &entry.vas_version_id);
+        let _ = std::fs::remove_file(decoded_dir.join("archive.tar.gz"));
+    }
+
+    let warm_archive = vec![9u8; 8 * 1024 * 1024];
+    let dir = fixture.config.home.storage_cache_dir(
+        &fixture.manifest.storages[2].vas_storage_name,
+        &fixture.manifest.storages[2].vas_version_id,
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("archive.tar.gz"), &warm_archive).unwrap();
+
+    let mut plan =
+        build_storage_plan(&fixture.manifest, Some(&StorageFingerprints::default())).unwrap();
+    assert!(plan.can_retain_home_archives());
+    let sandbox = MockSandbox::new("mixed-over-15-mib-split");
+    let context = minimal_context();
+    let mut telemetry = test_telemetry(&fixture.config, &context);
+    let (deferred, pending) = populate_cache_retaining_warm_archives(
+        &mut plan,
+        &sandbox,
+        &fixture.config.home,
+        &mut telemetry,
+        None,
+        &fixture.config.decoded_cache,
+    )
+    .await
+    .unwrap();
+    drop(deferred);
+    let files = plan.take_decoded();
+    assert_eq!(files.len(), 2);
+
+    download_storages_sequential(
+        &sandbox,
+        &context,
+        plan.into_guest_manifest(),
+        &files,
+        &mut telemetry,
+        pending,
+    )
+    .await
+    .unwrap();
+
+    assert!(sandbox.write_files_calls().is_empty());
+    let calls = sandbox.storage_manifest_calls();
+    assert_eq!(calls.len(), 2);
+    let (json0, payload0) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+    assert!(inline_archives::is_archive_payload(payload0));
+    let m0: Manifest = serde_json::from_slice(json0).unwrap();
+    assert_eq!(m0.cleanup_paths.len(), 3);
+    assert_eq!(inline_archives::decode(payload0).unwrap().len(), 1);
+
+    let (_, payload1) = storage_files::split_input(&calls[1].manifest_json).unwrap();
+    let decoded_groups = storage_files::decode(payload1).unwrap();
+    assert_eq!(decoded_groups.len(), 2);
+    assert_eq!(decoded_groups[0].mount_path, "/home/user/large-decoded-0");
+    assert_eq!(decoded_groups[1].mount_path, "/home/user/large-decoded-1");
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn multi_batch_warm_archives_over_15_mib_inline_and_decline_cleanly() {
+    use super::super::storage::download_storages_sequential;
+    use crate::storage_cache::populate_cache_retaining_warm_archives;
+    use guest_contracts::storage_files::inline_archives;
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    // 4 warm archives x 5.5 MiB = 22 MiB + 1 decoded mount (~604 B) across:
+    // - Blank (no cleanup), exit [0, 0] -> [ARCHIVE_TAG, ORDERED_TAG], 0 stage writes
+    // - Reused Home (cleanup), exit [0, 0] -> [ARCHIVE_TAG (with all cleanupPaths), ORDERED_TAG], 0 stage writes
+    // - Reused Home (cleanup), exit [4] on batch 0 -> stages 22 MiB in 2 <=15 MiB chunks, replays [Json, Files]
+    // - Reused Home (cleanup), exit [1] on batch 0 -> errors without staging or sending batch 1
+    // - Reused Home (cleanup), exit [0, 1] (batch 1 fails) -> errors without staging/replay or recording inlined success
+    for (reused, batch0_exit, batch1_exit) in [
+        (false, 0, 0),
+        (true, 0, 0),
+        (true, inline_archives::STAGING_REQUIRED_EXIT_CODE, 0),
+        (true, 1, 0),
+        (true, 0, 1),
+    ] {
+        let mut fixture = DeliveryFixture::new(5, 1, 604).await;
+        for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
+            entry.mount_path = format!("/home/user/multi-{index}");
+        }
+        let archive_len = 5_500 * 1024;
+        for (offset, ordinary) in fixture.manifest.storages[1..].iter().enumerate() {
+            let dir = fixture
+                .config
+                .home
+                .storage_cache_dir(&ordinary.vas_storage_name, &ordinary.vas_version_id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("archive.tar.gz"),
+                vec![(offset + 1) as u8; archive_len],
+            )
+            .unwrap();
+        }
+        let previous = reused.then(StorageFingerprints::default);
+        let mut plan = build_storage_plan(&fixture.manifest, previous.as_ref()).unwrap();
+        if reused {
+            assert!(plan.can_retain_home_archives());
+        }
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(
+            batch0_exit,
+            Vec::new(),
+            Vec::new(),
+        )));
+        if batch0_exit == 0 && batch1_exit != 0 {
+            overrides.push_storage_manifest_result(Ok(ExecResult::new(
+                batch1_exit,
+                Vec::new(),
+                Vec::new(),
+            )));
+        }
+        let sandbox = MockSandbox::with_overrides("multi-batch-inline", overrides);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert_eq!(pending.source_count(), 4);
+        assert!(sandbox.write_files_calls().is_empty());
+
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), 1);
+        let result = download_storages_sequential(
+            &sandbox,
+            &context,
+            plan.into_guest_manifest(),
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await;
+        let declined = reused && batch0_exit == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        let succeeded = batch0_exit == 0 && batch1_exit == 0;
+        assert_eq!(result.is_ok(), succeeded || declined);
+        let calls = sandbox.storage_manifest_calls();
+        let ops = telemetry.pending_ops_snapshot();
+
+        if succeeded {
+            assert!(sandbox.write_files_calls().is_empty());
+            assert_eq!(calls.len(), 2);
+            let (json0, payload0) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+            assert!(inline_archives::is_archive_payload(payload0));
+            let m0: Manifest = serde_json::from_slice(json0).unwrap();
+            if reused {
+                assert_eq!(m0.cleanup_paths.len(), 5);
+            } else {
+                assert!(m0.cleanup_paths.is_empty());
+            }
+            let sources0 = inline_archives::decode(payload0).unwrap();
+            assert_eq!(sources0.len(), 2);
+
+            let (json1, payload1) = storage_files::split_input(&calls[1].manifest_json).unwrap();
+            let m1: Manifest = serde_json::from_slice(json1).unwrap();
+            assert!(m1.cleanup_paths.is_empty());
+            let ordered = inline_archives::split_ordered_payload(payload1)
+                .unwrap()
+                .expect("last archive batch folds with decoded batch into ORDERED_TAG");
+            let sources1 = inline_archives::decode(ordered.archives).unwrap();
+            assert_eq!(sources1.len(), 2);
+            assert_eq!(
+                storage_files::decode(ordered.decoded_files).unwrap()[0].mount_path,
+                "/home/user/multi-0"
+            );
+            assert!(
+                ops.iter()
+                    .any(|(action, _, _)| action == "runner_storage_manifest_ordered_pair")
+            );
+            assert!(
+                ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
+        } else if declined {
+            let staged = sandbox.write_files_calls();
+            assert_eq!(staged.len(), 2);
+            assert_eq!(staged.iter().map(|w| w.files.len()).sum::<usize>(), 4);
+            // Attempt 0 (declined ARCHIVE_TAG) + replay [Json, Files] = 3 calls.
+            assert_eq!(calls.len(), 3);
+            assert!(
+                !calls[1]
+                    .manifest_json
+                    .starts_with(storage_files::INPUT_MAGIC)
+            );
+            assert!(
+                calls[2]
+                    .manifest_json
+                    .starts_with(storage_files::INPUT_MAGIC)
+            );
+            assert!(
+                !ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
+        } else if batch0_exit == 0 {
+            assert!(sandbox.write_files_calls().is_empty());
+            assert_eq!(calls.len(), 2);
+            assert!(
+                !ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
+            assert_eq!(
+                ops.iter()
+                    .filter(|(action, _, _)| action == "runner_storage_manifest_batch_count")
+                    .count(),
+                1
+            );
+        } else {
+            assert!(sandbox.write_files_calls().is_empty());
+            assert_eq!(calls.len(), 1);
+            assert!(
+                !ops.iter()
+                    .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+            );
+        }
         fixture.shutdown().await;
     }
 }
@@ -1260,4 +1833,254 @@ async fn cancelling_during_a_decoded_batch_prevents_later_batches_and_spawn() {
     background.shutdown().await;
     cache.shutdown().await;
     drop(root);
+}
+
+#[tokio::test]
+async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    use super::super::storage::download_storages_with_files_until_cancelled;
+    use crate::error::RunnerError;
+    use crate::storage_cache::{
+        GuestApplication, PreparedStorage, populate_cache_for_guest, prepare_fresh_archive_delivery,
+    };
+    use guest_contracts::storage_files::inline_archives;
+    use httpmock::Method::GET;
+    use httpmock::MockServer;
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    let fresh_archive = vec![0x5Au8; 96 * 1024];
+    let fresh_storage_archive = vec![0x3Cu8; 80 * 1024];
+
+    for (partitioned, exit_code, cancel_mode) in [
+        (false, 0, "none"),
+        (false, inline_archives::STAGING_REQUIRED_EXIT_CODE, "none"),
+        (false, 0, "before_apply"),
+        (
+            false,
+            inline_archives::STAGING_REQUIRED_EXIT_CODE,
+            "during_decline",
+        ),
+        (true, 0, "none"),
+        (true, inline_archives::STAGING_REQUIRED_EXIT_CODE, "none"),
+        (
+            true,
+            inline_archives::STAGING_REQUIRED_EXIT_CODE,
+            "during_decline",
+        ),
+    ] {
+        let mut fixture = DeliveryFixture::new(2, 1, 604).await;
+        fixture.manifest.storages[0].mount_path = "/home/user/fresh-mixed-decoded".into();
+        let source = fixture.manifest.storages.pop().unwrap();
+        let server = MockServer::start_async().await;
+        let get_artifact = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/fresh-artifact.tar.gz");
+                then.status(200).body(fresh_archive.clone());
+            })
+            .await;
+        let get_storage = server
+            .mock_async(|when, then| {
+                when.method(GET).path("/fresh-storage.tar.gz");
+                then.status(200).body(fresh_storage_archive.clone());
+            })
+            .await;
+        let mut fresh_storage = api_storage(
+            &format!("{}-fresh-storage", source.vas_storage_name),
+            "/home/user/fresh-mixed-storage",
+            &source.vas_version_id,
+            &server.url("/fresh-storage.tar.gz"),
+        );
+        fresh_storage.archive_size = Some(fresh_storage_archive.len() as u64);
+        fixture.manifest.storages.push(fresh_storage);
+
+        let fresh_name = format!("{}-fresh", source.vas_storage_name);
+        let mut artifact = api_artifact(
+            &fresh_name,
+            "/home/user/fresh-mixed-artifact",
+            "fresh-artifact-id",
+            &source.vas_version_id,
+            &server.url("/fresh-artifact.tar.gz"),
+        );
+        artifact.archive_size = Some(fresh_archive.len() as u64);
+        fixture.manifest.artifacts.push(artifact);
+
+        let mut plan =
+            build_storage_plan(&fixture.manifest, Some(&StorageFingerprints::default())).unwrap();
+        assert!(plan.can_retain_home_archives());
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let delivery = prepare_fresh_archive_delivery(
+            &mut plan,
+            &fixture.config.home,
+            &fixture.config.fresh_archive_delivery,
+            &tokio_util::sync::CancellationToken::new(),
+            &mut telemetry,
+            Some(&fixture.config.decoded_cache),
+        )
+        .await
+        .unwrap();
+        let mut prepared = PreparedStorage { plan, delivery };
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        if cancel_mode != "before_apply" {
+            overrides.push_storage_manifest_result(Ok(ExecResult::new(
+                exit_code,
+                Vec::new(),
+                Vec::new(),
+            )));
+        }
+        let gate = (cancel_mode == "during_decline").then(MockLifecycleGate::new);
+        if let Some(gate) = &gate {
+            overrides.set_storage_manifest_lifecycle_gate(gate.clone());
+        }
+        let sandbox = MockSandbox::with_overrides("fresh-mixed-inline", overrides);
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let application = GuestApplication::new(
+            send,
+            fixture.root.path().join("runtime"),
+            "fresh-mixed-inline".into(),
+            Duration::from_secs(5),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap()
+        .with_fresh_archive_inlining();
+        let deferred = populate_cache_for_guest(
+            &mut prepared,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            &fixture.config.decoded_cache,
+            application,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        get_artifact.assert_calls_async(1).await;
+        get_storage.assert_calls_async(1).await;
+
+        let mut input = receive.await.unwrap();
+        assert_eq!(input.pending_archives.fresh_source_count(), 2);
+        assert!(sandbox.write_files_calls().is_empty());
+        if partitioned {
+            input.initial.manifest.storages[0]
+                .vas_version_id
+                .as_mut()
+                .unwrap()
+                .push_str(&"d".repeat(60_000));
+            input.initial.manifest.artifacts[0]
+                .vas_version_id
+                .as_mut()
+                .unwrap()
+                .push_str(&"f".repeat(6_000));
+        }
+
+        let cancel = tokio_util::sync::CancellationToken::new();
+        if cancel_mode == "before_apply" {
+            cancel.cancel();
+        }
+        let result = if let Some(gate) = gate {
+            let (result, ()) = tokio::join!(
+                download_storages_with_files_until_cancelled(
+                    &sandbox,
+                    &context,
+                    input.initial.manifest,
+                    &input.initial.files,
+                    &mut telemetry,
+                    &cancel,
+                    input.pending_archives,
+                ),
+                async {
+                    gate.wait_entered(1, Duration::from_secs(5)).await.unwrap();
+                    cancel.cancel();
+                    gate.release_one();
+                }
+            );
+            result
+        } else {
+            download_storages_with_files_until_cancelled(
+                &sandbox,
+                &context,
+                input.initial.manifest,
+                &input.initial.files,
+                &mut telemetry,
+                &cancel,
+                input.pending_archives,
+            )
+            .await
+        };
+
+        let ops = telemetry.pending_ops_snapshot();
+        let count_op = |target: &str| {
+            ops.iter()
+                .filter(|(action, success, _)| action == target && *success)
+                .count()
+        };
+        let calls = sandbox.storage_manifest_calls();
+        let declined = exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        match cancel_mode {
+            "before_apply" => {
+                assert!(matches!(result, Err(RunnerError::Cancelled)));
+                assert!(calls.is_empty());
+                assert!(sandbox.write_files_calls().is_empty());
+                assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
+                assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
+            }
+            "during_decline" => {
+                assert!(matches!(result, Err(RunnerError::Cancelled)));
+                assert_eq!(calls.len(), 1);
+                assert!(sandbox.write_files_calls().is_empty());
+                assert_eq!(count_op("runner_storage_mixed_inline_declined"), 1);
+                assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
+                assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
+            }
+            _ => {
+                result.unwrap();
+                let (_, payload0) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+                let (archives, decoded_files) = if partitioned {
+                    let ordered = inline_archives::split_ordered_payload(payload0)
+                        .unwrap()
+                        .expect("partitioned fresh + decoded uses ORDERED_TAG");
+                    (ordered.archives, ordered.decoded_files)
+                } else {
+                    let mixed = inline_archives::split_mixed_payload(payload0)
+                        .unwrap()
+                        .expect("single fresh + decoded uses MIXED_TAG");
+                    (mixed.archives, mixed.decoded_files)
+                };
+                let mut decoded_sources = inline_archives::decode(archives)
+                    .unwrap()
+                    .into_values()
+                    .collect::<Vec<_>>();
+                decoded_sources.sort_by_key(|bytes| bytes.len());
+                assert_eq!(
+                    decoded_sources,
+                    [fresh_storage_archive.as_slice(), fresh_archive.as_slice()]
+                );
+                assert_eq!(
+                    storage_files::decode(decoded_files).unwrap()[0].mount_path,
+                    "/home/user/fresh-mixed-decoded"
+                );
+                if declined {
+                    assert_eq!(calls.len(), if partitioned { 3 } else { 2 });
+                    assert_eq!(sandbox.write_files_calls().len(), 1);
+                    assert_eq!(sandbox.write_files_calls()[0].files.len(), 2);
+                    assert_eq!(count_op("runner_storage_mixed_inline_declined"), 1);
+                    assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 2);
+                    assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
+                } else {
+                    assert_eq!(calls.len(), 1);
+                    assert!(sandbox.write_files_calls().is_empty());
+                    assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 2);
+                    assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
+                    assert_eq!(
+                        count_op("runner_storage_manifest_ordered_pair"),
+                        usize::from(partitioned)
+                    );
+                }
+            }
+        }
+        fixture.shutdown().await;
+        fixture.config.fresh_archive_delivery.shutdown().await;
+    }
 }

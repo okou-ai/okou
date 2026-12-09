@@ -3,15 +3,14 @@ import {
   marketingHandoff$,
   saveMarketingHandoff$,
 } from "../prompt-page/marketing-handoff.ts";
-import { billingRedeemCodeContract } from "@okouai/api-contracts/client/billing";
 import type {
   MarketingHandoffFile,
   MarketingHandoffManifest,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
-import { runModelsMainContract } from "@okouai/api-contracts/client/run-models";
-import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
+import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/realtime";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
@@ -19,8 +18,7 @@ import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
 import { browserTimeZone$ } from "../locale-formatters.ts";
-import { invalidateAvailableRunModels$ } from "../external/run-models.ts";
-import { reloadUserModelPreference$ } from "../external/user-model-preference.ts";
+import { invalidateUserModels$ } from "../external/user-models.ts";
 import {
   onboardingStatus$,
   reloadOnboardingStatus$,
@@ -66,9 +64,7 @@ const ONBOARDING_TRANSIENT_PARAMS = [
  * belonged to the onboarding step itself dropped, so an already-onboarded
  * visitor is handed the same URL wherever they arrive.
  */
-export function promptHandoffParams(
-  searchParams: URLSearchParams,
-): URLSearchParams {
+function promptHandoffParams(searchParams: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(searchParams);
   for (const key of ONBOARDING_TRANSIENT_PARAMS) {
     next.delete(key);
@@ -76,50 +72,9 @@ export function promptHandoffParams(
   return next;
 }
 
-export const redeemOnboardingCode$ = command(
-  async (
-    { get, set },
-    redeemCode: string | null,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const code = redeemCode?.trim();
-    if (!code) {
-      return;
-    }
-    const client = get(apiClient$)(billingRedeemCodeContract);
-    const result = await accept(
-      client.create({ body: { code }, fetchOptions: { signal } }),
-      [200],
-    );
-    signal.throwIfAborted();
-    // Persist redemption before a later completion request can fail or be retried.
-    const pending = new URLSearchParams(get(searchParams$));
-    if (pending.get("redeemCode")?.trim() === code) {
-      pending.delete("redeemCode");
-      set(replaceSearchParams$, pending);
-    }
-    if (result.body.redeemed) {
-      discardApiBootstrapResponse(orgContract.get.method, orgContract.get.path);
-      discardApiBootstrapResponse(
-        runModelsMainContract.list.method,
-        runModelsMainContract.list.path,
-      );
-      set(refreshOrg$);
-      set(invalidateAvailableRunModels$);
-    }
-  },
-);
-
 export const completeOnboarding$ = command(
-  async (
-    { get, set },
-    redeemCode: string | null,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const createClient = get(apiClient$);
-    await set(redeemOnboardingCode$, redeemCode, signal);
-
-    const onboardingClient = createClient(onboardingCompleteContract);
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    const onboardingClient = get(apiClient$)(onboardingCompleteContract);
     const timezone = get(browserTimeZone$) || "UTC";
     // The industry answer can be absent after a resumed run or a prompt
     // handoff.
@@ -136,31 +91,21 @@ export const completeOnboarding$ = command(
     // prefetched into the onboarding page's HTML predate them.
     for (const route of [
       orgContract.get,
-      runModelsMainContract.list,
-      userModelPreferenceContract.get,
+      platformRealtimeTokenContract.get,
+      modelsV2Contract.list,
     ]) {
       discardApiBootstrapResponse(route.method, route.path);
     }
     set(refreshOrg$);
-    set(invalidateAvailableRunModels$);
-    set(reloadUserModelPreference$);
+    set(invalidateUserModels$);
     set(reloadOnboardingStatus$);
     // The answers stay until the first chat replaces the step showing them. A
     // later onboarding visit or app start clears them for an onboarded user.
   },
 );
 
-/** Redeem an eligible owner's code before leaving their completed onboarding. */
-export const forwardOnboardedVisitor$ = command(
-  async (
-    { get, set },
-    isAdmin: boolean,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const searchParams = get(searchParams$);
-    if (isAdmin) {
-      await set(redeemOnboardingCode$, searchParams.get("redeemCode"), signal);
-    }
+export const continueToPromptOrHome$ = command(
+  ({ set }, searchParams: URLSearchParams) => {
     const prompt =
       searchParams.get("handoff") || searchParams.get("prompt")?.trim();
     set(detachedNavigateTo$, prompt ? ROUTES.prompt : ROUTES.home, {
@@ -181,24 +126,12 @@ const completeAutomaticOnboarding$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
-    if (!status.needsOnboarding) {
-      await set(forwardOnboardedVisitor$, status.isAdmin, signal);
-      return;
-    }
     const params = get(searchParams$);
-    await set(
-      completeOnboarding$,
-      status.isAdmin ? params.get("redeemCode") : null,
-      signal,
-    );
-    set(clearSourcesFirstDraft$);
-    const hasTask = params.get("handoff") || params.get("prompt")?.trim();
-    set(detachedNavigateTo$, hasTask ? ROUTES.prompt : ROUTES.home, {
-      searchParams: hasTask
-        ? promptHandoffParams(params)
-        : new URLSearchParams(),
-      replace: true,
-    });
+    if (status.needsOnboarding) {
+      await set(completeOnboarding$, signal);
+      set(clearSourcesFirstDraft$);
+    }
+    set(continueToPromptOrHome$, params);
   },
 );
 
@@ -232,7 +165,7 @@ export const skipPreviewOnboarding$ = command(
     if (!get(canSkipPreviewOnboarding$)) {
       return;
     }
-    await set(completeOnboarding$, null, signal);
+    await set(completeOnboarding$, signal);
     set(clearSourcesFirstDraft$);
     set(detachedNavigateTo$, ROUTES.home, { replace: true });
   },
@@ -331,11 +264,7 @@ export const runOnboardingRequest$ = command(
         handoffParams.delete("template");
       }
     }
-    await set(
-      completeOnboarding$,
-      searchParams.get("redeemCode")?.trim() || null,
-      signal,
-    );
+    await set(completeOnboarding$, signal);
     set(detachedNavigateTo$, ROUTES.prompt, {
       searchParams: handoffParams,
       replace: true,

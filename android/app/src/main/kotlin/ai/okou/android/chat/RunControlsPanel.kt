@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -45,6 +45,7 @@ internal class ConversationRunControls(
     displayedRunId: String?,
     val pending: List<RunControlIntent>,
     val presentation: ConversationContent,
+    val output: RunOutputState,
     val recoveryInProgress: Boolean = false,
 ) {
     val currentRunId = displayedRunId.takeUnless { it in state.settledRuns[threadId].orEmpty() }
@@ -60,22 +61,20 @@ internal class ConversationRunControls(
         else model.retry(stopIntent.id)
     }
 
-    fun revoke(eventId: String, preview: ComposerMessagePreview?): (() -> Unit)? {
+    fun skip(eventId: String): (() -> Unit)? {
         if (
             eventId in state.settledQueueInputs[threadId].orEmpty() ||
-                !confirmed.canWithdrawInput(threadId, eventId, preview)
+                !confirmed.canSkipAutomation(threadId, eventId)
         )
             return null
-        val intent = withdrawal(eventId)
+        val intent = pending.firstOrNull {
+            it.kind == RunControlKind.Revoke && it.targetId == eventId
+        }
         return when {
-            intent == null -> ({ model.skip(threadId, eventId, preview) })
+            intent == null -> ({ model.skip(threadId, eventId) })
             phase(intent) == RunControlPhase.Retryable -> ({ model.retry(intent.id) })
             else -> null
         }
-    }
-
-    private fun withdrawal(eventId: String) = pending.firstOrNull {
-        it.kind == RunControlKind.Revoke && it.targetId == eventId
     }
 
     private fun phase(intent: RunControlIntent) = state.phases.getValue(intent.id)
@@ -146,7 +145,8 @@ internal fun conversationRunControls(
         confirmed?.controlRunIds(output)?.lastOrNull(),
         pending,
         presentation,
-        recoveryInProgress,
+        output = output,
+        recoveryInProgress = recoveryInProgress,
     )
 }
 

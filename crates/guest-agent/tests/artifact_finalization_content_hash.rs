@@ -21,12 +21,7 @@ fn content_hash_for_single_file(storage_id: &str, path: &str, content: &str) -> 
     sha256_hex(format!("storage:{storage_id}\n{path}:{file_hash}"))
 }
 
-fn finalization_request_has_storage_outputs(
-    req: &HttpMockRequest,
-    expected_version: &str,
-    expected_mount_path: &str,
-    expected_missing_mount_path: &str,
-) -> bool {
+fn finalization_request_has_storage_outputs(req: &HttpMockRequest, expected_version: &str) -> bool {
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(req.body_ref()) else {
         return false;
     };
@@ -39,13 +34,11 @@ fn finalization_request_has_storage_outputs(
                 {
                     "name": "workspace",
                     "version": expected_version,
-                    "mountPath": expected_mount_path,
                     "missingRootPolicy": "fail",
                 },
                 {
                     "name": "memory",
                     "version": "preserved-memory-version",
-                    "mountPath": expected_missing_mount_path,
                     "missingRootPolicy": "preserveParentVersion",
                 }
             ]
@@ -160,23 +153,10 @@ async fn unchanged_artifact_finalization_records_content_hash_timing()
         then.status(200).json_body(json!({"unreachable": true}));
     });
     let expected_version = version_id.clone();
-    let expected_mount_path = mount_path.to_string_lossy().into_owned();
-    let expected_missing_mount_path = temp_dir
-        .path()
-        .join("missing-memory")
-        .to_string_lossy()
-        .into_owned();
     let complete = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .is_true(move |req| {
-                finalization_request_has_storage_outputs(
-                    req,
-                    &expected_version,
-                    &expected_mount_path,
-                    &expected_missing_mount_path,
-                )
-            });
+            .is_true(move |req| finalization_request_has_storage_outputs(req, &expected_version));
         then.status(200)
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "completed"}));

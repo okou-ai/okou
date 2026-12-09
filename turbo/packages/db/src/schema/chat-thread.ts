@@ -62,6 +62,18 @@ export const chatThreads = pgTable(
         .where(
           sql`${table.hidden} = false AND ${table.muted} = false AND ${table.lastTerminalAt} IS NOT NULL`,
         ),
+      check(
+        "chat_threads_workspace_check",
+        sql`${table.workspace} IS NULL OR (jsonb_typeof(${table.workspace}) = 'object' AND jsonb_typeof(${table.workspace} -> 'connectionId') = 'string' AND jsonb_typeof(${table.workspace} -> 'path') = 'string' AND char_length(${table.workspace} ->> 'path') > 0)`,
+      ),
+      index("chat_threads_user_workspace_jsonb_idx")
+        .on(table.userId, table.orgId, table.updatedAt.desc())
+        .where(sql`${table.workspace} IS NOT NULL`),
+      index("chat_threads_user_workspace_idx")
+        .on(table.userId, table.orgId, table.updatedAt.desc())
+        .where(
+          sql`${table.workspaceConnectionId} IS NOT NULL AND ${table.workspacePath} IS NOT NULL`,
+        ),
     ];
   },
 );

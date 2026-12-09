@@ -3,14 +3,6 @@ import OSLog
 import Sentry
 
 public enum DesktopTelemetry {
-  struct HelperTimeout {
-    let operation: String
-    let intent: NativeProcess.RequestIntent
-    let budget: TimeInterval
-    let elapsed: TimeInterval
-    let awakeElapsed: TimeInterval
-  }
-
   public static func start(
     dsn: String?, version: String?, environment: String, cacheDirectory: URL
   ) {
@@ -58,60 +50,6 @@ public enum DesktopTelemetry {
     }
   }
 
-  static func captureHelperFailure(
-    _ reason: NativeHelperFailure, purpose: NativeProcess.Purpose, generation: Int,
-    pendingRequests: Int, stderrBytes: Int,
-    responseBytes: Int? = nil, termination: NativeHelperTermination? = nil,
-    attachments: NativeHelperDiagnostics? = nil, timeout: HelperTimeout? = nil,
-    interruption: DesktopFailure.Interruption? = nil
-  ) {
-    let suspendedPermissionCheck =
-      interruption == .suspendedPermissionRefresh || interruption == .suspendedCommandPreflight
-    let event = Event(level: suspendedPermissionCheck ? .info : .error)
-    event.message = SentryMessage(
-      formatted: suspendedPermissionCheck
-        ? "Native permission check expired during system suspension"
-        : "Native helper failure: \(reason.rawValue)")
-    event.fingerprint = [
-      "desktop-native-helper",
-      suspendedPermissionCheck ? "permission-check-system-suspension" : reason.rawValue,
-    ]
-    event.tags = ["nativeHelperFailure": reason.rawValue]
-    var diagnostics: [String: Any] = [
-      "purpose": purpose.rawValue, "generation": generation,
-      "pendingRequests": pendingRequests, "stderrBytes": stderrBytes,
-      "stderrSaturated": stderrBytes == 65_536,
-    ]
-    if let responseBytes { diagnostics["responseBytes"] = responseBytes }
-    if let termination {
-      diagnostics["exitStatus"] = termination.status
-      diagnostics["terminationReason"] = termination.reason
-    }
-    if let timeout {
-      diagnostics["operation"] = timeout.operation
-      diagnostics["requestIntent"] = timeout.intent.rawValue
-      if suspendedPermissionCheck { diagnostics["outcome"] = "expired_during_system_suspension" }
-      diagnostics["timeoutMs"] = timeout.budget * 1000
-      diagnostics["elapsedMs"] = timeout.elapsed * 1000
-      diagnostics["awakeElapsedMs"] = timeout.awakeElapsed * 1000
-      diagnostics["systemSuspendedMs"] = max(0, timeout.elapsed * 1000 - timeout.awakeElapsed * 1000)
-    }
-    if reason == .invalidJSON || reason == .missingRequestID {
-      diagnostics["diagnosticAttachments"] = attachments == nil ? "rate_limited" : "included"
-    }
-    event.context = ["nativeHelper": diagnostics]
-    SentrySDK.capture(event: event) { scope in
-      if let attachments {
-        scope.addAttachment(
-          Attachment(data: attachments.response, filename: "native-helper-response.bin"))
-        scope.addAttachment(
-          Attachment(
-            data: attachments.details, filename: "native-helper-diagnostics.txt",
-            contentType: "text/plain"))
-      }
-    }
-  }
-
   public static func captureStartupFailure() {
     // Startup errors can contain local paths, provider responses, or account information.
     let event = Event(level: .error)
@@ -141,14 +79,4 @@ public enum DesktopTelemetry {
   }
 
   public static func close() { SentrySDK.close() }
-}
-
-enum NativeHelperFailure: String {
-  case launch = "launch_failed"
-  case write = "write_failed"
-  case invalidJSON = "invalid_json"
-  case missingRequestID = "missing_request_id"
-  case responseLimit = "response_limit"
-  case timeout
-  case unexpectedExit = "unexpected_exit"
 }

@@ -1,0 +1,46 @@
+import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/builtin-templates";
+import { describe, expect, it } from "vitest";
+import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
+import { DOCUMENT_TEMPLATE_ITEMS } from "../document-template-items";
+import { ILLUSTRATION_TEMPLATE_ITEMS } from "../illustration-template-items";
+import { officialStaticTemplatePreview } from "../official-static-template-preview";
+import { isOfficialTemplatePreviewUrl } from "../official-template-preview";
+import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "../presentation-template-items";
+import { WEBSITE_TEMPLATE_ITEMS } from "../website-template-items";
+import { WORKFLOW_TEMPLATE_ITEMS } from "../workflow-template-items";
+
+describe("builtin templates catalog", () => {
+  it("projects all five curated template catalogs into the API schema without server-only fields", () => {
+    const payload = buildBuiltinTemplatesResponse();
+    const parsed = builtinTemplatesResponseSchema.parse(payload);
+
+    expect(parsed.presentations).toHaveLength(
+      PRESENTATION_TEMPLATE_PICKER_ITEMS.length,
+    );
+    expect(parsed.documents).toHaveLength(DOCUMENT_TEMPLATE_ITEMS.length);
+    expect(parsed.illustrations).toHaveLength(
+      ILLUSTRATION_TEMPLATE_ITEMS.length,
+    );
+    expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
+    expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
+    expect(payload.documents[0]).not.toHaveProperty("source");
+    expect(payload.workflows[0]).not.toHaveProperty("promptGuidance");
+  });
+
+  it("keeps official preview allowlist synchronized with presentation and illustration catalogs", () => {
+    for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
+      expect(isOfficialTemplatePreviewUrl(item.embedUrl), item.slug).toBe(true);
+      expect(officialStaticTemplatePreview(new URL(item.embedUrl))).toEqual({
+        filename: `${item.slug}.html`,
+        contentType: undefined,
+        artifactKind: "presentation-html",
+        previewImageUrl: item.previewImage,
+      });
+    }
+    for (const item of ILLUSTRATION_TEMPLATE_ITEMS) {
+      for (const url of item.previewImages) {
+        expect(isOfficialTemplatePreviewUrl(url), item.slug).toBe(true);
+      }
+    }
+  });
+});

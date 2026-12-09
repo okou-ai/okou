@@ -2,6 +2,11 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
+import {
+  imageModelPreferenceFieldsFor,
+  isImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -12,6 +17,7 @@ import {
   holdElementAnimations,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -20,16 +26,18 @@ import {
 import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
-async function openTools(role: "admin" | "member" = "member", paywall = false) {
+async function openTools(role: "admin" | "member" = "member", cards = false) {
   const research = {
-    id: paywall ? "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" : "org_default",
+    id: "org_default",
     name: "Research team",
   };
   context.mocks.data.org({ ...research, role });
   await setupPage({
     context,
     path: "/?settings=preference",
-    featureSwitches: { [FeatureSwitchKey.ImageModelPaywall]: paywall },
+    featureSwitches: {
+      [FeatureSwitchKey.ToolsSettingsCards]: cards,
+    },
     auth: {
       user: { id: "test-user-123", fullName: "Mira Lane" },
       organization: { activeOrg: research, memberships: [{ id: research.id }] },
@@ -45,16 +53,22 @@ function storedModel(selectedImageModel: ImageModel | null) {
     selectedModel: null,
     serviceTier: null,
     modelSettings: {},
-    selectedImageModel,
+    ...imageModelPreferenceFieldsFor(selectedImageModel),
     updatedAt: null,
   });
 }
 function rejectImageSave() {
-  context.mocks.api(userModelPreferenceContract.update, ({ respond }) => {
-    return respond(500, {
-      error: { code: "SAVE_FAILED", message: "Preference service unavailable" },
-    });
-  });
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    ({ respond }) => {
+      return respond(500, {
+        error: {
+          code: "SAVE_FAILED",
+          message: "Preference service unavailable",
+        },
+      });
+    },
+  );
 }
 async function selectModel(settings: HTMLElement, name: RegExp) {
   const picker = await within(settings).findByRole("combobox", {
@@ -234,6 +248,71 @@ test.each([
   },
 );
 test.each([
+  [
+    "Nano Banana 2",
+    "fal-ai/nano-banana-2",
+    "Nano Banana 2.1",
+    "google/gemini-nano-banana-2.1",
+  ],
+  [
+    "FLUX.2 Pro",
+    "fal-ai/flux-2-pro",
+    "FLUX 3.1 Image",
+    "black-forest-labs/flux-3-1-image",
+  ],
+  [
+    "Seedream 4",
+    "fal-ai/bytedance/seedream/v4/text-to-image",
+    "Seedream 5.5",
+    "bytedance-seed/seedream-5-5",
+  ],
+] as const)(
+  "Tools shows the saved %s label and saves the replacement only on selection",
+  async (legacyLabel, legacyModel, replacementLabel, replacementModel) => {
+    storedModel(legacyModel);
+    setBilling(context, () => {
+      return billing("pro", { planKey: "pro" });
+    });
+    const writes: (string | null)[] = [];
+    context.mocks.api(
+      userModelPreferenceContract.updateImageModel,
+      ({ body, respond }) => {
+        writes.push(body.selectedImageModel);
+        const preference = {
+          selectedModel: null,
+          serviceTier: null,
+          modelSettings: {},
+          ...imageModelPreferenceFieldsFor(body.selectedImageModel),
+          updatedAt: "2026-12-04T07:00:00.000Z",
+        };
+        context.mocks.data.userModelPreference(preference);
+        return respond(200, preference);
+      },
+    );
+    await setupPage({
+      context,
+      path: "/?settings=tools",
+      featureSwitches: { [FeatureSwitchKey.ExpandedImageModels]: true },
+    });
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+      expect(picker.textContent).toBe(legacyLabel);
+    });
+    click(picker);
+    const options = within(await screen.findByRole("listbox"));
+    const replacement = await options.findByText(replacementLabel);
+    expect(options.queryByText(legacyLabel)).not.toBeInTheDocument();
+    expect(writes).toStrictEqual([]);
+    click(replacement);
+    await waitFor(() => {
+      expect(writes).toStrictEqual([replacementModel]);
+      expect(picker).toBeEnabled();
+      expect(picker).toHaveTextContent(replacementLabel);
+    });
+  },
+);
+test.each([
   {
     role: "admin",
     dialogName: "Choose a plan",
@@ -250,7 +329,7 @@ test.each([
     storedModel("gpt-image-2.5-sunburst");
     const writes: unknown[] = [];
     context.mocks.api(
-      userModelPreferenceContract.update,
+      userModelPreferenceContract.updateImageModel,
       ({ body, respond }) => {
         writes.push(body);
         return respond(500, {
@@ -258,7 +337,7 @@ test.each([
         });
       },
     );
-    const settings = await openTools(role, true);
+    const settings = await openTools(role);
     const picker = await within(settings).findByRole("combobox", {
       name: "Model",
     });
@@ -282,7 +361,7 @@ test.each([
     expect(writes).toStrictEqual([]);
   },
 );
-test("paid-tools-settings-017 enabling image generation restores the picker with the member’s Ideogram choice", async () => {
+test("paid-tools-settings-017 enabling image generation restores the saved Ideogram choice without offering it in the picker", async () => {
   storedModel("ideogram/v4");
   let disabled = true;
   context.mocks.api(paidToolsContract.get, ({ respond }) => {
@@ -305,6 +384,9 @@ test("paid-tools-settings-017 enabling image generation restores the picker with
     return expect(model).toBeEnabled();
   });
   expect(model).toHaveTextContent("Ideogram 4");
+  click(model);
+  await screen.findByRole("option", { name: "Qwen Image 3 $$" });
+  expect(screen.queryByRole("option", { name: /Ideogram 4/u })).toBeNull();
 });
 test("paid-tools-settings-019 a failed preference write leaves Nano Banana 2 Lite selected and explains the failure", async () => {
   rejectImageSave();
@@ -313,13 +395,13 @@ test("paid-tools-settings-019 a failed preference write leaves Nano Banana 2 Lit
   await within(settings).findByText("Your image model was not saved.");
   expect(model).toHaveTextContent("Nano Banana 2 Lite");
 });
-test("paid-tools-settings-020 disabling image generation discards an unsaved Ideogram choice and clears its error", async () => {
+test("paid-tools-settings-020 disabling image generation discards an unsaved Qwen choice and clears its error", async () => {
   rejectImageSave();
   const settings = await openTools();
-  const model = await selectModel(settings, /Ideogram 4/u);
+  const model = await selectModel(settings, /Qwen Image 3/u);
   const view = within(settings);
   await view.findByText("Your image model was not saved.");
-  expect(model).toHaveTextContent("Ideogram 4");
+  expect(model).toHaveTextContent("Qwen Image 3");
   click(view.getByRole("switch", { name: "Image generation" }));
   await waitFor(() => {
     return expect(model).toBeDisabled();
@@ -328,9 +410,13 @@ test("paid-tools-settings-020 disabling image generation discards an unsaved Ide
   expect(view.queryByText("Your image model was not saved.")).toBeNull();
 });
 test("paid-tools-settings-022 a model choice from another session replaces the default in the open picker", async () => {
+  setBilling(context, () => {
+    return billing("pro", { planKey: "pro" });
+  });
   const view = within(await openTools());
   const model = await view.findByRole("combobox", { name: "Model" });
   await waitFor(() => {
+    expect(model).toBeEnabled();
     return expect(model).toHaveTextContent("GPT Image 2");
   });
   storedModel("gpt-image-2.5-flare");
@@ -355,7 +441,7 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
   const clerk = context.mocks.clerk();
   mockedClerk.sessionGetToken.mockImplementation(async () => {
     const credential = token;
-    if (field === "web search" && saving && !held.settled()) {
+    if (saving && !held.settled()) {
       held.resolve();
       await release.promise;
       returned.resolve();
@@ -375,46 +461,33 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
       return respond(200, { toolId: params.toolId, disabled: body.disabled });
     },
   );
-  context.mocks.api(userModelPreferenceContract.get, ({ respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {
-      selectedModel: null,
-      serviceTier: null,
-      modelSettings: {},
-      selectedImageModel: model,
-      updatedAt: null,
+      ...buildMockV2ModelsResponse(),
+      preference: {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        ...imageModelPreferenceFieldsFor(model),
+        updatedAt: null,
+      },
     });
   });
   context.mocks.api(
-    userModelPreferenceContract.update,
+    userModelPreferenceContract.updateImageModel,
     ({ body, request, respond }) => {
       modelWrites.push(request.headers.get("authorization") ?? "");
-      model = body.selectedImageModel ?? null;
+      const selectedImageModel = body.selectedImageModel;
+      model = isImageModelId(selectedImageModel) ? selectedImageModel : null;
       return respond(200, {
         selectedModel: null,
         serviceTier: null,
         modelSettings: {},
-        selectedImageModel: model,
+        ...imageModelPreferenceFieldsFor(model),
         updatedAt: null,
       });
     },
   );
-  const read = Response.prototype.json;
-  vi.spyOn(Response.prototype, "json").mockImplementation(async function (
-    this: Response,
-  ) {
-    const data: unknown = await read.call(this);
-    if (
-      saving &&
-      field === "image model" &&
-      !held.settled() &&
-      new URL(this.url).pathname === userModelPreferenceContract.get.path
-    ) {
-      held.resolve();
-      await release.promise;
-      returned.resolve();
-    }
-    return data;
-  });
   const settings = await openTools();
   const tools = within(settings);
   const web = await tools.findByRole("switch", { name: "Web search" });
@@ -425,7 +498,7 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
   expect(web).toBeChecked();
   saving = true;
   if (field === "image model") {
-    await selectModel(settings, /Ideogram 4/);
+    await selectModel(settings, /Qwen Image 3/);
   } else {
     click(web);
   }
@@ -474,7 +547,7 @@ test.each([
       return expect(current).toBeEnabled();
     });
     click(current);
-    await screen.findByRole("option", { name: /Ideogram 4/ });
+    await screen.findByRole("option", { name: /Qwen Image 3/ });
     expect(
       pending.tools.getByRole("switch", { name: "Web search" }),
     ).toBeChecked();
@@ -523,12 +596,11 @@ async function pendingImageWrite() {
   ]);
   let credential = "teams-A";
   let selecting = false;
-  let holdWrite = false;
   const identity = context.mocks.clerk();
   mockedClerk.sessionGetToken.mockImplementation(async () => {
     const current = credential;
-    if (holdWrite && current === "teams-A") {
-      holdWrite = false;
+    if (selecting && current === "teams-A") {
+      selecting = false;
       entered.resolve();
       await release.promise;
       issued.resolve();
@@ -540,22 +612,24 @@ async function pendingImageWrite() {
       selectedModel: null,
       serviceTier: null,
       modelSettings: {},
-      selectedImageModel: value,
+      ...imageModelPreferenceFieldsFor(value),
       updatedAt: null,
     };
   };
-  context.mocks.api(userModelPreferenceContract.get, ({ request, respond }) => {
+  context.mocks.api(modelsV2Contract.list, ({ request, respond }) => {
     const auth = request.headers.get("Authorization") ?? "";
-    if (selecting && auth === "Bearer teams-A") {
-      holdWrite = true;
-      selecting = false;
-    }
-    return respond(200, projection(savedModels.get(auth) ?? null));
+    return respond(200, {
+      ...buildMockV2ModelsResponse(),
+      preference: projection(savedModels.get(auth) ?? null),
+    });
   });
   context.mocks.api(
-    userModelPreferenceContract.update,
+    userModelPreferenceContract.updateImageModel,
     ({ request, body, respond }) => {
-      const value = body.selectedImageModel ?? null;
+      const selectedImageModel = body.selectedImageModel;
+      const value = isImageModelId(selectedImageModel)
+        ? selectedImageModel
+        : null;
       savedModels.set(request.headers.get("Authorization") ?? "", value);
       saved.resolve(value);
       return respond(200, projection(value));
@@ -568,7 +642,7 @@ async function pendingImageWrite() {
     return expect(picker).toHaveTextContent("FLUX.2 Pro");
   });
   selecting = true;
-  await selectModel(panel, /Ideogram 4/);
+  await selectModel(panel, /Qwen Image 3/);
   await entered.promise;
   await controls.findByText("Saving…");
   async function switchWorkspace() {
@@ -586,7 +660,7 @@ async function pendingImageWrite() {
       return expect(fresh).toBeEnabled();
     });
     click(fresh);
-    await screen.findByRole("option", { name: /Ideogram 4/ });
+    await screen.findByRole("option", { name: /Qwen Image 3/ });
     watchOwner = true;
     await userEvent.keyboard("{Escape}");
     await waitFor(() => {
@@ -612,8 +686,12 @@ async function pendingImageWrite() {
 test("Original workspace control sends the selected image model after the write credential arrives", async () => {
   const save = await pendingImageWrite();
   await save.deliver();
-  await expect(save.saved.promise).resolves.toBe("ideogram/v4");
-  expect(save.savedModels.get("Bearer teams-A")).toBe("ideogram/v4");
+  await expect(save.saved.promise).resolves.toBe(
+    "alibaba/qwen-image-3/text-to-image",
+  );
+  expect(save.savedModels.get("Bearer teams-A")).toBe(
+    "alibaba/qwen-image-3/text-to-image",
+  );
   await waitFor(() => {
     return expect(
       save.controls.getByRole("combobox", { name: "Model" }),
@@ -650,3 +728,35 @@ test.each([
     }
   },
 );
+test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
+  const saved = context.mocks.deferred<ImageModel | null>();
+  context.mocks.api(
+    userModelPreferenceContract.updateImageModel,
+    ({ body, respond }) => {
+      const selectedImageModel = body.selectedImageModel;
+      const value = isImageModelId(selectedImageModel)
+        ? selectedImageModel
+        : null;
+      saved.resolve(value);
+      return respond(200, {
+        selectedModel: null,
+        serviceTier: null,
+        modelSettings: {},
+        ...imageModelPreferenceFieldsFor(value),
+        updatedAt: null,
+      });
+    },
+  );
+  const settings = await openTools("member", true);
+  const tools = within(settings);
+  await tools.findByRole("switch", { name: "Financial data" });
+  expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
+  expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
+  const model = await selectModel(settings, /Qwen Image 3/u);
+  await expect(saved.promise).resolves.toBe(
+    "alibaba/qwen-image-3/text-to-image",
+  );
+  await waitFor(() => {
+    return expect(model).toBeEnabled();
+  });
+});

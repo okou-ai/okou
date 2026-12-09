@@ -1,11 +1,14 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.FormFieldValidation
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMotion
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsTrigger
@@ -25,11 +28,13 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.WorkflowAutomationVariant4
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.chat.chatTime
+import ai.okou.android.collectFocusedSelection
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.restoreFormSelection
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
@@ -49,11 +54,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -102,6 +108,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -114,7 +121,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.ceil
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -376,7 +382,7 @@ private fun ruleScheduleZone(rule: WorkflowAutomation): String? =
     }
 
 @Composable
-internal fun workflowTimestamp(time: String, timezone: String): String {
+private fun workflowTimestamp(time: String, timezone: String): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(time, timezone, locale) {
         try {
@@ -486,7 +492,6 @@ internal fun WorkflowEditor(
                 }
                 when (editing) {
                     is WorkflowEditSession.Instructions -> {
-                        val value = editing.draft.value
                         WorkflowField(
                             R.string.workflow_name,
                             editing.title,
@@ -495,7 +500,6 @@ internal fun WorkflowEditor(
                             fieldFocus,
                             validation =
                                 workflowValidation(
-                                    value.title,
                                     WORKFLOW_DISPLAY_NAME_LIMIT,
                                     stringResource(R.string.workflow_name_required),
                                 ),
@@ -506,7 +510,7 @@ internal fun WorkflowEditor(
                             available,
                             inputGuard,
                             fieldFocus,
-                            validation = workflowValidation(value.purpose, WORKFLOW_PURPOSE_LIMIT),
+                            validation = workflowValidation(WORKFLOW_PURPOSE_LIMIT),
                         )
                         WorkflowField(
                             R.string.workflow_instructions_heading,
@@ -515,11 +519,7 @@ internal fun WorkflowEditor(
                             inputGuard,
                             fieldFocus,
                             singleLine = false,
-                            validation =
-                                workflowValidation(
-                                    value.instruction,
-                                    WORKFLOW_INSTRUCTION_LIMIT,
-                                ),
+                            validation = workflowValidation(WORKFLOW_INSTRUCTION_LIMIT),
                         )
                     }
                     is WorkflowEditSession.Rule ->
@@ -563,7 +563,6 @@ internal fun WorkflowEditor(
                         ),
                     enabled = !state.writing,
                     treatment = OkouActionTreatment.Text,
-                    useMaterialButtonDefaults = true,
                 )
                 if (showConnectionAction) {
                     WorkflowAction(
@@ -596,7 +595,6 @@ internal fun WorkflowEditor(
                         enabled = saveEnabled,
                         layoutLabels = listOf(saveLabel, savingLabel),
                         retainDisabledFocus = state.writing,
-                        useMaterialButtonDefaults = true,
                         modifier =
                             Modifier.focusRequester(saveFocus)
                                 .onFocusChanged { saveFocused.value = it.isFocused }
@@ -694,6 +692,10 @@ private fun WorkflowRuleFields(
             if (fields.trigger == EditableTrigger.Schedule) TriggerMode.Schedule
             else TriggerMode.Event
         val triggerLabel = stringResource(R.string.workflow_trigger)
+        val triggerModifiers =
+            TriggerMode.entries.associateWith {
+                Modifier.workflowRuleControlFocus(WorkflowRuleControl.Trigger(it), fieldFocus)
+            }
         WorkspaceFilterRow(
             TriggerMode.entries,
             mode,
@@ -708,8 +710,10 @@ private fun WorkflowRuleFields(
                 Modifier.fillMaxWidth().semantics {
                     contentDescription = triggerLabel
                 },
+            optionModifier = triggerModifiers::getValue,
             enabled = enabled,
         ) {
+            fieldFocus.rememberControl(WorkflowRuleControl.Trigger(it))
             if (it == mode) return@WorkspaceFilterRow
             model.editRuleOptions(editing) { rule ->
                 when (it) {
@@ -730,6 +734,8 @@ private fun WorkflowRuleFields(
                 sources.map { stringResource(it.eventLabel) },
                 sources.indexOf(fields.trigger),
                 enabled,
+                control = WorkflowRuleControl.EventSource,
+                fieldFocus = fieldFocus,
             ) { chosen ->
                 editFields { it.copy(trigger = sources[chosen]) }
             }
@@ -738,7 +744,8 @@ private fun WorkflowRuleFields(
         WorkflowSecondary(stringResource(fields.trigger.eventLabel))
     }
     when (fields.trigger) {
-        EditableTrigger.Schedule -> WorkflowScheduleFields(fields, enabled, ::editFields)
+        EditableTrigger.Schedule ->
+            WorkflowScheduleFields(fields, enabled, fieldFocus, ::editFields)
         EditableTrigger.Gmail ->
             WorkflowField(
                 R.string.workflow_match_subject,
@@ -746,6 +753,10 @@ private fun WorkflowRuleFields(
                 enabled,
                 inputGuard,
                 fieldFocus,
+                validation =
+                    workflowValidation(
+                        requiredMessage = stringResource(R.string.workflow_subject_required),
+                    ),
             )
         EditableTrigger.Calendar,
         EditableTrigger.CalendarUpdated,
@@ -757,7 +768,11 @@ private fun WorkflowRuleFields(
                 inputGuard,
                 fieldFocus,
                 validation =
-                    workflowValidation(fields.trimmedCalendarId, WORKFLOW_CALENDAR_ID_LIMIT),
+                    workflowValidation(
+                        WORKFLOW_CALENDAR_ID_LIMIT,
+                        stringResource(R.string.workflow_calendar_id_required),
+                        trim = true,
+                    ),
             )
     }
     WorkflowSecondary(
@@ -773,6 +788,7 @@ private fun WorkflowRuleFields(
 private fun WorkflowScheduleFields(
     fields: RuleFields,
     enabled: Boolean,
+    fieldFocus: WorkflowFieldFocus,
     edit: ((RuleFields) -> RuleFields) -> Unit,
 ) {
     val frequencies = RuleFrequency.entries
@@ -782,15 +798,18 @@ private fun WorkflowScheduleFields(
             frequencies.map { stringResource(it.label) },
             fields.frequency.ordinal,
             enabled,
+            control = WorkflowRuleControl.Frequency,
+            fieldFocus = fieldFocus,
         ) { chosen ->
             edit { it.copy(frequency = frequencies[chosen]) }
         }
-        Box(Modifier.animateContentSize()) {
+        Box(Modifier.animateContentSize(OkouMotion.ContentSize)) {
             when (fields.frequency) {
                 RuleFrequency.Weekly ->
                     WorkflowWeekdayField(
                         fields.weeklyDays,
                         enabled,
+                        fieldFocus,
                         Modifier.padding(top = OkouFormLayout.GroupGap),
                     ) { day ->
                         edit {
@@ -807,6 +826,8 @@ private fun WorkflowScheduleFields(
                             },
                             fields.monthDay?.minus(1),
                             enabled,
+                            control = WorkflowRuleControl.DayOfMonth,
+                            fieldFocus = fieldFocus,
                             placeholder = stringResource(R.string.workflow_choose_day),
                             showSelectedOnOpen = true,
                         ) { chosen ->
@@ -830,8 +851,8 @@ private fun WorkflowScheduleFields(
             Modifier.padding(top = OkouFormLayout.GroupGap),
             verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap),
         ) {
-            WorkflowTime(fields.time, enabled) { time -> edit { it.copy(time = time) } }
-            WorkflowTimezone(fields.timezone, enabled) { timezone ->
+            WorkflowTime(fields.time, enabled, fieldFocus) { time -> edit { it.copy(time = time) } }
+            WorkflowTimezone(fields.timezone, enabled, fieldFocus) { timezone ->
                 edit { it.copy(timezone = timezone) }
             }
         }
@@ -842,6 +863,7 @@ private fun WorkflowScheduleFields(
 private fun WorkflowWeekdayField(
     days: Set<Int>,
     enabled: Boolean,
+    fieldFocus: WorkflowFieldFocus,
     modifier: Modifier,
     onToggle: (Int) -> Unit,
 ) {
@@ -864,14 +886,18 @@ private fun WorkflowWeekdayField(
             for (day in 1..7) {
                 val index = day % 7 + 1
                 val selected = day in days
+                val control = WorkflowRuleControl.Weekday(day)
                 FilterChip(
                     selected = selected,
-                    onClick = { onToggle(day) },
+                    onClick = {
+                        fieldFocus.rememberControl(control)
+                        onToggle(day)
+                    },
                     label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
                     modifier =
-                        Modifier.workspaceSearchFocusOutline(FilterChipDefaults.shape).semantics {
-                            contentDescription = full[index]
-                        },
+                        Modifier.workflowRuleControlFocus(control, fieldFocus)
+                            .workspaceSearchFocusOutline(FilterChipDefaults.shape)
+                            .semantics { contentDescription = full[index] },
                     enabled = enabled,
                     leadingIcon = {
                         Box(Modifier.size(FilterChipDefaults.IconSize)) {
@@ -893,7 +919,7 @@ private val RuleFrequency.label: Int
             RuleFrequency.Monthly -> R.string.workflow_monthly
         }
 
-private enum class TriggerMode {
+internal enum class TriggerMode {
     Schedule,
     Event,
 }
@@ -909,28 +935,38 @@ private val EditableTrigger.eventLabel: Int
         }
 
 private data class WorkflowValidation(
-    val lengthMessage: String,
+    val limit: Int?,
+    val lengthMessage: String?,
     val requiredMessage: String?,
-    val errorMessage: String?,
-)
+    val trim: Boolean,
+) {
+    fun error(input: CharSequence): String? {
+        val value = if (trim) input.trim() else input
+        return when {
+            requiredMessage != null && value.isBlank() -> requiredMessage
+            limit != null && value.length > limit -> lengthMessage
+            else -> null
+        }
+    }
+}
 
 @Composable
 private fun workflowValidation(
-    value: String,
-    limit: Int,
+    limit: Int? = null,
     requiredMessage: String? = null,
+    trim: Boolean = false,
 ): WorkflowValidation {
     val locale = LocalConfiguration.current.locales[0]
-    val formattedLimit =
-        remember(locale, limit) { NumberFormat.getIntegerInstance(locale).format(limit) }
-    val lengthMessage = stringResource(R.string.workflow_field_too_long, formattedLimit)
-    val errorMessage =
-        when {
-            requiredMessage != null && value.isBlank() -> requiredMessage
-            value.length > limit -> lengthMessage
-            else -> null
+    val lengthMessage =
+        if (limit == null) null
+        else {
+            val formatted =
+                remember(locale, limit) {
+                    NumberFormat.getIntegerInstance(locale).format(limit)
+                }
+            stringResource(R.string.workflow_field_too_long, formatted)
         }
-    return WorkflowValidation(lengthMessage, requiredMessage, errorMessage)
+    return WorkflowValidation(limit, lengthMessage, requiredMessage, trim)
 }
 
 private class WorkflowFieldFocus(
@@ -939,25 +975,45 @@ private class WorkflowFieldFocus(
     returningFromConnection: Boolean,
 ) {
     // Take a new restore target on reattachment or after dismissing the discard dialog.
-    private var pending =
-        editing.fieldSelection.takeUnless { discarding || returningFromConnection }
+    private var pending = editing.focusTarget.takeUnless { discarding || returningFromConnection }
 
     fun restore(input: TextFieldState, requester: FocusRequester) {
-        val retained = pending?.takeIf { it.field === input } ?: return
+        val retained =
+            (pending as? WorkflowEditSession.FocusTarget.Field)?.takeIf { it.field === input }
+                ?: return
         if (requester.requestFocus()) {
-            input.edit {
-                selection =
-                    TextRange(
-                        retained.range.start.coerceAtMost(length),
-                        retained.range.end.coerceAtMost(length),
-                    )
-            }
+            input.restoreFormSelection(retained.range)
             pending = null
         }
     }
 
+    fun restoreControl(control: WorkflowRuleControl, requester: FocusRequester) {
+        val retained =
+            (pending as? WorkflowEditSession.FocusTarget.Control)?.takeIf { it.control == control }
+                ?: return
+        if (requester.requestFocus()) pending = null
+    }
+
     fun rememberSelection(input: TextFieldState, range: TextRange) {
         editing.rememberSelection(input, range)
+    }
+
+    fun rememberControl(control: WorkflowRuleControl) {
+        editing.rememberControl(control)
+    }
+}
+
+@Composable
+private fun Modifier.workflowRuleControlFocus(
+    control: WorkflowRuleControl,
+    fieldFocus: WorkflowFieldFocus,
+): Modifier {
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(control, fieldFocus) {
+        if (!fieldFocus.discarding) fieldFocus.restoreControl(control, requester)
+    }
+    return focusRequester(requester).onFocusChanged {
+        if (it.isFocused) fieldFocus.rememberControl(control)
     }
 }
 
@@ -969,72 +1025,72 @@ private fun WorkflowField(
     inputGuard: InputTransformation,
     fieldFocus: WorkflowFieldFocus,
     singleLine: Boolean = true,
-    validation: WorkflowValidation? = null,
+    validation: WorkflowValidation,
 ) {
     val title = stringResource(label)
     val baseHeight = if (singleLine) OutlinedTextFieldDefaults.MinHeight else 112.dp
-    val errorMessage = validation?.errorMessage
+    val disclosure = remember(input) { FormFieldValidation() }
+    val transformation = remember(inputGuard, disclosure) { inputGuard.then(disclosure.trackEdits) }
+    val errorMessage = if (disclosure.showError) validation.error(input.text) else null
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val requester = remember { FocusRequester() }
         var focused by remember { mutableStateOf(false) }
         val supportStyle = okouFormSupportingTextStyle()
-        val labelHeight =
-            okouFormLabelHeight(
-                title,
-                constraints.maxWidth,
-                MaterialTheme.typography.bodySmall,
-                NativeAboveLabelPadding,
-            )
-        val minimumHeight =
-            if (validation == null) baseHeight else baseHeight + OkouFormLayout.SupportingTextGap
+        val labelHeight = okouFormLabelHeight(title, constraints.maxWidth)
         val supportHeight =
-            if (validation == null) 0.dp
-            else workflowSupportingHeight(validation, supportStyle, constraints.maxWidth)
+            workflowSupportingHeight(validation, errorMessage, supportStyle, constraints.maxWidth)
         OutlinedTextField(
             state = input,
-            inputTransformation = inputGuard,
+            inputTransformation = transformation,
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(min = minimumHeight + supportHeight + labelHeight)
+                    .heightIn(
+                        min =
+                            baseHeight +
+                                OkouFormLayout.SupportingTextGap +
+                                supportHeight +
+                                labelHeight,
+                    )
                     .focusRequester(requester)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged {
+                        if (focused && !it.isFocused && !fieldFocus.discarding) {
+                            disclosure.blur { validation.error(input.text) != null }
+                        }
+                        focused = it.isFocused
+                    }
                     .semantics {
                         contentDescription = title
                         if (errorMessage != null) error(errorMessage)
                     },
             enabled = enabled,
             labelPosition = TextFieldLabelPosition.Above(),
-            label = { Text(title) },
+            label = { OkouFormLabel(title) },
             isError = errorMessage != null,
             lineLimits =
                 if (singleLine) TextFieldLineLimits.SingleLine
                 else TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-            supportingText =
-                if (validation == null) null
+            keyboardOptions =
+                if (singleLine) KeyboardOptions(imeAction = ImeAction.Done)
+                else KeyboardOptions.Default,
+            onKeyboardAction =
+                if (!singleLine) null
                 else {
-                    {
-                        Box(Modifier.height(supportHeight).clipToBounds()) {
-                            if (errorMessage != null) {
-                                Text(
-                                    errorMessage,
-                                    modifier =
-                                        Modifier.wrapContentHeight(
-                                            Alignment.Top,
-                                            unbounded = true,
-                                        ),
-                                    style = supportStyle,
-                                )
-                            }
-                        }
+                    { performDefaultAction ->
+                        val invalid = validation.error(input.text) != null
+                        disclosure.confirm(invalid)
+                        if (!invalid) performDefaultAction()
                     }
                 },
+            supportingText = {
+                Box(Modifier.height(supportHeight).clipToBounds()) {
+                    OkouFormFieldSupport(errorMessage, MaterialTheme.colorScheme.error)
+                }
+            },
         )
         LaunchedEffect(input, fieldFocus) {
             if (fieldFocus.discarding) return@LaunchedEffect
             fieldFocus.restore(input, requester)
-            snapshotFlow { if (focused) input.selection else null }
-                .filterNotNull()
-                .collect { fieldFocus.rememberSelection(input, it) }
+            input.collectFocusedSelection({ focused }) { fieldFocus.rememberSelection(input, it) }
         }
     }
 }
@@ -1042,6 +1098,7 @@ private fun WorkflowField(
 @Composable
 private fun workflowSupportingHeight(
     validation: WorkflowValidation,
+    errorMessage: String?,
     style: TextStyle,
     fieldWidth: Int,
 ): Dp {
@@ -1051,19 +1108,20 @@ private fun workflowSupportingHeight(
         remember(measurer, density, style, validation.lengthMessage, validation.requiredMessage) {
             with(density) {
                 // A localized fallback font can make one line taller than its nominal line height.
-                val lengthLine = measurer.measure(validation.lengthMessage, style, maxLines = 1)
+                val lengthLine =
+                    validation.lengthMessage?.let { measurer.measure(it, style, maxLines = 1) }
                 val requiredLine =
                     validation.requiredMessage?.let { measurer.measure(it, style, maxLines = 1) }
                 maxOf(
                     ceil(style.lineHeight.toPx()).toInt(),
-                    lengthLine.size.height,
+                    lengthLine?.size?.height ?: 0,
                     requiredLine?.size?.height ?: 0,
                 )
             }
         }
     val errorPixels =
-        remember(measurer, density, style, fieldWidth, validation.errorMessage) {
-            validation.errorMessage?.let {
+        remember(measurer, density, style, fieldWidth, errorMessage) {
+            errorMessage?.let {
                 // Material 3 adds 16 dp of supporting-text padding on each side.
                 val textWidth =
                     with(density) { (fieldWidth - 2 * 16.dp.roundToPx()).coerceAtLeast(0) }
@@ -1083,6 +1141,8 @@ private fun WorkflowChoice(
     options: List<String>,
     selected: Int?,
     enabled: Boolean,
+    control: WorkflowRuleControl,
+    fieldFocus: WorkflowFieldFocus,
     placeholder: String = "",
     showSelectedOnOpen: Boolean = false,
     pick: (Int) -> Unit,
@@ -1097,6 +1157,7 @@ private fun WorkflowChoice(
                         options.mapIndexed { index, option ->
                             WorkspaceMenuItem(option, selected = index == selected) {
                                 dismiss()
+                                fieldFocus.rememberControl(control)
                                 if (index != selected) pick(index)
                             }
                         },
@@ -1108,39 +1169,64 @@ private fun WorkflowChoice(
             OkouOutlinedSelectionField(
                 title,
                 selected?.let(options::get) ?: placeholder,
-                trigger,
+                trigger.workflowRuleControlFocus(control, fieldFocus),
                 enabled,
-                onClick = open,
+                onClick = {
+                    fieldFocus.rememberControl(control)
+                    open()
+                },
             )
         }
     }
 }
 
 @Composable
-private fun WorkflowTimezone(current: String, enabled: Boolean, pick: (String) -> Unit) {
+private fun WorkflowTimezone(
+    current: String,
+    enabled: Boolean,
+    fieldFocus: WorkflowFieldFocus,
+    pick: (String) -> Unit,
+) {
     val title = stringResource(R.string.workflow_timezone)
     Box {
         SettingsTrigger(
             enabled = enabled,
-            content = { dismiss -> TimezoneSelectionSheet(current, title, dismiss, pick) },
+            content = { dismiss ->
+                TimezoneSelectionSheet(current, title, dismiss) { timezone ->
+                    fieldFocus.rememberControl(WorkflowRuleControl.Timezone)
+                    pick(timezone)
+                }
+            },
         ) { trigger, open ->
             OkouOutlinedSelectionField(
                 title,
                 timezoneLabel(current),
-                trigger.testTag("workflow_timezone"),
+                trigger
+                    .workflowRuleControlFocus(WorkflowRuleControl.Timezone, fieldFocus)
+                    .testTag("workflow_timezone"),
                 enabled,
-                onClick = open,
+                onClick = {
+                    fieldFocus.rememberControl(WorkflowRuleControl.Timezone)
+                    open()
+                },
             )
         }
     }
 }
 
 @Composable
-private fun WorkflowTime(value: String, enabled: Boolean, pick: (String) -> Unit) {
+private fun WorkflowTime(
+    value: String,
+    enabled: Boolean,
+    fieldFocus: WorkflowFieldFocus,
+    pick: (String) -> Unit,
+) {
     val context = LocalContext.current
     val dark = LocalOkouDarkMode.current
     val latestPick by rememberUpdatedState(pick)
+    val latestFieldFocus by rememberUpdatedState(fieldFocus)
     var showing by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) showing = false }
     if (showing && enabled) {
         DisposableEffect(context, dark) {
             val (hour, minute) = value.split(":").map(String::toInt)
@@ -1152,6 +1238,7 @@ private fun WorkflowTime(value: String, enabled: Boolean, pick: (String) -> Unit
                     context,
                     theme,
                     { _, pickedHour, pickedMinute ->
+                        latestFieldFocus.rememberControl(WorkflowRuleControl.Time)
                         latestPick(
                             String.format(Locale.ROOT, "%02d:%02d", pickedHour, pickedMinute),
                         )
@@ -1171,8 +1258,12 @@ private fun WorkflowTime(value: String, enabled: Boolean, pick: (String) -> Unit
     OkouOutlinedSelectionField(
         stringResource(R.string.workflow_time),
         value,
+        Modifier.workflowRuleControlFocus(WorkflowRuleControl.Time, fieldFocus),
         enabled = enabled,
         icon = R.drawable.ic_schedule,
-        onClick = { showing = true },
+        onClick = {
+            fieldFocus.rememberControl(WorkflowRuleControl.Time)
+            showing = true
+        },
     )
 }

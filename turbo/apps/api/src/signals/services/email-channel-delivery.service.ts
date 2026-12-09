@@ -1,11 +1,10 @@
 import { command } from "ccstate";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
-import { writeDb$ } from "../external/db";
 import { waitUntil } from "../context/wait-until";
-import { nowDate } from "../../lib/time";
-import { sendEmailOutboxItem$ } from "./email-common.service";
+import { sendEmail$, type OutboundEmail } from "./email-common.service";
+
 const EMAIL_CHANNEL_ADDRESS = "okou@okou.io";
-export const EMAIL_SIGNUP_REQUEST_HEADER = "X-Okou-Signup-Request";
+const EMAIL_SIGNUP_REQUEST_HEADER = "X-Okou-Signup-Request";
+
 export interface EmailChannelMessage {
   readonly id: string;
   readonly to: string;
@@ -24,11 +23,12 @@ export interface EmailChannelMessage {
   };
 }
 
-export function emailChannelOutboxValues(args: EmailChannelMessage) {
+export function buildEmailChannelOutbound(
+  args: EmailChannelMessage,
+): OutboundEmail {
   return {
     id: args.id,
-    fromAddress: "Okou <okou@okou.io>",
-    toAddresses: args.to,
+    to: args.to,
     subject: args.subject,
     replyTo: args.replyTo ?? EMAIL_CHANNEL_ADDRESS,
     headers: {
@@ -52,13 +52,8 @@ export function emailChannelOutboxValues(args: EmailChannelMessage) {
   };
 }
 
-export const enqueueEmailText$ = command(
-  async ({ set }, args: EmailChannelMessage, signal: AbortSignal) => {
-    await set(writeDb$)
-      .insert(emailOutbox)
-      .values({ ...emailChannelOutboxValues(args), createdAt: nowDate() })
-      .onConflictDoNothing({ target: emailOutbox.id });
-    signal.throwIfAborted();
-    waitUntil(set(sendEmailOutboxItem$, args.id, signal));
+export const sendEmailText$ = command(
+  ({ set }, args: EmailChannelMessage, signal: AbortSignal) => {
+    waitUntil(set(sendEmail$, buildEmailChannelOutbound(args), signal));
   },
 );

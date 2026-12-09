@@ -1,37 +1,43 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
+import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
-import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.preferences.TimezoneScheduleFeedback
 import ai.okou.android.rememberContentPresentationSkeleton
-import androidx.compose.foundation.background
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,13 +52,40 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+
+private data class SourceRow(
+    val setting: ProactiveSetting,
+    @DrawableRes val icon: Int,
+    @StringRes val title: Int,
+    @StringRes val description: Int,
+)
+
+private val forYouSourceRows =
+    listOf(
+        SourceRow(
+            ProactiveSetting.WhatsNew,
+            R.drawable.ic_newspaper,
+            R.string.settings_whats_new,
+            R.string.settings_whats_new_detail,
+        ),
+        SourceRow(
+            ProactiveSetting.Offers,
+            R.drawable.ic_sell,
+            R.string.settings_offers,
+            R.string.settings_offers_detail,
+        ),
+        SourceRow(
+            ProactiveSetting.SystemUpdates,
+            R.drawable.ic_notifications,
+            R.string.settings_system_updates,
+            R.string.settings_system_updates_detail,
+        ),
+    )
 
 @Composable
 internal fun ProactiveSettingsPage(
@@ -62,20 +95,19 @@ internal fun ProactiveSettingsPage(
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lifecycleState by lifecycle.currentStateAsState()
-    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    DisposableEffect(model, active) {
-        model?.visible(active)
-        onDispose { model?.visible(false) }
-    }
-    LaunchedEffect(preferences, model) {
-        val preferences = preferences ?: return@LaunchedEffect
-        preferences.uiState
-            .map { it.timezoneConfirmation }
-            .distinctUntilChanged()
-            .drop(1)
-            .collect { model?.refresh() }
+    if (LocalWorkspacePaneInteractive.current) {
+        LifecycleResumeEffect(model) {
+            model?.show()
+            onPauseOrDispose { model?.hidePage() }
+        }
+        LaunchedEffect(preferences, model) {
+            val preferences = preferences ?: return@LaunchedEffect
+            preferences.uiState
+                .map { it.timezoneConfirmation }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { model?.refresh() }
+        }
     }
 
     val pending = remember { ProactiveSettingState() }
@@ -152,6 +184,8 @@ internal fun ProactiveSettingsPage(
                 select.takeIf { canSelect },
                 visible = needsTimezone,
                 fallbackFocus = relatedFocus.takeIf { focusTarget != null },
+                awaitFallbackFocus =
+                    actionsEnabled && (morning.loading || (showSuggestions && suggestions.loading)),
             )
             if (current != null && (needsTimezone || current.timezoneScheduleUpdatePending)) {
                 TimezoneScheduleFeedback(
@@ -159,10 +193,35 @@ internal fun ProactiveSettingsPage(
                     Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
                 )
             }
+            for (source in forYouSourceRows) {
+                key(source.setting) {
+                    HorizontalDivider()
+                    val owner = model?.get(source.setting)
+                    val read = owner?.state?.collectAsStateWithLifecycle()?.value ?: pending
+                    val state = if (startupReadFailed) read.copy(readFailed = true) else read
+                    if (state.loading) {
+                        ProactiveSettingPlaceholder(
+                            rememberContentPresentationSkeleton(
+                                state.initialReadStartedAt,
+                                preparing = model == null,
+                            ),
+                        )
+                    } else {
+                        SettingsSwitchRow(
+                            title = stringResource(source.title),
+                            leading = { SettingsIcon(source.icon) },
+                            checked = state.enabled,
+                            onCheckedChange = owner?.takeIf { actionsEnabled }?.let { it::choose },
+                            supportingText = stringResource(state.detail(source.description)),
+                        )
+                    }
+                }
+            }
         }
         if (suggestions.readFailed && suggestions.confirmed == null) {
             ProactiveDetail(stringResource(R.string.settings_proactive_read_failed))
         }
+        ProactiveDetail(stringResource(R.string.settings_for_you_sources_hint))
     }
 }
 
@@ -196,37 +255,47 @@ private fun SuggestionsRow(
     val partial = state.confirmed?.takeIf { it.partial && state.pending == null }
     SettingsTrigger(
         content = { dismiss ->
-            SettingsSheet(title, dismiss) {
+            val initialKey = if (partial == null && state.enabled == false) "disable" else "enable"
+            SettingsChoicePanel(
+                title = title,
+                dismiss = dismiss,
+                initialKey = initialKey,
+                isAvailable = { it == "enable" || it == "disable" },
+            ) { position ->
                 val note =
                     when (partial?.enabled) {
                         true -> R.string.settings_suggestions_hourly_only
                         false -> R.string.settings_suggestions_cards_only
                         null -> R.string.settings_suggestions_detail
                     }
-                SettingsSheetDescription(stringResource(note))
-                val first = remember { FocusRequester() }
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    SettingsChoiceRow(
-                        stringResource(R.string.settings_suggestions_enable_both),
-                        selected = partial == null && state.enabled == true,
-                        enabled = select != null && state.canChoose,
-                        onClick = {
-                            dismiss()
-                            select?.invoke(true)
-                        },
-                        modifier = Modifier.focusRequester(first),
-                    )
-                    SettingsChoiceRow(
-                        stringResource(R.string.settings_suggestions_disable_both),
-                        selected = partial == null && state.enabled == false,
-                        enabled = select != null && state.canChoose,
-                        onClick = {
-                            dismiss()
-                            select?.invoke(false)
-                        },
-                    )
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsSheetDescription(stringResource(note))
+                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        SettingsChoiceRow(
+                            stringResource(R.string.settings_suggestions_enable_both),
+                            selected = partial == null && state.enabled == true,
+                            enabled = select != null && state.canChoose,
+                            onClick = {
+                                dismiss()
+                                select?.invoke(true)
+                            },
+                            modifier = position("enable"),
+                        )
+                        SettingsChoiceRow(
+                            stringResource(R.string.settings_suggestions_disable_both),
+                            selected = partial == null && state.enabled == false,
+                            enabled = select != null && state.canChoose,
+                            onClick = {
+                                dismiss()
+                                select?.invoke(false)
+                            },
+                            modifier = position("disable"),
+                        )
+                    }
                 }
-                LaunchedEffect(first) { first.requestFocus() }
             }
         },
     ) { triggerModifier, open ->
@@ -255,7 +324,6 @@ private fun SuggestionsRow(
 
 private fun ProactiveSettingState.detail(default: Int): Int =
     when {
-        pending != null -> R.string.settings_saving
         confirmed?.needsTimezone == true -> R.string.settings_proactive_needs_timezone
         readFailed && confirmed == null -> R.string.settings_proactive_read_failed
         readFailed -> R.string.settings_proactive_refresh_failed
@@ -283,33 +351,23 @@ private fun ProactiveSettingPlaceholder(visible: Boolean) {
     val label = stringResource(R.string.settings_proactive_loading)
     Row(
         Modifier.fillMaxWidth()
-            .height(72.dp)
+            .heightIn(min = 72.dp)
             .alpha(if (visible) 1f else 0f)
-            .padding(horizontal = 16.dp)
             .semantics {
                 if (visible) {
                     contentDescription = label
                     liveRegion = LiveRegionMode.Polite
                 }
-            },
+            }
+            .padding(ListItemDefaults.ContentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PlaceholderBlock(Modifier.width(20.dp).height(20.dp))
+        ChatSkeletonBlock(Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaceholderBlock(Modifier.width(96.dp).height(16.dp))
-            PlaceholderBlock(Modifier.width(164.dp).height(12.dp))
+            ChatSkeletonBlock(Modifier.width(96.dp).height(14.dp))
+            ChatSkeletonBlock(Modifier.width(164.dp).height(14.dp))
         }
-        PlaceholderBlock(Modifier.width(52.dp).height(32.dp), radius = 16)
+        ChatSkeletonBlock(Modifier.width(52.dp).height(32.dp), cornerRadius = 16.dp)
     }
-}
-
-@Composable
-private fun PlaceholderBlock(modifier: Modifier, radius: Int = 4) {
-    Box(
-        modifier.background(
-            MaterialTheme.colorScheme.surfaceVariant,
-            RoundedCornerShape(radius.dp),
-        ),
-    )
 }

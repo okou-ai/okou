@@ -243,14 +243,13 @@ async fn write_test_json_response(socket: &mut TcpStream, body: &serde_json::Val
 
 #[test]
 fn artifact_snapshot_entry_shape_matches_receiver_schema() {
-    let entry = build_artifact_snapshot_entry("workspace", "v-abc-123", "/workspace", None);
+    let entry = build_artifact_snapshot_entry("workspace", "v-abc-123", None);
     let value = serde_json::to_value(entry).unwrap();
     assert_eq!(
         value,
         json!({
             "name": "workspace",
             "version": "v-abc-123",
-            "mountPath": "/workspace",
         })
     );
 }
@@ -652,12 +651,10 @@ async fn artifact_snapshot_pipelines_overlap_and_preserve_result_order() {
             {
                 "name": "workspace",
                 "version": "snapshot-workspace",
-                "mountPath": workspace_mount.to_string_lossy(),
             },
             {
                 "name": "memory",
                 "version": "snapshot-memory",
-                "mountPath": memory_mount.to_string_lossy(),
             },
         ])
     );
@@ -708,7 +705,6 @@ async fn artifact_snapshot_preserve_policy_unavailable_root_preserves_parent_ver
                 {
                     "name": "memory",
                     "version": "old-memory-version",
-                    "mountPath": mount.to_string_lossy(),
                     "missingRootPolicy": "preserveParentVersion",
                 }
             ])

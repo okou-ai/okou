@@ -8,7 +8,7 @@ import { nowDate } from "../../lib/time";
 import { isForeignKeyViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
-import { ensureGetStartedRewardWallet$ } from "./get-started-wallet.service";
+
 import { pendingSlackRewardSql } from "./slack-installation-reward";
 import {
   connectedSlackWorkspace,
@@ -174,7 +174,6 @@ export const connectSlackWorkspace$ = command(
     args: SlackWorkspaceConnection,
     signal: AbortSignal,
   ): Promise<SlackWorkspaceConnectionResult> => {
-    await set(ensureGetStartedRewardWallet$, args.orgId, signal);
     const result = await settle(
       set(commitSlackWorkspaceConnection$, args, signal),
     );

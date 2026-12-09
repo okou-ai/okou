@@ -2,11 +2,6 @@
 <resources>
     <string name="conversation_queue_count">Warteschlange (%1$d)</string>
     <string name="conversation_queue_empty">Keine Einträge in der Warteschlange</string>
-    <string name="conversation_queue_message">Nachricht</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="one">Nachricht · %d Anhang</item>
-        <item quantity="other">Nachricht · %d Anhänge</item>
-    </plurals>
     <string name="conversation_run_queued">Wartet auf den Start</string>
     <string name="conversation_welcome">Was möchtest du heute erledigen?</string>
     <string name="conversation_welcome_detail">Sag Okou, was du tun möchtest.</string>
@@ -36,11 +31,9 @@
     <string name="conversation_reply_actions">Antwortaktionen</string>
     <string name="conversation_copy_reply">Antwort kopieren</string>
     <string name="conversation_reply_copied">Antwort kopiert</string>
-    <string name="conversation_revoke">Nachricht in der Warteschlange zurückziehen</string>
     <string name="conversation_queue">Warteschlange</string>
     <string name="conversation_queue_automation">Workflow-Automatisierung</string>
     <string name="conversation_skip_automation">Diese Automatisierung überspringen</string>
-    <string name="conversation_withdraw_failed">Die Nachricht konnte nicht zurückgezogen werden.</string>
     <string name="conversation_skip_failed">Die Automatisierung konnte nicht übersprungen werden.</string>
     <string name="conversation_find">Nachrichten suchen</string>
     <string name="conversation_find_turns">Unterhaltungsrunden durchsuchen</string>
@@ -55,9 +48,7 @@
         <item quantity="other">%d passende Nachrichten</item>
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
-    <string name="conversation_link_no_browser">Kein Browser kann diesen Link öffnen</string>
-    <string name="chat_model_check_required">Das gespeicherte Modell konnte nicht geprüft werden.</string>
-    <string name="chat_model_save_rejected">Das Modell für diesen Chat konnte nicht gespeichert werden.</string>
+    <string name="chat_model_save_failed">Das Modell für diesen Chat konnte nicht gespeichert werden.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Code kopieren</string>
     <string name="conversation_code_copied">Code kopiert</string>
@@ -75,4 +66,22 @@
     <string name="conversation_code_full">Vollständiger Code</string>
     <string name="conversation_code_expand">Codeansicht erweitern</string>
     <string name="conversation_code_collapse">Codeansicht verkleinern</string>
+    <string name="conversation_feedback_suggestion">Vorschlag</string>
+    <string name="conversation_feedback_email_draft">einem E-Mail-Entwurf</string>
+    <string name="conversation_feedback_sent_email">einer gesendeten E-Mail</string>
+    <string name="conversation_feedback_reply_one">Aus Ihrer Antwort zitiert</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d Teil Ihrer Antwort zitiert</item>
+        <item quantity="other">%1$d Teile Ihrer Antwort zitiert</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Aus %1$s zitiert</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d Teil aus %2$s zitiert</item>
+        <item quantity="other">%1$d Teile aus %2$s zitiert</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Weitergeleitet aus „%1$s“</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d Teil aus „%2$s“ weitergeleitet</item>
+        <item quantity="other">%1$d Teile aus „%2$s“ weitergeleitet</item>
+    </plurals>
 </resources>

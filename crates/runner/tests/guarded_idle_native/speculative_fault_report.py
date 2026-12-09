@@ -23,8 +23,9 @@ def validate_saving_progress(events, terminal, baseline, policy, identities, run
     coverage(tail.get("coverage"), policy, False)
     exact(tail, {"original_exit_confirmed": True, "receiver_polled_pending": True,
                  "coverage": tail["coverage"]}, "speculative required saving lost original exit/custody")
-    held = clock(pool.get("pool_held_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-    status_held = clock(pool.get("status_held_ns"), held, events[1]["monotonic_ns"])
+    held, status_held = foreground.strict_held_lock_clocks(
+        pool, events[0]["monotonic_ns"], events[1]["monotonic_ns"], clock=clock,
+    )
     polled = clock(pool.get("heartbeat_pending_ns"), status_held, events[1]["monotonic_ns"])
     foreground.observer(pool.get("observer"), polled, events[1]["monotonic_ns"])
     coverage(pool.get("coverage"), policy, False)
@@ -84,12 +85,11 @@ def validate(directory):
     paths, runners = set(), set()
     for case, events in witnesses.items():
         terminal = terminals[case]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or reordered speculative fault phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, result["cases"][case],
+            phase_error="missing duplicate or reordered speculative fault phases",
+            identity_error="speculative fault changed original physical owner",
         )
-        identity = report.witness_identity(result["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("speculative fault changed original physical owner")
         report.validate_terminal_witness_clock_order(
             terminal, events, tail_start_index=3, tail_end_index=6,
             message="speculative fault phase clocks lost ordering",

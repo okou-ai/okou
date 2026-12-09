@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.33.34](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.33...guest-storage-apply-v0.33.34) (2026-12-09)
+
+## [0.33.33](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.32...guest-storage-apply-v0.33.33) (2026-12-09)
+
+## [0.33.32](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.31...guest-storage-apply-v0.33.32) (2026-12-08)
+
+## [0.33.31](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.30...guest-storage-apply-v0.33.31) (2026-12-08)
+
+## [0.33.30](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.29...guest-storage-apply-v0.33.30) (2026-12-07)
+
+## [0.33.29](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.28...guest-storage-apply-v0.33.29) (2026-12-07)
+
+## [0.33.28](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.27...guest-storage-apply-v0.33.28) (2026-12-07)
+
+## [0.33.27](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.26...guest-storage-apply-v0.33.27) (2026-12-07)
+
+## [0.33.26](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.25...guest-storage-apply-v0.33.26) (2026-12-07)
+
+## [0.33.25](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.24...guest-storage-apply-v0.33.25) (2026-12-06)
+
+## [0.33.24](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.23...guest-storage-apply-v0.33.24) (2026-12-06)
+
+## [0.33.23](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.22...guest-storage-apply-v0.33.23) (2026-12-06)
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
+## [0.33.22](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.21...guest-storage-apply-v0.33.22) (2026-12-05)
+
+## [0.33.21](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.20...guest-storage-apply-v0.33.21) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
+## [0.33.20](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.19...guest-storage-apply-v0.33.20) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.33.19](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.18...guest-storage-apply-v0.33.19) (2026-12-03)
 
 ## [0.33.18](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.17...guest-storage-apply-v0.33.18) (2026-12-03)

@@ -366,17 +366,23 @@ fn parse<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
     serde_json::from_slice(bytes).map_err(|_| invalid("invalid RPC frame JSON"))
 }
 
-async fn read_frame(
-    reader: &mut (impl AsyncRead + Unpin),
-    max: usize,
-) -> io::Result<Option<Vec<u8>>> {
+async fn read_frame_size(reader: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<usize>> {
     let mut header = [0u8; HEADER_BYTES];
     let (first, rest) = header.split_at_mut(1);
     if reader.read(first).await? == 0 {
         return Ok(None);
     }
     reader.read_exact(rest).await?;
-    let size = u32::from_be_bytes(header) as usize;
+    Ok(Some(u32::from_be_bytes(header) as usize))
+}
+
+async fn read_frame(
+    reader: &mut (impl AsyncRead + Unpin),
+    max: usize,
+) -> io::Result<Option<Vec<u8>>> {
+    let Some(size) = read_frame_size(reader).await? else {
+        return Ok(None);
+    };
     if size == 0 || size > max {
         return Err(invalid("invalid RPC frame length"));
     }

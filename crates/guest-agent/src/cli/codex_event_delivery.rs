@@ -37,6 +37,7 @@ pub(super) fn content_policy(
         && matches!(
             key.as_str(),
             "id" | "type"
+                | "runEventId"
                 | "status"
                 | "kind"
                 | "thread_id"

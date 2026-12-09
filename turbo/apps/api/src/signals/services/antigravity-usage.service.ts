@@ -1,15 +1,25 @@
-import { accept } from "@okouai/connectors/accept";
+import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   array,
   boolean,
+  literal,
   number,
   object,
   string,
   union,
+  enum as zEnum,
   type infer as zInfer,
+  unknown as zUnknown,
 } from "zod";
 
 import { logger } from "../../lib/log";
+import {
+  onRejection,
+  readBoundedResponseText,
+  safeJsonParse,
+  settleIncludingAbort,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
 import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
@@ -24,6 +34,92 @@ const ANTIGRAVITY_USER_AGENT =
   "antigravity/hub/2.24.0 (aidev_client; os_type=darwin; arch=arm64)";
 const FIVE_HOUR_SECONDS = 5 * 60 * 60;
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
+const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
+const FORBIDDEN_BODY_TIMEOUT_MS = 250;
+
+type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
+
+// Upstream messages, metadata, and unknown reason values can contain account
+// data. Only allowlisted reason codes may reach the warning.
+const cloudCodeReasonSchema = zEnum([
+  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+  "IAM_PERMISSION_DENIED",
+  "SERVICE_DISABLED",
+  "USER_PROJECT_DENIED",
+  "domainPolicy",
+  "insufficientPermissions",
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+]);
+
+const cloudCodeErrorSchema = object({
+  error: object({
+    details: array(zUnknown()).optional(),
+    errors: array(zUnknown()).optional(),
+  }),
+});
+const cloudCodeErrorInfoSchema = object({
+  "@type": literal("type.googleapis.com/google.rpc.ErrorInfo"),
+  reason: cloudCodeReasonSchema,
+});
+const cloudCodeLegacyErrorSchema = object({ reason: cloudCodeReasonSchema });
+
+export class AntigravityCloudCodeForbiddenError extends Error {
+  readonly #method: CloudCodeMethod;
+  readonly #reason: zInfer<typeof cloudCodeReasonSchema> | undefined;
+
+  constructor(
+    method: CloudCodeMethod,
+    reason: zInfer<typeof cloudCodeReasonSchema> | undefined,
+  ) {
+    super("Unexpected upstream HTTP status: 403");
+    this.name = "AntigravityCloudCodeForbiddenError";
+    this.#method = method;
+    this.#reason = reason;
+  }
+
+  get logFields() {
+    return {
+      upstreamStatus: 403,
+      upstreamMethod: this.#method,
+      upstreamReason: this.#reason,
+    };
+  }
+}
+
+async function readCloudCodeForbiddenReason(
+  response: Response,
+  signal: AbortSignal,
+): Promise<zInfer<typeof cloudCodeReasonSchema> | undefined> {
+  const readSignal = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(FORBIDDEN_BODY_TIMEOUT_MS),
+  ]);
+  // Keep the observed 403 if the optional error body fails to arrive in time.
+  const body = await settleIncludingAbort(
+    readBoundedResponseText(response, FORBIDDEN_BODY_MAX_BYTES, readSignal),
+  );
+  if (!body.ok || body.value.kind !== "text") {
+    return undefined;
+  }
+  const parsed = cloudCodeErrorSchema.safeParse(safeJsonParse(body.value.text));
+  if (!parsed.success) {
+    return undefined;
+  }
+  for (const detail of parsed.data.error.details ?? []) {
+    const info = cloudCodeErrorInfoSchema.safeParse(detail);
+    if (info.success) {
+      return info.data.reason;
+    }
+  }
+  for (const detail of parsed.data.error.errors ?? []) {
+    const legacy = cloudCodeLegacyErrorSchema.safeParse(detail);
+    if (legacy.success) {
+      return legacy.data.reason;
+    }
+  }
+  return undefined;
+}
 
 const FIVE_HOUR_WINDOW_PATTERN =
   /^(?:5\s*h(?:ours?|rs?)?|five[\s_-]*hour|session|18000s)$/;
@@ -91,12 +187,12 @@ interface AntigravitySubscriptionMetadata {
 async function postCloudCode(
   args: {
     readonly accessToken: string;
-    readonly method: "loadCodeAssist" | "retrieveUserQuotaSummary";
+    readonly method: CloudCodeMethod;
     readonly body: unknown;
   },
   signal: AbortSignal,
 ): Promise<unknown> {
-  const response = await accept(
+  const request = accept(
     fetch(`${ANTIGRAVITY_API_BASE_URL}/v1internal:${args.method}`, {
       method: "POST",
       headers: {
@@ -107,8 +203,19 @@ async function postCloudCode(
       body: JSON.stringify(args.body),
       signal,
     }),
-    [200],
+    [200, 403],
   );
+  const response = await onRejection(request, (error) => {
+    if (error instanceof HttpStatusError && error.response.body) {
+      startUntrackedBestEffortCleanup(error.response.body.cancel());
+    }
+  });
+  if (response.status === 403) {
+    throw new AntigravityCloudCodeForbiddenError(
+      args.method,
+      await readCloudCodeForbiddenReason(response, signal),
+    );
+  }
   return await response.json();
 }
 

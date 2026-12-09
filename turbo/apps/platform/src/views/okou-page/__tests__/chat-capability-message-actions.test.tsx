@@ -1,4 +1,3 @@
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,7 +12,6 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
   createChatRunFixtures,
-  promptEvent,
   readyChat,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
@@ -26,51 +24,23 @@ const LAUNCH_RUN_ID = "d0000000-0000-4000-a000-000000000c01";
 const DIGEST_RUN_ID = "d0000000-0000-4000-a000-000000000c02";
 const LEGACY_RUN_ID = "d0000000-0000-4000-a000-000000000c03";
 
-/** Run details the activity page reads for each run. */
-function mockRunDetails(prompts: Readonly<Record<string, string>>): void {
-  context.mocks.api(logsByIdContract.getById, ({ params, respond }) => {
-    const prompt = prompts[params.id];
-    if (!prompt) {
-      return respond(404, {
-        error: { code: "NOT_FOUND", message: "Run not found" },
-      });
-    }
-    return respond(200, {
-      id: params.id,
-      sessionId: `session-${params.id}`,
-      framework: "claude-code",
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "web",
-      status: "running",
-      prompt,
-      appendSystemPrompt: null,
-      createdAt: "2026-11-20T07:00:00.000Z",
-      startedAt: "2026-11-20T07:00:01.000Z",
-      completedAt: null,
-    });
-  });
-}
-
 async function openDebugChat(
   chatEvents: MockChatEventInput[],
   {
     activeRunIds = [],
     debug = true,
-    runPrompts,
+    host,
   }: {
     activeRunIds?: string[];
     debug?: boolean;
-    runPrompts?: Readonly<Record<string, string>>;
+    host?: string;
   } = {},
 ): Promise<void> {
   installRunChat({ chatEvents, activeRunIds });
-  if (runPrompts) {
-    mockRunDetails(runPrompts);
-  }
   await setupPage({
     context,
     path: RUN_PATH,
+    host,
     featureSwitches: { [FeatureSwitchKey.OkouDebug]: debug },
   });
   await readyChat();
@@ -102,63 +72,6 @@ function control(
   });
 }
 
-test("Keep Copy to the right of an active run's logs before any assistant output", async () => {
-  await openDebugChat(
-    [
-      promptEvent({
-        id: "launch-prompt",
-        runId: LAUNCH_RUN_ID,
-        seqId: 1,
-        text: "Review the launch checklist",
-      }),
-    ],
-    {
-      activeRunIds: [LAUNCH_RUN_ID],
-      runPrompts: { [LAUNCH_RUN_ID]: "Launch review" },
-    },
-  );
-  const actions = await messageActions("Review the launch checklist");
-  const logs = control("link", "View run logs", actions);
-  const copy = control("button", "Copy message", actions);
-
-  expect(copy).toBeDefined();
-  expect(logs).toHaveAttribute("href", `/activities/${LAUNCH_RUN_ID}`);
-  // Logs come first, so Copy stays on their right.
-  expect(logs?.compareDocumentPosition(copy as HTMLElement) ?? 0).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-
-  await userEvent.setup({ delay: null }).click(logs as HTMLElement);
-
-  await expect(
-    screen.findByText("Launch review", { selector: "summary span" }),
-  ).resolves.toBeVisible();
-  expect(window.location.pathname).toBe(`/activities/${LAUNCH_RUN_ID}`);
-});
-
-test("Do not show user run logs before a run ID is assigned", async () => {
-  await openDebugChat([
-    {
-      ...promptEvent({
-        id: "unassigned-prompt",
-        seqId: 1,
-        text: "Draft the release notes",
-      }),
-      runId: undefined,
-    },
-  ]);
-
-  const actions = await messageActions("Draft the release notes");
-
-  expect(control("button", "Copy message", actions)).toBeDefined();
-  expect(control("link", "View run logs", actions)).toBeUndefined();
-  expect(
-    queryAllByRoleFast("link").find((link) => {
-      return link.getAttribute("aria-label") === "View run logs";
-    }),
-  ).toBeUndefined();
-});
-
 /** The text the latest Copy put on the clipboard, plain or rich. */
 async function copiedText(clipboard: {
   readonly plain: { readonly writes: readonly string[] };
@@ -171,58 +84,54 @@ async function copiedText(clipboard: {
   return clipboard.plain.writes.at(-1);
 }
 
-test("Copy workflow trigger bubbles and inspect their associated runs", async () => {
+test("Copy workflow trigger bubbles", async () => {
   const clipboard = {
     plain: context.mocks.browser.clipboardWriteText(),
     rich: context.mocks.browser.clipboardWrite(),
   };
-  await openDebugChat(
-    [
-      {
-        id: "digest-trigger",
-        role: "user",
-        eventType: "input.automation",
-        content: null,
-        runId: DIGEST_RUN_ID,
-        seqId: 1,
-        createdAt: "2026-11-20T07:00:00.000Z",
-        userMessage: {
-          version: 1,
-          parts: [
-            { type: "automation", workflowName: "Weekly digest" },
-            { type: "text", text: "Summarize this week's launches" },
-          ],
-        },
-      },
-      {
-        id: "legacy-trigger",
-        role: "user",
-        eventType: "input.automation",
-        content: null,
-        runId: LEGACY_RUN_ID,
-        seqId: 2,
-        createdAt: "2026-11-20T07:05:00.000Z",
-        userMessage: {
-          version: 1,
-          parts: [
-            {
-              type: "automation",
-              workflowName: "CRM sync",
-              automationBrief: "Sync the CRM notes",
-            },
-          ],
-        },
-      },
-    ],
+  await openDebugChat([
     {
-      runPrompts: {
-        [DIGEST_RUN_ID]: "Weekly digest run",
-        [LEGACY_RUN_ID]: "CRM sync run",
+      id: "digest-trigger",
+      role: "user",
+      eventType: "input.automation",
+      content: null,
+      runId: DIGEST_RUN_ID,
+      seqId: 1,
+      createdAt: "2026-11-20T07:00:00.000Z",
+      userMessage: {
+        version: 1,
+        parts: [
+          { type: "automation", workflowName: "Weekly digest" },
+          { type: "text", text: "Summarize this week's launches" },
+        ],
       },
     },
-  );
+    {
+      id: "legacy-trigger",
+      role: "user",
+      eventType: "input.automation",
+      content: null,
+      runId: LEGACY_RUN_ID,
+      seqId: 2,
+      createdAt: "2026-11-20T07:05:00.000Z",
+      userMessage: {
+        version: 1,
+        parts: [
+          {
+            type: "automation",
+            workflowName: "CRM sync",
+            automationBrief: "Sync the CRM notes",
+          },
+        ],
+      },
+    },
+  ]);
   const digest = await messageActions("Summarize this week's launches");
   const legacy = await messageActions("Sync the CRM notes");
+  expect(control("link", "View run logs", digest)).toHaveAttribute(
+    "href",
+    `https://debug.okou.ai/runs/${DIGEST_RUN_ID}?env=dev`,
+  );
 
   click(control("button", "Copy message", digest) as HTMLElement);
   await waitFor(async () => {
@@ -234,23 +143,43 @@ test("Copy workflow trigger bubbles and inspect their associated runs", async ()
   await waitFor(async () => {
     await expect(copiedText(clipboard)).resolves.toBe("Sync the CRM notes");
   });
-  expect(control("link", "View run logs", digest)).toHaveAttribute(
-    "href",
-    `/activities/${DIGEST_RUN_ID}`,
-  );
-  expect(control("link", "View run logs", legacy)).toHaveAttribute(
-    "href",
-    `/activities/${LEGACY_RUN_ID}`,
+});
+
+test.each([
+  ["app.okou.ai", ""],
+  ["app.vm7.ai", "?env=dev"],
+  ["localhost", "?env=dev"],
+])("opens the Run on the debug site from %s", async (host, query) => {
+  await openDebugChat(
+    [
+      {
+        role: "user",
+        content: "A dispatched message",
+        runId: LAUNCH_RUN_ID,
+        seqId: 1,
+        createdAt: "2026-11-20T07:00:00.000Z",
+      },
+      {
+        role: "user",
+        content: "A message without a Run",
+        runId: undefined,
+        seqId: 2,
+        createdAt: "2026-11-20T07:01:00.000Z",
+      },
+    ],
+    { host },
   );
 
-  await userEvent
-    .setup({ delay: null })
-    .click(control("link", "View run logs", digest) as HTMLElement);
-
-  await expect(
-    screen.findByText("Weekly digest run", { selector: "summary span" }),
-  ).resolves.toBeVisible();
-  expect(window.location.pathname).toBe(`/activities/${DIGEST_RUN_ID}`);
+  const actions = await messageActions("A dispatched message");
+  const link = control("link", "View run logs", actions);
+  expect(link).toHaveAttribute(
+    "href",
+    `https://debug.okou.ai/runs/${LAUNCH_RUN_ID}${query}`,
+  );
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const withoutRun = await messageActions("A message without a Run");
+  expect(control("link", "View run logs", withoutRun)).toBeUndefined();
 });
 
 test("Copy and paste a structured chat message from the keyboard without flattening it", async () => {
@@ -297,6 +226,7 @@ test("Copy and paste a structured chat message from the keyboard without flatten
     { debug: false },
   );
   const actions = await messageActions("Tighten the launch plan");
+  expect(control("link", "View run logs", actions)).toBeUndefined();
 
   control("button", "Copy message", actions)?.focus();
   await user.keyboard("{Enter}");

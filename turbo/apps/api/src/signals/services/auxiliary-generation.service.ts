@@ -15,7 +15,6 @@ type AuxiliaryFeature =
   | "shared_thread_title"
   | "chat_activity_summary"
   | "chat_initial_thinking"
-  | "run_summary"
   | "recommended_followups"
   | "notification_summary";
 type Outcome = "success" | "degraded" | "cancelled" | "error" | "skipped";

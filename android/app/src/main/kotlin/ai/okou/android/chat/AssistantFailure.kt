@@ -36,6 +36,7 @@ enum class FailureKind {
 enum class RecoveryFramework {
     Codex,
     Claude,
+    Antigravity,
 }
 
 enum class RecoveryLimit {
@@ -161,7 +162,7 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.FIREWALL_AUTH_FAILED -> FailureClassification(FailureKind.Unknown)
     }
 
-private fun classifyOutputFailure(
+internal fun classifyOutputFailure(
     error: String,
     personal: RecoveryFramework?,
 ): FailureClassification {

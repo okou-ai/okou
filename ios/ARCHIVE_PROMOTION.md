@@ -243,7 +243,6 @@ python3 ios/scripts/archive-promotion.test.py
 python3 ios/scripts/archive-proof.test.py
 bash ios/scripts/test-ci.sh
 node --test ios/scripts/testflight.test.mjs
-bash .github/scripts/tests/ios-testflight-workflow-test.sh
 ```
 
 Promotion tests invoke the real CLI with temporary Git repositories and files;

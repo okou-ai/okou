@@ -1,4 +1,4 @@
-import { object, uuid, enum as zEnum, type infer as zInfer } from "zod";
+import { object, string, uuid, enum as zEnum, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -41,6 +41,13 @@ export const personalModelProvidersMainContract = c.router({
     method: "GET",
     path: "/api/me/model-providers",
     headers: authHeadersSchema,
+    query: object({
+      refresh: string()
+        .describe(
+          'Set to "true" to bypass the cached subscription usage snapshot and refresh from upstream.',
+        )
+        .optional(),
+    }),
     responses: {
       200: modelProviderListResponseSchema,
       401: apiErrorSchema,
@@ -116,7 +123,7 @@ export const personalModelProvidersByTypeContract = c.router({
 export type PersonalModelProvidersByTypeContract =
   typeof personalModelProvidersByTypeContract;
 
-/** Read one owned subscription without requiring a failed Run. */
+/** Read one owned subscription and its live usage. */
 export const personalSubscriptionsContract = c.router({
   get: {
     method: "GET",
@@ -136,37 +143,6 @@ export const personalSubscriptionsContract = c.router({
 
 /** Concrete personal subscription account mutations. */
 export const personalModelProviderAccountsByIdContract = c.router({
-  resetFailedRunSubscriptionUsage: {
-    method: "POST",
-    path: "/api/me/model-provider-accounts/:id/runs/:runId/subscription-reset",
-    headers: authHeadersSchema,
-    pathParams: object({ id: uuid(), runId: uuid() }),
-    body: resetPersonalModelProviderSubscriptionUsageRequestSchema,
-    responses: {
-      200: resetPersonalModelProviderSubscriptionUsageResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      404: apiErrorSchema,
-      500: apiErrorSchema,
-      403: apiErrorSchema,
-    },
-    summary: "Reset the verified original account of a failed run",
-  },
-  getById: {
-    method: "GET",
-    path: "/api/me/model-provider-accounts/:id",
-    headers: authHeadersSchema,
-    pathParams: object({ id: uuid() }),
-    query: object({ runId: uuid() }),
-    responses: {
-      200: modelProviderResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      404: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary: "Read the verified original account of a failed run",
-  },
   activate: {
     method: "POST",
     path: "/api/me/model-provider-accounts/:id/activate",

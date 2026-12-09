@@ -28,7 +28,11 @@ const listArtifactCatalogInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(artifactCatalogContract.list));
-    if (query.direction !== undefined || query.category !== undefined) {
+    if (
+      query.direction !== undefined ||
+      query.category !== undefined ||
+      query.projectId !== undefined
+    ) {
       const featureContext = await set(
         loadUserFeatureSwitchContext$,
         auth.orgId,
@@ -49,6 +53,7 @@ const listArtifactCatalogInner$ = command(
         cursor: query.cursor,
         kind: query.kind,
         category: query.category,
+        projectId: query.projectId,
         chatThreadId: query.chatThreadId,
         keyword: query.keyword,
         direction: query.direction,
@@ -79,6 +84,7 @@ const listArtifactCatalogInner$ = command(
           return chatReference ? { ...artifact, chatReference } : artifact;
         }),
         nextCursor: result.nextCursor,
+        ...(query.projectId ? { projectId: query.projectId } : {}),
       },
     };
   },

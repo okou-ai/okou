@@ -1,35 +1,59 @@
+import type {
+  MailDraftBatchMember,
+  StoredMailDraftBatch,
+} from "@okouai/api-contracts/contracts/mail";
 import {
   MAIL_DRAFT_BATCH_PATH,
-  parseMailDraftBatchParams,
-  type MailDraftBatch,
+  parseMailDraftBatchRefParams,
 } from "@okouai/core/mail-draft-batch";
 
 import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 
-export interface MailDraftBatchDescriptor extends MailDraftBatch {
+export interface MailDraftBatchLink {
+  readonly batchId: string;
   readonly originalUrl: string;
   readonly href: string;
 }
 
+export interface MailDraftBatchDescriptor extends MailDraftBatchLink {
+  readonly title: string;
+  readonly mailDraftIds: readonly string[];
+  /** Each member's provider and status as of the batch read, in order. */
+  readonly members: readonly MailDraftBatchMember[];
+}
+
+export function mailDraftBatchDescriptor(
+  batchId: string,
+  batch: StoredMailDraftBatch,
+  originalUrl: string,
+  href: string,
+): MailDraftBatchDescriptor {
+  return {
+    batchId,
+    title: batch.title,
+    mailDraftIds: batch.drafts.map((member) => {
+      return member.mailDraftId;
+    }),
+    members: batch.drafts,
+    originalUrl,
+    href,
+  };
+}
+
 export function parseMailDraftBatchUrl(
   value: string,
-): MailDraftBatchDescriptor | null {
+): MailDraftBatchLink | null {
   const url = parseTrustedPlatformUrl(value);
   if (
     !url ||
     url.pathname !== MAIL_DRAFT_BATCH_PATH ||
     url.username ||
-    url.password ||
-    url.hash
+    url.password
   ) {
     return null;
   }
-  const batch = parseMailDraftBatchParams(url.searchParams);
-  return batch
-    ? {
-        ...batch,
-        originalUrl: value,
-        href: `${url.pathname}${url.search}${url.hash}`,
-      }
-    : null;
+  const batchId = parseMailDraftBatchRefParams(url.searchParams, url.hash);
+  return batchId === null
+    ? null
+    : { batchId, originalUrl: value, href: `${url.pathname}${url.search}` };
 }

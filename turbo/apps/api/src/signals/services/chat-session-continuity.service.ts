@@ -17,13 +17,13 @@ export interface ChatThreadExecutionSnapshot {
 
 export interface ChatThreadContinuation {
   readonly expected: ChatThreadNativeBinding;
+  readonly predecessorImageModel: PickedChatThread["predecessorImageModel"];
   /** Revalidated at the actual Run insertion time before launch can commit. */
   readonly admission: {
     readonly runId: string;
     /** Captured before this Run's first claim advances the Thread to itself. */
     readonly finalizingSourceRunId: string | null;
   };
-  readonly cloudBrowserEnabled: boolean;
   readonly nativeContinuation: NativeContinuation;
   readonly executionSnapshot: ChatThreadExecutionSnapshot;
 }
@@ -58,12 +58,12 @@ export function resolveChatThreadContinuation(
   };
   return {
     admission: args.admission,
+    predecessorImageModel: reusable ? thread.predecessorImageModel : null,
     expected: {
       framework: thread.framework,
       frameworkSessionId: thread.frameworkSessionId,
       frameworkSessionRunId: thread.frameworkSessionRunId,
     },
-    cloudBrowserEnabled: thread.cloudBrowserEnabled,
     nativeContinuation,
     executionSnapshot: { nativeContinuation },
   };

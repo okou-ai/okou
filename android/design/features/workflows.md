@@ -2,26 +2,54 @@
 
 ## Catalog and detail
 
-Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
-for search by name, purpose, or command. Filter in order by All,
-Private, and Shared with Workspace. Private includes private workflows
-only. A shared workflow the current user manages remains Shared.
-Show purpose, visibility and trigger in the row. Use the generic
-workflow icon for manual or mixed triggers, or the specific icon for
-a single trigger, such as calendar for schedule or envelope for Gmail.
-List mixed trigger types in the supporting line.
+Host the workflow catalog inside the `Workflows` category of the unified
+[workspace search](inbox.md#workspace-search) omnibox hub, using the shared
+search field to filter by name, purpose, or command and the
+[shared tool directory](../shared/components.md#tool-directory-and-actions)
+rows and memory cache. Filter scope from the trailing `filter_list`
+`WorkspaceMenu` on the category strip in order: `All`, `Only me` (private
+workflows only), and `Workspace shared` (including shared workflows the current
+user manages), highlighting the filter icon with `SecondaryContainer` /
+`OnSecondaryContainer` whenever a scope other than `All` is active.
 
-Open a full detail page on phones or the right pane on wide. In wide
-layout, filtering the left pane keeps the right detail. Back preserves
-catalog query, filter and scroll. Use the [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
-for list, detail, automations and runs, and shared read states. Chat
-slash candidates have their own [persistent directory](composer.md#slash-workflow-suggestions).
+In `All` scope (both blank query and keyword search), partition matching rows
+into two Material 3 segmented [list rows](../shared/components.md#list-rows)
+groups—`Only me` first, then `Workspace shared`—omitting an empty section when
+the other has items so personal workflows remain above large shared workspace
+catalogs. Show purpose, visibility and trigger in each row. Use the generic
+workflow icon for manual or mixed triggers, or the specific icon for a single
+trigger, such as calendar for schedule or envelope for Gmail. List mixed
+trigger types in the supporting line.
 
-Detail starts with name, purpose, command and sharing scope. Use a
-command label with `TertiaryContainer` and `OnTertiaryContainer`,
-8dp corners, 12/16sp text,
-4dp vertical and 8dp horizontal padding. Use equal primary tabs for
-`Instructions`, `Automations`, and `Run history`, pinned when they reach the top of
+Place a fixed-slot 48dp-minimum header row at the top of the `Workflows` body
+(16dp start inset, with the trailing `New` `TextButton`'s 16dp trailing content
+padding aligning flush with the 16dp outer edge of the search pill and segmented
+cards).
+The start slot shows the leading section or scope heading (`Only me`,
+`Workspace shared`, or `Workflows` before rows resolve) while the trailing
+`New` button stays in the same slot across cold-start loading, empty, failure,
+and content states, disabled in place during cold start until workspace
+readiness. Catalog rows and their loading placeholders use 16dp-inset Material
+3 segmented [list rows](../shared/components.md#list-rows) so their outer card
+trailing edges align with the expanded search field and row content sits at a 32dp
+inset.
+
+Tapping a workflow row from `Workflows` or from an `All` keyword result opens
+workflow detail directly with no intermediate summary sheet. Open a full detail
+page on phones or the right detail pane alongside the omnibox hub on wide
+windows. In wide layout, filtering or searching in the start pane keeps the
+right detail open; switching omnibox categories or closing the hub while the
+editor has unsaved changes triggers the shared discard confirmation. Back
+preserves catalog query, scope, scroll position, and row focus. Use the
+[catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for list, detail and automations, and shared read states. Chat slash candidates
+have their own [persistent directory](composer.md#slash-workflow-suggestions).
+
+Detail starts with name, purpose, command and sharing scope. The command
+label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/components.md#color-exceptions),
+8dp corners, 12/16sp text, 4dp vertical and 8dp horizontal padding.
+Use equal primary tabs for
+`Instructions` and `Automations`, pinned when they reach the top of
 content. Keep each tab's scroll position. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
@@ -30,9 +58,10 @@ fixed primary and secondary actions.
 
 ## Workflow editor
 
-Use a top-bar Material 3 `TextButton` for `New` with native `Primary`.
-Open a chat where the user describes the repeated work and confirms
-the instructions to save a private workflow. Enable metadata editing
+Use the Material 3 `TextButton` for `New` with native `Primary` in the
+`Workflows` tab header row. Open a chat where the user describes the repeated
+work and confirms the instructions to save a private workflow. Enable metadata
+editing
 when the user can manage the workflow. Keep display name separate
 from the command. Submit the display name verbatim, with a limit
 of 256 characters. Purpose can be blank and has a 1,024-character
@@ -41,8 +70,11 @@ length limit. Use raw text in a multiline outlined field, including
 Markdown image syntax. Use the shared [edit and discard rules](../shared/state-and-feedback.md#editing-and-saving)
 and confirmed saves and sharing. An affected authorized scope
 updates only after confirmation.
+Reserve supporting space for validation. Show the field's error after
+leaving an edited field or confirming that field with the keyboard.
+Save remains disabled while the input is invalid.
 
-## Automations and runs
+## Automations
 
 Show the member's own Trigger Rules under Automation. A member who can
 use a workflow, including one shared with the workspace, can create a
@@ -55,7 +87,9 @@ rule for themselves. System-managed rules are read-only.
 - Save with the [shared form fields](../shared/components.md#outlined-fields-and-form-actions).
   New rules start paused. Enable, pause, and action-required status
   update the same row after server confirmation. Return focus to its
-  applicable action. Enabled schedules show the server-confirmed next
+  applicable action. After saving or closing either a schedule or event
+  rule editor, scroll the saved or edited rule into view if needed and
+  restore focus to it. Enabled schedules show the server-confirmed next
   run.
 - Gmail and Google Calendar rules require a usable connection before
   saving. Keep the edit and `View connections` next to Save while unavailable.
@@ -63,12 +97,12 @@ rule for themselves. System-managed rules are read-only.
   eligible. An existing rule needing access shows `Needs connection` and
   `View connections`. An already-enabled rule remains pauseable. Return to that
   rule and its available control.
+- A Gmail rule requires text in Subject contains. A Google Calendar
+  rule requires a Calendar ID after trimming. Show missing values in
+  the corresponding field's supporting line.
 - On failure or unknown result, keep confirmed values, input and
-  actionable status. Unknown creation uses `Could not confirm creation` in the editor.
+  actionable status. Unknown creation uses `Couldn’t confirm creation. Close the editor and check the rules before trying again.` in the editor.
   Normal sync updates the rules list.
-- Run history uses shared rows in time order with trigger and result.
-  Use the shared status label and dot and open the conversation where
-  it is accessible.
 
 ## Schedule editor
 
@@ -84,7 +118,7 @@ and the next run.
 
 | Frequency         | Native selection and layout                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Submission                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Weekly            | A wrapping group of independently selectable Material 3 `FilterChip` controls, Monday through Sunday, labelled `Run days`. Use native visual height, 8dp shape and `labelLarge`. Set minimum touch target to 48 × 48dp, 8dp horizontal gap and 4dp between rows. Grow for large text. Reserve the selected check's slot so other chips stay in place. Use `SecondaryContainer` / `OnSecondaryContainer` selected and `OnSurfaceVariant` with `OutlineVariant` border unselected. Use default disabled treatment and state layers. | Start empty. Require one or more arbitrary distinct days, contiguous or noncontiguous. Compare and show in Monday–Sunday order, ignoring selection order. Focus stays on a toggled chip. TalkBack announces full weekday and state. |
+| Weekly            | A wrapping group of [multi-select `FilterChip` controls](../shared/components.md#search-bars-and-filters), Monday through Sunday, labelled `Run days`. Use 4dp between rows. Grow for large text. Use `OnSurfaceVariant` for the unselected foreground and default disabled treatment and state layers. | Start empty. Require one or more arbitrary distinct days, contiguous or noncontiguous. Compare and show in Monday–Sunday order, ignoring selection order. Focus stays on a toggled chip. TalkBack announces full weekday and state. |
 | Monthly           | Read-only outlined single-select `Day of month`. Menu lists numbers 1–31 in order, scrolls within the window and brings a current selection into view. Select applies and restores field focus. Cancel or Back retains the original number and focus. Use fixed supporting copy `Runs only in months with this date.`                                                                                                                                                                                                             | Start empty. Choose one day of the month. Skip months without that day. A rule on day 31 skips shorter months. February 29 occurs in leap years.                                                                                    |
 | Weekdays or daily | Frequency, time and time zone, with their usual controls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | No date selection required.                                                                                                                                                                                                         |
 
@@ -114,6 +148,12 @@ display the next run supplied by the server.
 
 ## Acceptance scenarios
 
+- In compact and wide catalogs, compare the search field edges with the outer
+  edges of segmented catalog cards and loading placeholders. Verify that card
+  edges and leading tiles stay aligned when loading placeholders resolve.
+- Open Workflow detail at default text size in a pane wider than 720dp.
+  Verify the body and actions share the 720dp cap. Repeat at 320dp with 200%
+  text and verify that content wraps and the actions stay reachable.
 - Create a weekly rule with no selection, then one day and several
   nonconsecutive days. Read back single and multiple days. Switch to
   monthly and back. Verify the canonical set and disabled Save on an

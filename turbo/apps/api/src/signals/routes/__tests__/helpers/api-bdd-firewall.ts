@@ -92,7 +92,7 @@ export function createFirewallApi(context: TestContext) {
     async requestFirewallAuth(
       headers: SandboxHeaders | Record<string, never>,
       body: FirewallAuthBody,
-      statuses: readonly (200 | 400 | 401 | 402 | 403 | 424 | 502)[],
+      statuses: readonly (200 | 400 | 401 | 402 | 403 | 424 | 500 | 502)[],
     ) {
       return await accept(
         firewallApp(context)(runWebhookContract).firewallAuth({

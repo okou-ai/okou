@@ -525,8 +525,8 @@ public actor HostRuntime {
         subscription: subscription,
         tokenProvider: {
           let response = try await api.authenticatedRequest(
-            connection.usesPresence ? connection.realtimeToken : ApiRoutes.platformRealtimeToken,
-            body: connection.usesPresence ? connection.body(.object([:])) : .object([:]), timeout: 10,
+            connection.usesPresence ? connection.realtimeToken : ApiRoutes.platformRealtimeJwt,
+            body: connection.usesPresence ? connection.body(.object([:])) : nil, timeout: 10,
             tokenProvider: { forceRefresh in
               let token = try await provider(forceRefresh)
               try await self.checkGeneration(current)
@@ -553,6 +553,9 @@ public actor HostRuntime {
           scheduleNotificationReport("ready", connection: connection)
         case .refresh:
           requestCommandRefresh(generation: current, connection: connection)
+        case .accessRevoked:
+          await executor.retireShellSessions(reason: "access_revoked")
+          await refreshAdvertisement()
         case .unavailable(let message, let code):
           notificationReady = false
           if connection.usesPresence {
@@ -645,12 +648,7 @@ public actor HostRuntime {
             await publish()
             result = await executor.execute(command, claimStarted: claimStarted)
             if let index = state.commands.firstIndex(where: { $0.id == command.id }) {
-              var history = result
-              if command.kind.rawValue == "app.state", var fields = history["result"].object {
-                fields.removeValue(forKey: "screenshot")
-                history["result"] = .object(fields)
-              }
-              state.commands[index].response = history
+              state.commands[index].response = result
               state.commands[index].completedAt = Date()
             }
             state.lastCommand = Date()

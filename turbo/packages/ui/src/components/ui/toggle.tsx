@@ -15,6 +15,17 @@ interface ToggleProps<
   ref?: Ref<HTMLButtonElement>;
 }
 
+/**
+ * The filter pill's frame and resting ink. Exported so a chip that performs an
+ * action (rather than toggling) can wear the same geometry without copying it.
+ */
+export const toggleFilterClassName = cn(
+  buttonBaseClassName,
+  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border px-2.5 leading-none transition-colors focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-offset-0 disabled:pointer-events-none disabled:opacity-50",
+);
+export const toggleFilterRestClassName =
+  "bg-background text-muted-foreground hover:bg-state-hover hover:text-foreground";
+
 /** A styled Base UI Toggle, including its native group and event contracts. */
 function Toggle<Value extends string>({
   className,
@@ -30,15 +41,14 @@ function Toggle<Value extends string>({
         return cn(
           variant === "filter"
             ? [
-                buttonBaseClassName,
-                "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border px-2.5 leading-none transition-colors focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-offset-0 disabled:pointer-events-none disabled:opacity-50",
+                toggleFilterClassName,
                 // Selection recolours the shared hairline rather than only
                 // the fill: bg-muted sits 1.08:1 against the white surface,
                 // which no one reads as "chosen". Width stays constant, so
                 // the row never shifts.
                 state.pressed
                   ? "border-primary bg-muted text-foreground"
-                  : "bg-background text-muted-foreground hover:bg-state-hover hover:text-foreground",
+                  : toggleFilterRestClassName,
               ]
             : [
                 buttonVariants({

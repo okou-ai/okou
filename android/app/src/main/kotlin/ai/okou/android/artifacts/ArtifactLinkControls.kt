@@ -2,13 +2,14 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
+import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
-import ai.okou.android.showFeedbackResult
+import ai.okou.android.state.rememberSettingsChoiceFocus
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
@@ -25,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +44,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,6 +52,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
@@ -76,7 +76,7 @@ internal fun ArtifactLinkControls(
     source: ArtifactLinkSource?,
     title: String,
     model: ArtifactCatalogModel,
-    snackbar: SnackbarHostState,
+    onLinkCopied: (Int) -> Unit,
     content: @Composable (ArtifactLinkActions?) -> Unit,
 ) {
     val editor = remember(model, source) { source?.let(model::linkEditor) }
@@ -84,18 +84,16 @@ internal fun ArtifactLinkControls(
     var panel by remember(editor) { mutableStateOf<LinkPanel?>(null) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    val resources = LocalResources.current
     fun copy(link: ArtifactLink) {
         scope.launch {
             clipboard.copyPlainText(link.address.toString())
-            if (!hasSystemClipboardFeedback)
-                snackbar.showFeedbackResult(
-                    resources.getString(
-                        if (link.audience == ArtifactAudience.PRIVATE)
-                            R.string.artifact_private_link_copied
-                        else R.string.artifact_link_copied,
-                    ),
+            if (!hasSystemClipboardFeedback) {
+                onLinkCopied(
+                    if (link.audience == ArtifactAudience.PRIVATE)
+                        R.string.artifact_private_link_copied
+                    else R.string.artifact_link_copied,
                 )
+            }
         }
     }
 
@@ -121,13 +119,16 @@ internal fun ArtifactLinkControls(
     )
     val activePanel = panel
     if (activePanel != null && editor != null && state != null) {
+        LifecycleResumeEffect(editor, activePanel) {
+            if (editor.state.value.phase == ArtifactLinkPhase.ReadFailed) editor.refresh()
+            onPauseOrDispose {}
+        }
         ArtifactLinkPanel(
             activePanel,
             title,
             state,
             select = editor::select,
             save = editor::save,
-            refresh = editor::refresh,
             copy = ::copy,
             dismiss = { panel = null },
         )
@@ -220,9 +221,8 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             ArtifactLinkPhase.Idle,
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
             ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
-            ArtifactLinkPhase.ReadFailed,
-            ArtifactLinkPhase.VerificationFailed -> R.string.artifact_link_load_failed
-            else -> R.string.artifact_link_verifying
+            ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
+            else -> R.string.settings_saving
         }
     return buildList {
         if (openWebsiteLink != null)
@@ -244,7 +244,6 @@ private fun ArtifactLinkPanel(
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
     save: () -> Unit,
-    refresh: () -> Unit,
     copy: (ArtifactLink) -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -253,9 +252,6 @@ private fun ArtifactLinkPanel(
     val context = LocalContext.current
     var handoffFailed by remember { mutableStateOf(false) }
     val manage = panel == LinkPanel.Manage
-    val retry =
-        state.phase == ArtifactLinkPhase.ReadFailed ||
-            state.phase == ArtifactLinkPhase.VerificationFailed
     val privateLink = usable?.audience == ArtifactAudience.PRIVATE
     val normalAction =
         if (manage) R.string.instructions_save
@@ -265,9 +261,6 @@ private fun ArtifactLinkPanel(
             ArtifactLinkPhase.Unavailable -> null
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
             ArtifactLinkPhase.Saving -> R.string.settings_saving
-            ArtifactLinkPhase.Verifying -> R.string.chat_project_checking
-            ArtifactLinkPhase.ReadFailed -> R.string.retry
-            ArtifactLinkPhase.VerificationFailed -> R.string.chat_rename_check_result
             else -> normalAction
         }
     val shareTitle = usable?.let { audienceLabel(it.audience, it.organization) }
@@ -276,16 +269,11 @@ private fun ArtifactLinkPanel(
             handoffFailed -> R.string.artifact_link_handoff_failed
             state.phase == ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            state.phase == ArtifactLinkPhase.Verifying -> R.string.artifact_link_verifying
-            state.phase == ArtifactLinkPhase.VerificationFailed ->
-                R.string.artifact_link_verify_failed
             state.phase == ArtifactLinkPhase.SaveFailed -> R.string.artifact_link_save_failed
             else -> null
         }
     fun submit() {
-        if (retry) {
-            refresh()
-        } else if (manage) {
+        if (manage) {
             save()
         } else if (usable != null) {
             if (privateLink) {
@@ -330,12 +318,21 @@ private fun ArtifactLinkPanel(
                     OkouActionButton(
                         stringResource(action),
                         onClick = ::submit,
-                        enabled = retry || if (manage) state.canSave else usable != null,
+                        enabled = if (manage) state.canSave else usable != null,
                         modifier = Modifier.widthIn(min = 88.dp),
                         layoutLabels =
-                            if (manage && state.busy)
-                                listOf(stringResource(R.string.instructions_save))
-                            else emptyList(),
+                            listOf(stringResource(R.string.artifact_link_loading)) +
+                                if (manage) {
+                                    listOf(
+                                        stringResource(R.string.instructions_save),
+                                        stringResource(R.string.settings_saving),
+                                    )
+                                } else {
+                                    listOf(
+                                        stringResource(R.string.artifact_copy_link),
+                                        stringResource(R.string.artifact_share_link),
+                                    )
+                                },
                         retainDisabledFocus = state.busy,
                     )
                 }
@@ -364,28 +361,36 @@ private fun ArtifactLinkPanel(
             )
             if (manage && confirmed.canManage) {
                 ArtifactLinkNote(stringResource(R.string.artifact_link_who_can_view))
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    ArtifactAudience.entries.forEach { audience ->
-                        SettingsRadioRow(
-                            stringResource(audience.label()),
-                            selected = state.draft == audience,
-                            enabled = state.canEdit,
-                            supportingText =
-                                when (audience) {
-                                    ArtifactAudience.PRIVATE ->
-                                        stringResource(R.string.artifact_private_link_hint)
-                                    ArtifactAudience.ORGANIZATION ->
-                                        confirmed.organization?.let {
-                                            stringResource(
-                                                R.string.artifact_workspace_link_hint,
-                                                it,
-                                            )
-                                        }
-                                    ArtifactAudience.PUBLIC ->
-                                        stringResource(R.string.artifact_public_link_hint)
-                                },
-                            onClick = { select(audience) },
-                        )
+                SettingsChoiceFocus(
+                    rememberSettingsChoiceFocus(),
+                    initialKey = state.draft?.name,
+                    isAvailable = { key -> ArtifactAudience.entries.any { it.name == key } },
+                    revealOnOpen = true,
+                ) { position ->
+                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        ArtifactAudience.entries.forEach { audience ->
+                            SettingsRadioRow(
+                                stringResource(audience.label()),
+                                selected = state.draft == audience,
+                                enabled = state.canEdit,
+                                supportingText =
+                                    when (audience) {
+                                        ArtifactAudience.PRIVATE ->
+                                            stringResource(R.string.artifact_private_link_hint)
+                                        ArtifactAudience.ORGANIZATION ->
+                                            confirmed.organization?.let {
+                                                stringResource(
+                                                    R.string.artifact_workspace_link_hint,
+                                                    it,
+                                                )
+                                            }
+                                        ArtifactAudience.PUBLIC ->
+                                            stringResource(R.string.artifact_public_link_hint)
+                                    },
+                                modifier = position(audience.name),
+                                onClick = { select(audience) },
+                            )
+                        }
                     }
                 }
             }
@@ -409,7 +414,7 @@ private fun ArtifactLinkPanel(
             if (manage && confirmed != null) {
                 for (label in
                     listOf(
-                        R.string.artifact_link_verify_failed,
+                        R.string.artifact_link_load_failed,
                         R.string.artifact_link_save_failed,
                     )) {
                     Text(
@@ -422,7 +427,7 @@ private fun ArtifactLinkPanel(
             if (message != null) {
                 ArtifactLinkNote(
                     stringResource(message),
-                    error = state.phase != ArtifactLinkPhase.Verifying,
+                    error = true,
                 )
             }
         }

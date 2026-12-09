@@ -20,6 +20,7 @@ from tests.model_json_cooperative_helpers import (
     model_json_body,
 )
 from tests.model_provider_response_helpers import CLAUDE_CODE_JSON_CASE, standard_success_payload
+from tests.process_log_helpers import capture_addon_process_events
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +28,7 @@ def _inline_delivery(sync_usage_executor):
     pass
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
 @pytest.mark.parametrize("billable", [False, True])
 async def test_small_wire_callback_yields_before_complete_document_usage(
@@ -73,6 +74,7 @@ async def test_small_wire_callback_yields_before_complete_document_usage(
             "anthropic": "msg_1",
             "responses": "resp_1",
             "chat": "chatcmpl_1",
+            "google": "gresp_1",
         }[protocol]
     )
     assert len(webhook.usage_events()) == (2 if billable else 0)
@@ -92,7 +94,7 @@ def test_parser_step_cannot_reach_error_after_4k_input():
     assert inspector.finish().usage_error is not None
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 @pytest.mark.parametrize("encoding", ["", "gzip", "deflate", "br"])
 @pytest.mark.parametrize("chunk_size", [7, None], ids=["split", "whole"])
 @pytest.mark.parametrize("ensure_ascii", [False, True], ids=["utf8", "escaped"])
@@ -194,16 +196,17 @@ async def test_terminal_join_rejects_invalid_suffix_after_selected_usage(
 
 
 @pytest.mark.parametrize("terminal", ["release", "close", "response", "error", "checkpoint"])
+@pytest.mark.parametrize("billable", [False, True])
 async def test_abandonment_never_finalizes_an_already_valid_prefix(
-    real_flow, tmp_path, usage_webhook_api, terminal
+    real_flow, tmp_path, usage_webhook_api, terminal, billable
 ):
-    flow = make_model_json_pipeline_flow(real_flow, tmp_path, billable=True)
+    flow = make_model_json_pipeline_flow(real_flow, tmp_path, billable=billable)
     # The initial quantum contains a valid complete JSON root. An uninspected
     # trailing suffix must not be silently ignored by finishing that prefix.
     body = standard_success_payload(CLAUDE_CODE_JSON_CASE) + b" " * 40_000 + b"!"
     wire = encode_buffered_fixture_body(body, "gzip")
     mitm_addon.responseheaders(flow)
-    with usage_webhook_api() as webhook:
+    with usage_webhook_api() as webhook, capture_addon_process_events() as process_log:
         assert response_stream(flow)(wire) == wire
         assert response_streaming.has_pending_response_inspection(flow)
         if terminal == "release":
@@ -230,11 +233,29 @@ async def test_abandonment_never_finalizes_an_already_valid_prefix(
     assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
     assert webhook.usage_events() == []
     entries = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
-    failures = [
+    (failure,) = [
         entry for entry in entries if entry.get("reason") == "response_inspection_interrupted"
     ]
-    assert len(failures) == 1
-    assert failures[0]["parse_error"] == "response inspection interrupted"
+    assert failure["parse_error"] == "response inspection interrupted"
+    assert failure["firewall_billable"] is billable
+    if billable:
+        assert failure["type"] == "usage_underbilling"
+        assert failure["underbilling_class"] == "risk"
+        assert failure["level"] == "error"
+    else:
+        assert failure["type"] == "usage_event"
+        assert "underbilling_class" not in failure
+        assert failure["level"] == "warn"
+    process_alerts = [
+        fields
+        for call in process_log.error.call_args_list
+        for fields in call.args[1:2]
+        if fields.get("reason") == "response_inspection_interrupted"
+    ]
+    assert len(process_alerts) == int(billable)
+    if billable:
+        assert process_alerts[0]["type"] == "usage_underbilling"
+        assert process_alerts[0]["underbilling_class"] == "risk"
     assert not response_streaming.has_pending_response_inspection(flow)
     assert flow.response is not None
     assert flow.response.stream is False

@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.25.28](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.27...guest-control-server-v0.25.28) (2026-12-09)
+
+## [0.25.27](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.26...guest-control-server-v0.25.27) (2026-12-09)
+
+## [0.25.26](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.25...guest-control-server-v0.25.26) (2026-12-08)
+
+## [0.25.25](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.24...guest-control-server-v0.25.25) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** reuse exec wait projection for dns readiness ([#54921](https://github.com/okou-ai/okou/issues/54921)) ([30fb8bc](https://github.com/okou-ai/okou/commit/30fb8bcdeb47a8e1314a7c3554670e631d7911d9)) [#54918](https://github.com/okou-ai/okou/issues/54918)
+
+## [0.25.24](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.23...guest-control-server-v0.25.24) (2026-12-07)
+
+## [0.25.23](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.22...guest-control-server-v0.25.23) (2026-12-07)
+
+## [0.25.22](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.21...guest-control-server-v0.25.22) (2026-12-07)
+
+## [0.25.21](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.20...guest-control-server-v0.25.21) (2026-12-07)
+
+## [0.25.20](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.19...guest-control-server-v0.25.20) (2026-12-07)
+
+## [0.25.19](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.18...guest-control-server-v0.25.19) (2026-12-07)
+
+## [0.25.18](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.17...guest-control-server-v0.25.18) (2026-12-07)
+
+## [0.25.17](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.16...guest-control-server-v0.25.17) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-contracts:** share required cgroup controller validation ([#54683](https://github.com/okou-ai/okou/issues/54683)) ([5753f4e](https://github.com/okou-ai/okou/commit/5753f4e4a499b9006f82d0660cb010889ce7c61e)) [#54682](https://github.com/okou-ai/okou/issues/54682)
+
+## [0.25.16](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.15...guest-control-server-v0.25.16) (2026-12-06)
+
+## [0.25.15](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.14...guest-control-server-v0.25.15) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-control-server:** share result duration conversion ([#54525](https://github.com/okou-ai/okou/issues/54525)) ([d1aa776](https://github.com/okou-ai/okou/commit/d1aa7763757f8bd203b35d923ca94ab9ec271a76))
+
+## [0.25.14](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.13...guest-control-server-v0.25.14) (2026-12-05)
+
+## [0.25.13](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.12...guest-control-server-v0.25.13) (2026-12-04)
+
+## [0.25.12](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.11...guest-control-server-v0.25.12) (2026-12-04)
+
 ## [0.25.11](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.10...guest-control-server-v0.25.11) (2026-12-04)
 
 

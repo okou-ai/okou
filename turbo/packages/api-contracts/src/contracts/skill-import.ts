@@ -17,8 +17,6 @@ import { workflowNameSchema, workflowSummarySchema } from "./workflows";
 
 import { workflowImportSourceSchema } from "./workflow-import-source";
 
-export { SKILL_IMPORT_SESSION_TTL_SECONDS } from "./skill-import-session";
-
 const c = initContract();
 
 /**

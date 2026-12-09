@@ -21,13 +21,11 @@ import type {
 } from "@okouai/db/jsonb-contracts/chat-slack-context";
 import type { ChatTeamsMessageFiles } from "@okouai/db/jsonb-contracts/chat-teams-context";
 import type { ChatEventPayload } from "@okouai/db/jsonb-contracts/chat-event";
-import { chatAgentRunContext } from "@okouai/db/schema/chat-agent-run-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatDiscordContext } from "@okouai/db/schema/chat-discord-context";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { object, string, uuid } from "zod";
+import { number, object, string, uuid } from "zod";
 import { pgTimestampWithoutTimezoneToDateSchema } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import type {
@@ -47,6 +45,8 @@ type CanonicalChatEventInsert = typeof chatEvents.$inferInsert;
 type ChatEventIdentity = {
   readonly id?: string;
   readonly chatThreadId: string;
+  readonly userId?: string | null;
+  readonly orgId?: string | null;
   readonly runId?: string | null;
   readonly createdAt?: Date;
 };
@@ -246,7 +246,6 @@ type ChatEventInputPayload = {
 interface ChatAgentRunDisplayContext {
   readonly agentRunContext?: {
     readonly sourceRunId: string;
-    readonly sourceChatThreadId: string;
   };
 }
 
@@ -261,6 +260,7 @@ type InputPromptEvent = ChatEventIdentity &
   ChatEventInputPayload & {
     readonly eventType: "input.prompt";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly contextType?: "web" | "agent_run";
     readonly contextId?: string;
@@ -271,6 +271,7 @@ type InputAutomationEvent = ChatEventIdentity &
   Pick<ChatEventInputPayload, "userMessage"> & {
     readonly eventType: "input.automation";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly automationId: string;
     readonly workflowName?: string;
@@ -311,11 +312,6 @@ type OutputErrorEvent = ChatEventIdentity &
     readonly content: string | null;
     readonly error: string;
   };
-
-type OutputFollowupsEvent = ChatEventIdentity & {
-  readonly eventType: "output.followups";
-  readonly content: string;
-};
 
 type RunCompletedEvent = ChatEventIdentity & {
   readonly eventType: "run.completed";
@@ -361,7 +357,6 @@ export type NewChatEvent =
   | InputRejectedEvent
   | OutputMessageEvent
   | OutputErrorEvent
-  | OutputFollowupsEvent
   | RunCompletedEvent
   | RunFailedEvent
   | RunCancelledEvent
@@ -375,9 +370,12 @@ type InsertChatEventConflict = "none" | "any" | "id" | "run-lifecycle";
 
 type PersistedChatEvent = Omit<
   CanonicalChatEventInsert,
-  "seqId" | "contextType"
+  "seqId" | "contextType" | "userId" | "orgId"
 > &
-  ChatEventContextPointer;
+  ChatEventContextPointer & {
+    readonly userId?: string | null;
+    readonly orgId?: string | null;
+  };
 
 type ChatEventContextPointer = {
   readonly contextType?: string | null;
@@ -391,6 +389,7 @@ interface StoredChatEventContextPointer {
 
 export interface LoadedChatEventReplacementTarget extends StoredChatEventContextPointer {
   readonly modelSelection?: ChatInputModelSelection | null;
+  readonly autonomyBudget?: number | null;
   readonly id: string;
   readonly chatThreadId: string;
   readonly createdAt: Date;
@@ -418,7 +417,6 @@ type NewDisplayContext =
   | {
       readonly type: "agent_run";
       readonly id: string;
-      readonly sourceChatThreadId: string;
     }
   | {
       readonly type: "slack";
@@ -569,7 +567,6 @@ function newDisplayContext(
     return {
       type: "agent_run",
       id: agentRunContext.sourceRunId,
-      sourceChatThreadId: agentRunContext.sourceChatThreadId,
     };
   }
 
@@ -694,48 +691,6 @@ function displayContextPointer(
   };
 }
 
-function insertAgentRunDisplayContext(
-  context: Extract<NewDisplayContext, { readonly type: "agent_run" }>,
-  createdAt: Date,
-  eligibility?: SQL,
-): SQL {
-  const source = new QueryBuilder()
-    .select({
-      sourceUserId: chatThreads.userId,
-      sourceOrgId: chatThreads.orgId,
-    })
-    .from(chatThreads)
-    .where(eq(chatThreads.id, context.sourceChatThreadId));
-  return sql`INSERT INTO ${chatAgentRunContext} (
-    id, source_chat_thread_id, source_user_id, source_org_id, created_at
-  ) SELECT ${context.id}::uuid, ${context.sourceChatThreadId}::uuid,
-    source.user_id, source.org_id,
-    ${createdAt.toISOString()}::timestamp
-    FROM (${source.getSQL()}) AS source
-    ${eligibility ? sql`WHERE ${eligibility}` : sql.empty()}
-    ON CONFLICT (id) DO NOTHING
-    ${eligibility ? sql`RETURNING id` : sql.empty()}`;
-}
-
-/** Ordinary sends can publish their run provenance with their winning input. */
-export function normalChatInputContextSql(
-  values: AppendChatEvent & { readonly id: string },
-  eligibility: SQL,
-): SQL | null {
-  const context = newDisplayContext(values.id, values);
-  if (!context) {
-    return null;
-  }
-  if (context.type !== "agent_run") {
-    throw new Error("Ordinary chat input has an unexpected display context");
-  }
-  return insertAgentRunDisplayContext(
-    context,
-    values.createdAt ?? nowDate(),
-    eligibility,
-  );
-}
-
 function canonicalChatEventPayload(
   values: NewChatEvent,
 ): ChatEventPayload | null {
@@ -782,6 +737,10 @@ function canonicalChatEventValues(
   return {
     id: overrides?.id ?? values.id,
     chatThreadId: values.chatThreadId,
+    userId: values.userId,
+    orgId: values.orgId,
+    autonomyBudget:
+      "autonomyBudget" in values ? values.autonomyBudget : undefined,
     runId:
       values.eventType === "control.interrupt"
         ? values.interruptsRunId
@@ -942,6 +901,7 @@ export const chatEventReplacementTargetSchema = object({
   contextType: string().nullable(),
   contextId: uuid().nullable(),
   modelSelection: chatInputModelSelectionSchema.nullable(),
+  autonomyBudget: number().int().nullable(),
 });
 
 /** Execute on the caller's transaction when replacement needs its snapshot. */
@@ -955,6 +915,7 @@ export function chatEventReplacementTargetSql(eventId: string): SQL {
       contextType: sql`${chatEvents.contextType}`.as("contextType"),
       contextId: sql`${chatEvents.contextId}`.as("contextId"),
       modelSelection: canonicalChatInputModelSelection().as("modelSelection"),
+      autonomyBudget: sql`${chatEvents.autonomyBudget}`.as("autonomyBudget"),
     })
     .from(chatEvents)
     .where(eq(chatEvents.id, eventId))
@@ -1018,6 +979,15 @@ export function prepareChatEventReplacement(
           : replacement.eventType === "input.prompt" ||
               replacement.eventType === "input.automation"
             ? target.modelSelection
+            : undefined,
+      autonomyBudget:
+        "autonomyBudget" in replacement &&
+        replacement.autonomyBudget !== undefined
+          ? replacement.autonomyBudget
+          : replacement.eventType === "input.prompt" ||
+              replacement.eventType === "input.automation" ||
+              replacement.eventType === "input.rejected"
+            ? target.autonomyBudget
             : undefined,
       id: replacementId,
       createdAt,

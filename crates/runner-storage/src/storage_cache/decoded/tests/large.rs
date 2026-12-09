@@ -79,7 +79,7 @@ async fn production_warming_survives_restart_and_full_guest_delivery() {
     assert!(archive.len() <= MAX_ADMITTED_COMPRESSED_BYTES);
     let source = home.storage_cache_dir("memory-fixture", "v1");
     fs::create_dir_all(&source).unwrap();
-    fs::write(source.join("archive.tar.gz"), &archive).unwrap();
+    fs::write(source.join("archive.tar.gz"), archive).unwrap();
     drop(
         runner_host::lock::try_acquire_or_busy_blocking(&home.storage_lock("memory-fixture", "v1"))
             .unwrap(),
@@ -111,6 +111,7 @@ async fn production_warming_survives_restart_and_full_guest_delivery() {
     let input = storage_files::encode_input(&manifest, &[(target.to_str().unwrap(), &ready.files)])
         .unwrap();
     assert!(guest_storage_apply::run_storage_files_bytes(&input));
+    drop(input);
     for file in &files {
         let path = target.join(&file.path);
         assert_eq!(fs::read(&path).unwrap(), file.content);

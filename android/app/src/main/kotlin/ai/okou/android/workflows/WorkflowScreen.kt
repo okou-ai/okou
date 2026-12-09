@@ -3,15 +3,23 @@ package ai.okou.android.workflows
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
-import ai.okou.android.WorkspaceFilterRow
-import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspacePaneBackHandler
+import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
+import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
@@ -20,8 +28,6 @@ import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
-import ai.okou.android.searchClearAction
-import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowScope
@@ -29,10 +35,8 @@ import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
-import ai.okou.android.state.rememberWorkflowPageState
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,31 +47,22 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +70,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -94,18 +88,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -117,85 +107,97 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 private const val SECTION_EDITOR_FOCUS = "section"
-private val workflowDirectoryListPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp)
+private const val RULE_EDITOR_FOCUS_PREFIX = "rule:"
+private const val WORKFLOW_CATALOG_HEADER = "workflow_catalog_header"
+private const val WORKFLOW_CREATE_ERROR = "workflow_create_error"
+private const val WORKFLOW_GROUP_SHARED = "workflow_group_shared"
+private val workflowDirectoryListPadding = PaddingValues(bottom = 20.dp)
 
 // Keep the stroke within a 40 dp surface centered in the 48 dp touch target.
 internal val WorkflowFilledActionFocusInset = 6.dp
 
 @Composable
-internal fun WorkflowScreen(
+internal fun WorkflowScopeFilterButton(
+    scope: WorkflowScope,
+    onScope: (WorkflowScope) -> Unit,
+    onMenuOpened: () -> Unit,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    enabled: Boolean = true,
+) {
+    WorkspaceToolFilterButton(
+        active = scope != WorkflowScope.All,
+        stateDescription = stringResource(scope.label),
+        contentDescription = R.string.workflow_scope_filter,
+        testTag = "workflow_scope_filter",
+        onMenuOpened = onMenuOpened,
+        focusRequester = focusRequester,
+        enabled = enabled,
+    ) { close ->
+        WorkflowScope.entries.map { option ->
+            WorkspaceMenuItem(
+                stringResource(option.label),
+                selected = scope == option,
+            ) {
+                onScope(option)
+                close()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WorkflowDetailHost(
     model: WorkflowModel?,
     state: WorkflowState?,
-    actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     route: WorkflowsRoute,
     changeRoute: (WorkflowsRoute) -> Unit,
-    query: ChatSearchState,
     positions: List<LazyListState>,
-    listWidth: Int?,
+    wide: Boolean,
     timezone: String,
     handoffPending: Boolean,
-    createError: Int?,
     useError: Int?,
-    readAnnouncements: WorkflowReadAnnouncements,
+    detailReadAnnouncements: PaneReadAnnouncements,
     detailPaneFeedback: @Composable (List<PaneFeedbackError>, SnackbarHostState) -> Unit,
-    onClose: () -> Unit,
-    onCreate: (Boolean) -> Unit,
+    onBack: () -> Unit,
     onUse: (WorkflowDetail, Boolean) -> Unit,
     onDraftFocusRestored: () -> Unit,
     onViewConnection: ((slug: String, ruleId: String?) -> Unit)?,
     connectionReturn: WorkflowConnectorVisit?,
     onConnectionFocusRestored: () -> Unit,
-    sourceChatAvailable: (String) -> Boolean,
-    historyReturnFocus: DirectoryReturnFocus,
-    onOpenChat: (runId: String, threadId: String) -> Unit,
-    directEntry: Boolean = false,
+    modifier: Modifier = Modifier,
+    actionsEnabled: Boolean = true,
+    startupRecovery: (@Composable () -> Unit)? = null,
+    pendingDiscardAction: (() -> Unit)? = null,
+    onClearPendingDiscard: () -> Unit = {},
+    handleSystemBack: Boolean = true,
 ) {
     val state = state ?: remember { WorkflowState() }
-    val wide = listWidth != null
-    val focus = LocalFocusManager.current
-    val inputMode = LocalInputModeManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
+    val interactive = LocalWorkspacePaneInteractive.current
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
     val waitingForDetail = detail == null || model == null
-    val waitingForHistory =
-        route.tab == WorkflowTab.History && state.history == null && state.historyFailure == null
-    val awaitingPresentation =
-        if (waitingForDetail) state.detailFailure == null && startupRecovery == null
-        else waitingForHistory
-    val showDetailOrHistorySkeleton =
+    val showDetailSkeleton =
         route.id != null &&
-            awaitingPresentation &&
-            key(route.id, route.tab) {
-                val detailStart =
-                    state.detailReadStart?.takeIf { waitingForDetail && it.workflowId == route.id }
-                val historyStart =
-                    state.historyReadStart?.takeIf {
-                        waitingForHistory && it.workflowId == route.id
-                    }
+            waitingForDetail &&
+            state.detailFailure == null &&
+            startupRecovery == null &&
+            key(route.id) {
                 rememberContentPresentationSkeleton(
-                    (detailStart ?: historyStart)?.startedAt,
-                    preparing = waitingForDetail && model == null,
+                    state.detailReadStart?.takeIf { it.workflowId == route.id }?.startedAt,
+                    preparing = model == null,
                     readScope = Unit,
                 )
             }
-    SideEffect {
-        readAnnouncements.directory.retainWorkflowReads(
-            state.catalogFailure,
-            state.rulesFailure,
-            state.connectionsFailure,
-        )
-        readAnnouncements.detail.retainWorkflowReads(
-            state.detailFailure,
-            state.connectionsFailure,
-            state.historyFailure,
-        )
+    if (interactive) {
+        SideEffect {
+            detailReadAnnouncements.retainWorkflowReads(
+                state.detailFailure,
+                state.connectionsFailure,
+            )
+        }
     }
     val connectionReadApplies =
         when {
@@ -208,23 +210,13 @@ internal fun WorkflowScreen(
         }
     val connectionNotice = if (connectionReadApplies) state.connectionReadNotice() else null
     val detailNotices =
-        if (detail == null) emptyList()
-        else
-            listOfNotNull(
-                state.detailFailure.notice(),
-                state.historyFailure.notice().takeIf {
-                    editing == null &&
-                        route.tab == WorkflowTab.History &&
-                        state.history != null &&
-                        state.historyRead?.earlier != true
-                },
-            )
+        if (detail == null) emptyList() else listOfNotNull(state.detailFailure.notice())
     val detailSnackbar = remember(route.id) { SnackbarHostState() }
-    if (route.id != null) {
+    if (route.id != null && interactive) {
         key(route.id) {
-            readAnnouncements.detail.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
+            detailReadAnnouncements.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
             if (connectionNotice != null) {
-                readAnnouncements.detail.RetireOnExit(
+                detailReadAnnouncements.RetireOnExit(
                     listOf(connectionNotice.failure.feedbackOrder),
                 )
             }
@@ -232,27 +224,24 @@ internal fun WorkflowScreen(
         val notices =
             if (connectionNotice == null) detailNotices else detailNotices + connectionNotice
         detailPaneFeedback(
-            workflowReadErrors(notices, readAnnouncements.detail, detailSnackbar),
+            workflowReadErrors(notices, detailReadAnnouncements, detailSnackbar),
             detailSnackbar,
         )
-        WorkspaceFeedbackTimeout(detailSnackbar, showDismissAction = true)
+        WorkspaceFeedbackTimeout(detailSnackbar)
     }
     val detailFeedback: @Composable () -> Unit = {
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
     var editorReturnFocus by rememberWorkflowEditorReturnFocus(route.id, route.tab)
-    val savedScheduleRuleId =
-        state.savedScheduleRuleId?.takeIf { id ->
+    val savedRuleId =
+        state.savedRuleId?.takeIf { id ->
             editing == null &&
                 !state.writing &&
                 route.tab == WorkflowTab.Automations &&
                 detail?.automations?.any { it.id == id } == true
         }
     var discard by rememberWorkflowDiscardConfirmation(route.id, editing != null)
-    val returnFocus = remember(query, query.keyword, route.scope) { DirectoryReturnFocus() }
-    val directoryState = rememberWorkflowPageState()
     val draftFocusAction = route.draftReturn?.action
-    val canNavigate = editing == null && !state.writing
     fun exitEditor() {
         val current = model?.state?.value ?: return
         if (current.writing || current.editing !== editing) return
@@ -262,23 +251,40 @@ internal fun WorkflowScreen(
         when {
             editing != null -> exitEditor()
             state.writing -> Unit
-            route.id != null && !wide && !directEntry && !handoffPending -> {
-                returnFocus.returningFrom(route.id, inputMode.inputMode)
-                changeRoute(route.copy(id = null, tab = WorkflowTab.Instructions))
-            }
-            else -> onClose()
+            !handoffPending -> onBack()
         }
     }
-    BackHandler(onBack = ::back)
-    if (discard && editing != null && detail != null) {
+    if (handleSystemBack) {
+        WorkspacePaneBackHandler(
+            enabled = editing != null || !wide || route.id != null,
+            onBack = ::back,
+        )
+    }
+    LaunchedEffect(interactive, pendingDiscardAction != null, editing != null, detail != null) {
+        if (interactive && pendingDiscardAction != null && (editing == null || detail == null)) {
+            onClearPendingDiscard()
+        }
+    }
+    val showDiscardDialog =
+        interactive &&
+            (discard || pendingDiscardAction != null) &&
+            editing != null &&
+            detail != null
+    if (showDiscardDialog) {
         OkouConfirmationDialog(
             title = stringResource(R.string.workflow_discard_title),
             confirm = stringResource(R.string.workflow_discard),
             dismissLabel = stringResource(R.string.workflow_keep_editing),
-            onDismiss = { discard = false },
-            onConfirm = {
+            onDismiss = {
                 discard = false
+                onClearPendingDiscard()
+            },
+            onConfirm = {
+                val followUp = pendingDiscardAction
+                discard = false
+                onClearPendingDiscard()
                 if (model?.state?.value?.editing === editing) model.edit(null)
+                followUp?.invoke()
             },
         ) {
             Text(
@@ -290,135 +296,79 @@ internal fun WorkflowScreen(
         }
     }
 
-    Row(
-        Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding(),
-    ) {
-        if (wide || route.id == null) {
-            directoryState.SaveableStateProvider("directory") {
-                WorkflowDirectory(
-                    state = state,
-                    route = route,
-                    query = query,
-                    announced = readAnnouncements.directory,
-                    modifier =
-                        if (listWidth != null)
-                            Modifier.widthIn(min = (listWidth - 1).dp, max = (listWidth - 1).dp)
-                                .fillMaxHeight()
-                        else Modifier.weight(1f).fillMaxHeight(),
-                    onBack = onClose,
-                    onCreate = onCreate,
-                    restoreCreateFocus =
-                        !handoffPending && draftFocusAction == WorkflowDraftAction.Create,
-                    onCreateFocusRestored = onDraftFocusRestored,
-                    canNavigate = canNavigate && !handoffPending,
-                    canCreate = actionsEnabled && model != null,
-                    waitingForWorkspace = model == null,
-                    startupRecovery = startupRecovery,
-                    keepCreateFocus =
-                        canNavigate &&
-                            handoffPending &&
-                            draftFocusAction == WorkflowDraftAction.Create,
-                    createError = createError,
-                    onScope = {
-                        if (it != route.scope) {
-                            query.position.requestScrollToItem(0)
-                            changeRoute(route.copy(scope = it))
-                        }
-                    },
-                    onSelect = {
-                        returnFocus.cancel()
-                        if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
-                        keyboard?.hide()
-                        if (it != route.id)
-                            changeRoute(route.copy(id = it, tab = WorkflowTab.Instructions))
-                    },
-                    returnFocus = returnFocus,
-                )
-            }
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (!wide || editing != null) {
+            WorkspaceDetailTopBar(
+                title =
+                    if (editing != null) stringResource(R.string.workflow_edit)
+                    else stringResource(R.string.workspace_workflows),
+                onBack = ::back,
+                backEnabled = !state.writing,
+            )
         }
-        if (wide) VerticalDivider()
-        if (wide || route.id != null) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (!wide || editing != null)
-                    WorkflowToolbar(
-                        if (editing != null) stringResource(R.string.workflow_edit)
-                        else stringResource(R.string.workspace_workflows),
-                        ::back,
-                        backEnabled = !state.writing,
+        when {
+            route.id == null -> WorkflowPlaceholder(R.string.workflow_select)
+            detail == null || model == null ->
+                key(route.id) {
+                    WorkflowPendingDetail(
+                        wide,
+                        state.detailFailure,
+                        showSkeleton = showDetailSkeleton,
+                        startupRecovery = startupRecovery.takeUnless { wide },
+                        feedback = detailFeedback,
                     )
-                when {
-                    route.id == null -> WorkflowPlaceholder(R.string.workflow_select)
-                    detail == null || model == null ->
-                        key(route.id) {
-                            WorkflowPendingDetail(
-                                wide,
-                                state.detailFailure,
-                                showSkeleton = showDetailOrHistorySkeleton,
-                                startupRecovery = startupRecovery.takeUnless { wide },
-                                feedback = detailFeedback,
-                            )
-                        }
-                    editing != null ->
-                        WorkflowEditor(
-                            detail,
-                            editing,
-                            state,
-                            model,
-                            wide,
-                            feedback = detailFeedback,
-                            discarding = discard,
-                            onCancel = ::exitEditor,
-                            onViewConnection =
-                                onViewConnection?.let { open -> { slug -> open(slug, null) } },
-                            restoreConnectionFocus =
-                                connectionReturn != null && connectionReturn.ruleId == null,
-                            onConnectionFocusRestored = onConnectionFocusRestored,
-                        )
-                    else ->
-                        WorkflowDetailPane(
-                            detail = detail,
-                            state = state,
-                            tab = route.tab,
-                            position = positions[route.tab.ordinal],
-                            wide = wide,
-                            timezone = timezone,
-                            feedback = detailFeedback,
-                            onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
-                            editorReturnFocus =
-                                savedScheduleRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
-                            savedScheduleRuleId = savedScheduleRuleId,
-                            onEditorFocusRestored = {
-                                editorReturnFocus = null
-                                savedScheduleRuleId?.let(model::scheduleSaveFocusRestored)
-                            },
-                            onEdit = { edit, focused ->
-                                editorReturnFocus = edit.focusKey.takeIf { focused }
-                                model.edit(edit)
-                            },
-                            onToggle = model::toggle,
-                            onViewConnection = onViewConnection,
-                            connectionReturn = connectionReturn,
-                            onConnectionFocusRestored = onConnectionFocusRestored,
-                            handoffPending = handoffPending,
-                            actionsEnabled = actionsEnabled,
-                            useError = useError,
-                            onUse = { focused -> onUse(detail, focused) },
-                            restoreUseFocus =
-                                !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
-                            keepUseFocus =
-                                handoffPending && draftFocusAction == WorkflowDraftAction.Use,
-                            onUseFocusRestored = onDraftFocusRestored,
-                            sourceChatAvailable = sourceChatAvailable,
-                            historyReturnFocus = historyReturnFocus,
-                            onOpenChat = onOpenChat,
-                            onEarlierRuns = model::loadEarlierRuns,
-                            historySkeletonVisible = showDetailOrHistorySkeleton,
-                        )
                 }
-            }
+            editing != null ->
+                WorkflowEditor(
+                    detail,
+                    editing,
+                    state,
+                    model,
+                    wide,
+                    feedback = detailFeedback,
+                    discarding = showDiscardDialog,
+                    onCancel = ::exitEditor,
+                    onViewConnection =
+                        onViewConnection?.let { open -> { slug -> open(slug, null) } },
+                    restoreConnectionFocus =
+                        connectionReturn != null && connectionReturn.ruleId == null,
+                    onConnectionFocusRestored = onConnectionFocusRestored,
+                )
+            else ->
+                WorkflowDetailPane(
+                    detail = detail,
+                    state = state,
+                    tab = route.tab,
+                    position = positions[route.tab.ordinal],
+                    wide = wide,
+                    timezone = timezone,
+                    feedback = detailFeedback,
+                    onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
+                    editorReturnFocus = savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
+                    savedRuleId = savedRuleId,
+                    onEditorFocusRestored = {
+                        editorReturnFocus = null
+                        savedRuleId?.let(model::ruleSaveFocusRestored)
+                    },
+                    onEdit = { edit, focused ->
+                        editorReturnFocus =
+                            if (focused || (edit as? WorkflowEdit.Rule)?.id != null) edit.focusKey
+                            else null
+                        model.edit(edit)
+                    },
+                    onToggle = model::toggle,
+                    onViewConnection = onViewConnection,
+                    connectionReturn = connectionReturn,
+                    onConnectionFocusRestored = onConnectionFocusRestored,
+                    handoffPending = handoffPending,
+                    actionsEnabled = actionsEnabled,
+                    useError = useError,
+                    onUse = { focused -> onUse(detail, focused) },
+                    restoreUseFocus =
+                        !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
+                    keepUseFocus = handoffPending && draftFocusAction == WorkflowDraftAction.Use,
+                    onUseFocusRestored = onDraftFocusRestored,
+                )
         }
     }
 }
@@ -426,102 +376,134 @@ internal fun WorkflowScreen(
 private val WorkflowEdit.focusKey: String
     get() = (this as? WorkflowEdit.Rule)?.id?.let(::ruleEditorFocusKey) ?: SECTION_EDITOR_FOCUS
 
-private fun ruleEditorFocusKey(ruleId: String) = "rule:$ruleId"
+private fun ruleEditorFocusKey(ruleId: String) = "$RULE_EDITOR_FOCUS_PREFIX$ruleId"
+
+private fun String.ruleIdFromEditorFocusKey(): String? = takeIf {
+    it.startsWith(RULE_EDITOR_FOCUS_PREFIX)
+}
+    ?.removePrefix(RULE_EDITOR_FOCUS_PREFIX)
 
 @Composable
-private fun WorkflowToolbar(
-    title: String,
-    onBack: () -> Unit,
-    backEnabled: Boolean,
-    backFocus: FocusRequester? = null,
-    action: (@Composable () -> Unit)? = null,
+private fun WorkflowCatalogHeaderRow(
+    @StringRes heading: Int,
+    canCreate: Boolean,
+    canNavigate: Boolean,
+    keepCreateFocus: Boolean,
+    unavailable: Boolean,
+    restoreCreateFocus: Boolean,
+    onCreateFocusRestored: () -> Unit,
+    onCreate: (Boolean) -> Unit,
 ) {
-    val backModifier = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
-    Column {
-        Layout(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            content = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = backModifier.workspaceSearchFocusOutline(CircleShape),
-                    enabled = backEnabled,
-                ) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-                }
-                Text(
-                    title,
-                    Modifier.semantics { heading() },
-                    style =
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                )
-                action?.invoke()
-            },
-        ) { measurables, constraints ->
-            val width = constraints.maxWidth
-            val gap = 4.dp.roundToPx()
-            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-            val back = measurables[0].measure(childConstraints)
-            val titleMeasurable = measurables[1]
-            val actionButton = measurables.getOrNull(2)?.measure(childConstraints)
-            val titleStart = back.width + gap
-            val titleWidth = (width - titleStart).coerceAtLeast(0)
-            val inlineWidth =
-                if (actionButton == null) titleWidth else titleWidth - actionButton.width - gap
-            val inline =
-                actionButton == null ||
-                    titleMeasurable.maxIntrinsicWidth(childConstraints.maxHeight) <= inlineWidth
-            val heading =
-                titleMeasurable.measure(
-                    childConstraints.copy(maxWidth = if (inline) inlineWidth else titleWidth),
-                )
-            val rowHeight = maxOf(64.dp.roundToPx(), back.height, heading.height)
-            val topHeight = if (inline) maxOf(rowHeight, actionButton?.height ?: 0) else rowHeight
-            val height = topHeight + if (inline) 0 else actionButton.height
-            layout(width, constraints.constrainHeight(height)) {
-                back.placeRelative(0, (topHeight - back.height) / 2)
-                heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
-                actionButton?.placeRelative(
-                    width - actionButton.width,
-                    if (inline) (topHeight - actionButton.height) / 2 else topHeight,
-                )
-            }
+    val enabled = canCreate && (canNavigate || keepCreateFocus) && !unavailable
+    val actionFocus =
+        rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkspaceSearchGroupHeading(
+            stringResource(heading),
+            Modifier.weight(1f),
+            topPadding = 0.dp,
+            bottomPadding = 0.dp,
+        )
+        TextButton(
+            onClick = { if (!keepCreateFocus) onCreate(actionFocus.keyboardFocused) },
+            enabled = enabled,
+            modifier =
+                actionFocus.modifier
+                    .semantics { if (keepCreateFocus) disabled() }
+                    .updateFocusOutline(
+                        ButtonDefaults.textShape,
+                        MaterialTheme.colorScheme.onBackground,
+                    )
+                    .testTag("workflow_create"),
+            contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_add),
+                null,
+                Modifier.size(ButtonDefaults.IconSize),
+            )
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.workflow_new))
         }
-        HorizontalDivider()
+    }
+}
+
+internal fun workflowReturnRowPosition(
+    privateRows: List<WorkflowSummary>,
+    sharedRows: List<WorkflowSummary>,
+    scope: WorkflowScope,
+    hasCreateError: Boolean,
+    hasAccessFeedback: Boolean,
+    key: String,
+): RowPosition? {
+    var offset = 1 // Fixed header row at index 0.
+    if (hasCreateError) offset++
+    if (hasAccessFeedback) offset++
+    return when (scope) {
+        WorkflowScope.Private -> {
+            val index = privateRows.indexOfFirst { it.id == key }
+            if (index < 0) null else RowPosition(key, offset + index)
+        }
+        WorkflowScope.Shared -> {
+            val index = sharedRows.indexOfFirst { it.id == key }
+            if (index < 0) null else RowPosition(key, offset + index)
+        }
+        WorkflowScope.All -> {
+            val privateIndex = privateRows.indexOfFirst { it.id == key }
+            if (privateIndex >= 0) return RowPosition(key, offset + privateIndex)
+            val sharedOffset =
+                offset +
+                    privateRows.size +
+                    if (privateRows.isNotEmpty() && sharedRows.isNotEmpty()) 1 else 0
+            val sharedIndex = sharedRows.indexOfFirst { it.id == key }
+            if (sharedIndex < 0) null else RowPosition(key, sharedOffset + sharedIndex)
+        }
     }
 }
 
 @Composable
-private fun WorkflowDirectory(
+internal fun WorkflowCatalogBody(
     state: WorkflowState,
-    route: WorkflowsRoute,
-    query: ChatSearchState,
+    scope: WorkflowScope,
+    selectedId: String?,
+    keyword: String,
+    hasPendingInput: Boolean,
+    position: LazyListState,
     announced: PaneReadAnnouncements,
-    modifier: Modifier,
     canNavigate: Boolean,
     canCreate: Boolean,
     waitingForWorkspace: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
     keepCreateFocus: Boolean,
     createError: Int?,
-    onBack: () -> Unit,
     onCreate: (Boolean) -> Unit,
     restoreCreateFocus: Boolean,
     onCreateFocusRestored: () -> Unit,
     onScope: (WorkflowScope) -> Unit,
+    onClearQuery: () -> Unit,
     onSelect: (String) -> Unit,
+    rowStillPresent: (String) -> Boolean,
     returnFocus: DirectoryReturnFocus,
+    fallbackFocus: FocusRequester,
+    filterFocus: FocusRequester,
+    modifier: Modifier = Modifier,
 ) {
-    val text = query.keyword
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
-    val searchFocus = remember { FocusRequester() }
-    val clearQuery = searchClearAction(searchFocus, query::clearQuery)
+    SideEffect {
+        announced.retainWorkflowReads(
+            state.catalogFailure,
+            state.rulesFailure,
+            state.connectionsFailure,
+        )
+    }
     val displayedState =
         if (state.catalogFailure == WorkflowReadFailure.Unavailable) state
-        else key(query) { retainSearchResultsWhileComposing(state, query.hasPendingInput) }
+        else key(keyword, scope) { retainSearchResultsWhileComposing(state, hasPendingInput) }
     val catalog =
         remember(displayedState.catalog, state.catalog) {
             val displayed = displayedState.catalog
@@ -540,8 +522,27 @@ private fun WorkflowDirectory(
     val rules = displayedState.rules.takeIf { state.rules != null }
     val connections = displayedState.connections.takeIf { state.connections != null }
     val rows =
-        remember(catalog, route.scope, text) {
-            catalog?.filter { it.matches(route.scope, text) }.orEmpty()
+        remember(catalog, scope, keyword) {
+            catalog?.filter { it.matches(scope, keyword) }.orEmpty()
+        }
+    val privateRows =
+        remember(rows) {
+            rows.filter { it.visibility == WorkflowSummaryVisibility.PRIVATE }
+        }
+    val sharedRows =
+        remember(rows) {
+            rows.filter { it.visibility == WorkflowSummaryVisibility.PUBLIC }
+        }
+    val leadingHeading =
+        when (scope) {
+            WorkflowScope.Private -> R.string.workflow_private
+            WorkflowScope.Shared -> R.string.workflow_shared
+            WorkflowScope.All ->
+                when {
+                    privateRows.isNotEmpty() -> R.string.workflow_private
+                    sharedRows.isNotEmpty() -> R.string.workflow_shared
+                    else -> R.string.workspace_workflows
+                }
         }
     val accessFeedback =
         if (catalog == null) null
@@ -559,189 +560,254 @@ private fun WorkflowDirectory(
                 ),
                 state.connectionReadNotice(),
             )
-    KeepWorkflowReadStart(query.position, accessFeedback != null)
-    val anchor = query.pendingAnchor
-    LaunchedEffect(rows, anchor, catalog, accessFeedback != null) {
-        if (anchor != null && catalog != null) {
-            val rowIndex = rows.indexOfFirst { it.id == anchor.key }
-            query.restorePosition(
-                when {
-                    rowIndex >= 0 -> rowIndex + if (accessFeedback == null) 0 else 1
-                    anchor.key == DIRECTORY_READ_FEEDBACK && accessFeedback != null -> 0
-                    else -> null
-                },
-            )
-        }
+    KeepWorkflowReadStart(position, accessFeedback != null)
+    LaunchedEffect(restoreCreateFocus) {
+        if (restoreCreateFocus) position.scrollToItem(0)
     }
     val rowFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
-    // The first layout can still show the top of the list before the saved anchor is applied.
-    val readyToRestoreFocus = if (catalog == null) state.catalogFailure != null else anchor == null
+    val readyToRestoreFocus = if (catalog == null) state.catalogFailure != null else true
+    val returnRequest = returnFocus.pending
+    val returnRow =
+        restoreRow
+            ?.takeIf { canNavigate && state.catalogFailure != WorkflowReadFailure.Unavailable }
+            ?.let { key ->
+                workflowReturnRowPosition(
+                    privateRows = privateRows,
+                    sharedRows = sharedRows,
+                    scope = scope,
+                    hasCreateError = createError != null,
+                    hasAccessFeedback = accessFeedback != null && rows.isNotEmpty(),
+                    key = key,
+                )
+            }
+    val canChooseAlternative =
+        returnRequest != null &&
+            returnRow == null &&
+            canNavigate &&
+            state.catalogFailure != WorkflowReadFailure.Unavailable &&
+            rows.isNotEmpty()
+    val unavailable = state.catalogFailure == WorkflowReadFailure.Unavailable
+    val headerRow: @Composable () -> Unit = {
+        WorkflowCatalogHeaderRow(
+            heading = leadingHeading,
+            canCreate = canCreate,
+            canNavigate = canNavigate,
+            keepCreateFocus = keepCreateFocus,
+            unavailable = unavailable,
+            restoreCreateFocus = restoreCreateFocus,
+            onCreateFocusRestored = onCreateFocusRestored,
+            onCreate = onCreate,
+        )
+    }
     Column(
         modifier
+            .fillMaxSize()
             .restoreDirectoryFocus(
                 returnFocus,
                 readyToRestoreFocus,
-                query.position,
+                position,
                 rowFocus,
-                backFocus,
-                rowEnabled =
-                    restoreRow != null &&
-                        canNavigate &&
-                        state.catalogFailure != WorkflowReadFailure.Unavailable &&
-                        rows.any { it.id == restoreRow },
+                fallbackFocus,
+                rowEnabled = returnRow != null,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        returnFocus.requestNearestVisibleRow(position, request.previousIndex)
+                },
+                revealRow = returnRow,
+                refreshInProgress = state.catalogRefreshing,
             )
             .testTag("workflow_directory"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WorkflowToolbar(
-            stringResource(R.string.workspace_workflows),
-            onBack,
-            backEnabled = inputEnabled && !state.writing,
-            backFocus = backFocus,
-        ) {
-            val enabled =
-                canCreate &&
-                    (canNavigate || keepCreateFocus) &&
-                    state.catalogFailure != WorkflowReadFailure.Unavailable
-            val actionFocus =
-                rememberWorkflowReturnFocus(restoreCreateFocus, enabled, onCreateFocusRestored)
-            TextButton(
-                onClick = { if (!keepCreateFocus) onCreate(actionFocus.keyboardFocused) },
-                enabled = enabled,
-                modifier =
-                    actionFocus.modifier
-                        .semantics { if (keepCreateFocus) disabled() }
-                        .updateFocusOutline(
-                            ButtonDefaults.textShape,
-                            MaterialTheme.colorScheme.onBackground,
-                        )
-                        .testTag("workflow_create"),
-                contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_add),
-                    null,
-                    Modifier.size(ButtonDefaults.IconSize),
-                )
-                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.workflow_new))
-            }
-        }
-        if (state.catalogFailure == WorkflowReadFailure.Unavailable) {
-            Box(Modifier.widthIn(max = WorkflowPaneMaxContentWidth).fillMaxWidth()) {
+        if (unavailable) {
+            headerRow()
+            Box(Modifier.fillMaxWidth()) {
                 WorkflowInitialReadError(R.string.workflow_unavailable)
             }
             return@Column
         }
-        WorkflowPaneLayout(
-            modifier = Modifier.weight(1f),
-            controlsAtTop = true,
-            minimumBodyHeight = 48.dp + workflowDirectoryListPadding.calculateBottomPadding(),
-            scrollEnabled = inputEnabled,
-            feedback = {
-                key(route.scope, text) { WorkflowReadFeedbackHost(readNotices, announced) }
-            },
-            body = {
-                when {
-                    catalog == null && state.catalogFailure != null ->
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                catalog == null && state.catalogFailure != null ->
+                    Column(Modifier.fillMaxSize()) {
+                        headerRow()
+                        if (createError != null) {
+                            WorkflowNotice(
+                                createError,
+                                PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            )
+                        }
                         WorkflowReadFailureContent(
-                            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
                         )
-                    catalog == null && startupRecovery != null ->
+                    }
+                catalog == null && startupRecovery != null ->
+                    Column(Modifier.fillMaxSize()) {
+                        headerRow()
                         Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
-                    catalog == null -> {
+                    }
+                catalog == null ->
+                    Column(Modifier.fillMaxSize()) {
+                        headerRow()
+                        if (createError != null) {
+                            WorkflowNotice(
+                                createError,
+                                PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            )
+                        }
                         if (
                             rememberContentPresentationSkeleton(
                                 state.catalogStartedAt,
                                 preparing = waitingForWorkspace,
                             )
                         ) {
-                            WorkflowDirectorySkeleton(Modifier.padding(horizontal = 16.dp))
+                            WorkflowDirectorySkeleton()
                         }
                     }
-                    else ->
-                        BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val viewport =
-                                (maxHeight - workflowDirectoryListPadding.calculateBottomPadding())
-                                    .coerceAtLeast(0.dp)
-                            LazyColumn(
-                                Modifier.fillMaxSize(),
-                                state = query.position,
-                                contentPadding = workflowDirectoryListPadding,
-                                userScrollEnabled = inputEnabled,
-                            ) {
-                                if (accessFeedback != null && rows.isNotEmpty())
-                                    item(key = DIRECTORY_READ_FEEDBACK) {
-                                        WorkflowNotice(
-                                            accessFeedback,
-                                            PaddingValues(bottom = 12.dp),
-                                        )
+                else ->
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        val viewport =
+                            (maxHeight -
+                                    48.dp -
+                                    workflowDirectoryListPadding.calculateBottomPadding())
+                                .coerceAtLeast(0.dp)
+                        @Composable
+                        fun rowModifier(id: String): Modifier =
+                            when {
+                                returnRow?.key == id ->
+                                    Modifier.then(PreserveReturnRowPosition)
+                                        .focusRequester(rowFocus)
+                                        .onFocusChanged {
+                                            if (
+                                                !it.hasFocus &&
+                                                    returnRequest?.refreshRow?.key == id &&
+                                                    rowStillPresent(id)
+                                            ) {
+                                                returnFocus.finish(returnRequest)
+                                            }
+                                        }
+                                canChooseAlternative ->
+                                    with(returnFocus) {
+                                        PreserveReturnRowPosition.alternativeRow(id)
                                     }
-                                if (rows.isEmpty())
-                                    item(
-                                        key =
-                                            if (accessFeedback == null) "workflow_directory_empty"
-                                            else DIRECTORY_READ_FEEDBACK,
-                                    ) {
-                                        WorkflowEmpty(
-                                            route.scope,
-                                            text,
-                                            clearQuery,
-                                            onScope,
-                                            enabled = inputEnabled,
-                                            viewportHeight = viewport,
-                                            accessFeedback = accessFeedback,
-                                        )
-                                    }
-                                items(rows, key = { it.id }) { row ->
-                                    WorkflowRow(
-                                        row,
-                                        rules?.let { it[row.id].orEmpty() },
-                                        connections,
-                                        row.id == route.id,
-                                        canNavigate,
-                                        modifier =
-                                            if (row.id == restoreRow)
-                                                Modifier.focusRequester(rowFocus)
-                                            else Modifier,
-                                        onSelect = { onSelect(row.id) },
+                                else -> Modifier
+                            }
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = position,
+                            contentPadding = workflowDirectoryListPadding,
+                            userScrollEnabled = inputEnabled,
+                        ) {
+                            item(key = WORKFLOW_CATALOG_HEADER) { headerRow() }
+                            if (createError != null) {
+                                item(key = WORKFLOW_CREATE_ERROR) {
+                                    WorkflowNotice(
+                                        createError,
+                                        PaddingValues(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            bottom = 8.dp,
+                                        ),
                                     )
                                 }
                             }
+                            if (accessFeedback != null && rows.isNotEmpty()) {
+                                item(key = DIRECTORY_READ_FEEDBACK) {
+                                    WorkflowNotice(
+                                        accessFeedback,
+                                        PaddingValues(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            bottom = 12.dp,
+                                        ),
+                                    )
+                                }
+                            }
+                            if (rows.isEmpty()) {
+                                item(
+                                    key =
+                                        if (accessFeedback == null) "workflow_directory_empty"
+                                        else DIRECTORY_READ_FEEDBACK,
+                                ) {
+                                    WorkflowEmpty(
+                                        scope,
+                                        keyword,
+                                        onClearQuery,
+                                        { next ->
+                                            onScope(next)
+                                            filterFocus.requestFocus()
+                                        },
+                                        enabled = inputEnabled,
+                                        viewportHeight = viewport,
+                                        accessFeedback = accessFeedback,
+                                    )
+                                }
+                            } else {
+                                if (scope == WorkflowScope.All) {
+                                    if (privateRows.isNotEmpty()) {
+                                        itemsIndexed(privateRows, key = { _, it -> it.id }) {
+                                            index,
+                                            row ->
+                                            WorkflowRow(
+                                                row,
+                                                rules?.let { it[row.id].orEmpty() },
+                                                connections,
+                                                row.id == selectedId,
+                                                canNavigate,
+                                                SegmentedRowPosition(index, privateRows.size),
+                                                topOffset = 0.dp,
+                                                modifier = rowModifier(row.id),
+                                                onSelect = { onSelect(row.id) },
+                                            )
+                                        }
+                                    }
+                                    if (privateRows.isNotEmpty() && sharedRows.isNotEmpty()) {
+                                        item(key = WORKFLOW_GROUP_SHARED) {
+                                            WorkspaceSearchGroupHeading(
+                                                stringResource(R.string.workflow_shared),
+                                                Modifier.padding(horizontal = 16.dp),
+                                                topPadding = 12.dp,
+                                            )
+                                        }
+                                    }
+                                    if (sharedRows.isNotEmpty()) {
+                                        itemsIndexed(sharedRows, key = { _, it -> it.id }) {
+                                            index,
+                                            row ->
+                                            WorkflowRow(
+                                                row,
+                                                rules?.let { it[row.id].orEmpty() },
+                                                connections,
+                                                row.id == selectedId,
+                                                canNavigate,
+                                                SegmentedRowPosition(index, sharedRows.size),
+                                                topOffset = 0.dp,
+                                                modifier = rowModifier(row.id),
+                                                onSelect = { onSelect(row.id) },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    itemsIndexed(rows, key = { _, it -> it.id }) { index, row ->
+                                        WorkflowRow(
+                                            row,
+                                            rules?.let { it[row.id].orEmpty() },
+                                            connections,
+                                            row.id == selectedId,
+                                            canNavigate,
+                                            SegmentedRowPosition(index, rows.size),
+                                            topOffset = 0.dp,
+                                            modifier = rowModifier(row.id),
+                                            onSelect = { onSelect(row.id) },
+                                        )
+                                    }
+                                }
+                            }
                         }
-                }
-            },
-        ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (createError != null) WorkflowNotice(createError)
-                WorkspaceSearchInput(
-                    value = query.query,
-                    onValueChange = query::edit,
-                    label = stringResource(R.string.workflow_search),
-                    onClear = clearQuery,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .focusRequester(searchFocus)
-                            .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
-                            .testTag("workflow_query"),
-                    clearLabel = stringResource(R.string.workflow_clear_search),
-                    enabled = inputEnabled,
-                )
-                WorkspaceFilterRow(
-                    WorkflowScope.entries,
-                    route.scope,
-                    Role.RadioButton,
-                    label = { stringResource(it.label) },
-                    modifier = Modifier.fillMaxWidth(),
-                    optionModifier = { Modifier.testTag("workflow_scope_${it.name}") },
-                    enabled = inputEnabled,
-                    onSelect = onScope,
-                )
+                    }
+            }
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                key(scope, keyword) { WorkflowReadFeedbackHost(readNotices, announced) }
             }
         }
     }
@@ -807,6 +873,7 @@ private fun WorkflowEmpty(
     ContentEmpty(
         title,
         viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
         leadingContent =
             if (accessFeedback == null) null
             else {
@@ -823,6 +890,8 @@ private fun WorkflowRow(
     connections: Set<String>?,
     selected: Boolean,
     enabled: Boolean,
+    segmented: SegmentedRowPosition,
+    topOffset: Dp,
     modifier: Modifier,
     onSelect: () -> Unit,
 ) {
@@ -846,6 +915,8 @@ private fun WorkflowRow(
         onClick = onSelect,
         modifier = modifier.testTag("workflow_row_${item.id}"),
         enabled = enabled,
+        segmented = segmented,
+        topOffset = topOffset,
         leading = { Icon(painterResource(glyph), null, Modifier.size(20.dp)) },
     ) {
         Column {
@@ -898,7 +969,7 @@ private fun WorkflowDetailPane(
     feedback: @Composable () -> Unit,
     onTab: (WorkflowTab) -> Unit,
     editorReturnFocus: String?,
-    savedScheduleRuleId: String?,
+    savedRuleId: String?,
     onEditorFocusRestored: () -> Unit,
     onEdit: (WorkflowEdit, Boolean) -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
@@ -912,19 +983,9 @@ private fun WorkflowDetailPane(
     restoreUseFocus: Boolean,
     keepUseFocus: Boolean,
     onUseFocusRestored: () -> Unit,
-    sourceChatAvailable: (String) -> Boolean,
-    historyReturnFocus: DirectoryReturnFocus,
-    onOpenChat: (runId: String, threadId: String) -> Unit,
-    onEarlierRuns: () -> Unit,
-    historySkeletonVisible: Boolean,
 ) {
     val listPadding = workflowDetailPadding(wide)
     val minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding()
-    // An empty loading layout must not clamp the saved position of a long history.
-    val pendingHistory = tab == WorkflowTab.History && state.history == null
-    val listState = if (pendingHistory) rememberLazyListState() else position
-    val historyLayout =
-        if (pendingHistory) remember(listPadding) { WorkflowHistoryLayout(listPadding) } else null
     var listHeight by remember { mutableIntStateOf(0) }
     var tabsHeight by remember { mutableIntStateOf(0) }
     val pinTabs =
@@ -932,77 +993,98 @@ private fun WorkflowDetailPane(
             // Compose the tabs even when a restored list starts below them.
             listHeight == 0 || listHeight - tabsHeight >= minimumBodyHeight.roundToPx()
         }
+    val topClearance = if (pinTabs) tabsHeight else 0
     val editEnabled = actionsEnabled && !state.writing && !handoffPending
     val connectionFeedback =
         state.connectionAccessFeedback().takeIf {
             tab == WorkflowTab.Automations && detail.automations.any { it.source.connector != null }
         }
-    val savedRuleIndex =
-        savedScheduleRuleId?.let { id -> detail.automations.indexOfFirst { it.id == id } } ?: -1
-    LaunchedEffect(savedScheduleRuleId, savedRuleIndex, connectionFeedback, position) {
-        if (
-            savedRuleIndex >= 0 &&
-                position.layoutInfo.visibleItemsInfo.none { it.key == savedScheduleRuleId }
-        ) {
+    val targetRuleId =
+        if (tab == WorkflowTab.Automations)
+            savedRuleId ?: editorReturnFocus?.ruleIdFromEditorFocusKey()
+        else null
+    val targetRuleIndex =
+        targetRuleId?.let { id -> detail.automations.indexOfFirst { it.id == id } } ?: -1
+    var ruleRevealed by remember(targetRuleId, targetRuleIndex) { mutableStateOf(false) }
+    var sectionRevealed by remember(editorReturnFocus, tab) { mutableStateOf(false) }
+    val restoreSectionAction =
+        editorReturnFocus == SECTION_EDITOR_FOCUS ||
+            (tab == WorkflowTab.Automations &&
+                targetRuleId != null &&
+                targetRuleIndex < 0 &&
+                detail.canAddAutomation)
+    LaunchedEffect(
+        targetRuleId,
+        targetRuleIndex,
+        connectionFeedback,
+        position,
+        tabsHeight,
+        topClearance,
+    ) {
+        if (targetRuleId == null) {
+            ruleRevealed = false
+            return@LaunchedEffect
+        }
+        if (tabsHeight == 0) return@LaunchedEffect
+        if (targetRuleIndex < 0) {
+            if (!detail.canAddAutomation) onEditorFocusRestored()
+            return@LaunchedEffect
+        }
+        val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == targetRuleId }
+        if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
             // The workflow header, tabs and Trigger rules heading precede the rule rows.
             val rulesStart = if (connectionFeedback == null) 3 else 4
-            position.scrollToItem(rulesStart + savedRuleIndex)
+            position.scrollToItem(rulesStart + targetRuleIndex, scrollOffset = -topClearance)
+        }
+        if (detail.automations[targetRuleIndex].editableRule(timezone) == null) {
+            onEditorFocusRestored()
+        } else {
+            ruleRevealed = true
         }
     }
-    val historyRowFocus = remember { FocusRequester() }
-    val historyTabFocus = remember { FocusRequester() }
-    val historyRow = historyReturnFocus.pending?.rowKey
-    val returnModifier =
-        if (tab == WorkflowTab.History)
-            Modifier.restoreDirectoryFocus(
-                historyReturnFocus,
-                ready = state.history != null || state.historyFailure != null,
-                position = listState,
-                row = historyRowFocus,
-                fallback = historyTabFocus,
-                rowEnabled =
-                    historyRow != null &&
-                        !handoffPending &&
-                        state.history?.runs?.any {
-                            it.id == historyRow && it.chatThreadId?.let(sourceChatAvailable) == true
-                        } == true,
-            )
-        else Modifier
+    LaunchedEffect(restoreSectionAction, tab, position, tabsHeight, topClearance) {
+        if (!restoreSectionAction) {
+            sectionRevealed = false
+            return@LaunchedEffect
+        }
+        if (tabsHeight == 0) return@LaunchedEffect
+        val sectionKey =
+            when (tab) {
+                WorkflowTab.Instructions -> "workflow_instructions_section"
+                WorkflowTab.Automations -> "workflow_trigger_rules_heading"
+            }
+        val visible = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == sectionKey }
+        if (visible == null || (topClearance > 0 && visible.offset < topClearance)) {
+            position.scrollToItem(2, scrollOffset = -topClearance)
+        }
+        sectionRevealed = true
+    }
     WorkflowPaneLayout(
-        modifier = returnModifier.testTag("workflow_detail"),
+        modifier = Modifier.testTag("workflow_detail"),
         minimumBodyHeight = minimumBodyHeight,
         feedback = feedback,
         body = {
             val tabs: @Composable () -> Unit = {
-                WorkflowTabs(
-                    tab,
-                    onTab,
-                    (historyLayout?.tabs ?: Modifier).onSizeChanged { tabsHeight = it.height },
-                    historyTabFocus,
-                )
+                WorkflowTabs(tab, onTab, Modifier.onSizeChanged { tabsHeight = it.height })
             }
             LazyColumn(
-                Modifier.fillMaxSize().then(historyLayout?.list ?: Modifier).onSizeChanged {
-                    listHeight = it.height
-                },
-                state = listState,
+                Modifier.fillMaxSize().onSizeChanged { listHeight = it.height },
+                state = position,
                 contentPadding = listPadding,
             ) {
-                item(key = "header") {
-                    WorkflowDetailHeader(detail, historyLayout?.detail ?: Modifier)
-                }
+                item(key = "header") { WorkflowDetailHeader(detail) }
                 // Keep an action clear of the tabs even when the detail viewport is short.
                 if (pinTabs) stickyHeader(key = "tabs") { tabs() }
                 else item(key = "tabs") { tabs() }
                 when (tab) {
                     WorkflowTab.Instructions ->
-                        item {
+                        item(key = "workflow_instructions_section") {
                             WorkflowSectionHeader(R.string.workflow_instructions_heading) {
                                 if (detail.canManage) {
                                     WorkflowEditorAction(
                                         R.string.workflow_edit_instructions,
                                         enabled = editEnabled,
-                                        restoreFocus = editorReturnFocus == SECTION_EDITOR_FOCUS,
+                                        restoreFocus = sectionRevealed && restoreSectionAction,
                                         onFocusRestored = onEditorFocusRestored,
                                     ) { focused ->
                                         onEdit(detail.editableInstructions(), focused)
@@ -1022,7 +1104,7 @@ private fun WorkflowDetailPane(
                                     WorkflowEditorAction(
                                         R.string.workflow_add_automation,
                                         enabled = editEnabled,
-                                        restoreFocus = editorReturnFocus == SECTION_EDITOR_FOCUS,
+                                        restoreFocus = sectionRevealed && restoreSectionAction,
                                         onFocusRestored = onEditorFocusRestored,
                                     ) { focused ->
                                         onEdit(
@@ -1051,8 +1133,7 @@ private fun WorkflowDetailPane(
                                 actionsEnabled = actionsEnabled && !handoffPending,
                                 timezone = timezone,
                                 onEdit = onEdit,
-                                restoreEditorFocus =
-                                    editorReturnFocus == ruleEditorFocusKey(rule.id),
+                                restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
                                 onEditorFocusRestored = onEditorFocusRestored,
                                 onToggle = onToggle,
                                 onViewConnection = onViewConnection,
@@ -1060,70 +1141,6 @@ private fun WorkflowDetailPane(
                                 onConnectionFocusRestored = onConnectionFocusRestored,
                             )
                             if (detail.automations.lastOrNull()?.id != rule.id) HorizontalDivider()
-                        }
-                    }
-                    WorkflowTab.History -> {
-                        val history = state.history
-                        val earlier = state.historyRead?.earlier == true
-                        item(key = "history_heading") {
-                            WorkflowSectionHeader(
-                                R.string.workflow_recent_runs,
-                                historyLayout?.heading ?: Modifier,
-                            )
-                        }
-                        if (history == null) {
-                            item(key = "history_pending") {
-                                WorkflowHistoryPending(
-                                    state.historyFailure,
-                                    historySkeletonVisible,
-                                    historyLayout?.body ?: Modifier,
-                                )
-                            }
-                        } else if (history.runs.isEmpty()) {
-                            item(key = "history_empty") {
-                                WorkflowSecondary(stringResource(R.string.workflow_no_recent_runs))
-                            }
-                        }
-                        items(history?.runs.orEmpty(), key = { it.id }) { run ->
-                            WorkflowHistoryRow(
-                                run = run,
-                                timezone = timezone,
-                                sourceChatAvailable = sourceChatAvailable,
-                                sourceNavigationEnabled = !handoffPending,
-                                onOpenChat = onOpenChat,
-                                modifier =
-                                    if (run.id == historyRow)
-                                        Modifier.focusRequester(historyRowFocus)
-                                    else Modifier,
-                            )
-                        }
-                        if (history?.nextCursor != null) {
-                            if (earlier && state.historyFailure != null)
-                                item(key = "workflow_history_page_feedback") {
-                                    WorkflowNotice(
-                                        R.string.workflow_history_earlier_failed,
-                                        PaddingValues(top = 12.dp),
-                                    )
-                                }
-                            item(key = "history_earlier") {
-                                TextButton(
-                                    onClick = onEarlierRuns,
-                                    enabled = !handoffPending && state.historyRead?.loading != true,
-                                    modifier =
-                                        Modifier.workspaceSearchFocusOutline(
-                                                ButtonDefaults.textShape,
-                                            )
-                                            .testTag("workflow_earlier_runs"),
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            if (state.historyRead == WorkflowHistoryRead.Earlier)
-                                                R.string.workflow_history_loading
-                                            else R.string.workflow_history_earlier,
-                                        ),
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -1209,7 +1226,6 @@ private fun WorkflowUseBar(
                 { onUse(actionFocus.keyboardFocused) },
                 enabled = enabled && !pending,
                 retainDisabledFocus = enabled && pending,
-                useMaterialButtonDefaults = true,
                 modifier =
                     actionFocus.modifier
                         .updateFocusOutline(
@@ -1225,9 +1241,9 @@ private fun WorkflowUseBar(
 }
 
 @Composable
-private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Modifier) {
+private fun WorkflowDetailHeader(detail: WorkflowDetail) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.padding(bottom = 20.dp)) {
+    Column(Modifier.padding(bottom = 20.dp)) {
         Text(
             workflowDisplayTitle(detail.name, detail.displayName),
             Modifier.semantics { heading() }.testTag("workflow_detail_title"),
@@ -1268,13 +1284,9 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail, modifier: Modifier = Mo
 }
 
 @Composable
-private fun WorkflowSectionHeader(
-    label: Int,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
+private fun WorkflowSectionHeader(label: Int, action: (@Composable () -> Unit)? = null) {
     FlowRow(
-        modifier.fillMaxWidth().padding(bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -1367,7 +1379,7 @@ internal fun WorkflowAction(
                 if (showProgress) {
                     // Keep button measurement tied to the label while the request is pending.
                     Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
-                        CircularProgressIndicator(
+                        OkouCircularProgressIndicator(
                             Modifier.size(16.dp).clearAndSetSemantics {},
                             color = LocalContentColor.current,
                             strokeWidth = 2.dp,
@@ -1394,8 +1406,7 @@ internal fun WorkflowSecondary(text: String, small: Boolean = false) {
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style =
-            if (small) workflowSmallStyle()
-            else MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+            if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
     )
 }
 
@@ -1406,7 +1417,7 @@ private fun WorkflowPlaceholder(label: Int) {
             stringResource(label),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
@@ -1444,7 +1455,7 @@ internal fun WorkflowNotice(label: Int, padding: PaddingValues = PaddingValues(v
         stringResource(label),
         Modifier.padding(padding).semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp),
+        style = MaterialTheme.typography.bodyMedium,
     )
 }
 
@@ -1467,9 +1478,4 @@ internal fun WorkflowStatus(
     }
 }
 
-@Composable
-internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
-
-@Composable
-internal fun workflowSmallStyle() =
-    MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, letterSpacing = 0.sp)
+@Composable internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge

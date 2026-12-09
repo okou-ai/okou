@@ -16,27 +16,24 @@ def _apply_retained_batch_counts(
     summaries: Iterable[_FlushSummary],
     retained_batches: Iterable[_PendingBatch],
 ) -> None:
-    retained_batch_counts: dict[str, int] = {}
-    retained_source_counts: dict[str, int] = {}
+    counts_by_path: dict[str, tuple[int, int]] = {}
     for pending_batch in retained_batches:
         batch = pending_batch.batch
-        key = batch.proxy_log_path
-        retained_batch_counts[key] = retained_batch_counts.get(key, 0) + 1
-        retained_source_counts[key] = retained_source_counts.get(key, 0) + batch.source_event_count
+        key = batch.destination.proxy_log_path
+        batch_count, source_count = counts_by_path.get(key, (0, 0))
+        counts_by_path[key] = (batch_count + 1, source_count + batch.source_event_count)
     for summary in summaries:
-        key = summary.proxy_log_path
-        summary.retained_webhook_batch_count = retained_batch_counts.get(key, 0)
-        summary.retained_source_event_count = retained_source_counts.get(key, 0)
+        batch_count, source_count = counts_by_path.get(summary.proxy_log_path, (0, 0))
+        summary.retained_webhook_batch_count = batch_count
+        summary.retained_source_event_count = source_count
 
 
 def _build_flush_summaries(batches: Iterable[_FlushBatch]) -> list[_FlushSummary]:
     summaries: dict[str, _FlushSummary] = {}
     for batch in batches:
-        key = batch.proxy_log_path
-        summary = summaries.setdefault(
-            key,
-            _FlushSummary(proxy_log_path=batch.proxy_log_path),
-        )
+        destination = batch.destination
+        key = destination.proxy_log_path
+        summary = summaries.setdefault(key, _FlushSummary(proxy_log_path=key))
         summary.source_event_count += batch.source_event_count
         events = batch.payload.get("events")
         if isinstance(events, list):
@@ -45,7 +42,7 @@ def _build_flush_summaries(batches: Iterable[_FlushBatch]) -> list[_FlushSummary
         run_id = batch.payload.get("runId")
         if isinstance(run_id, str) and run_id:
             summary.run_ids.add(run_id)
-        summary.destinations.add((batch.url, batch.proxy_log_path))
+        summary.destinations.add((destination.url, key))
 
     return [summaries[key] for key in sorted(summaries)]
 

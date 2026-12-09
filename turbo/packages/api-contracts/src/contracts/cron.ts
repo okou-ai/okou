@@ -209,16 +209,14 @@ const cronComputerUseScreenshotCleanupResponseSchema = object({
   cleaned: number(),
 });
 
+const cronPruneMemoryVersionsResponseSchema = object({
+  retired: number().int().nonnegative(),
+});
+
 const cronBrowserReconcileResponseSchema = object({
   checked: number().int().nonnegative(),
   stopped: number().int().nonnegative(),
   errors: number().int().nonnegative(),
-});
-
-const cronDrainEmailOutboxResponseSchema = object({
-  success: literal(true),
-  drained: number(),
-  cleaned: number(),
 });
 
 const cronSyncSkillsResponseSchema = object({
@@ -465,6 +463,19 @@ export const cronComputerUseScreenshotCleanupContract = c.router({
   },
 });
 
+export const cronPruneMemoryVersionsContract = c.router({
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-memory-versions",
+    headers: authHeadersSchema,
+    responses: {
+      200: cronPruneMemoryVersionsResponseSchema,
+      401: apiErrorSchema,
+    },
+    summary: "Delete Memory versions a day after they leave HEAD",
+  },
+});
+
 export const cronBrowserReconcileContract = c.router({
   reconcile: {
     method: "GET",
@@ -475,19 +486,6 @@ export const cronBrowserReconcileContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Reconcile managed browser idle leases and provider state",
-  },
-});
-
-export const cronDrainEmailOutboxContract = c.router({
-  drain: {
-    method: "GET",
-    path: "/api/cron/drain-email-outbox",
-    headers: authHeadersSchema,
-    responses: {
-      200: cronDrainEmailOutboxResponseSchema,
-      401: apiErrorSchema,
-    },
-    summary: "Drain pending email outbox messages",
   },
 });
 
@@ -630,8 +628,9 @@ export type CronConnectorOauthStateCleanupContract =
   typeof cronConnectorOauthStateCleanupContract;
 export type CronComputerUseScreenshotCleanupContract =
   typeof cronComputerUseScreenshotCleanupContract;
+export type CronPruneMemoryVersionsContract =
+  typeof cronPruneMemoryVersionsContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
-export type CronDrainEmailOutboxContract = typeof cronDrainEmailOutboxContract;
 export type CronSyncSkillsContract = typeof cronSyncSkillsContract;
 export type CronConnectorCatalogContract = typeof cronConnectorCatalogContract;
 export type CronRenewGmailWatchesContract =
@@ -652,8 +651,8 @@ export {
   cronTelegramCleanupResponseSchema,
   cronConnectorOauthStateCleanupResponseSchema,
   cronComputerUseScreenshotCleanupResponseSchema,
+  cronPruneMemoryVersionsResponseSchema,
   cronBrowserReconcileResponseSchema,
-  cronDrainEmailOutboxResponseSchema,
   cronSyncSkillsResponseSchema,
   cronExecuteWorkflowAutomationsResponseSchema,
   cronRenewGmailWatchesResponseSchema,
@@ -743,5 +742,26 @@ export const cronCleanupBackgroundJobsContract = c.router({
     },
     summary:
       "Clean up expired onboarding recommendation records and retired workflow attachments",
+  },
+});
+
+export const cronRefreshCodexTokensContract = c.router({
+  refresh: {
+    method: "GET",
+    path: "/api/cron/refresh-codex-tokens",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        checked: number().int().nonnegative(),
+        groups: number().int().nonnegative(),
+        refreshed: number().int().nonnegative(),
+        updatedAccounts: number().int().nonnegative(),
+        reconnectMarked: number().int().nonnegative(),
+        failedGroups: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Refresh expiring Codex personal subscription OAuth tokens grouped by shared refresh token",
   },
 });

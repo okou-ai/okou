@@ -2,7 +2,6 @@ import { command, computed, state } from "ccstate";
 import { featureGuidesContract } from "@okouai/api-contracts/client/feature-guides";
 import type { FeatureGuideEdition } from "@okouai/api-contracts/contracts/feature-guides";
 import { accept } from "../lib/accept.ts";
-import { searchParams$ } from "./route.ts";
 import { agentChatPageActive$ } from "./active-route.ts";
 import { appContentReady$ } from "./app-skeleton.ts";
 import { settingsDialogOpen$ } from "./okou-page/settings/settings-dialog.ts";
@@ -44,31 +43,23 @@ function createFeatureGuideSelection(itemCount: number) {
 export interface FeatureGuideSnapshot {
   readonly owner: string;
   readonly edition: FeatureGuideEdition;
-  readonly preview: boolean;
-  readonly previewEdition?: string;
   readonly selection: ReturnType<typeof createFeatureGuideSelection>;
 }
 
 const dismissed$ = state<{
   readonly owner: string;
   readonly editionId: string;
-  readonly preview: boolean;
 } | null>(null);
 export const featureGuide$ = computed(
   async (get): Promise<FeatureGuideSnapshot | null> => {
     const owner = get(authenticatedSessionKey$);
-    const searchParams = get(searchParams$);
-    const preview = searchParams.get("featureGuidePreview") === "1";
-    const edition = searchParams.get("featureGuideEdition") ?? undefined;
     if (!owner) {
       return null;
     }
     // Refresh item-level delivery when the workspace's effective switches change.
     await get(featureSwitches$);
     const response = await accept(
-      get(apiClient$)(featureGuidesContract).current({
-        query: preview ? { preview: "1", edition } : undefined,
-      }),
+      get(apiClient$)(featureGuidesContract).current(),
       [200],
     );
     if (!response.body.edition) {
@@ -77,8 +68,6 @@ export const featureGuide$ = computed(
     return {
       owner,
       edition: response.body.edition,
-      preview: response.body.preview === true,
-      previewEdition: preview ? edition : undefined,
       selection: createFeatureGuideSelection(
         response.body.edition.content.items.length,
       ),
@@ -107,13 +96,12 @@ export const closeFeatureGuide$ = command(
     set(dismissed$, {
       owner: snapshot.owner,
       editionId: snapshot.edition.id,
-      preview: snapshot.preview,
     });
   },
 );
 export const persistFeatureGuideSeen$ = command(
   async ({ get }, snapshot: FeatureGuideSnapshot, signal: AbortSignal) => {
-    if (snapshot.preview || get(authenticatedSessionKey$) !== snapshot.owner) {
+    if (get(authenticatedSessionKey$) !== snapshot.owner) {
       return;
     }
     signal.throwIfAborted();

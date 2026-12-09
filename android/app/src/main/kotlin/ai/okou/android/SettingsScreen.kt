@@ -27,7 +27,6 @@ internal fun SettingsPage(
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
     Column(Modifier.fillMaxSize().imePadding()) {
-        if (wide) HorizontalDivider()
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val topPadding = if (wide) 24.dp else 12.dp
             val bottomPadding = 32.dp
@@ -57,17 +56,29 @@ internal fun SettingsScreen(
     workspacePreferences: @Composable () -> Unit,
     workspace: @Composable () -> Unit = {},
     models: @Composable () -> Unit,
-    tools: @Composable () -> Unit,
+    tools: @Composable (() -> Unit)? = null,
     myOkou: @Composable () -> Unit,
     account: @Composable () -> Unit = {},
+    notifications: @Composable (() -> Unit)? = null,
+    developerOptions: @Composable (() -> Unit)? = null,
 ) {
     workspace()
     SettingsSection(stringResource(R.string.settings_models)) { SettingsGroup { models() } }
-    SettingsSection(stringResource(R.string.settings_tools)) { tools() }
+    if (tools != null) {
+        SettingsSection(stringResource(R.string.settings_tools)) { SettingsGroup { tools() } }
+    }
     SettingsSection(stringResource(R.string.settings_my_okou)) { SettingsGroup { myOkou() } }
     workspacePreferences()
     account()
-    if (appUpdates != null) {
-        SettingsSection(stringResource(R.string.on_this_device)) { SettingsGroup { appUpdates() } }
+    val deviceRows = listOfNotNull(notifications, appUpdates, developerOptions)
+    if (deviceRows.isNotEmpty()) {
+        SettingsSection(stringResource(R.string.on_this_device)) {
+            SettingsGroup {
+                deviceRows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    row()
+                }
+            }
+        }
     }
 }

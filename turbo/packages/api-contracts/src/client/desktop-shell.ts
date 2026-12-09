@@ -19,4 +19,16 @@ export const desktopShellContract: ClientDescriptor<
       409: true,
     },
   },
+  createPipe: {
+    method: "POST",
+    path: "/api/computer-use/shell/pipes",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
 };

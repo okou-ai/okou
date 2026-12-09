@@ -21,9 +21,11 @@ import {
   currentRunnerDispatchTransport,
   runnerDispatchHeaderTimings,
   runnerDispatchPath,
+  runnerDispatchWarmSocketOutcomes,
   type RunnerDispatchEncoding,
   type RunnerDispatchTiming,
   type RunnerDispatchTransport,
+  type RunnerDispatchWarmOrigin,
   type TakenRunnerDispatch,
 } from "./runner-dispatch-transport";
 
@@ -73,6 +75,7 @@ const runnerDispatchTimingSchema = object({
 interface DispatchTransportObservation extends RunnerDispatchTiming {
   readonly origin: string;
   readonly path: string;
+  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
 }
 
 function diagnosticRecord(value: unknown): value is Record<string, unknown> {
@@ -118,6 +121,18 @@ const dispatchTransport = singleton(() => {
     if (active && ++active.sendCount === 1) {
       active.connection = connection;
       active.sentHeadersAt = monotonicNow();
+      if (connection === "first_use") {
+        active.warmOriginOutcome = runnerDispatchWarmSocketOutcomes
+          .peek()
+          ?.get(event.socket);
+        const candidate = active.warmCandidate;
+        if (active.warmOriginOutcome === "miss_no_entry" && candidate) {
+          active.warmCandidateState =
+            candidate.origin === active.origin
+              ? candidate.state
+              : "origin_mismatch";
+        }
+      }
     }
   });
 
@@ -168,11 +183,25 @@ function dispatchRequestOptions(
   };
 }
 
+export function warmRunnerDispatchOrigin(
+  hostname: string,
+): RunnerDispatchWarmOrigin | undefined {
+  const warmOrigin = currentRunnerDispatchTransport()?.warmOrigin;
+  if (!warmOrigin) {
+    return;
+  }
+  const warmed = safeSync(() => {
+    return warmOrigin(`https://${hostname}`);
+  });
+  return "ok" in warmed ? warmed.ok : undefined;
+}
+
 export function reserveRunnerDispatch(
   target: DirectRunTarget,
   runId: string,
   signal: AbortSignal,
   encoding: RunnerDispatchEncoding = "identity",
+  warmCandidate?: RunnerDispatchWarmOrigin,
 ): void {
   const transport = currentRunnerDispatchTransport();
   if (!transport) {
@@ -188,6 +217,7 @@ export function reserveRunnerDispatch(
       const timing: DispatchTransportObservation = {
         origin,
         path,
+        warmCandidate,
         sendCount: 0,
         preconnectStartedAt: monotonicNow(),
       };
@@ -250,6 +280,7 @@ interface RunnerDispatchPost {
   readonly timeoutMs: number;
   readonly firstRankedTarget: boolean;
   readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
+  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly resolveFirstPostHandoff: (() => void) | undefined;
 }
 
@@ -277,6 +308,19 @@ function dispatchPoolDimensions(
   );
 }
 
+function dispatchSocketDimensions(timing: RunnerDispatchTiming) {
+  if (timing.sendCount !== 1) {
+    return { api_socket_use: "unknown" };
+  }
+  return {
+    api_socket_use: timing.connection ?? "unknown",
+    ...(timing.warmOriginOutcome !== undefined && {
+      api_warm_origin_outcome: timing.warmOriginOutcome,
+      api_warm_candidate_state: timing.warmCandidateState,
+    }),
+  };
+}
+
 /** A failed response is never made into evidence against an earlier attempt. */
 export async function postRunnerDispatch(
   args: RunnerDispatchPost,
@@ -295,6 +339,7 @@ export async function postRunnerDispatch(
   const transport: DispatchTransportObservation = {
     origin,
     path,
+    warmCandidate: args.warmCandidate,
     sendCount: 0,
   };
   const requestTransport = currentRunnerDispatchTransport();
@@ -369,10 +414,7 @@ export async function postRunnerDispatch(
           api_body_gzip_encode_ms: args.gzipEncodeMs,
           first_ranked_target: args.firstRankedTarget,
           ...dispatchPreparationDimensions(args.preparationTiming, startedAt),
-          api_socket_use:
-            timing.sendCount === 1
-              ? (timing.connection ?? "unknown")
-              : "unknown",
+          ...dispatchSocketDimensions(timing),
           ...runnerDispatchHeaderTimings(timing, startedAt),
           api_preconnect_used:
             reserved === undefined ? undefined : timing.sendCount === 1,

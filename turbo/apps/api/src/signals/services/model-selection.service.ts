@@ -1,9 +1,10 @@
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
 import type { ModelProviderCredentialScope } from "@okouai/api-contracts/contracts/model-providers";
-import type {
-  BuiltInModelProviderType,
-  PersonalSubscriptionProviderType,
+import {
+  isPersonalSubscriptionProviderType,
+  type BuiltInModelProviderType,
+  type PersonalSubscriptionProviderType,
 } from "@okouai/api-contracts/contracts/model-provider-types";
 import { formatReplacementSubscriptionRequiredMessage } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -15,7 +16,6 @@ import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { badRequestMessage } from "../../lib/error";
-import { confirmedAntigravityProfile$ } from "./antigravity-personal-subscription";
 import { db$ } from "../external/db";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
@@ -94,8 +94,7 @@ function unavailablePersonalPin(
       route.model === canonicalModel &&
       route.providerType === route.subscriptionType &&
       route.concreteProviderType === route.subscriptionType &&
-      (route.subscriptionType === "codex-oauth-token" ||
-        route.subscriptionType === "claude-code-oauth-token")
+      isPersonalSubscriptionProviderType(route.subscriptionType)
     ) {
       return {
         modelProviderId: null,
@@ -256,16 +255,13 @@ export const resolveModelSelectionPin$ = command(
       return entry.model === selectedModel;
     });
     if (
+      params.purpose === "configure" &&
       !personal &&
       isAntigravityModel(requestedModel) &&
       facts.catalog.byModel.has(requestedModel)
     ) {
-      const profile = await set(confirmedAntigravityProfile$, params, signal);
-      signal.throwIfAborted();
       return badRequestMessage(
-        profile
-          ? "Your Google AI subscription is connected. Cloud runs for this model are not enabled yet."
-          : "This model requires a connected personal Google AI subscription.",
+        "This model requires a connected personal Google AI subscription.",
       );
     }
     if (personal) {
@@ -289,14 +285,17 @@ export const resolveModelSelectionPin$ = command(
     return (
       unavailable ??
       badRequestMessage(
-        "Select Auto or a model from your connected personal subscription",
+        "Select Okou or a model from your connected personal subscription",
       )
     );
   },
 );
-const SUBSCRIPTION_LABELS: Readonly<Record<string, "Codex" | "Claude">> = {
+const SUBSCRIPTION_LABELS: Readonly<
+  Record<PersonalSubscriptionProviderType, "Codex" | "Claude" | "Google AI">
+> = {
   "codex-oauth-token": "Codex",
   "claude-code-oauth-token": "Claude",
+  antigravity: "Google AI",
 };
 /**
  * A replaced selection whose runnable successor is offered only by a personal
@@ -312,7 +311,9 @@ export function replacementSubscriptionRequired(
   readonly response: ReturnType<typeof badRequestMessage>;
 } | null {
   const subscriptionType = pin.modelProviderType;
-  const label = SUBSCRIPTION_LABELS[subscriptionType];
+  const label = isPersonalSubscriptionProviderType(subscriptionType)
+    ? SUBSCRIPTION_LABELS[subscriptionType]
+    : undefined;
   if (
     label === undefined ||
     pin.modelProviderCredentialScope !== "member" ||
@@ -387,7 +388,7 @@ export function resolveQueuedModelSelectionPinFromSnapshot(params: {
   );
   if (!unavailable) {
     return badRequestMessage(
-      "Select Auto or a model from your connected personal subscription",
+      "Select Okou or a model from your connected personal subscription",
     );
   }
   // A replaced input of a member without any account of the successor's

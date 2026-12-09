@@ -1,8 +1,6 @@
 <resources>
     <string name="chat_syncing">正在同步聊天…</string>
     <string name="workspace_workflows">工作流</string>
-    <string name="workspace_connectors">连接器</string>
-    <string name="workspace_artifacts">成果</string>
     <string name="chat_undo_archived">已归档</string>
     <string name="chat_undo_unarchived">已取消归档</string>
     <string name="chat_undo_marked_read">已标为已读</string>
@@ -12,7 +10,6 @@
     <string name="chat_feedback_dismiss">关闭提示</string>
     <string name="chat_list_first_load_failed">暂时无法加载</string>
     <string name="chat_list_title">聊天</string>
-    <string name="chat_refresh">刷新聊天</string>
     <string name="chat_loading">正在加载聊天…</string>
     <string name="chat_refresh_failed">暂时无法刷新未读状态。</string>
     <string name="chat_cache_unavailable">离线存储不可用，重启后可能无法查看这些聊天。</string>
@@ -49,7 +46,6 @@
     <string name="chat_swipe_archive">归档</string>
     <string name="chat_swipe_restore">恢复</string>
     <string name="chat_row_action_pending">正在更新聊天…</string>
-    <string name="chat_row_action_failed">无法确认聊天更改。</string>
     <string name="chat_row_action_rejected">未能完成聊天更改。</string>
     <string name="chat_rename">重命名聊天</string>
     <string name="chat_pin">置顶聊天</string>
@@ -67,6 +63,7 @@
     <string name="chat_project_name">项目名称</string>
     <string name="chat_project_create">新建项目</string>
     <string name="chat_project_create_confirm">创建</string>
+    <string name="chat_project_create_and_move">创建并移动</string>
     <string name="chat_project_creating">正在创建…</string>
     <string name="chat_project_checking">正在核对…</string>
     <string name="chat_project_create_checking_status">正在核对创建结果</string>
@@ -76,8 +73,6 @@
     <string name="chat_project_rename_save">保存</string>
     <string name="chat_project_rename_pending">正在重命名项目…</string>
     <string name="chat_move_project">移动聊天</string>
-    <string name="chat_move_project_outside">移到项目外</string>
-    <string name="chat_move_project_named">移到 %1$s</string>
     <string name="chat_project_outside">项目外</string>
     <string name="chat_project_archive">归档项目</string>
     <string name="chat_project_restore">恢复项目</string>
@@ -87,17 +82,16 @@
     <string name="chat_project_delete">删除项目</string>
     <string name="chat_project_delete_title">删除项目？</string>
     <string name="chat_project_delete_description">「%1$s」中的聊天将移到项目外，正在运行的任务会继续。</string>
-    <string name="chat_project_delete_pending">正在删除项目…</string>
-    <string name="chat_delete_pending">正在删除…</string>
     <string name="chat_project_delete_rejected">无法删除项目。</string>
     <string name="chat_row_action_rejected_named">未能完成「%1$s」。</string>
     <string name="chat_row_action_offline_named">未能完成「%1$s」。请检查网络后重试。</string>
     <string name="chat_rename_save_failed">未能保存，修改已保留。</string>
-    <string name="chat_rename_check_result">核对结果</string>
     <string name="chat_rename_required">请输入名称。</string>
     <string name="inline_image_loading">正在加载图片</string>
     <string name="inline_image_no_thumbnail">无缩略图</string>
     <string name="inline_image_unavailable">图片不可用</string>
+    <string name="inline_video_loading">正在加载视频</string>
+    <string name="inline_video_unavailable">视频不可用</string>
     <string name="inline_image_view_original">查看原图</string>
     <string name="inline_image_open_link">打开链接</string>
     <string name="chat_list_sync_failed">暂时无法同步聊天列表。</string>

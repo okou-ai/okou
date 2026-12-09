@@ -10,6 +10,7 @@ import { clerk$, type ClerkUser } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { getOrgBillingPeriod$ } from "./org-billing-period.service";
+import { modelCatalog$ } from "./model-catalog.service";
 import { memberUsageQuery } from "./usage-reporting-ledger";
 import {
   buildUsageBreakdowns,
@@ -88,7 +89,13 @@ export const usageMembers$ = command(
       });
     }
     const rows = [...totalsByUser.values()];
-    const breakdownByUser = buildUsageBreakdowns(breakdownRows);
+    const catalog = breakdownRows.some((row) => {
+      return row.kind === "model";
+    })
+      ? await get(modelCatalog$)
+      : undefined;
+    signal.throwIfAborted();
+    const breakdownByUser = buildUsageBreakdowns(breakdownRows, catalog);
 
     if (rows.length === 0) {
       return {

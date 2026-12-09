@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.20.190](https://github.com/okou-ai/okou/compare/guest-init-v0.20.189...guest-init-v0.20.190) (2026-12-09)
+
+## [0.20.189](https://github.com/okou-ai/okou/compare/guest-init-v0.20.188...guest-init-v0.20.189) (2026-12-09)
+
+## [0.20.188](https://github.com/okou-ai/okou/compare/guest-init-v0.20.187...guest-init-v0.20.188) (2026-12-08)
+
+## [0.20.187](https://github.com/okou-ai/okou/compare/guest-init-v0.20.186...guest-init-v0.20.187) (2026-12-07)
+
+## [0.20.186](https://github.com/okou-ai/okou/compare/guest-init-v0.20.185...guest-init-v0.20.186) (2026-12-07)
+
+## [0.20.185](https://github.com/okou-ai/okou/compare/guest-init-v0.20.184...guest-init-v0.20.185) (2026-12-07)
+
+## [0.20.184](https://github.com/okou-ai/okou/compare/guest-init-v0.20.183...guest-init-v0.20.184) (2026-12-07)
+
+## [0.20.183](https://github.com/okou-ai/okou/compare/guest-init-v0.20.182...guest-init-v0.20.183) (2026-12-07)
+
+## [0.20.182](https://github.com/okou-ai/okou/compare/guest-init-v0.20.181...guest-init-v0.20.182) (2026-12-07)
+
+## [0.20.181](https://github.com/okou-ai/okou/compare/guest-init-v0.20.180...guest-init-v0.20.181) (2026-12-07)
+
+## [0.20.180](https://github.com/okou-ai/okou/compare/guest-init-v0.20.179...guest-init-v0.20.180) (2026-12-07)
+
+## [0.20.179](https://github.com/okou-ai/okou/compare/guest-init-v0.20.178...guest-init-v0.20.179) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-contracts:** share required cgroup controller validation ([#54683](https://github.com/okou-ai/okou/issues/54683)) ([5753f4e](https://github.com/okou-ai/okou/commit/5753f4e4a499b9006f82d0660cb010889ce7c61e)) [#54682](https://github.com/okou-ai/okou/issues/54682)
+
+## [0.20.178](https://github.com/okou-ai/okou/compare/guest-init-v0.20.177...guest-init-v0.20.178) (2026-12-06)
+
+## [0.20.177](https://github.com/okou-ai/okou/compare/guest-init-v0.20.176...guest-init-v0.20.177) (2026-12-06)
+
+## [0.20.176](https://github.com/okou-ai/okou/compare/guest-init-v0.20.175...guest-init-v0.20.176) (2026-12-05)
+
+## [0.20.175](https://github.com/okou-ai/okou/compare/guest-init-v0.20.174...guest-init-v0.20.175) (2026-12-04)
+
+## [0.20.174](https://github.com/okou-ai/okou/compare/guest-init-v0.20.173...guest-init-v0.20.174) (2026-12-04)
+
 ## [0.20.173](https://github.com/okou-ai/okou/compare/guest-init-v0.20.172...guest-init-v0.20.173) (2026-12-04)
 
 ## [0.20.172](https://github.com/okou-ai/okou/compare/guest-init-v0.20.171...guest-init-v0.20.172) (2026-12-03)

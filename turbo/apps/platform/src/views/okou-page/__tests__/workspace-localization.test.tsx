@@ -1,8 +1,10 @@
 import { waitFor, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import userEvent from "@testing-library/user-event";
 import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -39,29 +41,67 @@ function durationValue(): string | undefined {
 }
 
 test("French uses local number formatting", async () => {
-  context.mocks.api(logsByIdContract.getById, ({ respond }) => {
-    return respond(200, {
-      id: RUN_ID,
-      sessionId: null,
-      framework: "claude-code",
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "web",
-      status: "completed",
-      prompt: "Summarize the quarter",
-      appendSystemPrompt: null,
-      createdAt: "2026-11-21T09:00:00.000Z",
-      startedAt: "2026-11-21T09:00:01.000Z",
-      completedAt: "2026-11-21T09:00:02.200Z",
-    });
-  });
+  const user = userEvent.setup({ delay: null });
   await setupPage({
     context,
-    path: `/activities/${RUN_ID}?settings=preference`,
+    path: "/activities/inspect",
   });
+  await expect(
+    screen.findByRole("heading", { name: "No log loaded" }),
+  ).resolves.toBeInTheDocument();
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) {
+    throw new Error("Expected the log upload input");
+  }
+  const file = new File(
+    [
+      JSON.stringify({
+        meta: {
+          id: RUN_ID,
+          displayName: "Quarterly summary",
+          framework: "claude-code",
+          status: "completed",
+          triggerSource: "web",
+          createdAt: "2026-11-21T09:00:00.000Z",
+          startedAt: "2026-11-21T09:00:01.000Z",
+          completedAt: "2026-11-21T09:00:02.200Z",
+          prompt: "Summarize the quarter",
+        },
+        events: [],
+      }),
+    ],
+    "summary.json",
+    { type: "application/json" },
+  );
+  await user.upload(input, file);
+  await waitFor(() => {
+    expect(durationValue()).toBe("1.2s");
+  });
+
+  const accountButton = await waitFor(() => {
+    const found = queryAllByRoleFast("button").find((button) => {
+      const label =
+        button.getAttribute("aria-label") ?? button.textContent ?? "";
+      return /Test User|Account/iu.test(label);
+    });
+    if (!found) {
+      throw new Error("Expected account menu button");
+    }
+    return found;
+  });
+  await user.click(accountButton);
+  const menu = await screen.findByRole("menu");
+  await user.click(within(menu).getByText("Settings"));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const preferenceTab = queryAllByRoleFast("button", settings).find(
+    (button) => {
+      return button.textContent?.trim() === "Preference";
+    },
+  );
+  if (preferenceTab) {
+    await user.click(preferenceTab);
+  }
   expect(durationValue()).toBe("1.2s");
-  const user = userEvent.setup({ delay: null });
 
   await user.click(
     within(settings).getByRole("combobox", { name: "Language" }),

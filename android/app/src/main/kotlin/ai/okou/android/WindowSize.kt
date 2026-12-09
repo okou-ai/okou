@@ -9,8 +9,10 @@ internal fun isShortWindowHeight(heightDp: Int): Boolean = heightDp < 480
 
 internal fun isAtLeastMediumWindowWidth(widthDp: Int): Boolean = widthDp >= 600
 
+internal fun isWidePanelWindow(widthDp: Int): Boolean = widthDp >= 840
+
 internal fun supportsWorkspacePanes(widthDp: Int, heightDp: Int): Boolean =
-    widthDp >= 840 && !isShortWindowHeight(heightDp)
+    isWidePanelWindow(widthDp) && !isShortWindowHeight(heightDp)
 
 @Composable
 internal fun isShortWindowHeight(): Boolean = isShortWindowHeight(currentWindowSizeDp().height)

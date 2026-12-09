@@ -1,5 +1,5 @@
-//! An oversized newline-free Claude Code stdout record must fail before it is
-//! retained or logged and must trigger bounded cleanup of a live child.
+//! An oversized newline-free Claude Code stdout record must fail without
+//! exposing its content and must trigger bounded cleanup of a live child.
 
 use guest_agent_tests as common;
 
@@ -18,10 +18,9 @@ async fn oversized_newline_free_stdout_terminates_promptly()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("oversized newline-free stdout should terminate promptly")?;
@@ -46,7 +45,6 @@ async fn oversized_newline_free_stdout_terminates_promptly()
     assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigterm));
     assert!(!termination.escalated);
     assert_eq!(termination.observed_exit_code, Some(common::SIGTERM_EXIT));
-    assert_eq!(std::fs::metadata(runtime.paths.agent_log_file())?.len(), 0);
 
     Ok(())
 }

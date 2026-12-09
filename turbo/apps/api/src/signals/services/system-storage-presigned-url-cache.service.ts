@@ -2,7 +2,7 @@ import { PRIVATE_ARTIFACT_CACHE_CONTROL } from "@okouai/api-contracts/contracts/
 import {
   PRESIGNED_URL_TTL_SECONDS,
   PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS,
-} from "@okouai/api-contracts/contracts/presigned-urls";
+} from "../../lib/presigned-urls";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { command } from "ccstate";
 import { and, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";

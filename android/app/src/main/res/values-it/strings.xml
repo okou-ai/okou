@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Impossibile verificare l’accesso.</string>
     <string name="auth_selection_failed">Impossibile aprire questo spazio di lavoro.</string>
     <string name="auth_sign_out_failed">Impossibile uscire.</string>
-    <string name="composer_restore_draft">Ripristina bozza conservata</string>
     <string name="controls_stop">Interrompi il lavoro in corso</string>
     <string name="controls_stop_failed">Impossibile arrestare l’attività.</string>
     <string name="settings">Impostazioni</string>
@@ -22,7 +21,7 @@
     <string name="auth_workspace_setup">Configura uno spazio di lavoro sul web</string>
     <string name="auth_access_removed">Questo spazio di lavoro non è più accessibile</string>
     <string name="auth_access_removed_detail">Verifica a quali spazi di lavoro può ancora accedere questo account.</string>
-    <string name="auth_update_required">Aggiorna Okou per continuare.</string>
+    <string name="auth_update_required">Aggiorna Okou per continuare</string>
     <string name="auth_unavailable">Impossibile caricare la sessione o lo spazio di lavoro</string>
     <string name="auth_check_workspace">Verifica spazi di lavoro</string>
     <string name="auth_check_access">Verifica accesso</string>
@@ -33,7 +32,7 @@
     <string name="auth_switch_workspace">Cambia spazio di lavoro</string>
     <string name="auth_switch_workspace_pending">Cambio dello spazio di lavoro</string>
     <string name="auth_switch_workspace_failed">Impossibile passare a questo spazio di lavoro.</string>
-    <string name="auth_browser_unavailable">Installa un browser per configurare lo spazio di lavoro.</string>
+    <string name="browser_unavailable">Impossibile aprire il browser</string>
     <string name="preference_color_theme">Tema colore</string>
     <string name="preference_language">Lingua</string>
     <string name="palette_default">Predefinito</string>
@@ -65,19 +64,18 @@
     <string name="instructions_draft_clear_failed">Impossibile eliminare la bozza locale.</string>
     <string name="instructions_save_rejected">Impossibile salvare. Le modifiche sono conservate.</string>
     <string name="instructions_invalid">Il testo contiene un carattere non supportato.</string>
-    <string name="instructions_checking">Verifica del risultato del salvataggio…</string>
     <string name="instructions_save">Salva</string>
     <string name="instructions_discard">Scarta modifiche</string>
     <string name="composer_new">Nuova chat</string>
     <string name="composer_new_project">Nuova chat in questo Progetto</string>
     <string name="composer_message">Messaggio</string>
+    <string name="composer_empty_prompt">Come posso aiutarti?</string>
     <string name="composer_send">Invia</string>
     <string name="composer_send_to">Invia a</string>
     <string name="composer_use_project_name">Usa questo nome</string>
     <string name="composer_project_target_unavailable">Questo progetto non è disponibile. Scegli un’altra destinazione.</string>
     <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
     <string name="composer_project_destination">%1$s. Invia a %2$s</string>
-    <string name="composer_local_failed">Impossibile salvare le modifiche alla bozza su questo dispositivo.</string>
     <string name="composer_sending">Invio in corso…</string>
     <string name="composer_retry">Riprova lo stesso messaggio</string>
     <string name="updates_title">Aggiornamenti app</string>
@@ -139,4 +137,22 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Aggiornamenti chat</string>
+    <string name="push_channel_chat_runs_description">Risposte completate e non riuscite</string>
+    <string name="conversation_action_unavailable_title">Azione non disponibile</string>
+    <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
+    <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
+    <string name="chat_remote_allow">Consenti per 1 ora</string>
+    <string name="chat_remote_checking">Verifica della richiesta…</string>
+    <string name="chat_remote_check_failed">Impossibile verificare questa richiesta.</string>
+    <string name="chat_remote_approving">Concessione dell’accesso…</string>
+    <string name="chat_remote_approval_failed">Impossibile raggiungere Okou.</string>
+    <string name="chat_remote_approval_unconfirmed">Impossibile confermare l’accesso. Chiedi una nuova richiesta.</string>
+    <string name="chat_remote_allowed">Accesso consentito</string>
+    <string name="chat_remote_sending_followup">Accesso consentito. Invio del messaggio di seguito…</string>
+    <string name="chat_remote_followup_unconfirmed">Accesso consentito. Impossibile confermare il messaggio di seguito.</string>
+    <string name="chat_remote_followup_sent">Messaggio di seguito inviato</string>
+    <string name="chat_remote_cancelled">Richiesta annullata</string>
+    <string name="chat_remote_browser_handoff">Autorizza %1$s nel browser.</string>
+    <string name="chat_continue_authorization">Continua con l’autorizzazione</string>
 </resources>

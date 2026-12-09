@@ -10,6 +10,7 @@ import {
   type MailInlineImage,
   type MailProvider,
   type LinkMailDraftInput,
+  type StoredMailDraftBatch,
   type ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
 import {
@@ -20,7 +21,7 @@ import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connect
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
-import { mailDrafts } from "@okouai/db/schema/mail-draft";
+import { mailDraftBatches, mailDrafts } from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
@@ -58,8 +59,9 @@ import {
 import type { ConnectorRuntimeSelection } from "./connector-catalog-runtime.service";
 import {
   GmailAuthorizationError,
-  gmailDraftReadError,
+  GmailRateLimitError,
   gmailResponseRequiresReconnect,
+  handleGmailDraftReadFailure,
   handleGmailSendError,
   type GmailDraftRejection,
 } from "./gmail-error";
@@ -175,7 +177,42 @@ interface MailDraftErrorResult {
   readonly message: string;
 }
 
+export interface MailDraftRateLimitedResult {
+  readonly kind: "rate_limited";
+  readonly message: string;
+  readonly retryAfterSeconds?: number;
+}
+
 export type MailDraftMutationResult = MailDraftResult | MailDraftErrorResult;
+
+type MailDraftReadResult = MailDraftMutationResult | MailDraftRateLimitedResult;
+
+type MailDraftSendResult =
+  MailDraftMutationResult | MailDraftRateLimitedResult | GmailDraftRejection;
+
+function mailRateLimitedResult(
+  provider: MailProvider,
+  retryAfterSeconds?: number,
+): MailDraftRateLimitedResult {
+  const name = provider === "gmail" ? "Gmail" : "Outlook";
+  return {
+    kind: "rate_limited",
+    message: `${name} is temporarily rate-limiting email requests. Wait a moment and try again.`,
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  };
+}
+
+function rateLimitFromError(
+  error: unknown,
+): { readonly retryAfterSeconds?: number } | null {
+  if (error instanceof GmailRateLimitError) {
+    return { retryAfterSeconds: error.retryAfterSeconds };
+  }
+  if (error instanceof OutlookRequestError && error.status === 429) {
+    return { retryAfterSeconds: error.retryAfterSeconds };
+  }
+  return null;
+}
 
 export type MailDraftLinkMutationResult =
   | MailDraftLinkResult
@@ -457,6 +494,30 @@ const loadOwnedMailThreadContext$ = command(
   },
 );
 
+/** Read with `chatThreads` joined, so ownership is checked in the same query. */
+function storedMailDraftColumns() {
+  return {
+    id: mailDrafts.id,
+    chatThreadId: chatThreads.id,
+    connectorId: mailDrafts.connectorId,
+    provider: mailDrafts.provider,
+    outlookMessageId: mailDrafts.outlookMessageId,
+    outlookConversationId: mailDrafts.outlookConversationId,
+    outlookWebLink: mailDrafts.outlookWebLink,
+    gmailDraftId: mailDrafts.gmailDraftId,
+    gmailThreadId: mailDrafts.gmailThreadId,
+    gmailMessageId: mailDrafts.gmailMessageId,
+    sentGmailMessageId: mailDrafts.sentGmailMessageId,
+    status: mailDrafts.status,
+    senderName: mailDrafts.senderName,
+    senderAddress: mailDrafts.senderAddress,
+    subject: mailDrafts.subject,
+    createdAt: mailDrafts.createdAt,
+    updatedAt: mailDrafts.updatedAt,
+    sentAt: mailDrafts.sentAt,
+  };
+}
+
 const loadOwnedMailDraft$ = command(
   async (
     { set },
@@ -468,26 +529,7 @@ const loadOwnedMailDraft$ = command(
   ): Promise<MailDraftRow | null> => {
     const db = set(writeDb$);
     const [row]: readonly StoredMailDraftRow[] = await db
-      .select({
-        id: mailDrafts.id,
-        chatThreadId: chatThreads.id,
-        connectorId: mailDrafts.connectorId,
-        provider: mailDrafts.provider,
-        outlookMessageId: mailDrafts.outlookMessageId,
-        outlookConversationId: mailDrafts.outlookConversationId,
-        outlookWebLink: mailDrafts.outlookWebLink,
-        gmailDraftId: mailDrafts.gmailDraftId,
-        gmailThreadId: mailDrafts.gmailThreadId,
-        gmailMessageId: mailDrafts.gmailMessageId,
-        sentGmailMessageId: mailDrafts.sentGmailMessageId,
-        status: mailDrafts.status,
-        senderName: mailDrafts.senderName,
-        senderAddress: mailDrafts.senderAddress,
-        subject: mailDrafts.subject,
-        createdAt: mailDrafts.createdAt,
-        updatedAt: mailDrafts.updatedAt,
-        sentAt: mailDrafts.sentAt,
-      })
+      .select(storedMailDraftColumns())
       .from(mailDrafts)
       .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
       .where(
@@ -540,6 +582,139 @@ export const listThreadMail$ = command(
         createdAt: row.createdAt.toISOString(),
       });
     });
+  },
+);
+
+export type MailDraftBatchCreateResult =
+  | { readonly kind: "ok"; readonly batchId: string }
+  | { readonly kind: "not_found"; readonly message: string };
+
+/**
+ * Stores a review batch so its link carries one ID instead of every member.
+ * Unknown members are rejected here, where the caller can still correct them;
+ * the review re-authorizes each member when it is read.
+ */
+export const createMailDraftBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId?: string;
+      readonly threadId: string;
+      readonly mailDraftIds: readonly string[];
+      readonly title: string;
+    },
+    signal: AbortSignal,
+  ): Promise<MailDraftBatchCreateResult> => {
+    const thread = await set(loadOwnedMailThreadContext$, args);
+    signal.throwIfAborted();
+    if (!thread) {
+      return { kind: "not_found", message: "Chat thread not found" };
+    }
+    const db = set(writeDb$);
+    const owned = await db
+      .select({ id: mailDrafts.id })
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          inArray(mailDrafts.id, [...args.mailDraftIds]),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      );
+    signal.throwIfAborted();
+    const found = new Set(
+      owned.map((row) => {
+        return row.id;
+      }),
+    );
+    const missing = args.mailDraftIds.filter((id) => {
+      return !found.has(id);
+    });
+    if (missing.length > 0) {
+      return {
+        kind: "not_found",
+        message: `Mail drafts not found: ${missing.join(", ")}`,
+      };
+    }
+    const batchId = randomUUID();
+    await db.insert(mailDraftBatches).values({
+      id: batchId,
+      chatThreadId: thread.id,
+      title: args.title,
+      mailDraftIds: [...args.mailDraftIds],
+      createdAt: nowDate(),
+    });
+    signal.throwIfAborted();
+    return { kind: "ok", batchId };
+  },
+);
+
+/**
+ * Reads a review batch with each member's current provider and status, so a
+ * chat card can summarize it without reading every draft. Members are
+ * re-authorized here; one that no longer exists or is not yours keeps its
+ * place with a null provider and status.
+ */
+export const getMailDraftBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly batchId: string;
+    },
+  ): Promise<StoredMailDraftBatch | null> => {
+    const db = set(writeDb$);
+    const [batch] = await db
+      .select({
+        mailDraftIds: mailDraftBatches.mailDraftIds,
+        title: mailDraftBatches.title,
+      })
+      .from(mailDraftBatches)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDraftBatches.chatThreadId))
+      .where(
+        and(
+          eq(mailDraftBatches.id, args.batchId),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      )
+      .limit(1);
+    if (!batch) {
+      return null;
+    }
+    const rows: readonly StoredMailDraftRow[] = await db
+      .select(storedMailDraftColumns())
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          inArray(mailDrafts.id, batch.mailDraftIds),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      );
+    // The same rows a single draft read would treat as missing stay unknown.
+    const members = new Map(
+      rows.flatMap((stored) => {
+        const row = mailDraftRow(stored);
+        return row ? [[row.id, row] as const] : [];
+      }),
+    );
+    return {
+      title: batch.title,
+      drafts: batch.mailDraftIds.map((mailDraftId) => {
+        const member = members.get(mailDraftId);
+        return {
+          mailDraftId,
+          provider: member?.provider ?? null,
+          status: member?.status ?? null,
+        };
+      }),
+    };
   },
 );
 
@@ -988,17 +1163,11 @@ async function gmailGetDraftResource(
   } else {
     throw acceptedResponse.error;
   }
-  if (await gmailResponseRequiresReconnect(response)) {
-    throw new GmailAuthorizationError();
-  }
   if (response.status === 404) {
     return null;
   }
   if (!response.ok) {
-    if (response.status === 400) {
-      throw await gmailDraftReadError(response, signal);
-    }
-    throw new Error(`Failed to read Gmail draft (HTTP ${response.status})`);
+    await handleGmailDraftReadFailure(response, signal);
   }
   return gmailDraftResourceSchema.parse(await response.json());
 }
@@ -1574,7 +1743,7 @@ const loadOutlookDraftDetails$ = command(
     { set },
     args: { readonly row: MailDraftRow; readonly access: MailAccess },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult> => {
+  ): Promise<MailDraftReadResult> => {
     const result = mailOperationResult(
       await settle(
         outlookGetMessage(
@@ -1599,6 +1768,10 @@ const loadOutlookDraftDetails$ = command(
       return reconnectDraftResult(args.row, args.access.connection.connectorId);
     }
     if (result.kind === "error") {
+      const rateLimit = rateLimitFromError(result.error);
+      if (rateLimit) {
+        return mailRateLimitedResult("outlook", rateLimit.retryAfterSeconds);
+      }
       throw result.error;
     }
     const mail = result.value;
@@ -1685,7 +1858,7 @@ const sendOutlookDraft$ = command(
     { set },
     args: { readonly row: MailDraftRow; readonly access: MailAccess },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult | GmailDraftRejection> => {
+  ): Promise<MailDraftSendResult> => {
     const current = await set(loadOutlookDraftDetails$, args, signal);
     if (
       current.kind !== "ok" ||
@@ -1719,8 +1892,11 @@ const sendOutlookDraft$ = command(
     );
     if (!result.ok) {
       const error = result.error;
+      const isRateLimited =
+        error instanceof OutlookRequestError && error.status === 429;
       if (
         error instanceof OutlookAuthorizationError ||
+        isRateLimited ||
         (error instanceof OutlookRequestError &&
           error.status >= 400 &&
           error.status < 500 &&
@@ -1745,6 +1921,9 @@ const sendOutlookDraft$ = command(
             args.row,
             args.access.connection.connectorId,
           );
+        }
+        if (isRateLimited) {
+          return mailRateLimitedResult("outlook", error.retryAfterSeconds);
         }
         return {
           kind: "rejected",
@@ -1782,6 +1961,14 @@ const deleteOutlookDraft$ = command(
     // The user may already have sent the draft from Outlook. Its immutable ID
     // now resolves to the sent copy, which deleting a stale draft must preserve.
     const current = await set(loadOutlookDraftDetails$, args, signal);
+    if (current.kind === "rate_limited") {
+      throw new OutlookRequestError(
+        429,
+        "get_message",
+        undefined,
+        current.retryAfterSeconds,
+      );
+    }
     if (
       current.kind !== "ok" ||
       current.mailDraft.accessStatus === "reconnect"
@@ -1846,6 +2033,68 @@ const deleteOutlookDraft$ = command(
   },
 );
 
+const loadGmailDraftDetails$ = command(
+  async (
+    { set },
+    args: { readonly row: MailDraftRow; readonly access: MailAccess },
+    signal: AbortSignal,
+  ): Promise<MailDraftReadResult> => {
+    const gmailResult = mailOperationResult(
+      await settle(
+        gmailGetDraft(
+          {
+            accessToken: args.access.accessToken,
+            gmailDraftId: args.row.draftId,
+            fallbackSender: {
+              address: args.access.connection.externalEmail,
+              name: args.access.connection.externalUsername,
+            },
+          },
+          signal,
+        ),
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    if (gmailResult.kind === "reconnect") {
+      await set(markMailNeedsReconnect$, {
+        connection: args.access.connection,
+      });
+      signal.throwIfAborted();
+      return reconnectDraftResult(args.row, args.access.connection.connectorId);
+    }
+    if (gmailResult.kind === "error") {
+      const rateLimit = rateLimitFromError(gmailResult.error);
+      if (rateLimit) {
+        return mailRateLimitedResult("gmail", rateLimit.retryAfterSeconds);
+      }
+      throw gmailResult.error;
+    }
+    const gmail = gmailResult.value;
+    if (!gmail) {
+      const deleted = await set(markDeleted$, { row: args.row });
+      signal.throwIfAborted();
+      return okResult(
+        args.row.id,
+        responseDraft({ row: deleted, details: null, detailAvailable: false }),
+      );
+    }
+    const updatedRow = await set(updateRowFromDraft$, {
+      row: args.row,
+      mail: gmail,
+    });
+    signal.throwIfAborted();
+    return okResult(
+      args.row.id,
+      responseDraft({
+        row: updatedRow,
+        details: gmail.details,
+        detailAvailable: true,
+      }),
+    );
+  },
+);
+
 const loadMailDraftDetails$ = command(
   async (
     { set },
@@ -1856,7 +2105,7 @@ const loadMailDraftDetails$ = command(
       readonly row: MailDraftRow;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult> => {
+  ): Promise<MailDraftReadResult> => {
     if (args.row.status === "deleted") {
       return okResult(
         args.row.id,
@@ -1927,53 +2176,7 @@ const loadMailDraftDetails$ = command(
     if (access.kind !== "ok") {
       return accessReconnectDraftResult(args.row, access);
     }
-    const gmailResult = mailOperationResult(
-      await settle(
-        gmailGetDraft(
-          {
-            accessToken: access.accessToken,
-            gmailDraftId: args.row.draftId,
-            fallbackSender: {
-              address: access.connection.externalEmail,
-              name: access.connection.externalUsername,
-            },
-          },
-          signal,
-        ),
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    if (gmailResult.kind === "reconnect") {
-      await set(markMailNeedsReconnect$, { connection: access.connection });
-      signal.throwIfAborted();
-      return reconnectDraftResult(args.row, access.connection.connectorId);
-    }
-    if (gmailResult.kind === "error") {
-      throw gmailResult.error;
-    }
-    const gmail = gmailResult.value;
-    if (!gmail) {
-      const deleted = await set(markDeleted$, { row: args.row });
-      signal.throwIfAborted();
-      return okResult(
-        args.row.id,
-        responseDraft({ row: deleted, details: null, detailAvailable: false }),
-      );
-    }
-    const updatedRow = await set(updateRowFromDraft$, {
-      row: args.row,
-      mail: gmail,
-    });
-    signal.throwIfAborted();
-    return okResult(
-      args.row.id,
-      responseDraft({
-        row: updatedRow,
-        details: gmail.details,
-        detailAvailable: true,
-      }),
-    );
+    return await set(loadGmailDraftDetails$, { row: args.row, access }, signal);
   },
 );
 
@@ -2078,6 +2281,7 @@ const sendGmailDraftWithAccess$ = command(
       }
     | { readonly kind: "missing" }
     | { readonly kind: "reconnect" }
+    | { readonly kind: "rate_limited"; readonly retryAfterSeconds?: number }
     | GmailDraftRejection
   > => {
     const currentResult = mailOperationResult(
@@ -2105,6 +2309,10 @@ const sendGmailDraftWithAccess$ = command(
       return currentResult;
     }
     if (currentResult.kind === "error") {
+      const rateLimit = rateLimitFromError(currentResult.error);
+      if (rateLimit) {
+        return { kind: "rate_limited", ...rateLimit };
+      }
       throw currentResult.error;
     }
     if (!currentResult.value) {
@@ -2131,6 +2339,10 @@ const sendGmailDraftWithAccess$ = command(
       return sentResult;
     }
     if (sentResult.kind === "error") {
+      const rateLimit = rateLimitFromError(sentResult.error);
+      if (rateLimit) {
+        return { kind: "rate_limited", ...rateLimit };
+      }
       throw sentResult.error;
     }
     if (sentResult.value?.kind === "rejected") {
@@ -2326,7 +2538,7 @@ export const getMailDraft$ = command(
       readonly mailDraftId: string;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult> => {
+  ): Promise<MailDraftReadResult> => {
     const row = await set(loadOwnedMailDraft$, { ...args });
     signal.throwIfAborted();
     if (!row) {
@@ -2562,7 +2774,7 @@ export const sendMailDraft$ = command(
       readonly mailDraftId: string;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult | GmailDraftRejection> => {
+  ): Promise<MailDraftSendResult> => {
     const row = await set(loadOwnedMailDraft$, { ...args });
     signal.throwIfAborted();
     if (!row) {
@@ -2604,6 +2816,9 @@ export const sendMailDraft$ = command(
     signal.throwIfAborted();
     if (gmail.kind === "reconnect") {
       return reconnectMailError(row.provider);
+    }
+    if (gmail.kind === "rate_limited") {
+      return mailRateLimitedResult("gmail", gmail.retryAfterSeconds);
     }
     if (gmail.kind === "rejected") {
       return gmail;

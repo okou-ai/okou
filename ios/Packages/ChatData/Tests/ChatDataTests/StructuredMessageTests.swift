@@ -12,11 +12,6 @@ final class StructuredMessageTests: XCTestCase {
     let sent = Mutex<Data?>(nil)
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/\(threadID)/metadata":
-        return ChatHTTPResponse(
-          body:
-            "{\"id\":\"\(threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-        )
       case "/api/chat/events":
         sent.withLock { $0 = chatRequestBody(request) }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
@@ -80,6 +75,7 @@ final class StructuredMessageTests: XCTestCase {
     }
     let online = Mutex(true)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       guard online.withLock({ $0 }) else { throw URLError(.notConnectedToInternet) }
       switch request.url?.path {
       case "/api/chat-threads/\(thread)/event-snapshot":
@@ -94,17 +90,15 @@ final class StructuredMessageTests: XCTestCase {
           body: """
             {"rows":[\(rows.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"50000000-0000-4000-8000-000000000008","lastSeqId":8},"hasMore":false}
             """)
-      case "/api/chat-threads/\(thread)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = CacheTestDirectory(owner: self)
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "reader", workspaceID: "workspace")
-    let cache = ChatCache(scope: scope, directory: directory)
-    let history = try await ChatSync(client: fixture.client, cache: cache).history(threadID: thread)
+    let cache = directory.cache(scope: scope)
+    let history = try await ChatSync(client: fixture.client, cache: cache).eventHistory(
+      threadID: thread)
     XCTAssertEqual(history.messages.count, 8)
     XCTAssertEqual(history.messages[0].userMessage?.annotation?.kind, "slack")
     XCTAssertEqual(
@@ -134,8 +128,8 @@ final class StructuredMessageTests: XCTestCase {
       "40000000-0000-4000-8000-000000000072")
 
     online.withLock { $0 = false }
-    let reopened = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    await cache.close()
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let cached = await reopened.cachedHistory(threadID: thread)
     XCTAssertEqual(cached?.messages, history.messages)
   }
@@ -145,10 +139,11 @@ final class StructuredMessageTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/web/file-url")
-      XCTAssertEqual(
-        URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
-        "confirmed-image")
+      guard request.httpMethod == "GET", let url = request.url, url.path == "/api/web/file-url",
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+          URLQueryItem(name: "file_id", value: "confirmed-image")
+        ]
+      else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
     }

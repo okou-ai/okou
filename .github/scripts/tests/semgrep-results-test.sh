@@ -117,6 +117,18 @@ source = '''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ShareEntryActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <activity android:name=".PrivateActivity" android:exported="false" />
     </application>
 </manifest>
@@ -130,11 +142,24 @@ finding = {
     "start": {"line": 3},
     "end": {"line": 8},
 }
+share_finding = {
+    "check_id": rule,
+    "path": "android/app/src/main/AndroidManifest.xml",
+    "start": {"line": 9},
+    "end": {"line": 20},
+}
 sarif_finding = {
     "ruleId": rule,
     "locations": [{"physicalLocation": {
         "artifactLocation": {"uri": finding["path"]},
         "region": {"startLine": 3, "endLine": 8},
+    }}],
+}
+share_sarif_finding = {
+    "ruleId": rule,
+    "locations": [{"physicalLocation": {
+        "artifactLocation": {"uri": share_finding["path"]},
+        "region": {"startLine": 9, "endLine": 20},
     }}],
 }
 
@@ -152,25 +177,29 @@ def check(findings, success=True):
         run("check", mode, "baseline.json", "results.json", success=success)
 
 
-check([finding])
+check([finding, share_finding])
 manifest.write_text('<!-- <activity android:name=".MainActivity" android:exported="true" /> -->\n' + source)
-check([dict(finding, start={"line": 4}, end={"line": 9})])
+check([
+    dict(finding, start={"line": 4}, end={"line": 9}),
+    dict(share_finding, start={"line": 10}, end={"line": 21}),
+])
 manifest.write_text(source)
 for changed in (
     dict(finding, check_id="other.security.rule"),
     dict(finding, path="other/AndroidManifest.xml"),
-    dict(finding, start={"line": 9}, end={"line": 9}),
+    dict(finding, start={"line": 21}, end={"line": 21}),
     dict(finding, start={}),
+    dict(share_finding, start={"line": 8}, end={"line": 21}),
 ):
     check([changed], success=False)
 
 # Both report formats must preserve unrelated findings, even in the same file.
 outside = copy.deepcopy(sarif_finding)
-outside["locations"][0]["physicalLocation"]["region"] = {"startLine": 9, "endLine": 9}
+outside["locations"][0]["physicalLocation"]["region"] = {"startLine": 21, "endLine": 21}
 unrelated = {"ruleId": "other.security.rule", "message": {"text": "unreviewed"}}
 for mode in ("diff", "full"):
     (root / "input.sarif").write_text(json.dumps({"runs": [{
-        "results": [sarif_finding, outside, unrelated],
+        "results": [sarif_finding, share_sarif_finding, outside, unrelated],
     }]}))
     run("filter", mode, "baseline.json", "input.sarif", "filtered.sarif")
     filtered = json.loads((root / "filtered.sarif").read_text())
@@ -180,10 +209,14 @@ mutations = (
     source.replace('android:exported="false"', 'android:exported="true"'),
     source.replace('<activity android:name=".PrivateActivity"', '<activity-alias android:name=".PrivateActivity"').replace('android:exported="false"', 'android:exported="true"'),
     source.replace('<activity android:name=".PrivateActivity"', '<receiver android:name=".PrivateReceiver"').replace('android:exported="false"', 'android:exported="true"'),
-    source.replace('android:exported="true"', ''),
+    source.replace('android:exported="true"', '', 1),
     source.replace('.MainActivity', '.UnreviewedActivity'),
-    source.replace('            </intent-filter>', '                <data android:scheme="okou" />\n            </intent-filter>'),
-    source.replace('            </intent-filter>', '            </intent-filter>\n            <intent-filter><action android:name="android.intent.action.VIEW" /></intent-filter>'),
+    source.replace('.ShareEntryActivity', '.OtherShareActivity'),
+    source.replace('android.intent.action.SEND_MULTIPLE', 'android.intent.action.VIEW'),
+    source.replace('<data android:mimeType="*/*" />', '<data android:scheme="https" android:mimeType="*/*" />', 1),
+    source.replace('<category android:name="android.intent.category.DEFAULT" />', '<category android:name="android.intent.category.BROWSABLE" />', 1),
+    source.replace('            </intent-filter>', '                <data android:scheme="okou" />\n            </intent-filter>', 1),
+    source.replace('            </intent-filter>', '            </intent-filter>\n            <intent-filter><action android:name="android.intent.action.VIEW" /></intent-filter>', 1),
     source.replace('android.intent.category.LAUNCHER', 'android.intent.category.BROWSABLE'),
 )
 for changed_source in mutations:
@@ -196,11 +229,11 @@ overlay.parent.mkdir(parents=True)
 overlay.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><service android:name=".PublicService" android:exported="true" /></application></manifest>')
 check([], success=False)
 overlay.unlink()
-check([finding])
+check([finding, share_finding])
 manifest.unlink()
 check([], success=False)
 manifest.write_text(source)
-print("Android launcher audit: reviewed entry accepted; new components/routes/findings refused")
+print("Android public-entry audit: reviewed entries accepted; new components/routes/findings refused")
 PY
 
 echo "semgrep-results tests passed"

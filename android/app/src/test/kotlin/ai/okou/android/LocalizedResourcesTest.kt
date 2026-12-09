@@ -2,12 +2,20 @@ package ai.okou.android
 
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
+import ai.okou.android.connectors.formatConnectorPolicyDuration
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
+import java.util.Locale
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +50,48 @@ class LocalizedResourcesTest {
             assertEquals(tag, settings, resources.getString(R.string.settings))
             assertEquals(tag, system, resources.getString(R.string.appearance_system))
             assertEquals(tag, "Okou", resources.getString(R.string.app_name))
+        }
+    }
+
+    @Test
+    fun proactiveSourceCopyResolvesInEveryAndroidLocale() {
+        val strings =
+            listOf(
+                R.string.settings_whats_new,
+                R.string.settings_whats_new_detail,
+                R.string.settings_whats_new_save_failed,
+                R.string.settings_offers,
+                R.string.settings_offers_detail,
+                R.string.settings_offers_save_failed,
+                R.string.settings_system_updates,
+                R.string.settings_system_updates_detail,
+                R.string.settings_system_updates_save_failed,
+                R.string.settings_for_you_sources_hint,
+            )
+        val english = resourcesFor("en-US")
+        val locales =
+            listOf(
+                "de-DE",
+                "es-ES",
+                "fr-FR",
+                "hi-IN",
+                "id-ID",
+                "it-IT",
+                "ja-JP",
+                "ko-KR",
+                "pt-BR",
+                "zh-Hans",
+                "zh-Hant",
+            )
+        for (tag in locales) {
+            val localized = resourcesFor(tag)
+            for (id in strings) {
+                val text = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}",
+                    text.isNotBlank() && text != english.getString(id),
+                )
+            }
         }
     }
 
@@ -94,16 +144,76 @@ class LocalizedResourcesTest {
     }
 
     @Test
-    fun systemCopyPreservesChineseAndFrenchSpacingAfterFormatting() {
-        for ((tag, hours) in listOf("zh-Hans" to "小时", "zh-Hant" to "小時")) {
-            val resources = resourcesFor(tag)
-            assertEquals("< 1 $hours", resources.getString(R.string.connector_access_under_hour))
-            assertEquals("2 $hours", resources.getString(R.string.connector_access_hours, 2))
-            assertEquals("3 天", resources.getString(R.string.connector_access_days, 3))
-        }
+    fun connectorPolicyDurationShowsDaysAndOmitsZeroParts() {
+        assertEquals("7 days", formatConnectorPolicyDuration(Locale.US, 7.days - 1.milliseconds))
+        assertEquals("1 hour", formatConnectorPolicyDuration(Locale.US, 1.hours))
+        assertEquals("1 minute", formatConnectorPolicyDuration(Locale.US, 1.seconds))
+        val withHours = formatConnectorPolicyDuration(Locale.US, 6.days + 23.hours + 16.minutes)
+        assertTrue(withHours.contains("6 days") && withHours.contains("23 hours"))
+        val withMinutes = formatConnectorPolicyDuration(Locale.US, 1.hours + 3.minutes)
+        assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
+        assertEquals(
+            "允许 · 剩余 7天",
+            resourcesFor("zh-Hans").getString(R.string.connector_access_timed, "7天"),
+        )
+        assertEquals(
+            "允許 · 剩餘 7天",
+            resourcesFor("zh-Hant").getString(R.string.connector_access_timed, "7天"),
+        )
+    }
+
+    @Test
+    fun conversationDeletionPreservesFrenchNarrowSpacing() {
         val french = resourcesFor("fr-FR")
         assertEquals("Supprimer la discussion\u202F?", french.getString(R.string.chat_delete_title))
-        assertEquals("2\u00A0h", french.getString(R.string.connector_access_hours, 2))
+    }
+
+    @Test
+    fun shortTitlesAndFullSentenceConnectorFeedbackUseLocalePunctuation() {
+        val locales =
+            listOf(
+                "en-US",
+                "de-DE",
+                "es-ES",
+                "fr-FR",
+                "hi-IN",
+                "id-ID",
+                "it-IT",
+                "ja-JP",
+                "ko-KR",
+                "pt-BR",
+                "zh-Hans",
+                "zh-Hant",
+            )
+        val punctuation = setOf('.', '。', '।')
+        for (locale in locales) {
+            val copy = resourcesFor(locale)
+            val sentence = copy.getString(R.string.connector_load_failed)
+            assertTrue(locale, sentence.last() in punctuation)
+            assertEquals(
+                locale,
+                sentence.dropLast(1),
+                copy.getString(R.string.connector_load_failed_title),
+            )
+            assertTrue(locale, copy.getString(R.string.auth_update_required).last() !in punctuation)
+            assertTrue(locale, copy.getString(R.string.history_empty).last() !in punctuation)
+        }
+        val english = resourcesFor("en-US")
+        assertEquals("No messages yet", english.getString(R.string.history_empty))
+        assertEquals("Update Okou to continue", english.getString(R.string.auth_update_required))
+        assertEquals(
+            "Couldn’t load connectors",
+            english.getString(R.string.connector_load_failed_title),
+        )
+        assertEquals(
+            "Couldn’t refresh feature switches. Showing the last loaded feature switches.",
+            english.getString(R.string.settings_feature_switches_refresh_failed),
+        )
+        assertEquals(
+            "Calendar event canceled",
+            english.getString(R.string.workflow_event_cancelled),
+        )
+        assertTrue(english.getString(R.string.settings_morning_brief_detail).contains("time zone"))
     }
 
     private fun resourcesFor(tag: String): Resources {

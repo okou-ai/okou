@@ -493,12 +493,11 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         model.open(a)
         advanceUntilIdle()
         assertEquals("A", model.uiState.value.entry(b).text)
-        assertEquals(listOf("B"), store.load(identity).journal.retainedDrafts.values.toList())
-        assertTrue(store.load(identity).journal.manualDrafts(a).isEmpty())
+        assertEquals(listOf("B"), store.load(identity).journal.legacyDrafts.values.toList())
         model.open(b)
         advanceUntilIdle()
         assertEquals("A", model.uiState.value.entry(b).text)
-        assertEquals("B", store.load(identity).journal.retainedDrafts.getValue(b.key))
+        assertEquals("B", store.load(identity).journal.legacyDrafts.getValue(b.key))
         assertTrue(service.requests.isEmpty())
     }
 
@@ -518,7 +517,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         assertEquals("Current Web draft", model.uiState.value.entry(existing).text)
         assertEquals(
             "Old draft",
-            store.load(identity).journal.retainedDrafts.getValue(existing.key),
+            store.load(identity).journal.legacyDrafts.getValue(existing.key),
         )
         assertTrue(service.saves.isEmpty())
     }
@@ -1084,7 +1083,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         runCurrent()
         assertEquals(1, observations)
         assertEquals(listOf(frozen), service.requests)
-        for ((index, seconds) in listOf(7L, 6L, 12L, 24L, 48L, 48L).withIndex()) {
+        for ((index, seconds) in listOf(7L, 3L, 3L, 6L, 12L, 24L, 48L, 48L).withIndex()) {
             advanceTimeBy(seconds * 1_000 - 1)
             runCurrent()
             assertEquals(index + 1, service.requests.size)
@@ -1094,6 +1093,43 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(frozen, service.requests.last())
         }
     }
+
+    @Test
+    fun customDirectionHonorsServerDelayAndReplaysTheObservedInputForItsFeedReceipt() =
+        check(wallMillis = { 10_000L }) { service, _, create ->
+            val model = create(false, identity)
+            val threadId = checkNotNull(existing.threadId)
+            val target = ComposerTarget(suggestionId = "card")
+            val observations = mutableListOf<Pair<String, String>>()
+            service.write = {
+                if (service.requests.size == 1) throw ApiFailure.Http(503, null, null, 7)
+                assertEquals(listOf(threadId to it.clientEventId), observations)
+                AcceptedInput(threadId)
+            }
+            service.read = { thread, event ->
+                observations += thread to event
+                InputObservation(thread, event, TextDisposition.Queued)
+            }
+
+            val result = async {
+                model.sendSuggestion(target, threadId, "Direction", "custom") {
+                    listOf(textDraftPart("Direction"))
+                }
+            }
+            runCurrent()
+            val original = service.requests.single()
+            val eventId = checkNotNull(original.clientEventId)
+            advanceTimeBy(6_999)
+            runCurrent()
+            assertEquals(listOf(original), service.requests)
+            assertTrue(observations.isEmpty())
+
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf(original, original), service.requests)
+            assertTrue(result.isCompleted)
+            assertEquals(TextReceipt(threadId, eventId, TextDisposition.Queued), result.await())
+        }
 
     @Test
     fun expiredDeduplicationWindowOnlyChecksTheOriginalInput() {
@@ -1169,44 +1205,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun previouslyPersistedSendRestoresAsDraftTextWithoutDispatch() =
-        check { service, store, create ->
-            var model = create(false, identity)
-            model.open(existing)
-            runCurrent()
-            model.edit(existing, "legacy pending text")
-            service.write = { throw ApiFailure.Network(IOException("lost response")) }
-            model.send(existing)
-            runCurrent()
-            val pending = checkNotNull(model.uiState.value.entry(existing).pending)
-            store.persist(
-                identity,
-                ComposerJournal(
-                    format = 3,
-                    entries =
-                        mapOf(
-                            existing.key to ComposerEntry(pending = pending.copy(started = null)),
-                        ),
-                ),
-            )
-            runCurrent()
-            model = create(true, identity)
-            model.open(existing)
-            runCurrent()
-            assertNull(model.uiState.value.entry(existing).pending)
-            assertEquals(
-                pending.send.prompt,
-                model.uiState.value.journal?.retainedDrafts?.get(pending.eventId),
-            )
-            model.restoreDraft(existing, pending.eventId)
-            runCurrent()
-            assertEquals(pending.send.prompt, model.uiState.value.entry(existing).text)
-            advanceTimeBy(60_000)
-            runCurrent()
-            assertEquals(1, service.requests.size)
-        }
-
-    @Test
     fun anOlderReceiptsHeldReadCannotBlockOrOverwriteTheNextSend() = check { service, _, create ->
         val model = create(false, identity)
         model.open(existing)
@@ -1260,11 +1258,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 defaultEffort = ModelEffort.MEDIUM,
                 fastMultiplier = null,
             )
-        val options =
-            DefaultModelOptions(
-                listOf(choice),
-                mapOf("current-model" to "current-model", "retired-model" to "current-model"),
-            )
+        val options = DefaultModelOptions(listOf(choice))
         val confirmed =
             DefaultModelPreference(
                 selectedModel = "current-model",
@@ -1462,7 +1456,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         service.read = { thread, event ->
             assertEquals(request.clientThreadId, thread)
             assertEquals(request.clientEventId, event)
-            InputObservation(thread, event, TextDisposition.Queued, sequence = 1)
+            InputObservation(thread, event, TextDisposition.Queued)
         }
 
         advanceTimeBy(3_000)
@@ -1480,6 +1474,43 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             store.load(identity).journal.awaitingProjectChildren,
         )
     }
+
+    @Test
+    fun retiredWorkspaceAndStaleChildCannotAcknowledgeAProjectIntent() =
+        check { service, store, create ->
+            val target = ComposerTarget()
+            val original = create(false, identity)
+            original.open(target)
+            runCurrent()
+            original.edit(target, "First message")
+            original.selectDestination(target, DraftSendDestination(projectName = "Interviews"))
+            original.send(target)
+            runCurrent()
+            val request = service.firstInputs.single()
+            val project = request.destination as SendRequestVariant4DestinationVariant3
+            val child = NewProjectChild(request.clientThreadId, project.name)
+            val intent = mapOf(project.projectId to child)
+            assertEquals(intent, store.load(identity).journal.awaitingProjectChildren)
+
+            original.acknowledgeProjectChildren(
+                mapOf(project.projectId to child.copy(threadId = CHAT_PERSONAL)),
+            )
+            assertEquals(intent, store.load(identity).journal.awaitingProjectChildren)
+
+            val replacementIdentity = identity.copy(workspaceId = "org-b")
+            val replacement = create(true, replacementIdentity)
+            replacement.open(target)
+            runCurrent()
+            original.acknowledgeProjectChildren(intent)
+            assertEquals(intent, store.load(identity).journal.awaitingProjectChildren)
+            assertTrue(store.load(replacementIdentity).journal.awaitingProjectChildren.isEmpty())
+
+            val reopened = create(true, identity)
+            reopened.open(target)
+            runCurrent()
+            reopened.acknowledgeProjectChildren(intent)
+            assertTrue(store.load(identity).journal.awaitingProjectChildren.isEmpty())
+        }
 
     @Test
     fun ambiguousReplayConflictKeepsCheckingTheOriginalFirstInputAutomatically() =
@@ -1613,7 +1644,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
 
             service.read = { thread, event ->
                 assertEquals(request.clientThreadId to request.clientEventId, thread to event)
-                InputObservation(thread, event, TextDisposition.Queued, sequence = 1)
+                InputObservation(thread, event, TextDisposition.Queued)
             }
             assertNotNull(model.uiState.value.entry(target).pending)
             val conversation = ComposerTarget(threadId = request.clientThreadId)

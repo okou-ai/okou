@@ -1,0 +1,19 @@
+{
+  "role": "assistant",
+  "api": "openai-completions",
+  "provider": "openrouter",
+  "model": "@preset/okou-1-0",
+  "content": [],
+  "stopReason": "error",
+  "errorMessage": "{\"error\":{\"message\":\"An error occurred while processing your request. You can retry your request, or contact us through our help center at help.openai.com if the error persists. Please include the request ID 00000000-0000-4000-8000-000000000001 in your message.\"}}",
+  "diagnostics": [
+    {
+      "type": "okou_model_request",
+      "details": {
+        "transportAttempts": 1,
+        "httpStatus": 200,
+        "failureReason": "provider_server_error"
+      }
+    }
+  ]
+}

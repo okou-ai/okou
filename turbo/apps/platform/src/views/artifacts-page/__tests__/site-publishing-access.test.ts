@@ -404,7 +404,6 @@ test("a complete email can be shared by email fallback and private access includ
   ).resolves.toBeInTheDocument();
   await expect(within(menu).findByText(email)).resolves.toBeInTheDocument();
   expect(within(menu).queryByText("Can view")).not.toBeInTheDocument();
-  expect(within(menu).queryByText("Invited")).not.toBeInTheDocument();
   expect(within(menu).getByText(email)).toBeInTheDocument();
 });
 

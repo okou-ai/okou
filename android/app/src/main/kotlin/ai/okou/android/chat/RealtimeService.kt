@@ -36,6 +36,10 @@ data class ChatChanges(
     val detailThreads: Set<String> = emptySet(),
     val artifactThreads: Set<String> = emptySet(),
     val forYou: Boolean = false,
+    val remoteDevices: Boolean = false,
+    val wallet: Boolean = false,
+    val connectorAccountAccess: Boolean = false,
+    val runModels: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -47,6 +51,10 @@ data class ChatChanges(
             detailThreads + other.detailThreads,
             artifactThreads + other.artifactThreads,
             forYou || other.forYou,
+            remoteDevices || other.remoteDevices,
+            wallet || other.wallet,
+            connectorAccountAccess || other.connectorAccountAccess,
+            runModels || other.runModels,
         )
 }
 
@@ -65,10 +73,13 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
+        "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
+        "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
+        "runModelsChanged" -> return ChatChanges(runModels = true)
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")
-    if (!Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matches(id)) return null
+    if (!isChatId(id)) return null
     return when (name) {
         "chatThreadMessageCreated" -> ChatChanges(messageThreads = setOf(id))
         "chatThreadDetailChanged" -> ChatChanges(detailThreads = setOf(id))

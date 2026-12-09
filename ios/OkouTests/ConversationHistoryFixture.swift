@@ -19,7 +19,6 @@ final class ConversationHistoryFixture: Sendable {
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
-    detail: ChatHTTPFixture.Handler? = nil,
     additional: ChatHTTPFixture.Handler? = nil,
     indicators: ChatHTTPFixture.Handler? = nil
   ) {
@@ -27,8 +26,7 @@ final class ConversationHistoryFixture: Sendable {
       rows: (0..<count).map { Self.row($0 + 1) }, beforeRequest: beforeRequest, snapshot: snapshot,
       threadSnapshot: threadSnapshot,
       beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus,
-      detail: detail, additional: additional,
-      indicators: indicators)
+      additional: additional, indicators: indicators)
   }
 
   init(
@@ -39,7 +37,6 @@ final class ConversationHistoryFixture: Sendable {
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
-    detail: ChatHTTPFixture.Handler? = nil,
     followup: ChatHTTPFixture.Handler? = nil,
     additional: ChatHTTPFixture.Handler? = nil,
     indicators: ChatHTTPFixture.Handler? = nil
@@ -58,9 +55,18 @@ final class ConversationHistoryFixture: Sendable {
         requestPath.hasPrefix("/api/artifact-references/") || requestPath == "/api/artifacts/by-url"
       let artifactRequest = artifactResources != nil && artifactPath
       if artifactRequest, request.httpMethod != "GET" { throw URLError(.unsupportedURL) }
+      let page =
+        requestPath.hasSuffix("/event-rows")
+        ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
+          try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
+        } : nil
       try beforeRequest?()
       requests.values.withLock {
         $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
+      }
+      if let page {
+        try await beforeEventRows?(request)
+        return try Self.eventRowsResponse(rows: rows, page: page, status: eventRowsStatus())
       }
       if let artifactResources, artifactRequest {
         return try await artifactResources(request)
@@ -90,12 +96,8 @@ final class ConversationHistoryFixture: Sendable {
           status: 404,
           body:
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
-      case path + "/event-rows":
-        return try await Self.eventRowsResponse(
-          request, rows: rows, beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus)
       case path:
-        if let detail { return try await detail(request) }
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case path + "/mark-read":
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-10-20T00:00:00Z\"}")
       case "/api/chat/events":
@@ -189,31 +191,26 @@ final class ConversationHistoryFixture: Sendable {
   }
 
   private static func eventRowsResponse(
-    _ request: URLRequest, rows: HistoryRows,
-    beforeEventRows: (@Sendable (URLRequest) async throws -> Void)?,
-    eventRowsStatus: @Sendable () -> Int
-  ) async throws -> ChatHTTPResponse {
-    try await beforeEventRows?(request)
-    let status = eventRowsStatus()
+    rows: HistoryRows, page: (after: Int, limit: Int), status: Int
+  ) throws -> ChatHTTPResponse {
     if status != 200 {
       return ChatHTTPResponse(
         status: status, body: #"{"error":{"message":"History unavailable"}}"#)
     }
-    let after =
-      URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-      .queryItems?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
     return try rows.values.withLock { values in
-      let last = min(values.count, after + 50)
-      let identity =
-        last == 0
-        ? nil
-        : try JSONDecoder().decode(EventIdentity.self, from: Data(values[last - 1].utf8)).id
+      let last = min(values.count, page.after + page.limit)
+      let identity = try rowID(at: last, in: values)
       let cursorID = identity.map { "\"\($0)\"" } ?? "null"
       return ChatHTTPResponse(
         body: """
-          {"rows":[\(values[after..<last].joined(separator: ","))],"cursor":{"lastEventId":\(cursorID),"lastSeqId":\(last)},"hasMore":\(last < values.count)}
+          {"rows":[\(values[page.after..<last].joined(separator: ","))],"cursor":{"lastEventId":\(cursorID),"lastSeqId":\(last)},"hasMore":\(last < values.count)}
           """)
     }
+  }
+
+  private static func rowID(at sequence: Int, in values: [String]) throws -> String? {
+    guard sequence > 0, sequence <= values.count else { return nil }
+    return try JSONDecoder().decode(EventIdentity.self, from: Data(values[sequence - 1].utf8)).id
   }
 
   static func threadSnapshotResponse() -> ChatHTTPResponse {

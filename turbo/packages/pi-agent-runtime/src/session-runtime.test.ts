@@ -186,7 +186,6 @@ interface CapturedProviderRequest {
   readonly body: unknown;
   readonly authorization: string | undefined;
   readonly userAgent: string | undefined;
-  readonly accountId: string | undefined;
 }
 
 async function startResponsesProvider(
@@ -213,7 +212,6 @@ async function startResponsesProvider(
         body: JSON.parse(body.toString("utf8")) as unknown,
         authorization: request.headers.authorization,
         userAgent: request.headers["user-agent"],
-        accountId: request.headers["chatgpt-account-id"] as string | undefined,
       });
       if (respond) {
         respond(response, requests.length);
@@ -445,16 +443,6 @@ describe("official Pi AgentSession runtime", () => {
       return ([undefined, "priority"] as const).flatMap((tier) => {
         return [
           {
-            name: "subscription",
-            provider: "openai-codex",
-            dialect: "openai-codex-responses",
-            model: selectedModel,
-            basePath: "/backend-api",
-            endpoint: "/backend-api/codex/responses",
-            tier: tier === undefined ? undefined : "fast",
-            secretName: "CHATGPT_ACCESS_TOKEN",
-          },
-          {
             name: "OpenRouter API key",
             provider: "openrouter",
             dialect: "openai-responses",
@@ -497,42 +485,19 @@ describe("official Pi AgentSession runtime", () => {
           transport: "sse",
           baseUrl: provider.baseUrl.replace(/\/v1$/, route.basePath),
           thinkingLevel: "max",
-          ...(route.dialect === "openai-codex-responses"
-            ? {
-                ...(route.tier === undefined
-                  ? { schemaVersion: 2 as const }
-                  : { schemaVersion: 3 as const, serviceTier: route.tier }),
-                dialect: route.dialect,
-                provider: route.provider,
-                model: route.model,
-                credentialBindings: [
-                  {
-                    kind: "access-token",
-                    environment: "CHATGPT_ACCESS_TOKEN",
-                    secretName: "CHATGPT_ACCESS_TOKEN",
-                  },
-                  {
-                    kind: "account-id",
-                    environment: "CHATGPT_ACCOUNT_ID",
-                    secretName: "CHATGPT_ACCOUNT_ID",
-                  },
-                ],
-              }
-            : {
-                ...(route.tier === undefined
-                  ? { schemaVersion: 2 as const }
-                  : { schemaVersion: 3 as const, serviceTier: route.tier }),
-                dialect: route.dialect,
-                provider: route.provider,
-                model: route.model,
-                credentialBindings: [
-                  {
-                    kind: "api-key",
-                    environment: "OPENAI_API_KEY",
-                    secretName: route.secretName,
-                  },
-                ],
-              }),
+          ...(route.tier === undefined
+            ? { schemaVersion: 2 as const }
+            : { schemaVersion: 3 as const, serviceTier: route.tier }),
+          dialect: route.dialect,
+          provider: route.provider,
+          model: route.model,
+          credentialBindings: [
+            {
+              kind: "api-key",
+              environment: "OPENAI_API_KEY",
+              secretName: route.secretName,
+            },
+          ],
         },
         resolveCredential(binding) {
           return `opaque-${binding.secretName}`;
@@ -556,10 +521,6 @@ describe("official Pi AgentSession runtime", () => {
           expect(request).toMatchObject({
             url: route.endpoint,
             authorization: `Bearer opaque-${route.secretName}`,
-            accountId:
-              route.dialect === "openai-codex-responses"
-                ? "opaque-CHATGPT_ACCOUNT_ID"
-                : undefined,
             body: {
               model: route.model,
               stream: true,

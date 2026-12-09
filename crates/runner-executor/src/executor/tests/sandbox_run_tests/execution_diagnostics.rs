@@ -1,4 +1,5 @@
 use super::*;
+use crate::executor::tests::support::{test_executor_config_with_http, test_executor_http_client};
 use crate::executor::{SandboxReuseDisposition, SandboxReuseRejection, SandboxReuseTerminal};
 use guest_contracts::diagnostics::{
     EventDeliveryDiagnostic, EventDeliveryFailedBatchDiagnostic, EventDeliveryResponseState,
@@ -1347,6 +1348,7 @@ async fn execute_inner_codex_enospc_preserves_structured_failure_and_collects_re
 
 #[tokio::test]
 async fn execute_inner_disk_diagnostics_distinguish_home_rootfs_and_missing_evidence() {
+    let http = test_executor_http_client();
     for (sample, expected) in [
         (
             "VM0_DF_BLOCKS_V1\n/dev/root 10000 100 9900 1% /\n/dev/vdb 20000 20000 0 100% /home/user\n",
@@ -1367,7 +1369,7 @@ async fn execute_inner_disk_diagnostics_distinguish_home_rootfs_and_missing_evid
         ("df: unavailable\n", None),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let config = test_executor_config(dir.path()).await;
+        let config = test_executor_config_with_http(dir.path(), http.clone()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         overrides.push_wait_process_exit(ProcessExit::new(1, 1, Vec::new(), Vec::new()));
         let diagnostic = FailureDiagnostic::new(
@@ -1531,9 +1533,10 @@ async fn execute_inner_reports_a_broken_oom_evidence_envelope_without_leaking_it
     )
     .with_cli_exit_code(EXIT_SIGKILL)
     .with_cli_observed_exit(CliObservedExitDiagnostic::from_signal(libc::SIGKILL));
+    let http = test_executor_http_client();
     for payload in ["not json".to_string(), oversized] {
         let dir = tempfile::tempdir().unwrap();
-        let config = test_executor_config(dir.path()).await;
+        let config = test_executor_config_with_http(dir.path(), http.clone()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let mut exit = ProcessExit::new(1, 1, Vec::new(), Vec::new());
         exit.diagnostic = format!(
@@ -1589,6 +1592,7 @@ async fn execute_inner_retains_trusted_oom_evidence_and_attributes_agent_domain_
         include_str!("../../../../../guest-contracts/tests/fixtures/oom-evidence-v1.json");
     let parsed: guest_contracts::oom_evidence::OomEvidence =
         serde_json::from_str(evidence).unwrap();
+    let http = test_executor_http_client();
     for (code, termination) in [
         (0, ExecTermination::Exited { exit_code: 0 }),
         (137, ExecTermination::Exited { exit_code: 137 }),
@@ -1596,7 +1600,7 @@ async fn execute_inner_retains_trusted_oom_evidence_and_attributes_agent_domain_
         (1, ExecTermination::Cancelled),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let config = test_executor_config(dir.path()).await;
+        let config = test_executor_config_with_http(dir.path(), http.clone()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let mut exit = ProcessExit::new(1, code, Vec::new(), Vec::new());
         exit.termination = termination;
@@ -1905,9 +1909,10 @@ async fn execute_inner_attributes_nested_codex_sigkill_only_with_main_domain_oom
             false,
         ));
     }
+    let http = test_executor_http_client();
     for (case, evidence, diagnostic, termination, expected_oom) in cases {
         let dir = tempfile::tempdir().unwrap();
-        let config = test_executor_config(dir.path()).await;
+        let config = test_executor_config_with_http(dir.path(), http.clone()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let mut exit = ProcessExit::new(1, 1, Vec::new(), Vec::new());
         exit.termination = termination;
@@ -2033,6 +2038,7 @@ async fn execute_inner_attributes_runtime_counter_oom_with_truncated_tool_record
         "../../../../../guest-contracts/tests/fixtures/runtime-counter-oom.json"
     ))
     .unwrap();
+    let http = test_executor_http_client();
     for (known_counter, termination) in [
         (
             true,
@@ -2059,7 +2065,7 @@ async fn execute_inner_attributes_runtime_counter_oom_with_truncated_tool_record
             }
         }
         let dir = tempfile::tempdir().unwrap();
-        let config = test_executor_config(dir.path()).await;
+        let config = test_executor_config_with_http(dir.path(), http.clone()).await;
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let mut exit = ProcessExit::new(1, 0, Vec::new(), Vec::new());
         exit.termination = termination;

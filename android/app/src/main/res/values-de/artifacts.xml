@@ -5,7 +5,7 @@
     <string name="chat_resources_back">Zurück zu den Chatressourcen</string>
     <string name="artifact_title">Artefakte</string>
     <string name="artifact_search">Artefakte suchen</string>
-    <string name="artifact_return_workspace">Zurück zum Arbeitsbereich</string>
+    <string name="artifact_type_filter">Nach Artefakttyp filtern</string>
     <string name="artifact_return_list">Zurück zu den Artefakten</string>
     <string name="artifact_return_preview">Zurück zur Vorschau</string>
     <string name="artifact_all">Alle</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">Download derzeit nicht verfügbar</string>
     <string name="artifact_save_failed">Datei konnte nicht gespeichert werden</string>
     <string name="artifact_open_website">Im Browser öffnen</string>
-    <string name="artifact_browser_unavailable">Browser konnte nicht geöffnet werden</string>
     <string name="artifact_play_media">Medienwiedergabe</string>
     <string name="artifact_play">Abspielen</string>
     <string name="artifact_catalog_access_denied">Du hast keinen Zugriff auf diesen Artefaktkatalog</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">Zugriff wird geprüft…</string>
     <string name="artifact_link_unavailable">Linkzugriff ist nicht verfügbar</string>
     <string name="artifact_link_load_failed">Linkzugriff konnte nicht geprüft werden</string>
-    <string name="artifact_link_save_failed">Zugriff konnte nicht gespeichert werden. Versuche es erneut.</string>
-    <string name="artifact_link_verifying">Aktueller Zugriff wird geprüft…</string>
-    <string name="artifact_link_verify_failed">Speichern konnte nicht bestätigt werden. Prüfe zuerst das Ergebnis.</string>
+    <string name="artifact_link_save_failed">Zugriff konnte nicht gespeichert werden. Deine Änderungen bleiben erhalten.</string>
     <string name="artifact_link_handoff_failed">Android-Teilen konnte nicht geöffnet werden</string>
     <string name="artifact_link_who_can_view">Wer kann den Link öffnen?</string>
     <string name="artifact_workspace_link_hint">Mitglieder von %1$s können diesen Link öffnen.</string>

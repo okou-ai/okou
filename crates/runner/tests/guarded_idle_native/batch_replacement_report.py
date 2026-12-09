@@ -46,21 +46,19 @@ def validate(directory, cases=CASES, policy_key="native_batch_replacement_policy
     zero = zero_accounting(closed=False)
     for case, events in witnesses.items():
         terminal = terminals[case]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or unordered replacement phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, result["cases"][case],
+            phase_error="missing duplicate or unordered replacement phases",
+            identity_error="replacement changed the original physical owner",
         )
-        identity = report.witness_identity(result["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("replacement changed the original physical owner")
         report.validate_terminal_witness_clock_order(
             terminal, events, tail_start_index=1, tail_end_index=4,
             message="replacement original saving/old refusal/new recovery order changed",
         )
         blocked, tail, pool, progress, saved, waiting, refused, retired, joined = [e["evidence"] for e in events]
-        path = blocked.get("status_path")
-        status_evidence.claim_status_path(path, paths, "replacement private status path changed")
-        initial = blocked.get("published_status")
-        status_evidence.original_status(initial,sandbox=identity[0])
+        path, initial = status_evidence.claim_parked_status(
+            blocked, identity[0], paths, path_error="replacement private status path changed",
+        )
         reuse = initial["idle_sandboxes"][0]["reuse_key"]
         selected = blocked.get("selected_revision")
         if not pressure.integer(selected,1):

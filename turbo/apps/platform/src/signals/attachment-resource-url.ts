@@ -183,14 +183,52 @@ export function shouldRefreshArtifactPreview(kind: string): boolean {
   return !["markdown", "text", "json", "csv", "pdf", "file"].includes(kind);
 }
 
+interface AttachmentThumbnailSize {
+  readonly width: number;
+  readonly height?: number;
+}
+
+interface AttachmentThumbnailSource {
+  readonly url: string;
+  readonly contentType?: string;
+}
+
+export function attachmentThumbnailUrl(
+  source: AttachmentThumbnailSource,
+  size: AttachmentThumbnailSize,
+): string {
+  return r2ImageTransformUrl(
+    source.url,
+    { ...size, contentType: source.contentType },
+    resolveArtifactImageTransformOrigin(),
+  );
+}
+
+function resolveBrowserImageUrl(source: AttachmentThumbnailSource): string {
+  const type = source.contentType?.split(";")[0]?.trim().toLowerCase();
+  const genericType =
+    !type || type === "application/octet-stream" || type === "image/*";
+  const isHeic =
+    type === "image/heic" ||
+    (genericType &&
+      URL.canParse(source.url) &&
+      /\.heic$/iu.test(new URL(source.url).pathname));
+  // Convert HEIC for browsers without a native decoder, at its original
+  // dimensions rather than the thumbnail size. Downloads keep resourceUrl$.
+  return isHeic
+    ? r2ImageTransformUrl(
+        source.url,
+        { contentType: "image/heic" },
+        resolveArtifactImageTransformOrigin(),
+      )
+    : source.url;
+}
+
 interface AttachmentPreviewOptions {
   readonly contentType?: string;
   readonly resolvedToken?: AttachmentPresignedToken;
   readonly refreshOnArtifactChange?: boolean;
-  readonly thumbnailSize?: {
-    readonly width: number;
-    readonly height?: number;
-  };
+  readonly thumbnailSize?: AttachmentThumbnailSize;
 }
 
 /** Share resource resolution until its owning preview is refreshed. */
@@ -202,7 +240,8 @@ export function createAttachmentPreviewSignals(
     contentType,
     resolvedToken,
     refreshOnArtifactChange = true,
-    thumbnailSize = { width: 800, height: 720 },
+    // 2x Retina default for the w-[200px] aspect-[10/9] inline Markdown thumbnail.
+    thumbnailSize = { width: 400, height: 360 },
   } = options;
   const url = publicAttachmentUrl(inputUrl);
   const refreshVersion$ = state(0);
@@ -280,37 +319,20 @@ export function createAttachmentPreviewSignals(
   const artifactShareIdentity$ = computed(async (get) => {
     return (await get(presignedToken$))?.artifactShareIdentity ?? null;
   });
+  const thumbnailSource$ = computed(
+    async (get): Promise<AttachmentThumbnailSource> => {
+      const token = await get(presignedToken$);
+      return {
+        url: await get(resourceUrl$),
+        contentType: contentType ?? token?.contentType,
+      };
+    },
+  );
   const thumbnailUrl$ = computed(async (get) => {
-    const token = await get(presignedToken$);
-    return r2ImageTransformUrl(
-      await get(resourceUrl$),
-      { ...thumbnailSize, contentType: contentType ?? token?.contentType },
-      resolveArtifactImageTransformOrigin(),
-    );
+    return attachmentThumbnailUrl(await get(thumbnailSource$), thumbnailSize);
   });
   const imageUrl$ = computed(async (get) => {
-    const source = await get(resourceUrl$);
-    const token = await get(presignedToken$);
-    const type = (contentType ?? token?.contentType)
-      ?.split(";")[0]
-      ?.trim()
-      .toLowerCase();
-    const genericType =
-      !type || type === "application/octet-stream" || type === "image/*";
-    const isHeic =
-      type === "image/heic" ||
-      (genericType &&
-        URL.canParse(source) &&
-        /\.heic$/iu.test(new URL(source).pathname));
-    // Convert HEIC for browsers without a native decoder, at its original
-    // dimensions rather than the thumbnail size. Downloads keep resourceUrl$.
-    return isHeic
-      ? r2ImageTransformUrl(
-          source,
-          { contentType: "image/heic" },
-          resolveArtifactImageTransformOrigin(),
-        )
-      : source;
+    return resolveBrowserImageUrl(await get(thumbnailSource$));
   });
   return {
     refresh$,
@@ -322,6 +344,7 @@ export function createAttachmentPreviewSignals(
     imageUrl$,
     shareUrl$,
     artifactShareIdentity$,
+    thumbnailSource$,
     thumbnailUrl$,
   };
 }

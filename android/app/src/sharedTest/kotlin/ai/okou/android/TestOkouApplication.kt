@@ -5,7 +5,11 @@ import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
+import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.UserPreferencesColorTheme
@@ -29,18 +33,138 @@ import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.push.AndroidNotificationReconciler
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.AndroidPushService
+import ai.okou.android.push.AndroidPushStore
+import ai.okou.android.push.PushTokenResult
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.workflows.WorkflowService
+import androidx.media3.common.Player
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.disk.DiskCache
+import coil3.imageDecoderEnabled
+import coil3.request.allowHardware
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
+import okio.Path.Companion.toOkioPath
+
+internal fun testImageContext(): android.content.Context =
+    androidx.test.core.app.ApplicationProvider.getApplicationContext()
+
+internal open class TestAndroidPushService : AndroidPushService {
+    override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) =
+        Unit
+
+    override suspend fun unregister(session: NativeSession, request: UnregisterAndroidPushRequest) =
+        Unit
+
+    override suspend fun reconcile(
+        session: NativeSession,
+        request: ReconcileAndroidNotificationsRequest,
+    ) = ReconcileAndroidNotificationsResponse(emptyList())
+}
 
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
 open class TestOkouApplication : OkouApplication() {
+    private var ownedImageLoader: coil3.ImageLoader? = null
+    private var testPushScope: kotlinx.coroutines.CoroutineScope? = null
+    private val testMediaDirectory by lazy { cacheDir.resolve("test-media-${UUID.randomUUID()}") }
+    var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
+
+    override fun mediaCacheDirectory(): File = testMediaDirectory
+
+    override fun createMediaPlayer(context: android.content.Context, video: Boolean): Player =
+        mediaPlayerFactory?.invoke(context, video) ?: super.createMediaPlayer(context, video)
+
+    @OptIn(DelicateCoilApi::class)
+    override fun onCreate() {
+        // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
+        SingletonImageLoader.reset()
+        super.onCreate()
+    }
+
+    override fun newImageLoader(context: android.content.Context): coil3.ImageLoader =
+        super.newImageLoader(context).also { ownedImageLoader = it }
+
+    @OptIn(DelicateCoilApi::class)
+    override fun onTerminate() {
+        notificationTaps.clear()
+        pushRegistrarOverride = null
+        notificationReconcilerOverride = null
+        testPushScope?.cancel()
+        testPushScope = null
+        releaseMediaCacheIfInitialized()
+        ownedImageLoader?.shutdown()
+        ownedImageLoader?.diskCache?.shutdown()
+        SingletonImageLoader.reset()
+        super.onTerminate()
+    }
+
+    override fun configureImageLoader(
+        builder: coil3.ImageLoader.Builder,
+    ): coil3.ImageLoader.Builder =
+        builder.imageDecoderEnabled(false).allowHardware(false).diskCache {
+            DiskCache.Builder()
+                .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
+                .maxSizeBytes(256L * 1024 * 1024)
+                .build()
+        }
+
     override fun startCrashReporting() = Unit
+
+    override fun startPushRegistration() = Unit
+
+    private fun ensureTestPushScope(): kotlinx.coroutines.CoroutineScope =
+        testPushScope
+            ?: kotlinx.coroutines
+                .CoroutineScope(
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+                )
+                .also { testPushScope = it }
+
+    var pushRegistrarOverride: AndroidPushRegistrar? = null
+    override val pushRegistrar: AndroidPushRegistrar
+        get() = pushRegistrarOverride ?: super.pushRegistrar
+
+    var notificationReconcilerOverride: AndroidNotificationReconciler? = null
+    override val notificationReconciler: AndroidNotificationReconciler
+        get() = notificationReconcilerOverride ?: super.notificationReconciler
+
+    private val testPushService = TestAndroidPushService()
+
+    override fun createPushRegistrar(): AndroidPushRegistrar {
+        val scope = ensureTestPushScope()
+        return AndroidPushRegistrar(
+            authentication = authentication,
+            store =
+                AndroidPushStore.create(scope) {
+                    noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
+                },
+            service = testPushService,
+            tokenProvider = { PushTokenResult.Unavailable },
+            apiOrigin = BuildConfig.API_ORIGIN,
+            applicationId = null,
+            notificationsEnabled = { false },
+            ensureChannel = {},
+            scope = scope,
+        )
+    }
+
+    override fun createNotificationReconciler(): AndroidNotificationReconciler =
+        AndroidNotificationReconciler(
+            authentication = authentication,
+            service = testPushService,
+            tray = notificationTray,
+            scope = ensureTestPushScope(),
+        )
 
     var updateService: UpdateService? = null
     var updateOwner: AppUpdates? = null
@@ -139,7 +263,7 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService as? WorkspaceSession
-        val canonical = lazy { CanonicalWorkspaceSession(identity, tokens) }
+        val canonical = lazy { CanonicalWorkspaceSession(identity, tokens, { this }) }
         return object :
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
@@ -149,17 +273,28 @@ open class TestOkouApplication : OkouApplication() {
             ChatComposerService by composerService {
 
             override val artifacts = (fixture ?: canonical.value).artifacts
+            override val conversationSharing = fixture?.conversationSharing
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService
+            override val conversationActions = fixture?.conversationActions
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
                 (fixture ?: canonical.value).usagePackCredits()
 
-            override suspend fun defaultModelPreference() =
-                fixture?.defaultModelPreference()
-                    ?: ai.okou.android.api.generated.DefaultModelPreference(null, null, emptyMap())
+            override suspend fun userModels() =
+                if (recoveryService !is TestAssistantRecoveryService) recoveryService.userModels()
+                else
+                    fixture?.userModels()
+                        ?: ai.okou.android.api.generated.UserModels(
+                            ai.okou.android.api.generated.UserModelsPreference(
+                                null,
+                                null,
+                                emptyMap(),
+                            ),
+                            emptyList(),
+                        )
 
             override suspend fun updateDefaultModelPreference(
                 update: ai.okou.android.api.generated.UpdateDefaultModelPreference,
@@ -167,7 +302,16 @@ open class TestOkouApplication : OkouApplication() {
 
             override suspend fun featureSwitches() =
                 fixture?.featureSwitches()
-                    ?: ai.okou.android.api.generated.FeatureSwitches(emptyMap())
+                    ?: ai.okou.android.api.generated.EnabledFeatureSwitches(emptyList())
+
+            override suspend fun labFeatureSwitches() =
+                (fixture ?: canonical.value).labFeatureSwitches()
+
+            override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+                (fixture ?: canonical.value).updateFeatureSwitches(switches)
+
+            override suspend fun resetFeatureSwitches() =
+                (fixture ?: canonical.value).resetFeatureSwitches()
 
             override suspend fun activateModelAccount(accountId: String) =
                 (fixture ?: canonical.value).activateModelAccount(accountId)
@@ -213,9 +357,6 @@ open class TestOkouApplication : OkouApplication() {
                                 theme =
                                     update.theme?.let { UserPreferencesTheme.valueOf(it.name) }
                                         ?: stored().theme,
-                                cloudBrowserEnabledByDefault =
-                                    update.cloudBrowserEnabledByDefault
-                                        ?: stored().cloudBrowserEnabledByDefault,
                             )
                     preferences[key] = updated
                     updated
@@ -249,6 +390,12 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
     var tokenAction: suspend (NativeSession) -> String? = { "test-token" }
     var renewTokenAction: suspend (NativeSession) -> String? = { tokenAction(it) }
+    var sessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
+        super.sessionToken(userId, sessionId)
+    }
+    var renewSessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
+        super.renewSessionToken(userId, sessionId)
+    }
     var selectAction: suspend (NativeSession, String) -> Unit = { session, id ->
         state.value =
             state.value.copy(
@@ -259,8 +406,9 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     var signOutAction: suspend () -> Unit = {
         state.value = AuthenticationState(initialized = true)
     }
+    var initializeAction: () -> Unit = {}
 
-    override fun initialize() = Unit
+    override fun initialize() = initializeAction()
 
     override suspend fun refresh(expected: NativeSession): MembershipAccess? {
         refreshAction(expected)
@@ -274,6 +422,12 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     override suspend fun token(expected: NativeSession) = tokenAction(expected)
 
     override suspend fun renewToken(expected: NativeSession) = renewTokenAction(expected)
+
+    override suspend fun sessionToken(userId: String, sessionId: String) =
+        sessionTokenAction(userId, sessionId)
+
+    override suspend fun renewSessionToken(userId: String, sessionId: String) =
+        renewSessionTokenAction(userId, sessionId)
 
     override suspend fun selectWorkspace(expected: NativeSession, workspaceId: String) =
         selectAction(expected, workspaceId)
@@ -302,4 +456,4 @@ fun testOrganization(workspace: String = "org-a") =
 fun testPreferences() = Json.decodeFromString<UserPreferences>(TEST_PREFERENCES)
 
 const val TEST_PREFERENCES =
-    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":false,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""

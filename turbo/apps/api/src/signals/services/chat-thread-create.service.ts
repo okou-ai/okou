@@ -3,7 +3,11 @@ import {
   isAutoSelectedModel,
   explicitModelSettings,
 } from "@okouai/core/auto-run-model";
-import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
+import type {
+  ChatThreadWorkspace,
+  CodexServiceTier,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import {
   modelSettingsSchema,
   type ModelSettings,
@@ -27,8 +31,7 @@ interface NewChatThreadArgs {
   readonly hidden?: boolean;
   readonly modelSettings?: ModelSettings;
   readonly codexServiceTier: CodexServiceTier | null;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
+  readonly workspace?: ChatThreadWorkspace | null;
   readonly lastReadAt?: Date | SQL;
   readonly lastMessageAt?: Date;
   readonly createdAt?: Date;
@@ -44,8 +47,7 @@ type CreatedThread = Pick<
   | "hidden"
   | "modelSettings"
   | "codexServiceTier"
-  | "computerUseHostId"
-  | "cloudBrowserEnabled"
+  | "workspace"
   | "createdAt"
 > & {
   readonly projectId?: string | null;
@@ -64,7 +66,6 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
         ), '{}'::jsonb)`
           .mapWith(orgMembersMetadata.modelSettings)
           .as("model_settings"),
-        cloudBrowserEnabled: orgMembersMetadata.cloudBrowserEnabledByDefault,
       })
       .from(orgMembersMetadata)
       .where(
@@ -75,15 +76,10 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
       )
       .limit(1),
   );
-  const computerUseHostId =
-    args.cloudBrowserEnabled === true ? null : (args.computerUseHostId ?? null);
   return {
-    // Omit the member lookup entirely when the owner supplied both defaults.
+    // Omit the member lookup entirely when the owner supplied modelSettings.
     // Standalone creation can still resolve omitted preferences atomically.
-    defaults:
-      args.modelSettings !== undefined && args.cloudBrowserEnabled !== undefined
-        ? []
-        : [defaults],
+    defaults: args.modelSettings !== undefined ? [] : [defaults],
     values: {
       ...args,
       hidden: args.hidden ?? false,
@@ -95,11 +91,7 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
         args.modelSettings === undefined
           ? sql`COALESCE((SELECT ${defaults.modelSettings} FROM ${defaults}), '{}'::jsonb)`
           : explicitModelSettings(args.modelSettings),
-      computerUseHostId,
-      cloudBrowserEnabled: computerUseHostId
-        ? false
-        : (args.cloudBrowserEnabled ??
-          sql`COALESCE((SELECT ${defaults.cloudBrowserEnabled} FROM ${defaults}), true)`),
+      workspace: args.workspace ?? null,
     },
   };
 }
@@ -123,8 +115,7 @@ function createdThreadEventArgs(args: {
     hidden: thread.hidden,
     modelSettings: thread.modelSettings,
     serviceTier: chatThreadServiceTierFromCodex(thread.codexServiceTier),
-    computerUseHostId: thread.computerUseHostId,
-    cloudBrowserEnabled: thread.cloudBrowserEnabled,
+    workspace: thread.workspace,
     createdAt: thread.createdAt,
   };
 }
@@ -139,13 +130,17 @@ export function chatThreadCreatedEventPlan(
 
 /** Validate the stored preferences before the creation owner may commit. */
 export function createdChatThreadFromRow(
-  row: Omit<CreatedThread, "hidden"> & {
+  row: Omit<CreatedThread, "hidden" | "workspace"> & {
     readonly hidden?: boolean;
+    readonly workspace?: ChatThreadWorkspace | null;
   },
 ): CreatedThread {
   return {
     ...row,
     hidden: row.hidden ?? false,
     modelSettings: modelSettingsSchema.parse(row.modelSettings),
+    workspace: chatThreadWorkspaceSchema
+      .nullable()
+      .parse(row.workspace ?? null),
   };
 }

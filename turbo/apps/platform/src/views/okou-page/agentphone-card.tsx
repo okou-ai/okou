@@ -189,7 +189,6 @@ export function AgentPhoneCard() {
         />
       </div>
       <AgentPhoneConnectDialog
-        phoneNumber={agentPhoneNumber}
         connectionCode={connectionCode}
         connectionCodeFailed={connectionCodeLoadable.state === "hasError"}
       />

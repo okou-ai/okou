@@ -1,3 +1,4 @@
+import { MCP_ELICITATION_PATH_PREFIX } from "@okouai/api-contracts/validators/mcp-elicitation";
 import {
   CONNECTOR_PERMISSION_PATHS,
   INTEGRATION_SETTINGS_PATHS,
@@ -16,7 +17,6 @@ export const ROUTES = {
   workflowDetailInstructions: "/workflows/:workflowId/instructions",
   workflowDetailInfo: "/workflows/:workflowId/info",
   activityInspect: "/activities/inspect",
-  activityDetail: "/activities/:activityRunId",
   chat: "/chats/:threadId",
   project: "/projects/:projectId",
   prompt: "/prompt",
@@ -41,6 +41,7 @@ export const ROUTES = {
   sshAuthorize: "/ssh/authorize/:sshAuthorizationId",
   desktopShellAuthorize: "/computer-use/shell/authorize/:shellAuthorizationId",
   bankingAccess: "/banking/access",
+  elicitation: `${MCP_ELICITATION_PATH_PREFIX}/:elicitationRequestId`,
   connectorAccountMemberApproval:
     "/connectors/accounts/:approvalConnectionId/member-approval",
   bankingConnectReturn: "/banking/connect/return",
@@ -92,7 +93,6 @@ export const ROUTES = {
   signInToken: "/sign-in-token",
   lab: "/_/lab",
   exportData: "/export",
-  redeemCampaign: "/redeem/:campaign",
   emailUnsubscribe: "/email/unsubscribe",
   skeleton: "/_/skeleton",
   error: "/_/error",

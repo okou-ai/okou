@@ -75,7 +75,7 @@ final class ForYouDraftTests: XCTestCase {
       conversation.attachmentDraft.isReady
     }
     await conversation.send()
-    let accepted = try XCTUnwrap(fixture.state.value.withLock { $0.accepted })
+    let accepted = try XCTUnwrap(fixture.state.value.withLock { $0.accepted.last?.body })
     let sent = try JSONDecoder().decode(SentMessage.self, from: accepted)
     XCTAssertEqual(sent.threadId, threadID)
     XCTAssertEqual(sent.userMessage, document)
@@ -126,7 +126,7 @@ final class ForYouDraftTests: XCTestCase {
         }
       },
       feed: { request in
-        if request.url?.path == "/api/feed/summary" {
+        if request.httpMethod == "GET", request.url?.path == "/api/feed/summary" {
           return ChatHTTPResponse(body: #"{"hasUnread":false}"#)
         }
         let isConsume = request.httpMethod == "POST"

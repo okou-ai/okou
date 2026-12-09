@@ -1,10 +1,10 @@
 import { createHmac, webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
-  DISCORD_GATEWAY_AUTH_TEST_VECTORS,
   discordGatewayEnvelopeSchema,
   discordGatewaySigningPayload,
 } from "../discord-gateway";
+import { DISCORD_GATEWAY_AUTH_TEST_VECTORS } from "../discord-gateway-test-vectors";
 
 describe("Discord Gateway wire contract", () => {
   it.each(DISCORD_GATEWAY_AUTH_TEST_VECTORS)(

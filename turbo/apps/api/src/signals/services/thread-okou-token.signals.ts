@@ -12,7 +12,6 @@ interface OkouTokenInput {
   readonly userId: string;
   readonly runId: string;
   readonly orgId: string;
-  readonly email: FeatureSwitchContext["email"];
   readonly featureOverrides: FeatureSwitchContext["overrides"];
   readonly options: Parameters<typeof generateOkouToken>[4];
 }
@@ -32,8 +31,7 @@ export function createOkouTokenInputSignals(
     if (!event) {
       throw new Error("The Okou run token requires a picked event");
     }
-    const { computerUseHostGrant: hostGrant, phoneUseGrant: phoneGrant } =
-      event.preparation;
+    const { phoneUseGrant: phoneGrant } = event.preparation;
     if ("status" in snapshot) {
       throw new Error("The Okou run token requires a connector snapshot");
     }
@@ -56,7 +54,6 @@ export function createOkouTokenInputSignals(
       userId: bootstrap.userId,
       runId: get(threadContext.runIds$).runId,
       orgId: bootstrap.orgId,
-      email: features.email,
       featureOverrides: features.overrides,
       options: {
         personalExecution: true,
@@ -66,8 +63,6 @@ export function createOkouTokenInputSignals(
               phoneUseGrantId: phoneGrant.grantId,
             }
           : {}),
-        ...(hostGrant ? { computerUseHostId: hostGrant.hostId } : {}),
-        cloudBrowserEnabled: event.thread.cloudBrowserEnabled,
         ...(Object.keys(customConnectorSourceIds).length === 0
           ? {}
           : { customConnectorSourceIds }),
@@ -86,7 +81,6 @@ export const prepareOkouToken$ = command(
     const features = {
       userId: input.userId,
       orgId: input.orgId,
-      email: input.email,
       overrides: input.featureOverrides,
     };
     return generateOkouToken(

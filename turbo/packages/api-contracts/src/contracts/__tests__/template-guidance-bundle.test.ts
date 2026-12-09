@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { executionContentBundlesSchema } from "../content-bundle";
-import { runContextArchiveSchema } from "../run-context-archive";
 import {
   storedTemplateGuidanceBundleSchema,
   templateGuidanceBundleSchema,
@@ -92,35 +91,5 @@ describe("template guidance execution and retained context", () => {
         }).success,
       ).toBe(false);
     }
-  });
-
-  it("retains owner identity and digest in downloaded run context without Storage IDs", () => {
-    const context = {
-      prompt: "run",
-      appendSystemPrompt: null,
-      runId: "run",
-      sessionId: null,
-      secretNames: [],
-      vars: null,
-      environment: {},
-      firewalls: [],
-      networkPolicies: null,
-      storageMounts: [],
-      featureFlags: null,
-    };
-    expect(runContextArchiveSchema.parse(context)).not.toHaveProperty(
-      "templateGuidanceBundles",
-    );
-    const parsed = runContextArchiveSchema.parse({
-      ...context,
-      templateGuidanceBundles: [
-        {
-          ...template,
-          beforeMountPaths: ["/home/user/.claude/skills/example"],
-        },
-      ],
-    });
-    expect(parsed.templateGuidanceBundles).toMatchObject([template]);
-    expect(parsed.storageMounts).toEqual([]);
   });
 });

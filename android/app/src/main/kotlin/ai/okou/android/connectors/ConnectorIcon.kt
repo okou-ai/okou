@@ -1,7 +1,9 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.LocalOkouDarkMode
-import androidx.compose.animation.core.CubicBezierEasing
+import ai.okou.android.OkouMotion
+import ai.okou.android.artifacts.imageVersion
+import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -29,10 +31,8 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.decode.DataSource
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 
-private val connectorIconEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 private val connectorIconInversion =
     ColorFilter.colorMatrix(
         ColorMatrix().apply {
@@ -64,11 +64,13 @@ internal fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifi
                 val edge = with(LocalDensity.current) { 72.dp.roundToPx() }
                 val request =
                     remember(context, icon.url, edge) {
+                        val cacheKey = imageVersion("connector", icon.url)
                         ImageRequest.Builder(context)
                             .data(icon.url.toString())
                             .size(edge)
                             .decoderFactory(connectorSvgDecoder)
-                            .diskCachePolicy(CachePolicy.DISABLED)
+                            .diskCacheKey(cacheKey)
+                            .memoryCacheKey(cacheKey)
                             .build()
                     }
                 val painter = rememberAsyncImagePainter(request)
@@ -76,11 +78,13 @@ internal fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifi
                 val result = (loadState as? AsyncImagePainter.State.Success)?.result
                 val cached = result?.dataSource == DataSource.MEMORY_CACHE
                 val invert = icon.invertInDarkMode && LocalOkouDarkMode.current
-                val opacity by
-                    animateFloatAsState(
-                        targetValue = if (result != null && !cached) 1f else 0f,
-                        animationSpec = tween(durationMillis = 150, easing = connectorIconEaseOut),
-                    )
+                val opacity =
+                    if (cached || rememberReducedMotion()) null
+                    else
+                        animateFloatAsState(
+                            targetValue = if (result != null) 1f else 0f,
+                            animationSpec = tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                        )
                 Image(
                     painter = painter,
                     contentDescription = null,
@@ -88,7 +92,7 @@ internal fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifi
                         Modifier.size(size).clipToBounds().graphicsLayer {
                             scaleX = icon.scale
                             scaleY = icon.scale
-                            alpha = if (cached) 1f else opacity
+                            alpha = opacity?.value ?: 1f
                         },
                     colorFilter = connectorIconInversion.takeIf { invert },
                     contentScale = ContentScale.Fit,

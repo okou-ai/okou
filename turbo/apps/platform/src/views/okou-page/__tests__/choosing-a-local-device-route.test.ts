@@ -1,4 +1,5 @@
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -44,7 +45,11 @@ async function mount(query: string) {
     tailscale: [{ ...network, tags: ["tag:home"] }, office],
     cloudflare: [edge],
   });
-  await setupPage({ context, path: directory + "&" + query });
+  await setupPage({
+    context,
+    path: directory + "&" + query,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   return inventory;
 }
 const button = (name: string | RegExp, box?: HTMLElement) => {
@@ -155,7 +160,11 @@ test("remote-control-guided-setup-098 Dismissing the saved-login picker preserve
     updatedAt: REMOTE_TIMESTAMP,
   };
   mockRemoteInventory(context, { sshCredentials: [credential] });
-  await setupPage({ context, path: directory + "&setup=ssh&step=login" });
+  await setupPage({
+    context,
+    path: directory + "&setup=ssh&step=login",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await fill(field("Device address"), "build.example.com");
   await fill(field("SSH username"), "manual-user");
   await fill(field("Password"), "sample-secret");
@@ -198,7 +207,6 @@ test("remote-control-guided-setup-029 Changing the VNC profile retains the selec
     screen.getByRole("combobox", { name: /Saved network|Tailscale network/ }),
   ).toHaveTextContent("Home network");
   expect(field("Device address")).toHaveValue(address);
-  expect(queryFastControl("button", "Add SSH connection")).toBeNull();
   await emptyDirectory();
 });
 test("remote-control-guided-setup-044 The VNC network choice gates device fields and retains a nondefault port across steps", async () => {
@@ -224,7 +232,6 @@ test("remote-control-guided-setup-044 The VNC network choice gates device fields
   await press("Back");
   await press("Continue");
   expect(field("Port")).toHaveValue(5901);
-  expect(queryFastControl("button", "Add SSH connection")).toBeNull();
 });
 test("remote-control-guided-setup-046 A Cloudflare VNC route enforces origin TLS and retains the device hostname through address help", async () => {
   await appleConnection();

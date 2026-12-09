@@ -1,6 +1,7 @@
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { command } from "ccstate";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
+import { monotonicNow } from "../../lib/time";
 import { presignedGetUrlSignerForBucket } from "../external/s3";
 import {
   contentBundleUrlCacheRequest,
@@ -29,12 +30,7 @@ export function selectExecutionContentBundles(
   const preparedSkills = context.seedSkillBundles.filter(({ name }) => {
     return !workflowNames.has(name);
   });
-  const skills = [
-    ...packages.workflows,
-    ...preparedSkills.map(({ name, mount: { sha256, archiveBytes } }) => {
-      return { name, contentBundle: { sha256, archiveBytes } };
-    }),
-  ];
+  const skills = [...packages.workflows, ...preparedSkills];
   const templates = context.templateGuidanceBundles;
   const hashes = [
     ...new Set([
@@ -65,6 +61,7 @@ export const signExecutionContentBundles$ = command(
   ): Promise<{
     readonly contentBundles: ExecutionContext["startupInputs"]["contentBundles"];
     readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
+    readonly signingMs: number | undefined;
   }> => {
     signal.throwIfAborted();
     const requests = new Map(
@@ -84,12 +81,21 @@ export const signExecutionContentBundles$ = command(
           ]
         : [];
     });
+    const sign = get(presignedGetUrlSignerForBucket(cache.context.bucket));
+    let signingStartedAt: number | undefined;
     const signed = await signStoragePresignedUrls({
       requests: [...requests.values()],
       rows,
-      sign: get(presignedGetUrlSignerForBucket(cache.context.bucket)),
+      sign(...args) {
+        signingStartedAt ??= monotonicNow();
+        return sign(...args);
+      },
     });
     signal.throwIfAborted();
+    const signingMs =
+      signingStartedAt === undefined
+        ? undefined
+        : monotonicNow() - signingStartedAt;
     rememberContentBundleUrls(
       cache.context,
       signed.freshValues.map((value) => {
@@ -120,6 +126,7 @@ export const signExecutionContentBundles$ = command(
           : {}),
       },
       cacheWrites: signed.freshValues,
+      signingMs,
     };
   },
 );

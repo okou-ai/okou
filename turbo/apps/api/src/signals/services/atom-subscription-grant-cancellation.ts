@@ -28,7 +28,7 @@ interface Cancellation {
   readonly grantId: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly provider: "claude-code" | "codex";
+  readonly provider: "claude-code" | "codex" | "antigravity";
 }
 
 const candidate = alias(modelProviderAccounts, "replacement_account");
@@ -36,6 +36,7 @@ const active = alias(modelProviderAccounts, "active_account");
 const PROVIDER_TYPES = {
   codex: "codex-oauth-token",
   "claude-code": "claude-code-oauth-token",
+  antigravity: "antigravity",
 } as const;
 
 function grantedAccountCondition(args: Cancellation, accountId: string) {

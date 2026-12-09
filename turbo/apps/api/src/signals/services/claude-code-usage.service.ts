@@ -72,6 +72,7 @@ interface ClaudeCodeSubscriptionMetadata {
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
   readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
+  readonly usageResolved?: boolean;
 }
 
 function nonEmptyString(value: string | null | undefined): string | null {
@@ -393,6 +394,7 @@ export async function fetchClaudeCodeSubscriptionMetadata(
   const metadata: ClaudeCodeSubscriptionMetadata = {
     ...(profile.status === "fulfilled" ? profile.value : {}),
     ...(usage.status === "fulfilled" ? usage.value : {}),
+    ...(usage.status === "fulfilled" ? { usageResolved: true } : {}),
   };
 
   return hasMetadata(metadata) ? metadata : undefined;

@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.rememberSystemAnimationScale
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -63,7 +66,7 @@ class ImageViewerMotionTest {
                                 zoom = rememberZoomState(),
                                 viewer = null,
                                 modifier = Modifier,
-                                animationScale = rememberImageViewerAnimationScale(),
+                                animationScale = rememberSystemAnimationScale(),
                             )
                         }
                     }
@@ -80,6 +83,60 @@ class ImageViewerMotionTest {
             Settings.Global.putFloat(resolver, setting, 0f)
             compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = true } }
             compose.mainClock.advanceTimeBy(352)
+            repeat(2) {
+                assertEquals(colors.surfaceContainerHigh, sampleColor())
+                compose.mainClock.advanceTimeBy(800)
+            }
+        } finally {
+            Settings.Global.putString(resolver, setting, saved)
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun videoViewerSkeletonPulsesWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() {
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val saved = Settings.Global.getString(resolver, setting)
+        val active = mutableStateOf(false)
+        val colors = lightColorScheme()
+        val skeleton = compose.onNodeWithTag("artifact_video_loading_skeleton")
+        fun sampleColor() =
+            skeleton.captureToImage().toPixelMap().let {
+                it[it.width / 2, it.height / 2]
+            }
+        compose.mainClock.autoAdvance = false
+        try {
+            Settings.Global.putFloat(resolver, setting, 1f)
+            compose.setContent {
+                MaterialTheme(colorScheme = colors) {
+                    Surface(Modifier.size(320.dp, 300.dp)) {
+                        VideoViewerPage(
+                            preview = null,
+                            model = null,
+                            description = "Walkthrough",
+                            modifier = Modifier,
+                            active = active.value,
+                            paging = false,
+                            autoPlay = false,
+                        )
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(colors.surfaceContainerHigh, sampleColor())
+
+            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
+            compose.mainClock.advanceTimeBy(352)
+            val firstShade = sampleColor()
+            compose.mainClock.advanceTimeBy(600)
+            assertNotEquals(firstShade, sampleColor())
+
+            Settings.Global.putFloat(resolver, setting, 0f)
+            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idle() }
+            compose.mainClock.advanceTimeByFrame()
             repeat(2) {
                 assertEquals(colors.surfaceContainerHigh, sampleColor())
                 compose.mainClock.advanceTimeBy(800)

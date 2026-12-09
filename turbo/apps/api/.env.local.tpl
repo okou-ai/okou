@@ -25,9 +25,7 @@ FEISHU_CALLBACK_BASE_URL=https://api.vm7.ai:8443
 # LARK_OFFICIAL_ENCRYPT_KEY=
 APP_URL=https://app.vm7.ai:8443
 
-
-# Optional: Atom redeem service for onboarding codes
-ATOM_URL=https://atom-api.vm7.ai:8442
+# Clerk machine authentication for API integrations
 OKOU_MACHINE_SECRET_KEY=op://Development/clerk/OKOU_MACHINE_SECRET_KEY
 
 # Required: API deploy stage tag
@@ -260,8 +258,12 @@ OKOU_PRICE_USAGE_PACK_200=op://Development/stripe/OKOU_PRICE_USAGE_PACK_200
 ATOM_GRANT_PRICE=op://Development/stripe/ATOM_GRANT_PRICE
 OKOU_PRICE_CUSTOM_CREDITS=op://Development/stripe/OKOU_PRICE_CUSTOM_CREDITS
 OKOU_PRICE_CUSTOM_CREDIT_UNIT=op://Development/stripe/OKOU_PRICE_CUSTOM_CREDIT_UNIT
+# Optional Stripe grant contract. Register the same Price IDs with issuers.
+OKOU_PRICE_PLAN_GRANT_PRO=
+OKOU_PRICE_PLAN_GRANT_TEAM=
+OKOU_PRICE_CREDIT_SINGLE=
+OKOU_TASK_INVOICE_OFFERS_ONLY=false
 OKOU_PRICE_CONCURRENCY=op://Development/stripe/OKOU_PRICE_CONCURRENCY
-OKOU_ONE_TIME_CAMPAIGN=op://Development/stripe/OKOU_ONE_TIME_CAMPAIGN
 
 # Optional: AgentPhone (Phone/iMessage Channel)
 AGENTPHONE_API_KEY=op://Development/agentphone/AGENTPHONE_API_KEY

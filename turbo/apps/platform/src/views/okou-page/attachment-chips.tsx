@@ -1,8 +1,5 @@
 import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
-import { ZipArtifactPreview } from "./zip-artifact-preview.tsx";
-import { isZipArtifact } from "../../lib/zip-artifact.ts";
-import type { ZipArtifactPreviewScope } from "../../signals/zip-artifact-preview.ts";
 import {
   ArtifactPreviewCloseButton,
   ArtifactPreviewDialogFrame,
@@ -1027,66 +1024,6 @@ export function ArtifactPreviewBody(props: ArtifactPreviewBodyProps) {
   );
 }
 
-export function ArtifactZipBody({
-  url,
-  scope,
-  fullscreen,
-  fallback,
-}: {
-  url: string | null;
-  scope: ZipArtifactPreviewScope;
-  fullscreen: boolean;
-  fallback: ReactNode;
-}) {
-  if (url === null) {
-    return <ArtifactDialogLoadingBody />;
-  }
-  return (
-    <ZipArtifactPreview
-      key={url}
-      scope={scope}
-      fallback={fallback}
-      renderEntry={(preview, imageCanvasSignals) => {
-        return (
-          <ArtifactPreviewContent
-            artifact={undefined}
-            fullscreen={fullscreen}
-            imageCanvasSignals={imageCanvasSignals}
-            preview={preview}
-          />
-        );
-      }}
-    />
-  );
-}
-
-function ArtifactDialogZipBody({
-  artifact,
-  filename,
-  fullscreen,
-  preview,
-  scope,
-}: Pick<ArtifactPreviewBodyProps, "artifact" | "preview" | "fullscreen"> & {
-  filename: string;
-  scope: ZipArtifactPreviewScope;
-}) {
-  const resourceUrl = useLastResolved(preview.resourceUrl$);
-  return (
-    <ArtifactZipBody
-      url={resourceUrl ?? null}
-      scope={scope}
-      fullscreen={fullscreen}
-      fallback={
-        <ArtifactDialogGenericFileBody
-          artifact={artifact}
-          filename={filename}
-          preview={preview}
-        />
-      }
-    />
-  );
-}
-
 function ArtifactPreviewResourceBoundary({
   children,
   preview,
@@ -1138,17 +1075,6 @@ function ArtifactPreviewContent({
   }
 
   if (preview.kind === "file") {
-    if (preview.zipPreview) {
-      return (
-        <ArtifactDialogZipBody
-          artifact={artifact}
-          filename={filename}
-          fullscreen={fullscreen}
-          preview={preview}
-          scope={preview.zipPreview}
-        />
-      );
-    }
     if (isOfficeFilePreview(filename)) {
       return (
         <ArtifactDialogOfficeDocumentBody
@@ -1578,6 +1504,11 @@ export function AttachmentLightbox() {
   return <ArtifactPreviewDialog preview={preview} />;
 }
 
+// The 14px remove badge on a composer draft chip. Its `before` layer widens
+// the hit area to 24px without growing the visible badge.
+export const ATTACHMENT_REMOVE_BADGE_CLASS =
+  "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted transition-colors before:absolute before:-inset-[5px] hover:bg-destructive hover:text-destructive-foreground";
+
 // ---------------------------------------------------------------------------
 // FileAttachmentChip — compact chip shown inside sent message bubbles
 // ---------------------------------------------------------------------------
@@ -1616,12 +1547,14 @@ export function FileAttachmentChip({
   contentType,
   filename,
   preview,
+  previewSupported,
   shareAvailable,
   url,
 }: {
   contentType?: string;
   filename: string;
   preview?: AttachmentPreviewSignals;
+  previewSupported?: boolean;
   shareAvailable?: boolean;
   url: string;
   threadId?: string;
@@ -1630,8 +1563,7 @@ export function FileAttachmentChip({
   const downloadAttachment = useSet(downloadAttachment$);
   const openFileLightbox = useSet(openFileLightbox$);
   const pageSignal = useGet(pageSignal$);
-  const canPreview =
-    isOfficeFilePreview(filename) || isZipArtifact(filename, contentType);
+  const canPreview = previewSupported ?? isOfficeFilePreview(filename);
   return (
     <button
       type="button"
@@ -1876,7 +1808,10 @@ function ComposerMediaPreviewContent({
         aria-hidden="true"
         onLoadedData={markLoaded}
         onError={markFailed}
-        className={`h-full w-full object-cover ${loaded ? "" : "opacity-0"}`}
+        className={cn(
+          "h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+          !loaded && "opacity-0",
+        )}
       />
     );
   }
@@ -1889,7 +1824,10 @@ function ComposerMediaPreviewContent({
       loading="lazy"
       onLoad={markLoaded}
       onError={markFailed}
-      className={`h-full w-full object-cover ${loaded ? "" : "opacity-0"}`}
+      className={cn(
+        "h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
+        !loaded && "opacity-0",
+      )}
     />
   );
 }
@@ -2065,7 +2003,7 @@ function UploadProgressRing({
           strokeWidth="2"
           strokeDasharray="100"
           strokeDashoffset={percent === null ? 75 : 100 - percent}
-          className="stroke-primary"
+          className="stroke-primary motion-safe:transition-[stroke-dashoffset] motion-safe:duration-200 motion-safe:ease-out"
         />
       </svg>
     </span>
@@ -2170,7 +2108,9 @@ function AttachmentChip({
     return null;
   }
   return (
-    <div className="relative inline-flex items-center">
+    // A chip fades and scales in as it appears, whether just added or
+    // restored with a draft.
+    <div className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
       {isImage || isVideo ? (
         <ComposerMediaPreviewButton
           preview={preview}
@@ -2217,7 +2157,7 @@ function AttachmentChip({
       <IconTooltipButton
         type="button"
         onClick={onRemove}
-        className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted hover:bg-destructive hover:text-destructive-foreground transition-colors"
+        className={ATTACHMENT_REMOVE_BADGE_CLASS}
         aria-label={
           uploading
             ? t(
@@ -2258,7 +2198,8 @@ export function AttachmentChips({
   onRemove: (attachment: ChatAttachment) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2 px-4 pt-3 empty:hidden">
+    // 16px on top as well as at the start, matching the card corner.
+    <div className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden">
       {attachments.map((a) => {
         return (
           <AttachmentChip

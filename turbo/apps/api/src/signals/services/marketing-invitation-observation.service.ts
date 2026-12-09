@@ -1,3 +1,4 @@
+import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { createHash, randomUUID } from "node:crypto";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
@@ -22,10 +23,6 @@ import {
   enqueueBackgroundJob$,
   transitionBackgroundJob$,
 } from "./background-job-command.service";
-import {
-  MARKETING_REWARD_EVENT_JOB_KIND,
-  MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION,
-} from "./marketing-reward-event-publication";
 
 const kind = "marketing-invitation-authority-observation";
 function observationBatchSize(maximum: number | undefined) {
@@ -124,11 +121,9 @@ const retainObservation$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const { rowCount } = await db.execute(sql`INSERT INTO ${backgroundJobs}
-        (id, kind, handler_version, user_id, org_id, input, available_at, created_at, updated_at)
-        SELECT ${event.id}::uuid, ${MARKETING_REWARD_EVENT_JOB_KIND}, ${MARKETING_REWARD_INVITATION_AUTHORITY_HANDLER_VERSION},
-          ${event.userId}, ${event.orgId}, ${JSON.stringify(event)}::jsonb,
-          timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp()), timezone('UTC', clock_timestamp())
+    const { rowCount } = await db.execute(sql`INSERT INTO ${getStartedTaskFacts}
+        (id,user_id,org_id,input)
+        SELECT ${event.id}::uuid,${event.userId},${event.orgId},${JSON.stringify(event)}::jsonb
         WHERE EXISTS (SELECT 1 FROM ${backgroundJobs} AS observation_job
           WHERE observation_job.id = ${job.id}::uuid AND observation_job.kind = ${kind}
             AND observation_job.status = 'running' AND observation_job.lease_id = ${job.leaseId}::uuid
@@ -149,12 +144,6 @@ export const captureMarketingInvitationAuthority$ = command(
     args: { readonly claimId?: string; readonly maxJobs?: number },
     signal: AbortSignal,
   ): Promise<{ processed: number; eventIds: string[] }> => {
-    if (
-      !env("MARKETING_REWARDS_EVENTS_ORIGIN") ||
-      !env("MARKETING_REWARDS_EVENTS_SECRET")
-    ) {
-      return { processed: 0, eventIds: [] };
-    }
     const budget = observationBatchSize(args.maxJobs);
     const queued = await set(enqueueInvitationObservers$, args, signal);
     const maximum = args.claimId ? Math.min(queued.length, 1) : budget;

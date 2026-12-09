@@ -1,122 +1,19 @@
-import { command, computed, state } from "ccstate";
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { command, computed } from "ccstate";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
-import {
-  chatEvents,
-  chatEventTerminalPredicate,
-} from "@okouai/db/schema/chat-event";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { unreadIosNotificationThreadCondition } from "../services/ios-notification-query";
 import { recordIosNotificationFact } from "../services/ios-notification-telemetry";
+import { reconcileDeliveredNotifications$ } from "../services/native-notification-reconciliation";
 import { nowDateSql } from "../../lib/time";
 import type { RouteEntry } from "../route-entry";
 
 const reconciliationBody$ = bodyResultOf(iosNotificationsContract.reconcile);
-const acknowledgedBadgeClearedAt$ = state<Date | null>(null);
-const reconciliation$ = computed(async (get) => {
-  const body = await get(reconciliationBody$);
-  if (!body.ok) {
-    return body;
-  }
-  const { userId } = get(authContext$);
-  const receipts = body.data.notifications;
-  const threadIds = [
-    ...new Set(
-      receipts.map((receipt) => {
-        return receipt.threadId;
-      }),
-    ),
-  ];
-  const runIds = [
-    ...new Set(
-      receipts.map((receipt) => {
-        return receipt.runId;
-      }),
-    ),
-  ];
-  const db = get(db$);
-  const badgeClearedAt = get(acknowledgedBadgeClearedAt$);
-  const [unreadCount, badgeCount, threads, terminals] = await Promise.all([
-    db.$count(chatThreads, unreadIosNotificationThreadCondition(userId)),
-    body.data.badgeClearSequence === undefined
-      ? Promise.resolve(undefined)
-      : badgeClearedAt === null
-        ? Promise.resolve(0)
-        : db.$count(
-            chatThreads,
-            unreadIosNotificationThreadCondition(userId, badgeClearedAt),
-          ),
-    threadIds.length === 0
-      ? Promise.resolve([])
-      : db
-          .select({
-            id: chatThreads.id,
-            lastReadAt: chatThreads.lastReadAt,
-            hidden: chatThreads.hidden,
-            muted: chatThreads.muted,
-            archived: chatThreads.archived,
-          })
-          .from(chatThreads)
-          .where(
-            and(
-              eq(chatThreads.userId, userId),
-              inArray(chatThreads.id, threadIds),
-            ),
-          ),
-    runIds.length === 0
-      ? Promise.resolve([])
-      : db
-          .select({
-            threadId: chatEvents.chatThreadId,
-            runId: chatEvents.runId,
-            createdAt: chatEvents.createdAt,
-          })
-          .from(chatEvents)
-          .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-          .where(
-            and(
-              eq(chatThreads.userId, userId),
-              inArray(chatEvents.chatThreadId, threadIds),
-              inArray(chatEvents.runId, runIds),
-              chatEventTerminalPredicate(chatEvents.eventType),
-            ),
-          ),
-  ]);
-  const owned = new Map(
-    threads.map((thread) => {
-      return [thread.id, thread];
-    }),
-  );
-  const finished = new Map(
-    terminals.map((terminal) => {
-      return [`${terminal.threadId}:${terminal.runId}`, terminal.createdAt];
-    }),
-  );
-  const removeIdentifiers = receipts.flatMap((receipt) => {
-    const thread = owned.get(receipt.threadId);
-    if (!thread || thread.hidden || thread.muted || thread.archived) {
-      return [receipt.identifier];
-    }
-    const terminalAt = finished.get(`${receipt.threadId}:${receipt.runId}`);
-    // A missing terminal marker is not proof that a still-owned conversation was read.
-    return terminalAt && thread.lastReadAt && terminalAt <= thread.lastReadAt
-      ? [receipt.identifier]
-      : [];
-  });
-  return {
-    ok: true as const,
-    data: {
-      unreadCount,
-      ...(badgeCount === undefined ? {} : { badgeCount }),
-      removeIdentifiers,
-    },
-  };
-});
 
 const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(authContext$);
@@ -136,8 +33,9 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const { installationId, registrationRevision } = body.data;
-  const { badgeClearSequence } = body.data;
+  const { installationId, registrationRevision, badgeClearSequence } =
+    body.data;
+  let badgeClearedAt: Date | null = null;
   if (registrationRevision !== undefined) {
     // A new client's handshake only activates its exact current binding.
     // An old API writer advancing revision retires this capability as well.
@@ -182,13 +80,34 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
       )
       .returning({ badgeClearedAt: iosPushRegistrations.badgeClearedAt });
     signal.throwIfAborted();
-    set(acknowledgedBadgeClearedAt$, acknowledged?.badgeClearedAt ?? null);
+    badgeClearedAt = acknowledged?.badgeClearedAt ?? null;
   }
-  const result = await get(reconciliation$);
+  const db = get(db$);
+  const [unreadCount, badgeCount, removeIdentifiers] = await Promise.all([
+    db.$count(chatThreads, unreadIosNotificationThreadCondition(auth.userId)),
+    badgeClearSequence === undefined
+      ? Promise.resolve(undefined)
+      : badgeClearedAt === null
+        ? Promise.resolve(0)
+        : db.$count(
+            chatThreads,
+            unreadIosNotificationThreadCondition(auth.userId, badgeClearedAt),
+          ),
+    set(
+      reconcileDeliveredNotifications$,
+      { userId: auth.userId, notifications: body.data.notifications },
+      signal,
+    ),
+  ]);
   signal.throwIfAborted();
-  return result.ok
-    ? { status: 200 as const, body: result.data }
-    : result.response;
+  return {
+    status: 200 as const,
+    body: {
+      unreadCount,
+      ...(badgeCount === undefined ? {} : { badgeCount }),
+      removeIdentifiers,
+    },
+  };
 });
 
 const prefetchBody$ = bodyResultOf(iosNotificationsContract.prefetch);

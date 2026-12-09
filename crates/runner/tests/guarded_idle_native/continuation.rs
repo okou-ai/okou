@@ -180,6 +180,7 @@ impl Fixture {
             mitm_jsonl_flush: None,
             connector_runtime_sync: None,
             guest_rpc: None,
+            run_context_mounts: None,
             active_runs: None,
             fresh_archive_delivery: FreshArchiveDeliveryAdmission::new(),
             background_fill: StorageCacheBackgroundFillCoordinator::new()?,

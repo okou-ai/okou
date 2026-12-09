@@ -1,5 +1,11 @@
 export type ArtifactMissingRootPolicy = "fail" | "preserveParentVersion";
 
+export type BillingRunTerminalStatus =
+  "completed" | "failed" | "cancelled" | "timeout";
+
+export type BillingRunLifecycleContext =
+  "unknown" | "captured" | "legacy_unavailable";
+
 /**
  * Canonical Storage mount for Run execution and storage preparation.
  *
@@ -12,8 +18,6 @@ export interface PersistedStorageMount {
   name: string;
   storageId: string;
   version?: string;
-  mountPath: string;
-  optional?: boolean;
   writeback?: boolean;
   missingRootPolicy?: ArtifactMissingRootPolicy;
 }

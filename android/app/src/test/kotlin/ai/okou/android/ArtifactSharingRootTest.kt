@@ -9,8 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -189,7 +187,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         awaitFileAction("Share file")
         compose.onNodeWithText("Share file").performClick()
         compose.onNodeWithText("File saved").assertDoesNotExist()
-        awaitText("Unable to share this file")
+        awaitText("Couldn’t share this file.")
         val pane = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
         val feedback = compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
         assertEquals(12.dp, feedback.left - pane.left)
@@ -294,7 +292,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             chooser = shadowOf(compose.activity).nextStartedActivity
             chooser != null ||
                 compose
-                    .onAllNodesWithText("Unable to", substring = true)
+                    .onAllNodesWithText("Couldn’t", substring = true)
                     .fetchSemanticsNodes()
                     .isNotEmpty()
         }
@@ -360,13 +358,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 downloadStarted.count == 0L
             }
-            compose
-                .onNode(
-                    hasContentDescription("More actions") and
-                        !hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
-                )
-                .performClick()
-            compose.onNodeWithText("Settings").performClick()
+            compose.openChatListSettings()
             compose.onNodeWithText("Settings").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText(fixture.preview)
@@ -389,7 +381,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openChatFile(fixture)
         fixture.denied = true
         compose.onNodeWithText("Share file").performClick()
-        awaitText("Unable to share this file")
+        awaitText("Couldn’t share this file.")
         compose.onNodeWithText("Share file").assertDoesNotExist()
         compose.onNodeWithText("Save file").assertDoesNotExist()
         compose.onNodeWithText(fixture.preview).assertIsDisplayed()
@@ -409,13 +401,11 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun openFile(title: String) {
         app.responseGate.countDown()
-        compose.onNodeWithContentDescription("Artifacts").let { button ->
-            compose.waitUntilExactlyOneExists(
-                androidx.compose.ui.test.hasContentDescription("Artifacts"),
-                10_000,
-            )
-            button.performClick()
-        }
+        compose.waitUntilExactlyOneExists(
+            androidx.compose.ui.test.hasTestTag("workspace_search_entry"),
+            10_000,
+        )
+        openArtifactsHub()
         awaitText(title)
         compose.onNodeWithText(title).performClick()
     }

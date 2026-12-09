@@ -22,7 +22,7 @@ export function MarkdownCodeBlock({
     <pre {...props}>
       <MarkdownHorizontalScroll
         phrasing
-        className="relative"
+        className="relative rounded-[inherit]"
         contentClassName="p-4"
       >
         {children}

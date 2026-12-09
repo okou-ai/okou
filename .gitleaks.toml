@@ -14,4 +14,7 @@ title = "Gitleaks Configuration"
     '''\.mdx$''',
     '''\.md$''',
     '''feature-switch-key\.ts$''',
+    # Approved action SHAs are public identifiers; the entropy heuristic reads
+    # the doppler pin line as a generic API key.
+    '''check-action-pins\.py$''',
   ]

@@ -44,10 +44,6 @@ on:
         required: false
       MARKETING_REWARDS_PROJECTION_SECRET:
         required: false
-      MARKETING_REWARDS_EVENTS_SECRET:
-        required: false
-      MARKETING_REWARDS_CAMPAIGN_SECRET:
-        required: false
       NEON_API_KEY:
         required: false
       OFFICIAL_RUNNER_SECRET:
@@ -283,7 +279,7 @@ jobs:
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
           node-version: 22.23.4
 
@@ -474,7 +470,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Check file sizes
+      - name: Check file sizes and product dependency names
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHECKOUT_REF: ${{ github.ref }}
@@ -482,6 +478,8 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           BASE_SHA=$(.github/scripts/checks/changed-base-ref.sh)
+          python3 .github/scripts/tests/check-product-names-test.py
+          python3 .github/scripts/checks/check-product-names.py "$BASE_SHA" HEAD
 
           # Get list of added/modified files (exclude deleted)
           CHANGED_FILES=$(git diff --name-only --diff-filter=AM "$BASE_SHA" HEAD)
@@ -1098,6 +1096,43 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
+  test-pipe-worker:
+    needs: [detect-turbo-ts-checks]
+    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/toolchain-init
+      - name: Build pipe relay for runtime tests
+        working-directory: turbo
+        run: pnpm --filter @okouai/pipe-worker run build
+      # Miniflare runs a real workerd process and SQLite Durable Object per file.
+      - name: Test pipe relay Worker
+        working-directory: turbo
+        run: pnpm vitest run --project=@okouai/pipe-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
+      - name: Upload coverage to Codecov
+        if: success() || failure()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: pipe-worker
+          files: turbo/coverage/coverage-final.json
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: pipe-worker
+          files: turbo/junit.xml
+          report_type: test_results
+
   test-wechat-gateway:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
@@ -1185,9 +1220,11 @@ jobs:
       - name: Test Other Packages
         working-directory: turbo
         run: pnpm vitest run --project=@okouai/core --project=@okouai/ui --project=@okouai/api-contracts --project=@okouai/db --project=@okouai/browser-extension-client --coverage.enabled --coverage.reporter=json
-      - name: Test Pi image history
+      # Every Pi runtime suite runs here; the RPC settlement and cancellation
+      # suites keep their own single-worker step below.
+      - name: Test Pi agent runtime
         working-directory: turbo
-        run: pnpm -F @okouai/pi-agent-runtime exec vitest run src/image-history.test.ts --maxWorkers=2
+        run: pnpm -F @okouai/pi-agent-runtime exec vitest run --maxWorkers=2 --exclude src/rpc-cancellation.test.ts --exclude src/prompt-settlement-failure.test.ts
       - name: Test Pi RPC settlement and cancellation
         working-directory: turbo
         run: pnpm -F @okouai/pi-agent-runtime exec vitest run src/rpc-cancellation.test.ts src/prompt-settlement-failure.test.ts --maxWorkers=1
@@ -1274,7 +1311,7 @@ jobs:
 
       - name: Fetch development Doppler configuration
         id: doppler-oauth
-        uses: dopplerhq/secrets-fetch-action@451892f16195f9ac360e1a5bcbf0b5fd0e957534 # v2.0.0
+        uses: dopplerhq/secrets-fetch-action@b2b4eeeab4991d60546bcba16f46a189eda9e764 # v2.0.0
         with:
           auth-method: oidc
           doppler-identity-id: ${{ vars.DOPPLER_SERVICE_IDENTITY_ID }}
@@ -1381,6 +1418,7 @@ jobs:
           )
         run: |
           set -euo pipefail
+          python3 .github/scripts/runner/deploy-stripe-listener.py check-test-key
           export PATH="$HOME/.local/bin:$PATH"
           bash e2e/scripts/ensure-stripe-cli.sh
 
@@ -2022,7 +2060,7 @@ jobs:
           # E2E sources follow the same captured merge source as preview components.
           ref: ${{ github.sha }}
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
           node-version: 22.23.4
       - name: Install E2E dependencies
@@ -2085,7 +2123,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.23.4
       - name: Install pnpm
@@ -2147,7 +2185,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.23.4
       - name: Install pnpm
@@ -2230,7 +2268,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
           node-version: 22.23.4
       - name: Download CLI artifact
@@ -2448,7 +2486,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.33.4
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.23.4
       - name: Install E2E dependencies
@@ -2616,7 +2654,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.33.4
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22.23.4
       - name: Install E2E dependencies
@@ -2696,6 +2734,8 @@ jobs:
           done
           exit "$status"
         env:
+          AXIOM_DATASET_SUFFIX: dev
+          AXIOM_TOKEN_TELEMETRY: ${{ secrets.AXIOM_TOKEN_TELEMETRY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       - name: Print runner E2E trace log
         if: always()
@@ -2777,7 +2817,7 @@ jobs:
         if: steps.cleanup-scope.outputs.scope == 'generation' || steps.cleanup-scope.outputs.scope == 'run'
         with:
           version: 10.33.4
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.cleanup-scope.outputs.scope == 'generation' || steps.cleanup-scope.outputs.scope == 'run'
         with:
           node-version: 22.23.4
@@ -3061,6 +3101,7 @@ jobs:
       - test-browser-extension
       - test-discord-gateway
       - test-link-approval
+      - test-pipe-worker
       - test-wechat-gateway
       - deploy-api
       - deploy-app
@@ -3207,6 +3248,7 @@ jobs:
           check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-discord-gateway" "${{ needs.test-discord-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-link-approval" "${{ needs.test-link-approval.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          check_result "test-pipe-worker" "${{ needs.test-pipe-worker.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-wechat-gateway" "${{ needs.test-wechat-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           # Staging reuses the protected merge group compatibility check.
           check_result "lint-runtime-api-compat" "${{ needs.lint-runtime-api-compat.result }}" "$RUNTIME_API_COMPAT_SKIP_ALLOWED"

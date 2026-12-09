@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handoff_plan_title">Aggiorna il piano dell’area di lavoro</string>
+    <string name="handoff_plan_compare">Confronta i piani</string>
+    <string name="handoff_plan_current">Piano attuale: %1$s</string>
+    <string name="handoff_wallet_callback">Il wallet Link è stato autorizzato. Continua l’attività precedente.</string>
+    <string name="handoff_wallet_connect_title">Autorizza il wallet Link</string>
+    <string name="handoff_wallet_spend_title">Verifica acquisto</string>
+    <string name="handoff_wallet_hosted_title">Continua su Link</string>
+    <string name="handoff_wallet_check_failed">Impossibile verificare l’autorizzazione.</string>
+    <string name="handoff_wallet_spend_pending">In attesa dell’approvazione dell’acquisto</string>
+    <string name="handoff_wallet_connect_pending">In attesa di autorizzazione</string>
+    <string name="handoff_wallet_authorized">Autorizzato</string>
+    <string name="handoff_wallet_approved">Approvato. in attesa di continuare</string>
+    <string name="handoff_wallet_spend_continued">Richiesta di acquisto ripresa</string>
+    <string name="handoff_wallet_expired">Autorizzazione scaduta</string>
+    <string name="handoff_wallet_failed">Autorizzazione non completata</string>
+    <string name="handoff_wallet_stopped">L’attesa automatica è terminata.</string>
+    <string name="handoff_wallet_authorize">Autorizza</string>
+    <string name="handoff_wallet_review">Verifica</string>
+</resources>

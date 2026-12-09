@@ -1,6 +1,6 @@
 import { enum as zEnum, type infer as zInfer } from "zod";
 
-/** Row-level event catalog for chat event schema V8. */
+/** Row-level event catalog for chat event schema V9. */
 export const CHAT_EVENT_TYPES = [
   "input.prompt",
   "input.automation",
@@ -8,7 +8,6 @@ export const CHAT_EVENT_TYPES = [
   "input.rejected",
   "output.message",
   "output.error",
-  "output.followups",
   "run.completed",
   "run.failed",
   "run.cancelled",
@@ -58,13 +57,12 @@ export const CHAT_EVENT_CONTENT_TEXT_TYPES = [
 ] as const satisfies readonly ChatEventType[];
 
 const VALID_CHAT_EVENT_REVOCATION_TARGETS = {
-  "input.prompt": ["input.prompt", "input.automation", "output.followups"],
+  "input.prompt": ["input.prompt", "input.automation"],
   "input.automation": [],
   "input.budget": ["input.budget"],
-  "input.rejected": ["input.prompt", "input.automation", "output.followups"],
+  "input.rejected": ["input.prompt", "input.automation"],
   "output.message": [],
   "output.error": [],
-  "output.followups": [],
   "run.completed": [],
   "run.failed": [],
   "run.cancelled": [],
@@ -85,7 +83,6 @@ const CHAT_RUN_FOLD_STATES = {
   "input.rejected": null,
   "output.message": null,
   "output.error": null,
-  "output.followups": null,
   "run.completed": "completed",
   "run.failed": "failed",
   "run.cancelled": "cancelled",
@@ -120,7 +117,6 @@ const CHAT_EVENT_COMPATIBILITY_ROLES = {
   "input.rejected": "user",
   "output.message": "assistant",
   "output.error": "assistant",
-  "output.followups": "assistant",
   "run.completed": "assistant",
   "run.failed": "assistant",
   "run.cancelled": "assistant",
@@ -169,7 +165,7 @@ export function isChatUserMessageEventType(
 
 export function isChatOutputEventType(
   eventType: ChatEventType,
-): eventType is "output.message" | "output.error" | "output.followups" {
+): eventType is "output.message" | "output.error" {
   return eventType.startsWith("output.");
 }
 

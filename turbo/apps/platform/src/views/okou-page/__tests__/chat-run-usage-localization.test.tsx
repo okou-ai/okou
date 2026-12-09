@@ -176,7 +176,13 @@ test("chat-run-usage-localization-005 The current settlement belongs to its run 
       {
         kind: "model",
         credits: amount,
-        providers: [{ provider: "gpt-5.6-sol", credits: amount }],
+        providers: [
+          {
+            provider: "gpt-5.6-sol",
+            displayName: "GPT 5.6 Sol",
+            credits: amount,
+          },
+        ],
       },
     ]);
   };

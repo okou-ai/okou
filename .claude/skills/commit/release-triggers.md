@@ -13,9 +13,9 @@ refactor as a fix merely to obtain a release.
   action and owns release/deployment execution.
 
 The behavior below was checked against action
-[`3971df4`](https://github.com/okou-ai/release-please-action/blob/3971df459631cdcf704dcbf86231cb26b790a7c8/package-lock.json),
+[`9d88edc`](https://github.com/okou-ai/release-please-action/blob/9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2/package-lock.json),
 whose lockfile resolves release-please to
-[`4356ee0`](https://github.com/okou-ai/release-please/tree/4356ee011768b5e6f8bb0f06b44135dea76cb8a5).
+[`9686658`](https://github.com/okou-ai/release-please/tree/9686658abefb8e5c8037856a4c91a4f55f4ebcd0).
 Recheck these sources when the action, configuration, or dependencies change.
 
 ## Current Direct Release Behavior
@@ -23,22 +23,22 @@ Recheck these sources when the action, configuration, or dependencies change.
 For commits assigned to a configured package, with an existing version and no
 explicit version override:
 
-| Commit                                                             | Default result                                          |
-| ------------------------------------------------------------------ | ------------------------------------------------------- |
-| Breaking change (`!` or `BREAKING CHANGE`)                         | Major bump                                              |
-| `feat`                                                             | Minor bump                                              |
-| `fix`, `perf`, `docs`, `refactor`, `ci`                            | Patch bump; these types have visible changelog sections |
-| `chore`, `style`, `test`, `build`, `revert` without breaking notes | Hidden; do not independently produce a release note     |
+| Commit                                                   | Default result                                          |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| Breaking change (`!` or `BREAKING CHANGE`)               | Major bump                                              |
+| `feat`                                                   | Minor bump                                              |
+| `fix`, `perf`, `docs`, `refactor`, `ci`, `revert`        | Patch bump; these types have visible changelog sections |
+| `chore`, `style`, `test`, `build` without breaking notes | Hidden; do not independently produce a release note     |
 
 Release-please also has a visible `deps` section, but `deps` is not an allowed
 manual commit type in the current commitlint configuration.
 
 This is a two-part decision. The
-[default version strategy](https://github.com/okou-ai/release-please/blob/4356ee011768b5e6f8bb0f06b44135dea76cb8a5/src/versioning-strategies/default.ts)
+[default version strategy](https://github.com/okou-ai/release-please/blob/9686658abefb8e5c8037856a4c91a4f55f4ebcd0/src/versioning-strategies/default.ts)
 selects major for breaking changes, minor for features, and patch otherwise.
-The [base strategy](https://github.com/okou-ai/release-please/blob/4356ee011768b5e6f8bb0f06b44135dea76cb8a5/src/strategies/base.ts)
+The [base strategy](https://github.com/okou-ai/release-please/blob/9686658abefb8e5c8037856a4c91a4f55f4ebcd0/src/strategies/base.ts)
 skips a direct release with empty changelog notes; the
-[changelog writer](https://github.com/okou-ai/release-please/blob/4356ee011768b5e6f8bb0f06b44135dea76cb8a5/src/changelog-notes/default.ts)
+[changelog writer](https://github.com/okou-ai/release-please/blob/9686658abefb8e5c8037856a4c91a4f55f4ebcd0/src/changelog-notes/default.ts)
 uses the configured visible sections. Therefore documentation and refactoring
 changes are not categorically release-free.
 

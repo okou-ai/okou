@@ -1,4 +1,3 @@
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,11 +25,20 @@ test("chat-composer-model-panel-005 the scrolling model list leaves the effort a
   for (const label of ["GPT 5.6 Sol", "Claude Sonnet 5"]) {
     await expect(findModelOption(label, list)).resolves.toBeEnabled();
   }
-  const viewport = list.closest('[data-slot="scroll-area-viewport"]');
+  const viewport = list.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  if (!viewport) {
+    throw new Error("Missing model list viewport");
+  }
   expect(viewport).toContainElement(list);
+  expect(viewport).not.toHaveAttribute("tabindex");
   expect(viewport).not.toContainElement(
     within(panel).getByRole("slider", { name: "Effort" }),
   );
+  const user = userEvent.setup({ delay: null });
+  await user.click(viewport);
+  expect(viewport).not.toHaveFocus();
   for (const label of [
     "Lower usage",
     "Higher usage",
@@ -100,7 +108,6 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.CodexSubscriptionUltrafast]: true,
-      [FeatureSwitchKey.CodexExecution]: true,
     },
   });
   const panel = await openModelPanel("GPT 6.1 Sol");
@@ -115,51 +122,18 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
   ).resolves.toBeChecked();
 });
 
-test("chat-composer-model-panel-003 the plan groups and available models remain present while the quota arrives", async () => {
-  const { codex } = accountModels(context, ["gpt-6-astra"], null);
-  const gate = context.mocks.deferred<void>();
-  context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
-    async ({ respond }) => {
-      await gate.promise;
-      return respond(200, {
-        subscriptions: [
-          {
-            ...codex,
-            subscriptionUsage: {
-              weekly: null,
-              fiveHour: {
-                remainingPercent: 88,
-                usedPercent: 12,
-                resetAt: null,
-                windowSeconds: 18_000,
-              },
-            },
-          },
-        ],
-      });
-    },
-  );
+test("chat-composer-model-panel-003 the model panel groups linked models and lists unlinked plan actions", async () => {
+  accountModels(context, ["gpt-6-astra"], null);
   await setupPage({
     context,
     path: "/",
     featureSwitches: { [FeatureSwitchKey.SubscriptionLinkingEntry]: true },
   });
-  const panel = await openModelPanel("Auto");
+  const panel = await openModelPanel("Okou");
   const ui = within(panel);
-  const quota = ui.getAllByLabelText("Loading");
-  const plan = ui.getByText(/ChatGPT plan/i);
+  expect(ui.getByText(/ChatGPT plan/i)).toBeInTheDocument();
   await findModelOption("GPT 6 Astra", panel);
   expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
   expect(ui.getByText("Connect")).toBeInTheDocument();
   expect(ui.getByText("Manage plans")).toBeInTheDocument();
-  gate.resolve();
-  await ui.findByText("88% left");
-  expect(plan).toBeInTheDocument();
-  await findModelOption("GPT 6 Astra", panel);
-  expect(
-    quota.every((el) => {
-      return !el.isConnected;
-    }),
-  ).toBeTruthy();
 });

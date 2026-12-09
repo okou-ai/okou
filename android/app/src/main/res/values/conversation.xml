@@ -2,11 +2,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="conversation_queue_count">Queue (%1$d)</string>
     <string name="conversation_queue_empty">No queued items</string>
-    <string name="conversation_queue_message">Message</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="one">Message · %d attachment</item>
-        <item quantity="other">Message · %d attachments</item>
-    </plurals>
     <string name="conversation_run_queued">Waiting to start</string>
     <string name="conversation_welcome">What would you like to work on?</string>
     <string name="conversation_welcome_detail">Tell Okou what you’d like to do.</string>
@@ -37,12 +32,10 @@
     <string name="conversation_reply_actions">Reply actions</string>
     <string name="conversation_copy_reply">Copy reply</string>
     <string name="conversation_reply_copied">Reply copied</string>
-    <string name="conversation_revoke">Withdraw queued message</string>
     <string name="conversation_queue">Queue</string>
     <string name="conversation_queue_automation">Workflow automation</string>
     <string name="conversation_skip_automation">Skip this automation</string>
-    <string name="conversation_withdraw_failed">Could not withdraw the message.</string>
-    <string name="conversation_skip_failed">Could not skip the automation.</string>
+    <string name="conversation_skip_failed">Couldn’t skip the automation.</string>
     <string name="conversation_find">Find messages</string>
     <string name="conversation_find_turns">Browse turns</string>
     <string name="conversation_find_loaded_scope">Only searches loaded messages</string>
@@ -55,14 +48,12 @@
         <item quantity="other">%d matching messages</item>
     </plurals>
     <string name="conversation_find_attachment">Attachment</string>
-    <string name="conversation_link_unavailable">This conversation link is unavailable</string>
-    <string name="conversation_link_no_browser">No browser can open this link</string>
-    <string name="chat_model_check_required">Couldn’t check the saved model.</string>
-    <string name="chat_model_save_rejected">Couldn’t save the model for this chat.</string>
+    <string name="conversation_link_unavailable">This conversation link is unavailable.</string>
+    <string name="chat_model_save_failed">Couldn’t save the model for this chat. Restored the previous setting.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Copy code</string>
     <string name="conversation_code_copied">Code copied</string>
-    <string name="conversation_code_copy_failed">Couldn’t copy code</string>
+    <string name="conversation_code_copy_failed">Couldn’t copy code.</string>
     <string name="conversation_mermaid_show_source">Show source</string>
     <string name="conversation_mermaid_hide_source">Hide source</string>
     <string name="conversation_mermaid_unavailable">Couldn’t render this diagram</string>
@@ -76,4 +67,22 @@
     <string name="conversation_code_full">Full code</string>
     <string name="conversation_code_expand">Expand code viewer</string>
     <string name="conversation_code_collapse">Collapse code viewer</string>
+    <string name="conversation_feedback_suggestion">Suggestion</string>
+    <string name="conversation_feedback_email_draft">an email draft</string>
+    <string name="conversation_feedback_sent_email">a sent email</string>
+    <string name="conversation_feedback_reply_one">Quoted from your reply</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">Quoted %1$d part of your reply</item>
+        <item quantity="other">Quoted %1$d parts of your reply</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Quoted from %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">Quoted %1$d part from %2$s</item>
+        <item quantity="other">Quoted %1$d parts from %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Forwarded from “%1$s”</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">Forwarded %1$d part from “%2$s”</item>
+        <item quantity="other">Forwarded %1$d parts from “%2$s”</item>
+    </plurals>
 </resources>

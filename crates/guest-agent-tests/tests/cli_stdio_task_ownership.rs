@@ -9,7 +9,6 @@ use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::time::Duration;
 
 use guest_agent::active_input::ActiveInputRuntime;
-use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{CWD, Mode, mkfifoat};
@@ -94,7 +93,6 @@ async fn dropping_cli_execution_retires_both_stdio_workers()
         common::setup_env(&mock, tmp.path(), "hold initial prompt", 1, 1)?;
     }
     let runtime = common::guest_runtime_from_process_env()?;
-    let masker = SecretMasker::from_raw("");
     let active_input = ActiveInputRuntime::new(
         &runtime.config.run_id,
         &runtime.config.prompt,
@@ -102,7 +100,6 @@ async fn dropping_cli_execution_retires_both_stdio_workers()
     );
     let mut execution = Box::pin(common::execute_cli_with_active_input_for_runtime(
         &runtime,
-        &masker,
         None,
         active_input.into_writer(),
     ));

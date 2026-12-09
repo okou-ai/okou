@@ -37,7 +37,7 @@ export function RemoteDirectoryCard({
         className="absolute inset-0 z-10 rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       <div className="flex min-w-0 flex-1 items-center gap-3 px-5 py-4">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-nested-fill text-foreground">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50 text-foreground">
           {icon}
         </span>
         <div className="min-w-0">

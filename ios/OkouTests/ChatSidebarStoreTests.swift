@@ -11,7 +11,7 @@ final class ChatSidebarStoreTests: XCTestCase {
   func testFiltersKeepProjectsUnknownNamesAndNativeStatusMeaning() async throws {
     let fixture = SidebarProjectionFixture()
     let workspace = fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.list.refresh()
     await workspace.projects.activate()
@@ -86,7 +86,7 @@ final class ChatSidebarStoreTests: XCTestCase {
   func testConfirmedUpdatesRefreshTheProjectionWithoutHidingTheOriginalReadError() async throws {
     let fixture = SidebarProjectionFixture()
     let workspace = fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.list.refresh()
     await workspace.projects.activate()
@@ -118,15 +118,17 @@ final class ChatSidebarStoreTests: XCTestCase {
     let old = fixture.workspace()
     let replacement = fixture.workspace()
     defer {
-      old.close()
-      replacement.close()
+      let closing = old.close()
+      await replacement.close().value
+      await closing.value
     }
     await old.prepareWorkspaceComposer()
     await old.list.refresh()
     old.sidebar.select(.archived)
     XCTAssertEqual(try snapshot(old).filter, .archived)
-    old.close()
+    let closing = old.close()
     XCTAssertThrowsError(try snapshot(old))
+    await closing.value
 
     await replacement.prepareWorkspaceComposer()
     await replacement.list.refresh()
@@ -180,6 +182,7 @@ private final class SidebarProjectionFixture: Sendable {
         state.value.withLock { $0.name = name }
         return ChatHTTPResponse(body: Self.projectRecord(Self.project, name: name))
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         let rows = (1...8).map { index in
           let project =
             [2, 4, 7, 8].contains(index) ? Self.project : index == 3 ? Self.id(999) : nil

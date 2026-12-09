@@ -17,6 +17,7 @@ import { ROUTES } from "../route-paths.ts";
 import { updatePage$ } from "../react-router.ts";
 import {
   feishuPlatform$,
+  feishuPlatformName,
   feishuInstallations$,
   initializeFeishuSetup$,
   reloadFeishuInstallations$,
@@ -65,12 +66,7 @@ export const setupFeishuSettingsPage$ = command(
     set(reloadFeishuInstallations$);
     set(showFeishuSettingsResult$);
     set(updatePage$, createElement(FeishuSettingsPage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.connectors.providerSettings[platform].documentTitle;
-      }),
-    );
+    set(updateDocumentTitle$, feishuPlatformName(platform));
 
     await Promise.all([
       set(hideAppSkeleton$, signal),
@@ -101,9 +97,12 @@ export const setupFeishuSetupPage$ = command(
     set(updatePage$, createElement(FeishuSetupPage), "sidebar");
     set(
       updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.connectors.providerSettings[platform].addDialogTitle;
-      }),
+      i18n.t(
+        ($) => {
+          return $.connectors.providerSettings.feishuLark.addDialogTitle;
+        },
+        { provider: feishuPlatformName(platform) },
+      ),
     );
     await set(hideAppSkeleton$, signal);
     const installations = await get(feishuInstallations$);

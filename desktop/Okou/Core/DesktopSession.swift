@@ -48,7 +48,6 @@ public struct DesktopSessionState: Sendable {
   public var email = ""
   public var organizationName: String?
   public var developerToolsAvailable = false
-  public var shellAvailable = false
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
@@ -217,10 +216,9 @@ public final class DesktopSessionCoordinator {
       state.organizationName = name
       state.preparing = false
       state.developerToolsAvailable = false
-      state.shellAvailable = false
       if identity.organizationId != nil {
         let switches = try await authenticatedGet(
-          ApiRoutes.featureSwitches, identity: identity, generation: current)
+          ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
         if switches.status == 403 {
           try checkIdentity(identity, generation: current)
           state.error = "Desktop feature switches are unavailable."
@@ -232,9 +230,8 @@ public final class DesktopSessionCoordinator {
         guard switches.status == 200 else {
           throw DesktopFailure("network_error", "Unable to refresh Desktop feature switches")
         }
-        let features = try switches.decode(FeatureSwitches.self).effectiveSwitches
-        state.developerToolsAvailable = features["_debug"] == true
-        state.shellAvailable = features["desktopShell"] == true
+        let enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
+        state.developerToolsAvailable = enabled.contains("_debug")
       }
       try checkIdentity(identity, generation: current)
       state.error = nil
@@ -250,7 +247,6 @@ public final class DesktopSessionCoordinator {
       state.preparing = false
       state.error = error.localizedDescription
       state.developerToolsAvailable = false
-      state.shellAvailable = false
       publish()
       scheduleRetry(refreshSource: authenticationFailed)
     }
@@ -338,7 +334,6 @@ public final class DesktopSessionCoordinator {
     setOnlineIntent(false)
     if failure == .permissionDenied {
       state.developerToolsAvailable = false
-      state.shellAvailable = false
       publish()
     }
     requestRefresh(refreshSource: failure == .authentication)

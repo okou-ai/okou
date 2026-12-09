@@ -38,6 +38,7 @@ import {
 } from "../../signals/remote-network-scope.ts";
 import { PrivateNetworkAffectedMembers } from "./private-network-impact.tsx";
 import { PrivateNetworkHostReferences } from "./private-network-host-references.tsx";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 
 export function useRemoteNetworkOrganization() {
   const { t } = useTranslation();
@@ -48,15 +49,34 @@ export function useRemoteNetworkOrganization() {
         return $.remoteNetworkScope.unknownOrganization;
       });
 }
+const scopeLayout = {
+  standard: "grid gap-3",
+  compact: "grid gap-3 sm:flex sm:gap-6",
+  detailed: "grid gap-3 sm:grid-cols-2",
+} as const;
+const scopeOptionStyle = {
+  standard:
+    "flex cursor-default items-start gap-3 has-data-disabled:opacity-50",
+  compact:
+    "flex cursor-default items-start gap-2 rounded-lg px-2.5 py-1.5 hover:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
+  detailed:
+    "flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
+} as const;
+interface RemoteNetworkScopeFieldProps {
+  readonly provider: RemoteNetworkProvider;
+  readonly config: ScopedCloudflareAccessConfig | null;
+  readonly disabled: boolean;
+  readonly standard?: boolean;
+  readonly compact?: boolean;
+}
+
 export function RemoteNetworkScopeField({
   provider,
   config,
   disabled,
-}: {
-  readonly provider: RemoteNetworkProvider;
-  readonly config: ScopedCloudflareAccessConfig | null;
-  readonly disabled: boolean;
-}) {
+  standard = false,
+  compact = false,
+}: RemoteNetworkScopeFieldProps) {
   const { t } = useTranslation();
   const organization = useRemoteNetworkOrganization();
   const admin = useLoadable(isOrgAdmin$);
@@ -68,6 +88,7 @@ export function RemoteNetworkScopeField({
   const chooseTs = useSet(chooseTailscaleScope$);
   const chooseCf = useSet(chooseCloudflareAccessScope$);
   const signal = useGet(pageSignal$);
+  const layout = standard ? "standard" : compact ? "compact" : "detailed";
   const scope = config
     ? draft?.provider === provider && draft.configId === config.id
       ? draft.scope
@@ -79,7 +100,7 @@ export function RemoteNetworkScopeField({
     provider === "cloudflare" && !!config?.customConnectors?.length;
   return (
     <fieldset className="grid gap-2">
-      <legend className="mb-2 text-sm font-medium">
+      <legend className="mb-2 text-sm font-medium text-foreground">
         {t(($) => {
           return $.cloudflareAccess.scope;
         })}
@@ -90,7 +111,7 @@ export function RemoteNetworkScopeField({
         })}
         value={scope}
         disabled={disabled}
-        className="grid gap-3 sm:grid-cols-2"
+        className={scopeLayout[layout]}
         onValueChange={(value) => {
           if (value !== "personal" && value !== "organization") {
             return;
@@ -112,10 +133,7 @@ export function RemoteNetworkScopeField({
       >
         {(["personal", "organization"] as const).map((value) => {
           return (
-            <label
-              key={value}
-              className="flex cursor-default items-start gap-3 rounded-lg border border-divider p-3.5 hover:bg-gray-50 has-data-checked:border-foreground has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
-            >
+            <label key={value} className={scopeOptionStyle[layout]}>
               <Radio
                 value={value}
                 disabled={
@@ -123,7 +141,7 @@ export function RemoteNetworkScopeField({
                   (value === "organization" && !isAdmin) ||
                   (value === "personal" && hasConnectorDependencies)
                 }
-                className="mt-0.5 shrink-0 data-checked:border-foreground data-checked:bg-foreground"
+                className="mt-0.5 shrink-0 border-control-border"
               />
               <span className="grid gap-1 text-sm">
                 <strong className="font-medium">
@@ -133,16 +151,26 @@ export function RemoteNetworkScopeField({
                       : $.remoteNetworkScope.members;
                   })}
                 </strong>
-                <span className="text-sm leading-5 text-muted-foreground">
-                  {t(
-                    ($) => {
-                      return value === "personal"
-                        ? $.remoteNetworkScope.personalHelp
-                        : $.remoteNetworkScope.organizationHelp;
-                    },
-                    { organization },
-                  )}
-                </span>
+                {(!standard || value === "organization") && (
+                  <span
+                    className={
+                      layout === "compact"
+                        ? "sr-only"
+                        : "text-xs leading-5 text-muted-foreground"
+                    }
+                  >
+                    {standard
+                      ? organization
+                      : t(
+                          ($) => {
+                            return value === "personal"
+                              ? $.remoteNetworkScope.personalHelp
+                              : $.remoteNetworkScope.organizationHelp;
+                          },
+                          { organization },
+                        )}
+                  </span>
+                )}
               </span>
             </label>
           );
@@ -231,7 +259,7 @@ function ScopeChangeError({
 }) {
   const { t } = useTranslation();
   return error ? (
-    <p role="alert" className="text-sm text-muted-foreground">
+    <p role="alert" className="text-sm text-destructive">
       {t(($) => {
         return error === "in-use"
           ? $.cloudflareAccess.inUse
@@ -257,7 +285,7 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
   return (
     <DialogBody className="grid min-h-0 gap-4 overflow-y-auto text-sm">
       <p className="font-medium">{pending.config.name}</p>
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-divider bg-gray-50 p-4">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5">
         <span>
           {`${organization} · ${t(($) => {
             return $.remoteNetworkScope.members;
@@ -285,7 +313,7 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
         />
       )}
       {impact.state !== "loading" && !preview && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.remoteNetworkScope.scopeUnavailable;
           })}
@@ -363,7 +391,12 @@ export function RemoteNetworkScopeConfirmation({
         }
       }}
     >
-      <DialogContent contentClassName="flex max-h-[90dvh] flex-col">
+      <DialogContent
+        maxWidth="md"
+        showCloseButton={false}
+        scrollable={false}
+        contentClassName="flex max-h-[90dvh] flex-col"
+      >
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -372,7 +405,7 @@ export function RemoteNetworkScopeConfirmation({
           </DialogTitle>
         </DialogHeader>
         <ScopeImpactContent busy={busy} />
-        <div className="flex shrink-0 flex-wrap justify-end gap-3 border-t border-divider pt-4">
+        <RemoteDialogFooter>
           <Button
             type="button"
             variant="quiet"
@@ -385,6 +418,7 @@ export function RemoteNetworkScopeConfirmation({
           </Button>
           <Button
             type="submit"
+            variant="destructive"
             form={`remote-network-${provider}`}
             disabled={blocked}
             onClick={approve}
@@ -393,7 +427,7 @@ export function RemoteNetworkScopeConfirmation({
               return $.remoteNetworkScope.restrictAction;
             })}
           </Button>
-        </div>
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
   );

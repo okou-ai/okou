@@ -1,3 +1,4 @@
+import { sql, type SQLWrapper } from "drizzle-orm";
 import {
   boolean,
   integer,
@@ -29,6 +30,15 @@ export function orgPlanEntitlementColumns() {
     workflowWebhookTriggerAllowed: boolean("workflow_webhook_trigger_allowed")
       .notNull()
       .default(false),
+    // Applies only while this workspace is Free, including after a downgrade.
+    freeMemberLimit: integer("free_member_limit").notNull().default(3),
+    // Preserve any pre-existing Clerk limit when releasing the Free policy.
+    clerkMemberLimitBeforeFree: integer("clerk_member_limit_before_free"),
+    // A positive value is the confirmed Free policy. Zero means released to paid, -1 means Clerk confirmed the organization is gone.
+    clerkSyncedFreeMemberLimit: integer("clerk_synced_free_member_limit"),
+    // Outstanding native write, retained across plan changes and lost responses.
+    clerkMemberLimitWriteTarget: integer("clerk_member_limit_write_target"),
+    clerkMemberLimitAttemptedAt: timestamp("clerk_member_limit_attempted_at"),
     audioLifetimeLimit: integer("audio_lifetime_limit"),
     audioDailyRateLimit: integer("audio_daily_rate_limit").notNull().default(0),
     audioDailyDurationSeconds: integer("audio_daily_duration_seconds")
@@ -50,4 +60,17 @@ export function orgPlanEntitlementColumns() {
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   };
+}
+
+// Shared with the partial index used by the billing reconciliation sweep.
+export function pendingClerkMemberLimit(table: {
+  planKey: SQLWrapper;
+  freeMemberLimit: SQLWrapper;
+  clerkMemberLimitBeforeFree: SQLWrapper;
+  clerkSyncedFreeMemberLimit: SQLWrapper;
+}) {
+  return sql`${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM -1 AND CASE WHEN ${table.planKey} = 'limited-free-1'
+          THEN ${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM ${table.freeMemberLimit}
+          ELSE ${table.clerkMemberLimitBeforeFree} IS NOT NULL
+            AND ${table.clerkSyncedFreeMemberLimit} IS DISTINCT FROM 0 END`;
 }

@@ -90,14 +90,14 @@ final class ChatFollowupSyncTests: XCTestCase {
   }
 
   func testSnapshotLateTailCacheRestartAndNewTurnAgreeOnTheFollowupKey() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = CacheTestDirectory(owner: self)
     let tail = Mutex<[String]>([])
     let initial = [
       try row(1, type: "input.prompt", content: "Summarize"),
       try row(2, type: "output.message", content: "Answer"), try row(3, type: "run.completed")
     ]
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/thread/event-snapshot":
         return ChatHTTPResponse(
@@ -118,42 +118,34 @@ final class ChatFollowupSyncTests: XCTestCase {
               {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":"\(Self.id(all.count))","lastSeqId":\(all.count)},"hasMore":false}
               """)
         }
-      case "/api/chat-threads/thread":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace")
-    let sync = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
-    let first = try await sync.history(threadID: "thread")
+    let cache = directory.cache(scope: scope)
+    let sync = ChatSync(client: fixture.client, cache: cache)
+    let first = try await sync.eventHistory(threadID: "thread")
     XCTAssertEqual(first.latestCompletedUserEventID, Self.id(1))
-    // An old recommendations row still decodes without becoming a message or a new key.
-    let content =
-      "{\"version\":1,\"followups\":[{\"prompt\":\"Make slides\",\"kind\":\"generate\",\"generationType\":\"presentation\"}]}"
-    tail.withLock { $0.append(try! row(4, type: "output.followups", content: content)) }
-    let late = try await sync.history(threadID: "thread")
-    XCTAssertEqual(late.latestCompletedUserEventID, Self.id(1))
-    XCTAssertEqual(late.messages, first.messages)
 
-    let restarted = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    await cache.close()
+    let restartedCache = directory.cache(scope: scope)
+    let restarted = ChatSync(client: fixture.client, cache: restartedCache)
     let cached = await restarted.cachedHistory(threadID: "thread")
-    XCTAssertEqual(cached, late)
+    XCTAssertEqual(cached, first)
     tail.withLock {
       $0 += [
-        try! row(5, type: "input.prompt", content: "Shorter", run: "next"),
-        try! row(6, type: "output.message", content: "New answer", run: "next")
+        try! row(4, type: "input.prompt", content: "Shorter", run: "next"),
+        try! row(5, type: "output.message", content: "New answer", run: "next")
       ]
     }
-    let running = try await restarted.history(threadID: "thread")
+    let running = try await restarted.eventHistory(threadID: "thread")
     XCTAssertNil(running.latestCompletedUserEventID)
-    tail.withLock { $0.append(try! row(7, type: "run.completed", run: "next")) }
-    let newer = try await restarted.history(threadID: "thread")
-    XCTAssertEqual(newer.latestCompletedUserEventID, Self.id(5))
-    let refreshed = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    tail.withLock { $0.append(try! row(6, type: "run.completed", run: "next")) }
+    let newer = try await restarted.eventHistory(threadID: "thread")
+    XCTAssertEqual(newer.latestCompletedUserEventID, Self.id(4))
+    await restartedCache.close()
+    let refreshed = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let restoredNewer = await refreshed.cachedHistory(threadID: "thread")
     XCTAssertEqual(restoredNewer, newer)
   }

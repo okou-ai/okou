@@ -982,20 +982,29 @@ export function connectorCatalogDiscoveryFromSnapshot(
   };
 }
 
-function connectorCatalogStatusRead(args: {
-  readonly catalog: AcceptedDisplayCatalogSnapshot;
-  readonly effective: readonly EffectiveConnector[];
-  readonly referenceConnectorSlugs: readonly string[];
-}): ConnectorCatalogStatusRead {
+export function connectorCatalogStatusesFromSource(
+  args: ExternalCatalogSourceArgs,
+): PublicConnectorCatalogStatusResponse {
+  return { connectors: connectorCatalogStatusItems(effectiveConnectors(args)) };
+}
+
+function connectorCatalogStatusItems(effective: readonly EffectiveConnector[]) {
   const popularityIndex = createConnectorPopularityIndex();
-  const connectors = args.effective.map((entry) => {
+  return effective.map((entry) => {
     return connectorCatalogStatusItem({
       effective: entry,
       popularityIndex,
     });
   });
+}
+
+function connectorCatalogStatusRead(args: {
+  readonly catalog: AcceptedDisplayCatalogSnapshot;
+  readonly effective: readonly EffectiveConnector[];
+  readonly referenceConnectorSlugs: readonly string[];
+}): ConnectorCatalogStatusRead {
   return {
-    status: { connectors },
+    status: { connectors: connectorCatalogStatusItems(args.effective) },
     referenceMetadata: referenceMetadataForCatalog(
       args.catalog,
       args.referenceConnectorSlugs,

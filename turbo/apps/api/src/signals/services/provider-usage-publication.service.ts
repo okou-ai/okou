@@ -1,4 +1,4 @@
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import {
   AUTO_SELECTED_MODEL,
   isAutoRunPreset,

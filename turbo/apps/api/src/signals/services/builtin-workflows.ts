@@ -7,16 +7,14 @@ import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bund
 import {
   MORNING_BRIEF_OFFICIAL_DEFINITION_NAME,
   INTERNAL_TEST_MORNING_BRIEF_DEFINITION_NAME,
-  MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY,
 } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import {
-  PROACTIVE_SUGGESTIONS_DEFINITION_NAME,
-  PROACTIVE_SUGGESTIONS_BLUEPRINT_KEY,
-} from "@okouai/api-contracts/contracts/proactive-suggestions";
-import {
-  PROACTIVE_LEARNING_DEFINITION_NAME,
+  MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY,
   PROACTIVE_LEARNING_BLUEPRINT_KEY,
-} from "@okouai/api-contracts/contracts/proactive";
+  PROACTIVE_LEARNING_DEFINITION_NAME,
+  PROACTIVE_SUGGESTIONS_BLUEPRINT_KEY,
+  PROACTIVE_SUGGESTIONS_DEFINITION_NAME,
+} from "../../lib/proactive-constants";
 import {
   MORNING_BRIEF_INSTRUCTION,
   PROACTIVE_SUGGESTIONS_INSTRUCTION,

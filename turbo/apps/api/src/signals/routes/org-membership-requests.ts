@@ -1,3 +1,4 @@
+import { workspaceMemberLimitReached } from "../../lib/error";
 import { command } from "ccstate";
 import { orgMembershipRequestsContract } from "@okouai/api-contracts/contracts/org-member-routes";
 
@@ -54,6 +55,9 @@ const acceptInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   if (result.kind === "forbidden") {
     return adminRequired;
+  }
+  if (result.kind === "member_limit_reached") {
+    return workspaceMemberLimitReached(result.limit);
   }
   if (result.kind === "clerk_failed") {
     return clerkFailed;

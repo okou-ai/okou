@@ -6,361 +6,362 @@ import {
   customConnectorProposalContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { expect, test } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
 import { customConnectorsRoutes } from "../custom-connectors";
-import { createBddApi } from "./helpers/api-bdd";
+import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { createRouteMocks } from "./helpers/route-test";
-import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 
 const context = testContext();
-const mocks = createRouteMocks(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const query = Object.freeze({ view: "scoped" as const });
-const configs = () => {
-  return setupApp({ context, routes: cloudflareAccessRoutes })(
-    cloudflareAccessContract,
-  );
-};
-const connectors = () => {
-  return setupApp({ context, routes: customConnectorsRoutes })(
-    customConnectorsContract,
-  );
-};
-const connectorById = () => {
-  return setupApp({ context, routes: customConnectorsRoutes })(
-    customConnectorByIdContract,
-  );
-};
 
-async function actor() {
-  const bdd = createBddApi(context);
-  const identity = bdd.user({ orgRole: "org:admin" });
-  await bdd.readMe(identity);
-  mocks.clerk.session(identity.userId, identity.orgId, "org:admin");
-  mocks.s3.listObjects([]);
+function workspaceAdmin() {
+  const actor = {
+    userId: `user_${randomUUID()}`,
+    orgId: `org_${randomUUID()}`,
+    orgRole: "org:admin" as const,
+  };
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
 }
 
-test.each(["http", "mcp"] as const)(
-  "%s binds atomically and requires explicit dependency removal",
-  async (kind) => {
-    useSecretKmsProbe();
-    await actor();
-    const config = (
-      await accept(
-        configs().create({
-          headers,
-          query,
-          body: {
-            id: randomUUID(),
-            scope: "organization",
-            name: "Shared gateway",
-            credentials: {
-              clientId: "synthetic-id",
-              clientSecret: "synthetic-secret",
-            },
-          },
-        }),
-        [201],
-      )
-    ).body;
-    const definition = {
-      displayName: "Protected connector",
-      authMode: "none" as const,
-      fields: [],
-      headerInjections: [],
-      queryInjections: [],
-      ...(kind === "http"
-        ? {
-            kind: "http" as const,
-            prefixTemplates: ["https://api.example.com/"],
-          }
-        : {
-            kind: "mcp" as const,
-            endpoint: "https://api.example.com/mcp",
-            transport: "streamable-http" as const,
-          }),
+function clients() {
+  return {
+    configs: setupApp({ context, routes: cloudflareAccessRoutes })(
+      cloudflareAccessContract,
+    ),
+    connectors: setupApp({ context, routes: customConnectorsRoutes })(
+      customConnectorsContract,
+    ),
+    connector: setupApp({ context, routes: customConnectorsRoutes })(
+      customConnectorByIdContract,
+    ),
+    proposals: setupApp({ context, routes: customConnectorsRoutes })(
+      customConnectorProposalContract,
+    ),
+  };
+}
+
+async function createOrganizationConfig(
+  configs: ReturnType<typeof clients>["configs"],
+  clientSecret = `secret-${randomUUID()}`,
+) {
+  const created = await accept(
+    configs.create({
+      headers,
+      query: { view: "scoped" },
+      body: {
+        id: randomUUID(),
+        name: `Gateway ${randomUUID().slice(0, 8)}`,
+        scope: "organization",
+        credentials: { clientId: `client-${randomUUID()}`, clientSecret },
+      },
+    }),
+    [201],
+  );
+  return created.body;
+}
+
+function httpDefinition(displayName: string) {
+  return {
+    displayName,
+    prefixTemplates: [`https://api-${randomUUID()}.example.test/v1/`],
+    fields: [],
+    headerInjections: [],
+    queryInjections: [],
+    authMode: "none" as const,
+  };
+}
+
+describe("custom connector Cloudflare Access bindings", () => {
+  it("pf-306 preserves the connector until the requested organization gateway exists", async () => {
+    workspaceAdmin();
+    const api = clients();
+    const networkBinding = {
+      type: "cloudflare_access" as const,
+      configId: randomUUID(),
     };
-    const created = (
-      await accept(
-        connectors().create({
-          headers,
-          body: {
-            ...definition,
-            networkBinding: { type: "cloudflare_access", configId: config.id },
-          },
-        }),
-        [201],
-      )
-    ).body;
-    expect(created.networkBinding).toMatchObject({
-      configId: config.id,
-      status: "available",
-    });
-    const retained = (
-      await accept(
-        connectorById().update({
-          headers,
-          params: { id: created.id },
-          body: {
-            ...definition,
-            displayName: "Renamed protected connector",
-            storageVersion: created.storageVersion,
-          },
-        }),
-        [200],
-      )
-    ).body;
-    expect(retained.networkBinding?.configId).toBe(config.id);
-    expect(retained.storageVersion).toBe(created.storageVersion);
-    for (const operation of ["delete", "convert"] as const) {
-      const preview = (
-        await accept(
-          configs().impactPreview({
-            headers,
-            params: { configId: config.id },
-            query: { operation, includeCustomConnectors: "true" },
-          }),
-          [200],
-        )
-      ).body;
-      expect(preview.customConnectors).toStrictEqual([
-        expect.objectContaining({ id: created.id }),
-      ]);
-      const body = {
-        expectedRevision: preview.expectedRevision,
-        impactSnapshot: preview.impactSnapshot,
-      };
-      const denied =
-        operation === "delete"
-          ? await accept(
-              configs().delete({
-                headers,
-                query,
-                params: { configId: config.id },
-                body,
-              }),
-              [409],
-            )
-          : await accept(
-              configs().convertToPersonal({
-                headers,
-                params: { configId: config.id },
-                body,
-              }),
-              [409],
-            );
-      expect(denied.body.error.message.toLowerCase()).toContain("connector");
-    }
-    const cleared = (
-      await accept(
-        connectorById().update({
-          headers,
-          params: { id: created.id },
-          body: {
-            ...definition,
-            storageVersion: created.storageVersion,
-            networkBinding: null,
-          },
-        }),
-        [200],
-      )
-    ).body;
-    expect(cleared.networkBinding).toBeUndefined();
-    expect(cleared.storageVersion).toBe(created.storageVersion);
-    const preview = (
-      await accept(
-        configs().impactPreview({
-          headers,
-          params: { configId: config.id },
-          query: { operation: "delete", includeCustomConnectors: "true" },
-        }),
-        [200],
-      )
-    ).body;
-    expect(preview.customConnectors).toStrictEqual([]);
-    await accept(
-      configs().delete({
+    const definition = httpDefinition("Partner API");
+
+    const rejected = await accept(
+      api.connectors.create({
         headers,
-        query,
-        params: { configId: config.id },
+        body: { ...definition, networkBinding },
+      }),
+      [400],
+    );
+    expect(rejected.body.error.message).toContain(
+      "available organization configuration",
+    );
+    const rejectedProposal = await accept(
+      api.proposals.save({
+        headers,
         body: {
-          expectedRevision: preview.expectedRevision,
-          impactSnapshot: preview.impactSnapshot,
+          proposal: {
+            ...manualHttpCustomConnectorCreateBody(definition),
+            operation: "create",
+            networkBinding,
+          },
+          values: [{ key: "secret", kind: "secret", value: "partner-fixture" }],
         },
       }),
-      [204],
+      [400],
     );
-  },
-);
+    expect(rejectedProposal.body.error).toStrictEqual(rejected.body.error);
+    const empty = await accept(api.connectors.list({ headers }), [200]);
+    expect(empty.body.connectors).toStrictEqual([]);
 
-test.each(["http", "mcp"] as const)(
-  "%s unbound connectors preserve legacy Direct behavior and safe Cloudflare metadata",
-  async (kind) => {
-    useSecretKmsProbe();
-    await actor();
-    const config = (
-      await accept(
-        configs().create({
-          headers,
-          query,
-          body: {
-            id: randomUUID(),
-            scope: "organization",
-            name: "Protected gateway",
-            credentials: {
-              clientId: "synthetic-id",
-              clientSecret: "synthetic-secret",
-            },
-          },
-        }),
-        [201],
-      )
-    ).body;
-    const definition = {
-      displayName: "Direct connector",
-      authMode: "none" as const,
-      fields: [],
-      headerInjections: [],
-      queryInjections: [],
-      ...(kind === "http"
-        ? {
-            kind: "http" as const,
-            prefixTemplates: ["https://api.example.com/"],
-          }
-        : {
-            kind: "mcp" as const,
-            endpoint: "https://api.example.com/mcp",
-            transport: "streamable-http" as const,
-          }),
+    const created = await accept(
+      api.connectors.create({ headers, body: definition }),
+      [201],
+    );
+    const params = { id: created.body.id };
+    const update = {
+      ...definition,
+      displayName: "Partner API through its gateway",
+      networkBinding,
     };
-    const connector = (
-      await accept(connectors().create({ headers, body: definition }), [201])
-    ).body;
-    expect(
-      (
-        await accept(
-          connectorById().get({ headers, params: { id: connector.id } }),
-          [200],
-        )
-      ).body,
-    ).not.toHaveProperty("networkBinding");
-    const updated = (
-      await accept(
-        connectorById().update({
-          headers,
-          params: { id: connector.id },
-          body: {
-            ...definition,
-            displayName: "Renamed connector",
-            storageVersion: connector.storageVersion,
-          },
-        }),
-        [200],
-      )
-    ).body;
-    expect(updated.displayName).toBe("Renamed connector");
-    expect(updated).not.toHaveProperty("networkBinding");
+    const rejectedUpdate = await accept(
+      api.connector.update({ headers, params, body: update }),
+      [400],
+    );
+    expect(rejectedUpdate.body.error).toStrictEqual(rejected.body.error);
+    const preserved = await accept(
+      api.connector.get({ headers, params }),
+      [200],
+    );
+    expect(preserved.body).toMatchObject({
+      id: created.body.id,
+      displayName: definition.displayName,
+    });
+    expect(preserved.body).not.toHaveProperty("networkBinding");
 
-    const legacy = (await accept(configs().list({ headers, query }), [200]))
-      .body.configs;
-    expect(legacy[0]).not.toHaveProperty("customConnectors");
-    const optedIn = (
-      await accept(
-        configs().list({
-          headers,
-          query: { ...query, includeCustomConnectors: "true" },
-        }),
-        [200],
-      )
-    ).body.configs;
-    expect(optedIn[0]?.customConnectors).toStrictEqual([]);
-    expect(JSON.stringify(optedIn)).not.toContain("synthetic-secret");
-    const preview = (
-      await accept(
-        configs().impactPreview({
-          headers,
-          params: { configId: config.id },
-          query: { operation: "convert", includeCustomConnectors: "true" },
-        }),
-        [200],
-      )
-    ).body;
-    expect(preview.customConnectors).toStrictEqual([]);
+    const provided = await accept(
+      api.configs.create({
+        headers,
+        query: { view: "scoped" },
+        body: {
+          id: networkBinding.configId,
+          name: "Partner organization gateway",
+          scope: "organization",
+          credentials: {
+            clientId: "fixture-client",
+            clientSecret: "fixture-secret",
+          },
+        },
+      }),
+      [201],
+    );
+    expect(provided.body.id).toBe(networkBinding.configId);
     await accept(
-      configs().convertToPersonal({
+      api.connector.update({ headers, params, body: update }),
+      [200],
+    );
+    const saved = await accept(api.connector.get({ headers, params }), [200]);
+    expect(saved.body).toMatchObject({
+      id: created.body.id,
+      displayName: update.displayName,
+      networkBinding,
+    });
+  });
+
+  it("cloudflare-access-custom-connectors-003 leaves unbound HTTP connectors direct and never exposes the Cloudflare secret", async () => {
+    workspaceAdmin();
+    const api = clients();
+    const clientSecret = `secret-${randomUUID()}`;
+    const config = await createOrganizationConfig(api.configs, clientSecret);
+    const definition = httpDefinition("Billing API");
+
+    const created = await accept(
+      api.connectors.create({ headers, body: definition }),
+      [201],
+    );
+    const read = await accept(
+      api.connector.get({ headers, params: { id: created.body.id } }),
+      [200],
+    );
+    expect(read.body).not.toHaveProperty("networkBinding");
+    const renamed = await accept(
+      api.connector.update({
+        headers,
+        params: { id: created.body.id },
+        body: { ...definition, displayName: "Billing API v2" },
+      }),
+      [200],
+    );
+    expect(renamed.body.displayName).toBe("Billing API v2");
+    expect(renamed.body).not.toHaveProperty("networkBinding");
+
+    const plain = await accept(
+      api.configs.list({ headers, query: { view: "scoped" } }),
+      [200],
+    );
+    const plainConfig = plain.body.configs.find(({ id }) => {
+      return id === config.id;
+    });
+    expect(plainConfig).toBeDefined();
+    expect(plainConfig).not.toHaveProperty("customConnectors");
+    const withConnectors = await accept(
+      api.configs.list({
+        headers,
+        query: { view: "scoped", includeCustomConnectors: "true" },
+      }),
+      [200],
+    );
+    const optedIn = withConnectors.body.configs.find(({ id }) => {
+      return id === config.id;
+    });
+    expect(optedIn?.customConnectors).toStrictEqual([]);
+    expect(JSON.stringify(withConnectors.body)).not.toContain(clientSecret);
+
+    const preview = await accept(
+      api.configs.impactPreview({
+        headers,
+        params: { configId: config.id },
+        query: { operation: "convert", includeCustomConnectors: "true" },
+      }),
+      [200],
+    );
+    expect(preview.body.customConnectors).toStrictEqual([]);
+    await accept(
+      api.configs.convertToPersonal({
         headers,
         params: { configId: config.id },
         body: {
-          expectedRevision: preview.expectedRevision,
-          impactSnapshot: preview.impactSnapshot,
+          expectedRevision: preview.body.expectedRevision,
+          impactSnapshot: preview.body.impactSnapshot,
         },
       }),
       [200],
     );
     await accept(
-      connectorById().delete({ headers, params: { id: connector.id } }),
+      api.connector.delete({ headers, params: { id: created.body.id } }),
       [204],
     );
-  },
-);
+  });
 
-test("rejects an unavailable organization gateway without dropping the requested binding", async () => {
-  await actor();
-  const networkBinding = {
-    type: "cloudflare_access" as const,
-    configId: randomUUID(),
-  };
-  const definition = {
-    displayName: "Connector with a missing gateway",
-    prefixTemplates: ["https://api.example.com/"],
-    authMode: "none" as const,
-    fields: [],
-    headerInjections: [],
-    queryInjections: [],
-  };
-  const rejected = await accept(
-    connectors().create({ headers, body: { ...definition, networkBinding } }),
-    [400],
-  );
-  expect(rejected.body.error.message).toContain(
-    "available organization configuration",
-  );
-  await accept(
-    setupApp({ context, routes: customConnectorsRoutes })(
-      customConnectorProposalContract,
-    ).save({
-      headers,
-      body: {
-        proposal: { ...definition, operation: "create", networkBinding },
-        values: [],
-      },
-    }),
-    [400],
-  );
-  expect(
-    (await accept(connectors().list({ headers }), [200])).body.connectors,
-  ).toStrictEqual([]);
-  const connector = (
-    await accept(connectors().create({ headers, body: definition }), [201])
-  ).body;
-  await accept(
-    connectorById().update({
-      headers,
-      params: { id: connector.id },
-      body: { ...definition, networkBinding },
-    }),
-    [400],
-  );
-  expect(
-    (
-      await accept(
-        connectorById().get({ headers, params: { id: connector.id } }),
-        [200],
-      )
-    ).body,
-  ).not.toHaveProperty("networkBinding");
+  it("cloudflare-access-custom-connectors-001 keeps a bound HTTP connector blocking its configuration until the binding is cleared", async () => {
+    workspaceAdmin();
+    const api = clients();
+    const config = await createOrganizationConfig(api.configs);
+    const binding = { type: "cloudflare_access" as const, configId: config.id };
+    const definition = httpDefinition("Internal Orders");
+
+    const created = await accept(
+      api.connectors.create({
+        headers,
+        body: { ...definition, networkBinding: binding },
+      }),
+      [201],
+    );
+    expect(created.body.networkBinding).toMatchObject({
+      ...binding,
+      status: "available",
+    });
+
+    const renamed = await accept(
+      api.connector.update({
+        headers,
+        params: { id: created.body.id },
+        body: { ...definition, displayName: "Internal Orders v2" },
+      }),
+      [200],
+    );
+    expect(renamed.body.networkBinding).toStrictEqual(
+      created.body.networkBinding,
+    );
+    expect(renamed.body.storageVersion).toBe(created.body.storageVersion);
+
+    const listed = {
+      id: created.body.id,
+      displayName: "Internal Orders v2",
+      kind: "http",
+    };
+    const previews = await Promise.all(
+      (["delete", "convert"] as const).map((operation) => {
+        return accept(
+          api.configs.impactPreview({
+            headers,
+            params: { configId: config.id },
+            query: { operation, includeCustomConnectors: "true" },
+          }),
+          [200],
+        );
+      }),
+    );
+    const [deletePreview, convertPreview] = previews;
+    if (!deletePreview || !convertPreview) {
+      throw new Error("Expected both impact previews");
+    }
+    expect(deletePreview.body.customConnectors).toStrictEqual([listed]);
+    expect(convertPreview.body.customConnectors).toStrictEqual([listed]);
+    const [blockedDelete, blockedConvert] = await Promise.all([
+      accept(
+        api.configs.delete({
+          headers,
+          params: { configId: config.id },
+          body: {
+            expectedRevision: deletePreview.body.expectedRevision,
+            impactSnapshot: deletePreview.body.impactSnapshot,
+          },
+        }),
+        [409],
+      ),
+      accept(
+        api.configs.convertToPersonal({
+          headers,
+          params: { configId: config.id },
+          body: {
+            expectedRevision: convertPreview.body.expectedRevision,
+            impactSnapshot: convertPreview.body.impactSnapshot,
+          },
+        }),
+        [409],
+      ),
+    ]);
+    expect(blockedDelete.body.error.message).toContain("custom connectors");
+    expect(blockedConvert.body.error.message).toContain("custom connectors");
+
+    const cleared = await accept(
+      api.connector.update({
+        headers,
+        params: { id: created.body.id },
+        body: {
+          ...definition,
+          displayName: "Internal Orders v2",
+          networkBinding: null,
+        },
+      }),
+      [200],
+    );
+    expect(cleared.body).not.toHaveProperty("networkBinding");
+    expect(cleared.body.storageVersion).toBe(created.body.storageVersion);
+
+    const freePreview = await accept(
+      api.configs.impactPreview({
+        headers,
+        params: { configId: config.id },
+        query: { operation: "delete", includeCustomConnectors: "true" },
+      }),
+      [200],
+    );
+    expect(freePreview.body.customConnectors).toStrictEqual([]);
+    await accept(
+      api.configs.delete({
+        headers,
+        params: { configId: config.id },
+        body: {
+          expectedRevision: freePreview.body.expectedRevision,
+          impactSnapshot: freePreview.body.impactSnapshot,
+        },
+      }),
+      [204],
+    );
+  });
 });

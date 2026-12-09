@@ -320,6 +320,8 @@ export interface StripeInvoiceLine {
 }
 
 export interface StripeInvoice {
+  readonly created?: number;
+  readonly total?: number;
   readonly id: string;
   readonly hosted_invoice_url?: string | null;
   readonly customer: StripeRef;
@@ -386,13 +388,6 @@ export interface StripeCheckoutSession {
   readonly payment_status?: string | null;
   readonly currency?: string | null;
   readonly expires_at?: number;
-}
-
-export interface StripeCoupon {
-  readonly id: string;
-  readonly valid?: boolean;
-  readonly percent_off?: number | null;
-  readonly amount_off?: number | null;
 }
 
 export interface StripeBillingPortalSession {
@@ -514,10 +509,6 @@ export interface StripeProductsApi {
 
 export interface StripePricesApi {
   retrieve(id: string, params?: { expand?: string[] }): Promise<StripePrice>;
-}
-
-export interface StripeCouponsApi {
-  retrieve(id: string): Promise<StripeCoupon>;
 }
 
 export interface StripeInvoicesApi {
@@ -753,7 +744,6 @@ export interface StripeClient {
   readonly customers: StripeCustomersApi;
   readonly prices: StripePricesApi;
   readonly products: StripeProductsApi;
-  readonly coupons: StripeCouponsApi;
   readonly invoices: StripeInvoicesApi;
   readonly invoiceItems: StripeInvoiceItemsApi;
   readonly checkout: { readonly sessions: StripeCheckoutSessionsApi };
@@ -905,7 +895,14 @@ export type StripeWebhookEvent =
       readonly object: StripeCheckoutSession;
     }
   | {
-      readonly kind: "invoice.paid";
+      readonly kind:
+        | "invoice.paid"
+        | "invoice.created"
+        | "invoice.updated"
+        | "invoice.finalized"
+        | "invoice.deleted"
+        | "invoice.voided"
+        | "invoice.marked_uncollectible";
       readonly id: string;
       readonly type: string;
       readonly created: number;
@@ -1116,8 +1113,14 @@ export async function constructStripeBillingWebhookEvent(
         object: event.data.object,
       };
     }
+    case "invoice.created":
+    case "invoice.updated":
+    case "invoice.finalized":
+    case "invoice.deleted":
+    case "invoice.voided":
+    case "invoice.marked_uncollectible":
     case "invoice.paid": {
-      return { kind: "invoice.paid", ...envelope, object: event.data.object };
+      return { kind: event.type, ...envelope, object: event.data.object };
     }
     case "customer.subscription.created": {
       return {
@@ -1273,19 +1276,6 @@ export function stripeErrorInfo(error: unknown): StripeErrorInfo | null {
     code: error.code ?? null,
     message: error.message,
   };
-}
-
-/**
- * Raises the same `resource_missing` failure Stripe itself would raise, so a
- * campaign that drifted out of configuration is reported to callers exactly
- * like a deleted Stripe resource.
- */
-export function stripeResourceMissingError(message: string): Error {
-  return new StripeSDK.errors.StripeInvalidRequestError({
-    type: "invalid_request_error",
-    code: "resource_missing",
-    message,
-  });
 }
 
 /** `resource_missing` is the only Stripe error code callers branch on. */

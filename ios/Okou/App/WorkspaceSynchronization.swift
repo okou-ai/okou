@@ -4,6 +4,10 @@ import Foundation
 import Observation
 import SwiftUI
 
+private struct RealtimeTokenEnvelope: Decodable, Sendable {
+  let token: String
+}
+
 /// Owns startup, foreground suspension and coalesced realtime invalidation reads.
 @MainActor @Observable
 final class WorkspaceSynchronization {
@@ -106,7 +110,9 @@ final class WorkspaceSynchronization {
       let realtime = RealtimeService(
         userID: userID, workspaceID: workspaceID,
         tokenProvider: { [client] in
-          try await client.data("/api/realtime/token", method: "POST", body: Data("{}".utf8)).data
+          let response: RealtimeTokenEnvelope = try await client.request("/api/realtime/token")
+          guard !response.token.isEmpty else { throw APIClientError.incompatibleData }
+          return response.token
         },
         onChange: { [weak self] change in
           guard let self, !closed, !needsUpgrade else { return }

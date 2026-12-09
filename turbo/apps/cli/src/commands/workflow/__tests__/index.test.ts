@@ -161,17 +161,27 @@ test("renders workspace examples and nested help", async () => {
     },
   });
   workflowCommand.outputHelp();
-  expect(help.join("\n")).toContain("publish");
-  expect(help.join("\n")).toContain("Make a private copy");
-  help.length = 0;
-  const copy = workflowCommand.commands.find((cmd) => {
-    return cmd.name() === "copy";
-  });
-  copy?.configureOutput({
-    writeOut: (value) => {
-      return help.push(value);
-    },
-  });
-  copy?.outputHelp();
-  expect(help.join("\n")).toContain("workflow copy");
+  const rootHelp = help.join("\n");
+  expect(rootHelp).toContain("publish");
+  expect(rootHelp).toContain("Make a private copy");
+  expect(rootHelp).toContain("/home/user/.gemini/skills");
+
+  for (const [name, expected] of [
+    ["copy", "workflow copy"],
+    ["create", "/home/user/.gemini/skills"],
+    ["edit", "/home/user/.gemini/skills"],
+  ] as const) {
+    help.length = 0;
+    const subcommand = workflowCommand.commands.find((cmd) => {
+      return cmd.name() === name;
+    });
+    expect(subcommand).toBeDefined();
+    subcommand?.configureOutput({
+      writeOut: (value) => {
+        return help.push(value);
+      },
+    });
+    subcommand?.outputHelp();
+    expect(help.join("\n")).toContain(expected);
+  }
 });

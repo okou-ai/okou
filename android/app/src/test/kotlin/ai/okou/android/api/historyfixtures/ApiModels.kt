@@ -279,7 +279,6 @@ data class HistoryRowsRowsItemVariant3Payload(
 enum class HistoryRowsRowsItemVariant3EventType {
     @SerialName("output.message") OUTPUT_MESSAGE,
     @SerialName("output.error") OUTPUT_ERROR,
-    @SerialName("output.followups") OUTPUT_FOLLOWUPS,
     @SerialName("run.completed") RUN_COMPLETED,
     @SerialName("run.cancelled") RUN_CANCELLED,
     @SerialName("control.interrupt") CONTROL_INTERRUPT,
@@ -335,7 +334,6 @@ object HistoryRowsRowsItemSerializer : KSerializer<HistoryRowsRowsItem> {
                             setOf(
                                 "output.message",
                                 "output.error",
-                                "output.followups",
                                 "run.completed",
                                 "run.cancelled",
                                 "control.interrupt",
@@ -447,7 +445,6 @@ data class HistoryRows(
 @Serializable
 data class ThreadDetail(
     val `lastReadAt`: String?,
-    val `cancellationRecoveryPending`: Boolean,
 )
 
 @Serializable
@@ -579,7 +576,6 @@ data class RawHistoryRowVariant3Payload(
 enum class RawHistoryRowVariant3EventType {
     @SerialName("output.message") OUTPUT_MESSAGE,
     @SerialName("output.error") OUTPUT_ERROR,
-    @SerialName("output.followups") OUTPUT_FOLLOWUPS,
     @SerialName("run.completed") RUN_COMPLETED,
     @SerialName("run.cancelled") RUN_CANCELLED,
     @SerialName("control.interrupt") CONTROL_INTERRUPT,
@@ -635,7 +631,6 @@ object RawHistoryRowSerializer : KSerializer<RawHistoryRow> {
                             setOf(
                                 "output.message",
                                 "output.error",
-                                "output.followups",
                                 "run.completed",
                                 "run.cancelled",
                                 "control.interrupt",

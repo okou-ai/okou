@@ -1,15 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.settingsRowRipple
+import ai.okou.android.updateFocusOutline
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,13 +37,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -55,7 +50,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -63,7 +57,6 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -77,6 +70,7 @@ internal fun ConversationReplySummary(
     summary: ReplySummary,
     steps: Int,
     expanded: Boolean,
+    modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
     val locales = LocalConfiguration.current.locales
@@ -134,11 +128,11 @@ internal fun ConversationReplySummary(
             ReplyPhase.Continued -> R.drawable.ic_schedule to R.string.conversation_turn_continued
             ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
             ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
-            ReplyPhase.Failed -> R.drawable.ic_error_circle to R.string.history_run_failed
+            ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
             ReplyPhase.Stopped -> R.drawable.ic_stop to R.string.history_cancelled
         }
     val phaseLabel = stringResource(phaseLabelId)
-    val summaryTag = Modifier.testTag("conversation_reply_summary")
+    val summaryTag = modifier.testTag("conversation_reply_summary")
     if (steps > 0) {
         val disclosure =
             stringResource(
@@ -186,7 +180,7 @@ private fun ReplySummaryLabel(
             label,
             Modifier.weight(1f, fill = false),
             color = foreground,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = MaterialTheme.typography.bodySmall,
         )
         if (expanded != null) {
             Icon(
@@ -234,7 +228,7 @@ internal fun Modifier.conversationFrame() = layout { measurable, constraints ->
 /** An outlined frame ends at its layout bounds. Text already has lower leading. */
 internal fun Modifier.spaceAfterFinalFrame() = layout { measurable, constraints ->
     val message = measurable.measure(constraints)
-    val extra = if (message[ConversationFrameBottom] == message.height) 6.dp.roundToPx() else 0
+    val extra = if (message[ConversationFrameBottom] == message.height) 4.dp.roundToPx() else 0
     layout(message.width, constraints.constrainHeight(message.height + extra)) {
         message.placeRelative(0, 0)
     }
@@ -245,6 +239,7 @@ internal fun ConversationCompletionRow(
     followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
     completedAtMillis: Long? = null,
+    followupModifier: Modifier = Modifier,
     onFollowup: ((String) -> Unit)?,
 ) {
     Layout(
@@ -257,7 +252,7 @@ internal fun ConversationCompletionRow(
                     label = {
                         Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     },
-                    modifier = Modifier.testTag("conversation_followup"),
+                    modifier = followupModifier.testTag("conversation_followup"),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     icon = {
                         Icon(
@@ -307,7 +302,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
             painterResource(R.drawable.okou_logomark),
             contentDescription = null,
             modifier = Modifier.size(16.dp).testTag("conversation_finish_mark"),
-            tint = colors.onSurface.copy(alpha = 0.6f),
+            tint = colors.onSurfaceVariant,
         )
         if (time != null) {
             Text(
@@ -315,13 +310,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
                 Modifier.weight(1f, fill = false).testTag("conversation_finish_time"),
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                style =
-                    MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Normal,
-                        fontFeatureSettings = null,
-                    ),
+                style = MaterialTheme.typography.bodySmall,
             )
         }
         HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
@@ -347,40 +336,34 @@ internal fun ConversationTextAction(
     modifier: Modifier,
     enabled: Boolean = true,
     role: Role? = null,
+    endAligned: Boolean = false,
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val interactions = remember { MutableInteractionSource() }
-    val hovered by interactions.collectIsHoveredAsState()
-    val focused by interactions.collectIsFocusedAsState()
-    val keyboardFocused = focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val active = hovered || keyboardFocused
-    val foreground = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier.layout { measurable, constraints ->
                 val outset = 8.dp.roundToPx()
                 val action = measurable.measure(constraints.offset(horizontal = outset))
                 layout(constraints.constrainWidth(action.width - outset), action.height) {
-                    action.placeRelative(-outset, 0)
+                    action.placeRelative(if (endAligned) 0 else -outset, 0)
                 }
             }
             .then(modifier)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .background(if (active) colors.secondaryContainer else Color.Transparent)
             .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
             .clickable(
                 enabled = enabled,
                 role = role,
-                interactionSource = interactions,
-                indication = ChatPressRipple,
+                interactionSource = null,
+                indication = settingsRowRipple,
                 onClick = onClick,
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (endAligned) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        content(foreground)
+        content(colors.onSurfaceVariant)
     }
 }
 

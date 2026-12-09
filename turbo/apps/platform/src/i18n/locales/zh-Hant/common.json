@@ -44,38 +44,47 @@
     },
     "context": {
       "access": "存取權限",
+      "cleanupPaths": "清理路徑",
       "environmentMapping": "環境對映",
       "featureFlags": "功能開關",
+      "filterSkills": "依名稱或路徑篩選技能",
       "firewalls": "防火牆",
-      "modelProvider": "模型提供方",
-      "modelRoute": "模型路由",
+      "mountKind": {
+        "instructions": "指令",
+        "memory": "記憶",
+        "skill": "技能",
+        "template": "範本"
+      },
+      "mountOutcome": {
+        "applied": "已套用",
+        "empty": "空",
+        "failed": "失敗",
+        "reused": "已重複使用",
+        "skipped": "已略過"
+      },
       "mountPath": "掛載路徑",
       "name": "名稱",
       "networkPolicies": "網路策略",
+      "noMatchingSkills": "沒有相符的技能",
       "none": "無",
       "prompt": "提示詞",
       "readOnly": "唯讀",
       "readWrite": "讀寫",
       "runId": "執行 ID",
-      "runtimeModel": "執行時模型",
-      "runtimeProvider": "執行時提供方",
       "secrets": "金鑰",
-      "selectedModel": "所選模型",
       "session": "會話",
+      "skillsCount": "技能（{{total}}）",
+      "status": "狀態",
       "storageMounts": "儲存掛載",
       "storageName": "儲存名稱",
       "systemPrompt": "系統提示詞",
+      "type": "類型",
       "value": "值",
       "variables": "變數",
       "version": "版本"
     },
     "detail": {
       "activity": "活動",
-      "contextUnavailable": {
-        "description": "本次執行沒有執行上下文。它可能是在啟用上下文快照之前建立的較早執行。",
-        "title": "無執行上下文"
-      },
-      "downloadRawData": "下載原始資料",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "請等當前執行結束後再發起新的執行。",
@@ -96,38 +105,7 @@
         "status": "狀態",
         "time": "時間"
       },
-      "log": "日誌",
       "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "networkEmpty": {
-        "description": "本次執行沒有記錄到網路流量。",
-        "title": "無網路日誌"
-      },
-      "notFound": {
-        "back": "返回聊天",
-        "description": "該日誌不存在，或者你在當前工作區沒有檢視權限。",
-        "title": "未找到日誌"
-      },
-      "runner": {
-        "environment": "環境",
-        "framework": "框架",
-        "generation": "代次",
-        "hostname": "主機名",
-        "provisioning": "置備",
-        "runnerId": "執行器 ID",
-        "startup": "啟動",
-        "startupBlank": "預備沙箱啟動",
-        "startupBlankDescription": "使用預備好的空白沙箱與全新的主目錄。",
-        "startupCold": "冷啟動",
-        "startupColdDescription": "已準備全新的沙箱和工作區。",
-        "startupHome": "主目錄複用",
-        "startupHomeDescription": "全新的沙箱恢復了快取的主目錄。",
-        "startupSandbox": "沙箱複用",
-        "startupSandboxDescription": "沙箱及其工作區都被複用。",
-        "startupUnknown": "未知",
-        "startupUnknownDescription": "暫無啟動複用詳情。",
-        "unavailable": "不可用",
-        "version": "版本"
-      },
       "steps": {
         "matched": "（匹配 {{matched}}/{{total}}）",
         "noEvents": "暫無事件",
@@ -140,11 +118,9 @@
       "tabs": {
         "context": "上下文",
         "network": "網路",
-        "runner": "執行器",
         "steps": "步驟"
       }
     },
-    "documentTitle": "活動",
     "events": {
       "agents_one": "個智能體",
       "agents_other": "個智能體",
@@ -572,7 +548,6 @@
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
-      "collections": "成果集合",
       "continueBrowsing": "載入更多，繼續瀏覽收藏。",
       "emptyDescription": "在成果的「⋯」選單中收藏，即可在這裡找到。",
       "emptyTitle": "暫無收藏",
@@ -581,8 +556,7 @@
       "removed": "已取消收藏",
       "title": "已收藏",
       "unavailable": "已失效",
-      "view": "查看收藏",
-      "yourArtifacts": "我的成果"
+      "view": "查看收藏"
     },
     "fileBadges": {
       "artwork": "美術",
@@ -824,213 +798,11 @@
       "visibility": {
         "changeLabel": "修改模板可見範圍"
       },
-      "website": "網站",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "建立一個工作流：當郵件被打上指定的 Gmail 標籤時自動執行，並處理這封郵件。",
-          "shortDescription": "打上 Gmail 標籤就自動執行工作流。",
-          "title": "郵件標籤自動處理"
-        },
-        "auto-merge-github-prs": {
-          "description": "審查標記為 ready-to-merge 的 PR，等 CI 透過後合併，併發到 Slack。",
-          "shortDescription": "CI 透過後自動合併待合併的 PR。",
-          "title": "自動合併 GitHub PR"
-        },
-        "catch-calendar-conflicts": {
-          "description": "掃描日曆中重複預約的時段，提前提醒你。",
-          "shortDescription": "提前發現日曆裡的時間衝突。",
-          "title": "發現 Google Calendar 日程衝突"
-        },
-        "catch-leads-gmail": {
-          "description": "從新郵件中識別購買意向，並記錄下合格的銷售線索。",
-          "shortDescription": "識別購買意向並記錄合格線索。",
-          "title": "從 Gmail 中捕捉銷售線索"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "找出逾期的 Asana 任務，並在 Slack 上提醒負責人。",
-          "shortDescription": "提醒逾期 Asana 任務的負責人。",
-          "title": "催辦逾期的 Asana 任務"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "跟蹤註冊漏斗，把流失最嚴重的環節發到 Slack。",
-          "shortDescription": "播報註冊漏斗中流失最嚴重的環節。",
-          "title": "檢查 PostHog 註冊漏斗"
-        },
-        "compare-google-ads-last-month": {
-          "description": "對比廣告花費和 ROAS 與上月的差異，並在 Slack 中標出異常。",
-          "shortDescription": "對比廣告花費和 ROAS 與上月的差異。",
-          "title": "Google Ads 與上月對比"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "按覆蓋量和互動率給候選創作者打分，並在一張表裡排好序。",
-          "shortDescription": "在表格裡按覆蓋量和互動率給創作者排序。",
-          "title": "在 Google Sheets 中整理創作者候選名單"
-        },
-        "daily-standup-report": {
-          "description": "每天早上彙總產品和研發動態，生成一份簡報併發到 Slack。",
-          "shortDescription": "每天早上播報產品與研發簡報。",
-          "title": "每日站會簡報"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "把上次發版以來合併的 PR 整理成一份乾淨的 Notion 發版說明。",
-          "shortDescription": "把已合併的 PR 整理成 Notion 發版說明。",
-          "title": "在 Notion 中起草 GitHub 發版說明"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "把近期動態彙總成 Mailchimp 裡的郵件通訊草稿。",
-          "shortDescription": "把近期動態彙總成一封郵件通訊。",
-          "title": "在 Mailchimp 中起草郵件通訊"
-        },
-        "feedback-router": {
-          "description": "監聽 Slack 頻道，把產品反饋分派到 Notion，並帶上標籤和負責人。",
-          "shortDescription": "把 Slack 裡的產品反饋分派到 Notion。",
-          "title": "反饋分派"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "把發票郵件歸檔到 Drive，並逐條記錄到表格裡。",
-          "shortDescription": "把發票郵件歸檔到 Drive 並逐條記錄。",
-          "title": "把 Gmail 發票歸檔到 Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "按使用者影響給新增的 Sentry 錯誤排序，並把最嚴重的提成 GitHub issue。",
-          "shortDescription": "把最嚴重的 Sentry 報錯提交為 GitHub issue。",
-          "title": "把 Sentry 崩潰提交為 GitHub issue"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "自動把你標記的郵件變成 Todoist 任務。",
-          "shortDescription": "把標記的郵件變成 Todoist 任務。",
-          "title": "把標記的 Gmail 郵件變成 Todoist 任務"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "把帶標籤的 GitHub issue 擴充成結構化的 Notion 產品需求文件。",
-          "shortDescription": "把 GitHub issue 擴充成 Notion 需求文件。",
-          "title": "把 GitHub 上的想法變成 Notion 需求文件"
-        },
-        "github-pr-summarizer": {
-          "description": "彙總已合併的 pull request，在 Notion 裡儲存結構化報告，也可以發到 Slack。",
-          "shortDescription": "把已合併的 pull request 彙總成報告。",
-          "title": "GitHub PR 彙總"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "找出你很久沒發郵件聯絡的重要聯絡人。",
-          "shortDescription": "找出你最近沒發過郵件的聯絡人。",
-          "title": "獲取 Gmail 重新聯絡提醒"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "找出真正需要你處理的那幾封郵件。",
-          "shortDescription": "找出需要你處理的郵件。",
-          "title": "在 Gmail 中標出重點郵件"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "檢視你關注的關鍵詞下頁面排在第幾，並記錄排名變化。",
-          "shortDescription": "每週把關鍵詞排名變化記到表格。",
-          "title": "用 Google Sheets 跟蹤關鍵詞排名"
-        },
-        "morning-brief": {
-          "description": "把 Gmail、日曆和 Notion 的更新匯成一份簡短的每日計劃，發到 Slack。",
-          "shortDescription": "把郵件和會議匯成一份簡短的每日計劃。",
-          "title": "晨間簡報"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "把陌生的郵件發件人新增為 HubSpot 聯絡人並補全資訊。",
-          "shortDescription": "把陌生的郵件發件人加到 HubSpot。",
-          "title": "把新的 Gmail 聯絡人加到 HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "把 GitHub、Gmail 和日曆上的動態匯成一條每週 Slack 更新。",
-          "shortDescription": "彙總你這周在 GitHub 和 Gmail 上的動態。",
-          "title": "個人週報"
-        },
-        "post-release-notes-slack": {
-          "description": "根據最近上線的內容起草更新日誌，併發到 Slack。",
-          "shortDescription": "起草更新日誌併發到 Slack。",
-          "title": "把發布說明發到 Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "會前調研外部參會人，併傳送一份準備簡報。",
-          "shortDescription": "在外部會議前傳送準備簡報。",
-          "title": "為 Google 日曆會議做準備"
-        },
-        "research-calendar-meetings": {
-          "description": "在每個日程開始前調研你要見的人。",
-          "shortDescription": "在每個日程前調研你要見的人。",
-          "title": "調研你的日曆會議"
-        },
-        "send-bugs-github-slack": {
-          "description": "把標記為 bug 的反饋提交為 GitHub issue，並在 Slack 上通知團隊。",
-          "shortDescription": "把 bug 反饋提交為 GitHub issue。",
-          "title": "把 bug 發到 GitHub 和 Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "每天把嚴重和高危的 Sentry 問題彙總發到 Slack。",
-          "shortDescription": "每天彙總嚴重的 Sentry 問題。",
-          "title": "Sentry 問題摘要"
-        },
-        "social-posts-to-sheets": {
-          "description": "把你關注的帳號的公開貼文和互動資料彙集到一張表裡。",
-          "shortDescription": "把公開的社交貼文彙集到一張表。",
-          "title": "把社交貼文收集到 Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "整理收件箱，併為需要回復的郵件起草回覆。",
-          "shortDescription": "整理收件箱並起草需要的回覆。",
-          "title": "整理 Gmail 並起草回覆"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "把收件箱裡的訂閱郵件匯成一份簡短摘要。",
-          "shortDescription": "把訂閱郵件匯成一份摘要。",
-          "title": "彙總 Gmail 訂閱郵件"
-        },
-        "support-ticket-router": {
-          "description": "對支援郵件分類、在 Notion 中建立記錄，並在 Slack 提醒緊急工單。",
-          "shortDescription": "對支援郵件分類並標出緊急工單。",
-          "title": "支援工單分派"
-        },
-        "sync-asana-projects-notion": {
-          "description": "把 Asana 的專案狀態彙總到 Notion 的一個看板裡。",
-          "shortDescription": "把 Asana 專案狀態彙總到 Notion。",
-          "title": "把 Asana 專案同步到 Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "讓 Notion 裡的路線圖和 Linear 的問題狀態保持同步。",
-          "shortDescription": "讓 Notion 路線圖和 Linear 保持同步。",
-          "title": "把 Linear 路線圖同步到 Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "從 PostHog 中找出功能使用量每週變化最大的部分。",
-          "shortDescription": "找出本週變化最大的使用情況。",
-          "title": "用 PostHog 跟蹤功能使用情況"
-        },
-        "vercel-deploy-digest": {
-          "description": "監控 Vercel 部署、關聯 GitHub 提交，並在失敗時提醒 Slack。",
-          "shortDescription": "Vercel 部署失敗時提醒 Slack。",
-          "title": "Vercel 部署摘要"
-        },
-        "web-data-to-sheets": {
-          "description": "按計劃從一批網頁中抓取同樣的欄位，並把歷史記錄儲存在一張表裡。",
-          "shortDescription": "從一批網頁抓取欄位匯成一張表。",
-          "title": "把網頁資料收集到表格"
-        },
-        "x-brand-monitor": {
-          "description": "跟蹤 X 上的品牌提及，把相關貼文存到 Notion，並在出現重要提及時提醒 Slack。",
-          "shortDescription": "X 上出現重要品牌提及時提醒 Slack。",
-          "title": "X 品牌監控"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "資料",
-        "Engineering": "研發",
-        "Everyone": "所有人",
-        "Marketing": "市場",
-        "Operations": "運營",
-        "Product": "產品",
-        "Sales": "銷售",
-        "Support": "客戶支援"
-      }
+      "website": "網站"
     },
     "title": "成果",
     "toasts": {
+      "attachmentUnavailable": "此附件目前無法使用。",
       "copyLinkFailed": "複製連結失敗",
       "downloadFailed": "下載失敗",
       "linkCopied": "連結已複製"
@@ -1294,9 +1066,9 @@
         "advancedTools": "內建數十種進階工具",
         "appPermissions": "依操作和期限授權",
         "browserAndComputer": "瀏覽器與電腦操作",
-        "concurrentAgents": "同時執行 {{slots}} 項工作",
+        "cloudComputers": "為你配備 {{slots}} 台雲端電腦",
         "connectedAutomations": "跨應用程式與排程自動化",
-        "create": "簡報、文件、圖片、網站和圖表",
+        "create": "投影片、文件、圖片、網站和圖表 · 下載與匯出",
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支援團隊協作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成員角色與用量方案",
@@ -1305,6 +1077,7 @@
         "research": "找人和研究",
         "sharedWorkflows": "團隊共用工作流程",
         "supportPriority": "優先支援",
+        "teamCloudComputers": "{{slots}} 台雲端電腦",
         "teamCompliance": "SOC 2 Type II 進行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "現成與自訂範本",
         "voiceInput": "語音：每天 {{requests}} 次、{{minutes}} 分鐘",
@@ -1360,6 +1133,7 @@
           "today": "今天"
         },
         "memberExclusive": "成員套包是可選的，超出部分按量使用積分。",
+        "memberPackageRange": "成員套包每人 {{lowest}}–{{highest}}",
         "memberPackages": "成員套包",
         "memberUsage": "成員用量",
         "migration": {
@@ -1387,13 +1161,14 @@
         "packOption": "{{price}} · {{credits}} 積分 · 省 {{discount}}%",
         "paidPackageRequired": "至少為一位成員選擇付費套包才能繼續。",
         "planChangeError": "無法準備這次訂閱變更。",
-        "planPlusPackages": "套餐 {{plan}} · 成員套包每人 {{lowest}}–{{highest}}",
         "planStep": "套餐",
         "priceFrom": "起價",
         "purchasedCredits": "已購積分",
         "selectPlan": "從{{plan}}開始",
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
+        "taskEstimate": "約 {{everyday}} 個日常任務或 {{research}} 個研究任務",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多雲端電腦支援並行執行。",
         "totalCreditsWithBonus": "{{credits}} 積分 · 贈送 {{bonus}}"
       }
     },
@@ -1469,6 +1244,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "輸入網址或搜尋內容",
     "authorizationRequired": "此對話未啟用雲端瀏覽器",
     "blankPage": {
       "description": "{{assistantName}} 工作時會在這裡開啟網頁。你也可以在上方輸入網址自行瀏覽。",
@@ -1512,7 +1288,6 @@
     "address": "網址",
     "addressOpening": "頁面仍在開啟，請稍後再試。",
     "addressPreparing": "瀏覽器尚未就緒，請稍後再試。",
-    "addressSearchPlaceholder": "輸入網址或搜尋內容",
     "allTabs": "所有分頁",
     "automatic": "自動",
     "back": "上一頁",
@@ -1537,7 +1312,6 @@
     "liveView": "瀏覽器即時畫面",
     "newTab": "新分頁",
     "noTabs": "沒有開啟的分頁",
-    "openAddress": "開啟網址",
     "operationFailed": "瀏覽器操作未能完成。請檢查瀏覽器目前的狀態後再試。",
     "paused": "畫面已暫停",
     "quality": "影像品質",
@@ -1552,7 +1326,6 @@
     "remoteInput": "遠端瀏覽器輸入",
     "resolution": "解析度",
     "retryImage": "重試即時畫面",
-    "searchGoogle": "使用 Google 搜尋",
     "settings": "瀏覽器設定",
     "sharedTransport": "共用連線",
     "sizeInitial": "連線時調整",
@@ -1657,7 +1430,9 @@
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
       "googleDrivePicker": {
         "action": "從 Google Drive 上傳",
-        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
+        "authorizationError": "無法開啟 Google Drive。請確認瀏覽器允許彈出式視窗，然後重試。",
+        "chooseAccount": "選擇 Google 帳戶",
+        "downloadFailed": "無法從 Google Drive 取得 {{filename}}。",
         "otherAccount": "使用其他 Google 帳戶",
         "switchAccount": "切換帳號"
       },
@@ -1814,6 +1589,17 @@
       "customAmountError": "請輸入 $1 到 $10,000 之間的金額",
       "customDollarAmount": "自定義金額（美元）",
       "outOfCredits": "你的積分用完了",
+      "payAsYouGo": {
+        "continue": "繼續支付 {{amount}}",
+        "description": "一次性購買積分即可繼續使用，無需訂閱任何方案。",
+        "flexibleTitle": "隨時加值",
+        "neverExpireTitle": "積分永不過期",
+        "noSubscriptionTitle": "無需訂閱",
+        "oneTime": "一次性付款",
+        "proHint": "月度點數方案享用量折扣，還可解鎖 Pro 專屬功能。",
+        "proTitle": "Pro 用量越多越划算",
+        "title": "按量付費"
+      },
       "upgradeToContinue": "升級到 Pro，繼續和 {{assistantName}} 對話。",
       "upgradeToPro": "升級到 Pro",
       "upgradeToRun": "升級到 Pro 才能執行 {{assistantName}}",
@@ -1876,7 +1662,752 @@
       "explore": "探索",
       "exploreWhatsNew": "看看有什麼新功能",
       "quickActions": {
-        "title": "快捷操作"
+        "automate": "以後自動做",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "幫我設定：每天檢查廣告花費，如果某個廣告系列的花費突然上漲或轉化驟降，就提醒我。先給我看設定，確認後再開啟。",
+              "title": "花費異常時提醒我"
+            },
+            "ad-auto-weekly": {
+              "prompt": "幫我設定：每週一早上生成上週的 Google Ads 週報：花費、轉化、成本變化和異常。先給我看設定，確認後再開啟。",
+              "title": "每週廣告週報"
+            },
+            "ad-best": {
+              "prompt": "找出過去 30 天效果最好的廣告系列和關鍵詞，說說它們好在哪裡。",
+              "title": "哪些廣告效果最好"
+            },
+            "ad-budget": {
+              "prompt": "根據最近 30 天各廣告系列的轉化成本，建議怎麼重新分配預算，並說明理由。確認前不要改動。",
+              "title": "重新分配預算"
+            },
+            "ad-copy": {
+              "prompt": "參考我效果最好的廣告，為【產品或活動】寫 5 組新的標題和描述，符合 Google Ads 的字數限制。",
+              "title": "寫幾版新廣告文案"
+            },
+            "ad-perf": {
+              "prompt": "看看我 Google Ads 最近 7 天的表現：花費、點選、轉化和單次轉化成本，和上週比有什麼變化。",
+              "title": "看看廣告表現"
+            },
+            "ad-terms": {
+              "prompt": "看看過去 30 天觸發我廣告的搜尋詞：哪些帶來了轉化，哪些完全不相關。",
+              "title": "使用者都搜了什麼"
+            },
+            "ad-waste": {
+              "prompt": "找出過去 30 天花錢多但沒有轉化的關鍵詞、搜尋詞和廣告組，估算每月能省多少，給出否定關鍵詞和預算調整建議。確認前不要改動。",
+              "title": "找出低效廣告"
+            },
+            "an-auto": {
+              "prompt": "幫我設定：每週一生成網站流量看板（流量、來源、轉化和異常），用同一個連結更新。先給我看設定，確認後再開啟。",
+              "title": "每週流量看板"
+            },
+            "an-optimize": {
+              "prompt": "找出流量大但轉化差，或者跳出率高的頁面，給出具體的最佳化建議。",
+              "title": "哪些頁面最該最佳化"
+            },
+            "an-overview": {
+              "prompt": "看看我網站最近 7 天的流量：訪問量、使用者數、跳出率和轉化，和上週比有什麼變化。",
+              "title": "網站流量概況"
+            },
+            "an-pages": {
+              "prompt": "列出最近 30 天訪問最多的頁面，以及停留時間和轉化最好的頁面。",
+              "title": "哪些頁面最受歡迎"
+            },
+            "an-source": {
+              "prompt": "我網站的流量主要從哪些渠道來？哪些渠道帶來的使用者轉化最好？",
+              "title": "流量從哪來"
+            },
+            "an-why": {
+              "prompt": "我網站最近流量有明顯變化，幫我拆解原因：是哪個渠道、哪些頁面、哪個地區帶來的。",
+              "title": "流量漲跌找原因"
+            },
+            "ca-add": {
+              "prompt": "幫我在日曆上加一個日程：【什麼事、什麼時候、和誰】。發出邀請前先給我看。",
+              "title": "幫我加個日程"
+            },
+            "ca-auto-brief": {
+              "prompt": "幫我設定：每當日曆上新增外部會議，就提前一天給我一份會前簡報（參會人背景、往來郵件、要問的問題）。先給我看設定，確認後再開啟。",
+              "title": "新會議自動備好簡報"
+            },
+            "ca-brief": {
+              "prompt": "為我【下一個】外部會議準備一頁簡報：對方是誰（查公開資料）、我們之前郵件聊到哪、相關文件，以及這次要達成什麼、建議問的 3 個問題。",
+              "title": "會前準備簡報"
+            },
+            "ca-conflict": {
+              "prompt": "找出我這週日程裡衝突或排得太滿的地方，給出調整建議，並起草改期訊息。確認前不要改動日程。",
+              "title": "處理日程衝突"
+            },
+            "ca-focus": {
+              "prompt": "在我這周的日程裡繞開已有會議，每天安排 2 小時專注時間。先給我看安排，確認後再加。",
+              "title": "安排專注時間"
+            },
+            "ca-free": {
+              "prompt": "幫我在【下週】找 3 個 45 分鐘的空檔，避開午飯時間，標明日期和時區。",
+              "title": "幫我找空檔"
+            },
+            "ca-review": {
+              "prompt": "分析我過去兩週的日程：會議佔了多少時間、哪些例會可以縮短或取消、碎片時間有多少，給出下週的調整建議。",
+              "title": "覆盤這周時間花在哪"
+            },
+            "ca-schedule": {
+              "prompt": "讀一下【這封郵件】裡對方想約的會議，查我的空檔，起草一封給出 3 個時間的回覆並存成草稿；對方選定後我再讓你發邀請。",
+              "title": "替我約會議"
+            },
+            "ca-today": {
+              "prompt": "看看我今天的日程：按時間列出會議和參會人，標出衝突和需要提前準備的。",
+              "title": "看看今天的安排"
+            },
+            "ct-build": {
+              "prompt": "找出最近 3 個月和我有往來、但還不在通訊錄裡的人，整理成聯絡人並分組，確認後再新增。",
+              "title": "從郵件裡整理通訊錄"
+            },
+            "ct-dedupe": {
+              "prompt": "找出通訊錄裡重複或資訊不全的聯絡人，給出合併方案，確認後再合併。",
+              "title": "合併重複的聯絡人"
+            },
+            "ct-fill": {
+              "prompt": "根據我和這些人往來郵件裡的簽名，補全通訊錄裡缺的公司、職位和電話。先給我看要改的內容。",
+              "title": "補全聯絡人資訊"
+            },
+            "ct-find": {
+              "prompt": "幫我找【某人】的聯絡方式，以及我們最近的往來記錄。",
+              "title": "找一個聯絡人"
+            },
+            "ct-group": {
+              "prompt": "把通訊錄裡的人按【客戶、同事、供應商】分組，先給我看分組方案。",
+              "title": "給聯絡人分組"
+            },
+            "dc-auto-weekly": {
+              "prompt": "幫我設定：每週五下午 5 點，彙總我這周發的郵件、開過的會和改過的文件，寫成一份 Google 文件週報。先給我看設定，確認後再開啟。",
+              "title": "每週自動寫週報"
+            },
+            "dc-diff": {
+              "prompt": "對比【文件 A】和【文件 B】：列出實質性的改動，比如金額、範圍、日期和責任，標出對我方不利的地方。",
+              "title": "對比兩版文件"
+            },
+            "dc-format": {
+              "prompt": "整理【文件連結】的格式：統一標題層級和列表樣式，加上目錄。動手前先告訴我會改哪些地方。",
+              "title": "整理文件格式"
+            },
+            "dc-polish": {
+              "prompt": "把【文件連結】改得更清楚、更簡潔，保留原意，存成一份新文件，原文不動。",
+              "title": "潤色改寫"
+            },
+            "dc-ppt": {
+              "prompt": "把【文件連結】做成一份 8–10 頁的簡報，保留關鍵數字，每頁附上講稿。",
+              "title": "把文件做成 PPT"
+            },
+            "dc-review": {
+              "prompt": "以審稿人的角度看【文件連結】：指出邏輯漏洞、說得不清楚的地方和缺少的資料，用批註寫回文件。",
+              "title": "給文件提修改意見"
+            },
+            "dc-sum": {
+              "prompt": "總結這篇文件：【貼上文件連結】。先用一句話說結論，再列關鍵要點和待辦。",
+              "title": "總結這篇文件"
+            },
+            "dc-translate": {
+              "prompt": "把【文件連結】翻譯成【英文】，保留標題、列表和表格格式，存成一份新文件。",
+              "title": "翻譯文件"
+            },
+            "dc-write": {
+              "prompt": "根據下面的要點寫一篇【方案、說明或總結】，直接生成一份 Google 文件：【貼上要點】",
+              "title": "根據要點寫文件"
+            },
+            "dr-ask": {
+              "prompt": "根據我 Drive 裡的資料回答：【你的問題】。註明答案出自哪份檔案。",
+              "title": "從檔案裡找答案"
+            },
+            "dr-auto-tidy": {
+              "prompt": "幫我設定：每週五把這周 Drive 裡新增的檔案按規則歸檔到對應資料夾，並告訴我做了什麼。先給我看設定，確認後再開啟。",
+              "title": "每週自動歸檔新檔案"
+            },
+            "dr-find": {
+              "prompt": "幫我在 Drive 裡找【描述檔案，比如上季度給 A 客戶的報價】，列出最可能的幾份，附上鍊接和修改時間。",
+              "title": "用一句話找檔案"
+            },
+            "dr-organize": {
+              "prompt": "看看【資料夾】裡的檔案，建議一套資料夾結構和命名規則。先給我看方案，確認後再移動和重新命名。",
+              "title": "整理亂掉的資料夾"
+            },
+            "dr-ppt": {
+              "prompt": "用【資料夾或幾份檔案的連結】裡的資料做一份 10 頁左右的彙報 PPT：結論先行，關鍵數字標出處。",
+              "title": "把資料做成 PPT"
+            },
+            "dr-recent": {
+              "prompt": "列出過去一週 Drive 裡被修改或新共享給我的檔案，說明是誰改的、大概改了什麼。",
+              "title": "最近有哪些檔案更新"
+            },
+            "dr-report": {
+              "prompt": "把【幾份檔案】合成一份報告：去掉重複，標出彼此矛盾的地方，結尾列出待決定的問題。",
+              "title": "把多份檔案合成報告"
+            },
+            "dr-share": {
+              "prompt": "檢查我 Drive 裡哪些檔案是「知道連結的人都能看」，或者共享給了公司外部的人，列出來並建議哪些該收回。",
+              "title": "檢查檔案的共享許可權"
+            },
+            "dr-space": {
+              "prompt": "找出 Drive 裡最佔空間的檔案、重複檔案和很久沒開啟的大檔案，估算能騰出多少空間。先列清單，確認後再刪除。",
+              "title": "清理網盤空間"
+            },
+            "dr-sum": {
+              "prompt": "總結這份檔案的要點：【貼上 Drive 連結】。先用一句話說結論，再列 3–5 個要點。",
+              "title": "總結這份檔案"
+            },
+            "fm-auto": {
+              "prompt": "幫我設定：【表單】每收到一條新回覆，就整理要點通知我，需要跟進的起草好回覆郵件。先給我看設定，確認後再開啟。",
+              "title": "有新回覆時自動整理"
+            },
+            "fm-follow": {
+              "prompt": "根據【表單】裡每個人的回覆，起草一封有針對性的跟進郵件，全部存成草稿讓我檢查。",
+              "title": "給每個回覆寫跟進郵件"
+            },
+            "fm-make": {
+              "prompt": "幫我做一個【報名、調查或反饋】表單，要收集的資訊是：【列出來】。做好後先給我連結看看。",
+              "title": "幫我做一個表單"
+            },
+            "fm-sheet": {
+              "prompt": "把【表單】的回覆整理進 Google 表格，並按【某個問題】分組統計。",
+              "title": "把回覆整理成表格"
+            },
+            "fm-sum": {
+              "prompt": "彙總【表單連結】收到的回覆：主要結論、各選項的佔比和有代表性的原話。",
+              "title": "彙總表單回覆"
+            },
+            "gh-auto-ci": {
+              "prompt": "幫我設定：【倉庫】的 CI 失敗時，自動讀日誌找原因，告訴我是程式碼問題還是測試不穩定，並給出修復建議。先給我看設定，確認後再開啟。",
+              "title": "CI 失敗時自動診斷"
+            },
+            "gh-auto-review": {
+              "prompt": "幫我設定：【倉庫】有新 PR 時自動審查，把發現的問題整理給我，確認後再發評論。先給我看設定，確認後再開啟。",
+              "title": "新 PR 自動審查"
+            },
+            "gh-auto-weekly": {
+              "prompt": "幫我設定：每週五總結【倉庫】這周合併的 PR 和關閉的 issue，寫成一份週報。先給我看設定，確認後再開啟。",
+              "title": "每週研發週報"
+            },
+            "gh-ci": {
+              "prompt": "看看【倉庫或 PR】最近一次 CI 為什麼失敗：讀日誌，判斷是程式碼問題還是測試不穩定，給出修復方案。",
+              "title": "診斷 CI 失敗"
+            },
+            "gh-issues": {
+              "prompt": "整理【倉庫】裡還沒處理的 issue：找出重複的、過時的和最緊急的，給出標籤和優先順序建議。確認後再改。",
+              "title": "整理 issue"
+            },
+            "gh-pr-sum": {
+              "prompt": "總結這個 PR：【PR 連結】。改了什麼、為什麼改、有什麼風險。",
+              "title": "總結這個 PR"
+            },
+            "gh-release": {
+              "prompt": "根據【倉庫】自上次釋出以來合併的 PR，寫一份給使用者看的釋出說明：新功能、改進、修復和升級注意事項。",
+              "title": "寫釋出說明"
+            },
+            "gh-review": {
+              "prompt": "審查【PR 連結】：找出 bug、安全問題和缺的測試，按嚴重程度列出。確認後再以評論發到 PR。",
+              "title": "審查 PR"
+            },
+            "gh-review-q": {
+              "prompt": "列出等我 review 的 PR，按等待時間排序，每個用一句話說明改了什麼。",
+              "title": "哪些 PR 等我 review"
+            },
+            "gh-week": {
+              "prompt": "總結【倉庫】這周合併的 PR，按新功能、改進、修復分組。",
+              "title": "這周合併了什麼"
+            },
+            "gm-auto-alert": {
+              "prompt": "幫我設定：收到【某些人或包含某些關鍵詞】的郵件時，馬上提醒我並附一句摘要。先給我看設定，確認後再開啟。",
+              "title": "重要郵件馬上提醒我"
+            },
+            "gm-auto-draft": {
+              "prompt": "幫我設定自動流程：每當收到需要回復的新郵件，就按我的語氣起草回覆並存成草稿，不自動傳送。先給我看設定，確認後再開啟。",
+              "title": "自動起草回覆"
+            },
+            "gm-auto-invoice": {
+              "prompt": "幫我設定：每當收到發票或收據郵件，就把附件存進 Drive 的【資料夾】，並在【表格】裡記一行。先給我看設定，確認後再開啟。",
+              "title": "自動歸檔發票"
+            },
+            "gm-auto-morning": {
+              "prompt": "幫我設定每天早上 8:30 的工作簡報：今天的會議、重要郵件、要回復的和今天到期的事。先給我看設定，確認後再開啟。",
+              "title": "每天早上的工作簡報"
+            },
+            "gm-batch": {
+              "prompt": "找出所有還在等我回復的郵件，逐封按我的語氣起草回覆，放在一起讓我批次檢查後再發。不要直接傳送。",
+              "title": "批次起草回覆"
+            },
+            "gm-client": {
+              "prompt": "為【客戶名】做一頁紙：彙總郵件、會議和文件裡的往來，列出時間線、我方的承諾、沒解決的問題和下一步，並起草一封跟進郵件存成草稿。",
+              "title": "給某個客戶做一頁紙"
+            },
+            "gm-find": {
+              "prompt": "幫我找到【描述那封郵件，比如上個月 Stripe 發的賬單】，附上鍊接並總結要點。",
+              "title": "找到那封郵件"
+            },
+            "gm-followup": {
+              "prompt": "找出我過去兩週發出、對方還沒回復的郵件，挑出值得跟進的，起草禮貌的跟進郵件並存成草稿。",
+              "title": "跟進沒回音的郵件"
+            },
+            "gm-invoice": {
+              "prompt": "找出最近一個月郵件裡的發票和收據，把日期、商家、金額、幣種整理成一張 Google 表格，附件統一存進 Drive 的【資料夾】。",
+              "title": "整理發票和收據"
+            },
+            "gm-promo": {
+              "prompt": "找出最近 30 天給我發推廣和通知郵件最多的發件人，附上退訂連結，再建議哪些舊郵件可以歸檔。等我確認後再歸檔。",
+              "title": "清理推廣郵件"
+            },
+            "gm-reply": {
+              "prompt": "幫我回復【這封郵件或某人最新的郵件】：先概括對方要什麼，再按我的語氣起草回覆，存成草稿，不要傳送。",
+              "title": "起草回覆"
+            },
+            "gm-space": {
+              "prompt": "看看我的郵箱空間都被什麼佔了：最大的附件、成堆的通知和推廣郵件。給出清理方案和能騰出多少空間；重要附件先轉存到 Drive，等我確認後再刪除。",
+              "title": "清理郵箱空間"
+            },
+            "gm-thread": {
+              "prompt": "梳理我和【某人或某公司】的全部郵件往來：按時間線列出關鍵事件、雙方的承諾和還沒解決的問題。",
+              "title": "梳理和某人的往來"
+            },
+            "gm-toreply": {
+              "prompt": "找出最近 7 天裡還在等我回復的郵件，按緊急程度排序，每封說明對方在等什麼。",
+              "title": "找出待回郵件"
+            },
+            "gm-unread": {
+              "prompt": "總結我過去 24 小時的未讀郵件：按重要程度排序，每封一句話，標出需要我處理的。",
+              "title": "總結未讀郵件"
+            },
+            "gm-write": {
+              "prompt": "幫我寫一封郵件給【收件人】，要說的是【幾句要點】。語氣專業友好，寫好後存成草稿，不要傳送。",
+              "title": "幫我寫一封郵件"
+            },
+            "ma-auto": {
+              "prompt": "幫我設定：每週一生成 Facebook 和 Instagram 廣告的週報。先給我看設定，確認後再開啟。",
+              "title": "每週廣告週報"
+            },
+            "ma-copy": {
+              "prompt": "參考我效果最好的廣告，為【產品或活動】寫 5 版新的廣告文案。",
+              "title": "寫幾版新文案"
+            },
+            "ma-creative": {
+              "prompt": "找出過去 30 天效果最好和最差的廣告素材，說說差別在哪。",
+              "title": "哪些素材效果最好"
+            },
+            "ma-cut": {
+              "prompt": "找出花錢多但效果差的廣告和受眾，估算能省多少，給出調整建議。確認前不要改動。",
+              "title": "找出該停的廣告"
+            },
+            "ma-perf": {
+              "prompt": "看看我 Meta 廣告最近 7 天的表現：花費、觸達、點選、轉化和成本，和上週比有什麼變化。",
+              "title": "看看廣告表現"
+            },
+            "ma-vs": {
+              "prompt": "對比我 Google Ads 和 Meta 廣告最近 30 天的花費和轉化成本，看看哪個渠道更值。",
+              "title": "對比 Google 和 Meta 的投放"
+            },
+            "mp-compare": {
+              "prompt": "比較【這幾個地址】：周邊配套、交通，以及到【某地】的通勤時間，給出推薦。",
+              "title": "比較幾個地址"
+            },
+            "mp-day": {
+              "prompt": "幫我規劃在【城市】的一天：要去【這幾個地方】，按最順的路線排好順序和時間。",
+              "title": "規劃一天的行程"
+            },
+            "mp-meet": {
+              "prompt": "我【明天】要和【某人】在【區域】見面，推薦 3 個適合談事的地方，把路上的時間也算進日程。",
+              "title": "挑個見面的地方"
+            },
+            "mp-near": {
+              "prompt": "在【地點】附近找【咖啡店、餐廳或共享辦公】，按評分排序，附上營業時間和距離。",
+              "title": "查附近的地方"
+            },
+            "mp-time": {
+              "prompt": "從【出發地】到【目的地】，開車、公共交通和步行各要多久？【出發時間】出發會不會堵？",
+              "title": "算一下路上要多久"
+            },
+            "mt-auto": {
+              "prompt": "幫我設定：每次會議轉錄生成後，自動整理紀要和待辦發給我。先給我看設定，確認後再開啟。",
+              "title": "每場會後自動出紀要"
+            },
+            "mt-common": {
+              "prompt": "彙總最近【幾場客戶會議】：大家反覆提到的需求、顧慮和原話，按出現次數排序。",
+              "title": "從多場會議裡找共性"
+            },
+            "mt-pack": {
+              "prompt": "根據【這場會議】的轉錄整理紀要、決定和待辦，存成一份 Google 文件，再起草一封會後跟進郵件存成草稿。",
+              "title": "會後跟進包（紀要＋跟進郵件）"
+            },
+            "mt-quote": {
+              "prompt": "在最近幾場會議的轉錄裡找：【誰】關於【什麼話題】說了什麼，附上原話。",
+              "title": "找會上說過的話"
+            },
+            "mt-sum": {
+              "prompt": "總結【會議名稱或時間】這場會議：結論、決定和還沒定下來的事。",
+              "title": "總結這場會議"
+            },
+            "mt-todo": {
+              "prompt": "從【這場會議】的轉錄裡列出所有待辦，寫明負責人和截止日期，沒說清的標為待確認。",
+              "title": "列出會上的待辦"
+            },
+            "no-ask": {
+              "prompt": "在我的 Notion 裡找：【你的問題】。回答時附上出處頁面。",
+              "title": "在 Notion 裡找答案"
+            },
+            "no-auto-enrich": {
+              "prompt": "幫我設定：【Notion 資料庫】裡每新增一行（比如公司或候選人），就自動查公開資訊把其他欄位填好。先給我看設定，確認後再開啟。",
+              "title": "新條目自動補全資訊"
+            },
+            "no-auto-meet": {
+              "prompt": "幫我設定：每次會議轉錄生成後，自動整理紀要，存到 Notion 的【頁面】下面。先給我看設定，確認後再開啟。",
+              "title": "會議紀要自動存進 Notion"
+            },
+            "no-db": {
+              "prompt": "把【這些資料】整理成一個 Notion 資料庫：幫我設計合適的欄位，再把內容填進去。",
+              "title": "把資料整理成資料庫"
+            },
+            "no-notes": {
+              "prompt": "把下面的筆記整理成一個結構清晰的 Notion 頁面（摘要、要點、待辦），放到【哪個頁面】下面：【貼上筆記】",
+              "title": "把筆記整理成頁面"
+            },
+            "no-stale": {
+              "prompt": "檢查【某個空間或頁面】下的內容，找出過時、重複或互相矛盾的頁面，給出合併和更新建議。",
+              "title": "找出過時和重複的頁面"
+            },
+            "no-sum": {
+              "prompt": "總結這個 Notion 頁面：【頁面連結】，列出要點和待辦。",
+              "title": "總結這個頁面"
+            },
+            "oc-brief": {
+              "prompt": "為我【下一個】外部會議準備一頁簡報：對方是誰、之前郵件聊到哪、這次要達成什麼、建議問的 3 個問題。",
+              "title": "會前準備簡報"
+            },
+            "oc-focus": {
+              "prompt": "在我這周的 Outlook 日曆裡繞開已有會議，每天安排 2 小時專注時間。先給我看安排，確認後再加。",
+              "title": "安排專注時間"
+            },
+            "oc-free": {
+              "prompt": "在我 Outlook 日曆的【下週】找 3 個 45 分鐘的空檔，標明日期和時區。",
+              "title": "幫我找空檔"
+            },
+            "oc-today": {
+              "prompt": "看看我 Outlook 日曆今天的安排，標出衝突和需要提前準備的會議。",
+              "title": "看看今天的安排"
+            },
+            "ol-auto": {
+              "prompt": "幫我設定每天早上 8:30 的工作簡報：今天的會議、重要郵件和要回復的。先給我看設定，確認後再開啟。",
+              "title": "每天早上的工作簡報"
+            },
+            "ol-batch": {
+              "prompt": "找出 Outlook 裡所有還在等我回復的郵件，逐封起草回覆，放在一起讓我檢查後再發。不要直接傳送。",
+              "title": "一次回完所有待回郵件"
+            },
+            "ol-followup": {
+              "prompt": "找出我過去兩週在 Outlook 發出、對方還沒回復的郵件，起草禮貌的跟進郵件並存成草稿。",
+              "title": "跟進沒回音的郵件"
+            },
+            "ol-reply": {
+              "prompt": "幫我回復【這封 Outlook 郵件】：先概括對方要什麼，再按我的語氣起草回覆，存成草稿，不要傳送。",
+              "title": "幫我起草回覆"
+            },
+            "ol-toreply": {
+              "prompt": "找出 Outlook 裡最近 7 天還在等我回復的郵件，按緊急程度排序，說明對方在等什麼。",
+              "title": "找出要我回的郵件"
+            },
+            "ol-unread": {
+              "prompt": "總結我 Outlook 裡過去 24 小時的未讀郵件：按重要程度排序，每封一句話，標出需要我處理的。",
+              "title": "總結未讀郵件"
+            },
+            "sc-auto": {
+              "prompt": "幫我設定：每週一彙總網站搜尋表現的變化和新出現的問題。先給我看設定，確認後再開啟。",
+              "title": "每週 SEO 週報"
+            },
+            "sc-grow": {
+              "prompt": "找出排名在 5–20 位、展示多但點選少的頁面，逐頁給出標題、描述和內容的修改建議。",
+              "title": "找出能漲流量的頁面"
+            },
+            "sc-index": {
+              "prompt": "檢查我網站有哪些頁面沒被 Google 收錄或者有錯誤，說明原因和修復方法。",
+              "title": "檢查收錄問題"
+            },
+            "sc-perf": {
+              "prompt": "看看我網站最近 28 天在 Google 搜尋的表現：展示、點選、點選率和平均排名，和之前比有什麼變化。",
+              "title": "網站的搜尋表現"
+            },
+            "sc-queries": {
+              "prompt": "列出帶來點選最多的搜尋詞，以及展示多但點選少的搜尋詞。",
+              "title": "使用者搜什麼找到我"
+            },
+            "sh-auto-enrich": {
+              "prompt": "幫我設定：每天檢查【表格連結】裡新增的行，用公開資訊補全缺的欄位。先給我看設定，確認後再開啟。",
+              "title": "新增的行自動補全"
+            },
+            "sh-auto-report": {
+              "prompt": "幫我設定：每週一早上用【表格連結】的最新資料生成一份週報，和上週對比後發給我。先給我看設定，確認後再開啟。",
+              "title": "每週自動出報表"
+            },
+            "sh-chart": {
+              "prompt": "用【表格連結】的資料做一張最能說明問題的圖表，並用一句話說明結論。",
+              "title": "做一張圖表"
+            },
+            "sh-clean": {
+              "prompt": "清理【表格連結】：找出重複行、空值和格式不一致的日期或金額。先列出要改的地方，確認後再改。",
+              "title": "清理表格"
+            },
+            "sh-dash": {
+              "prompt": "把【表格連結】做成一個可分享的網頁看板：4–6 個關鍵圖表、3 條結論和異常提醒。",
+              "title": "把表做成可分享的看板"
+            },
+            "sh-enrich": {
+              "prompt": "【表格連結】裡有一列【公司或人名】，用公開資訊補全官網、行業、規模和近期動態。先補前 20 行給我看效果。",
+              "title": "用公開資訊補全表格"
+            },
+            "sh-formula": {
+              "prompt": "在【表格連結】裡幫我寫公式：【想算什麼】。寫好後解釋一下怎麼用。",
+              "title": "幫我寫公式"
+            },
+            "sh-insight": {
+              "prompt": "分析這張表：【表格連結】。告訴我最重要的 3 個發現和異常值，以及還缺什麼資料。",
+              "title": "找出表格裡的要點"
+            },
+            "sh-mailmerge": {
+              "prompt": "按【表格連結】裡的名單，結合表裡的資訊給每個人寫一封郵件，全部存成草稿，讓我一起檢查後再發。",
+              "title": "按表格批次寫郵件"
+            },
+            "sh-reconcile": {
+              "prompt": "核對【表格 A】和【表格 B】，比如訂單和到賬：列出缺失、重複和金額不一致的記錄，並在原表裡標出顏色。",
+              "title": "核對兩張表"
+            },
+            "sh-sum": {
+              "prompt": "在【表格連結】裡按【某一列】彙總【數值】，算出合計、平均值和佔比，給我一張小結表。",
+              "title": "按條件彙總"
+            },
+            "sl-announce": {
+              "prompt": "幫我寫一條發到 Slack【頻道】的公告：【要說的事】。語氣簡潔友好，發之前先給我看。",
+              "title": "幫我寫一條公告"
+            },
+            "sl-auto-mail": {
+              "prompt": "幫我設定：收到【某些人或關鍵詞】的郵件時，在 Slack 私信提醒我並附一句摘要。先給我看設定，確認後再開啟。",
+              "title": "重要郵件在 Slack 提醒我"
+            },
+            "sl-auto-weekly": {
+              "prompt": "幫我設定：每週五下午總結這周的進展（郵件、會議和文件），發到 Slack【頻道】。先給我看設定，確認後再開啟。",
+              "title": "每週五把週報發到頻道"
+            },
+            "sl-dm": {
+              "prompt": "幫我給【同事】發一條 Slack 私信：【要說的事】。發之前先給我看。",
+              "title": "給同事發條訊息"
+            },
+            "sl-later": {
+              "prompt": "幫我在【時間】給【頻道或同事】定時發這條訊息：【內容】。設定前先給我看。",
+              "title": "定時發一條訊息"
+            },
+            "sl-share": {
+              "prompt": "把【這份總結或上面的結果】整理成適合 Slack 的格式，發到【頻道】。發之前先給我看。",
+              "title": "把結果發到頻道"
+            },
+            "tt-auto": {
+              "prompt": "幫我設定：每週一總結我 TikTok 上週的資料和表現最好的影片。先給我看設定，確認後再開啟。",
+              "title": "每週賬號週報"
+            },
+            "tt-next": {
+              "prompt": "根據我過去影片的表現，給我下週 5 個影片選題，每個附上開頭 3 秒的指令碼。",
+              "title": "下週拍什麼"
+            },
+            "tt-perf": {
+              "prompt": "看看我 TikTok 最近 20 條影片的播放、點贊、評論和分享，哪些表現最好。",
+              "title": "看看最近影片的表現"
+            },
+            "tt-why": {
+              "prompt": "分析我表現最好的幾條 TikTok 影片：話題、開頭、時長和釋出時間有什麼共同點。",
+              "title": "爆款有什麼共同點"
+            },
+            "x-auto": {
+              "prompt": "幫我設定：每天看看 X 上提到【品牌】的帖子，有需要回應的就提醒我。先給我看設定，確認後再開啟。",
+              "title": "品牌提及每日彙總"
+            },
+            "x-buzz": {
+              "prompt": "看看最近一週大家在 X 上怎麼討論【我的品牌或產品】，整體情緒如何，有哪些值得回應。",
+              "title": "大家在聊我什麼"
+            },
+            "x-perf": {
+              "prompt": "看看我最近 20 條帖子的瀏覽、點贊和轉發，哪些最受歡迎、為什麼。",
+              "title": "看看帖子的表現"
+            },
+            "x-thread": {
+              "prompt": "把【文章連結】改寫成一個 5–8 條的帖子串，釋出前先給我看。",
+              "title": "改寫成帖子串"
+            },
+            "x-write": {
+              "prompt": "根據【主題或連結】寫 3 條 X 帖子，語氣【輕鬆或專業】，釋出前先給我看。",
+              "title": "幫我寫幾條帖子"
+            },
+            "yt-auto": {
+              "prompt": "幫我設定：每天整理頻道的新評論，挑出需要回復的並起草回覆。先給我看設定，確認後再開啟。",
+              "title": "每天整理新評論"
+            },
+            "yt-comments": {
+              "prompt": "總結【影片連結或我最新的影片】下的評論：觀眾最喜歡什麼、問了什麼、有什麼批評。",
+              "title": "總結影片評論"
+            },
+            "yt-next": {
+              "prompt": "根據我頻道的資料和評論裡的問題，給我 5 個下一期影片的選題。",
+              "title": "下一期做什麼"
+            },
+            "yt-perf": {
+              "prompt": "看看我 YouTube 頻道最近 30 天的播放、訂閱變化和表現最好的影片。",
+              "title": "看看頻道表現"
+            },
+            "yt-reply": {
+              "prompt": "為【影片】下還沒回復的評論起草回覆，發出前先給我看。",
+              "title": "回覆評論"
+            },
+            "yt-title": {
+              "prompt": "參考我表現最好的影片，為【影片】改寫 3 版標題和簡介，並建議標籤。",
+              "title": "最佳化標題和簡介"
+            }
+          },
+          "aliases": {
+            "github": "公關、程式碼、回購協議",
+            "gmail": "郵件、郵箱、收件箱",
+            "google-ads": "adwords、廣告、廣告",
+            "google-analytics": "Google分析、GA4、流量",
+            "google-calendar": "日程、日曆、會議安排",
+            "google-contacts": "谷歌通訊錄、地址簿",
+            "google-docs": "谷歌文件、文件、文件",
+            "google-drive": "谷歌驅動器、雲端儲存、檔案、資料夾",
+            "google-forms": "谷歌表格、調查、問卷",
+            "google-maps": "谷歌地圖，地圖，路線",
+            "google-meet": "會議、轉錄、字幕",
+            "google-search-console": "搜尋引擎最佳化、索引",
+            "google-sheets": "表格、電子表格、Excel",
+            "meta-ads": "臉書、Instagram、廣告、廣告",
+            "notion": "筆記、維基百科",
+            "outlook-calendar": "日曆，時間表，議程",
+            "outlook-mail": "電子郵件、郵件、收件匣",
+            "x": "推特"
+          },
+          "tools": {
+            "github": {
+              "intro": "看 PR 和 issue、審程式碼、查 CI；評論發出前先給你看。",
+              "name": "GitHub",
+              "pitch": "連線後，Okou 能幫你審 PR、查 CI 失敗、寫釋出說明。"
+            },
+            "gmail": {
+              "intro": "讀郵件、起草、整理都可以；傳送永遠由你確認。",
+              "name": "Gmail",
+              "pitch": "連線後，Okou 能幫你讀郵件、起草回覆、整理收件箱；傳送永遠由你確認。"
+            },
+            "google-ads": {
+              "intro": "看投放資料、找出浪費的預算；改出價和預算前會先問你。",
+              "name": "Google Ads",
+              "pitch": "連線後，Okou 能幫你看廣告表現、找出浪費的預算。"
+            },
+            "google-analytics": {
+              "intro": "看流量、來源和轉化，幫你找出漲跌的原因。",
+              "name": "Analytics",
+              "pitch": "連線後，Okou 能幫你看網站的流量、來源和轉化。"
+            },
+            "google-calendar": {
+              "intro": "看日程、找空檔、準備會議；發邀請或改日程前會先問你。",
+              "name": "Calendar",
+              "pitch": "連線後，Okou 能幫你看日程、找空檔、準備會議。"
+            },
+            "google-contacts": {
+              "intro": "整理通訊錄：合併重複、補全資訊、分組；改動前先給你看。",
+              "name": "Contacts",
+              "pitch": "連線後，Okou 能幫你整理通訊錄、補全聯絡人資訊。"
+            },
+            "google-docs": {
+              "intro": "讀、寫、改你的文件；動原文之前會先給你看。",
+              "name": "Docs",
+              "pitch": "連線後，Okou 能幫你總結、改寫、翻譯文件，或者直接寫一篇新的。"
+            },
+            "google-drive": {
+              "intro": "找檔案、讀資料、整理資料夾，也能把資料做成報告和 PPT。",
+              "name": "Drive",
+              "pitch": "連線後，Okou 能幫你找檔案、讀資料，把資料做成報告和 PPT。"
+            },
+            "google-forms": {
+              "intro": "做表單、讀回覆，幫你彙總和跟進。",
+              "name": "Forms",
+              "pitch": "連線後，Okou 能幫你做表單、彙總回覆。"
+            },
+            "google-maps": {
+              "intro": "查地點、算路程，幫你排行程、挑地方。",
+              "name": "Maps",
+              "pitch": "連線後，Okou 能幫你查地點、算路程、排行程。"
+            },
+            "google-meet": {
+              "intro": "讀會議轉錄，整理紀要和待辦（會議需要開啟轉錄）。",
+              "name": "Meet",
+              "pitch": "連線後，Okou 能讀會議轉錄，幫你整理紀要和待辦。"
+            },
+            "google-search-console": {
+              "intro": "看網站在 Google 搜尋裡的表現和收錄問題。",
+              "name": "Search Console",
+              "pitch": "連線後，Okou 能幫你看搜尋表現、找出能漲流量的頁面。"
+            },
+            "google-sheets": {
+              "intro": "讀表、算數、做圖，也能把表做成可分享的看板。",
+              "name": "Sheets",
+              "pitch": "連線後，Okou 能幫你分析表格、清理資料、做圖表和看板。"
+            },
+            "meta-ads": {
+              "intro": "看 Facebook 和 Instagram 的廣告資料；改動前會先問你。",
+              "name": "Meta Ads",
+              "pitch": "連線後，Okou 能幫你看 Facebook 和 Instagram 的廣告表現。"
+            },
+            "notion": {
+              "intro": "搜尋、整理、寫頁面，也能幫你維護資料庫。",
+              "name": "Notion",
+              "pitch": "連線後，Okou 能在 Notion 裡找答案、寫頁面、維護資料庫。"
+            },
+            "outlook-calendar": {
+              "intro": "看日程、找空檔、準備會議。",
+              "name": "Outlook Calendar",
+              "pitch": "連線後，Okou 能幫你看 Outlook 日程、找空檔。"
+            },
+            "outlook-mail": {
+              "intro": "讀郵件、起草回覆；傳送由你確認。",
+              "name": "Outlook",
+              "pitch": "連線後，Okou 能幫你讀 Outlook 郵件、起草回覆。"
+            },
+            "slack": {
+              "intro": "把結果發到頻道或私信；傳送前先給你看。",
+              "name": "Slack",
+              "pitch": "連線後，Okou 能把結果發到你的 Slack 頻道或私信。"
+            },
+            "tiktok": {
+              "intro": "看你賬號的影片資料，找出什麼內容更受歡迎。",
+              "name": "TikTok",
+              "pitch": "連線後，Okou 能幫你分析影片資料、想下一條拍什麼。"
+            },
+            "x": {
+              "intro": "看帖子表現和討論，幫你寫帖子；釋出前先給你看。",
+              "name": "X",
+              "pitch": "連線後，Okou 能幫你看帖子表現、寫新帖子。"
+            },
+            "youtube": {
+              "intro": "看頻道資料、讀評論；回覆發出前先給你看。",
+              "name": "YouTube",
+              "pitch": "連線後，Okou 能幫你分析頻道資料、整理和回覆評論。"
+            }
+          },
+          "topics": {
+            "billing": "賬單",
+            "budget": "預算",
+            "expense": "報銷、費用",
+            "minutes": "紀要",
+            "morning": "早報、晨報",
+            "report": "彙報、報告",
+            "retrospective": "覆盤",
+            "topics": "選題"
+          }
+        },
+        "connect": "連接",
+        "do": "幫我做",
+        "explore": "看一看",
+        "scrollLeft": "向左捲動工具",
+        "scrollRight": "向右捲動工具",
+        "title": "快捷操作",
+        "tools": "工具",
+        "viewActions": "查看用法"
       },
       "research": {
         "description": "流量、廣告、產品、話題",
@@ -1978,28 +2509,25 @@
       "add": "新增",
       "configureModel": "配置模型",
       "create": {
-        "documentPlaceholder": "你希望文件包含哪些內容？",
-        "imagePlaceholder": "描述你想生成的圖片…",
-        "presentationPlaceholder": "你的簡報要講什麼？",
+        "reportPrompt": "描述報告的主題、目標讀者和可用資料。",
         "slideCount": "投影片數量",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}} 頁"
       },
+      "emptyPrompt": "給 Okou 一個任務。輸入 / 尋找操作，輸入 @ 引用上下文。",
+      "emptyPromptCompact": "想讓我幫你做什麼？",
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
+      "mentionArtifactHint": "搜尋聊天、專案或產物…",
       "mentionHint": "搜尋聊天或專案…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
-      "placeholder": "讓我自動化工作流、管理任務…",
-      "presentationFormatSetup": {
-        "htmlLabel": "網頁簡報",
-        "openSettings": "開啟設定",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "已儲存預設簡報格式。",
-        "saveFailed": "無法儲存預設格式，請重試。",
-        "saving": "正在儲存…",
-        "title": "選擇你的預設簡報格式"
+      "presentationFormat": {
+        "html": "網頁簡報",
+        "htmlDescription": "快速靈活地製作網頁投影片。",
+        "pptx": "PowerPoint",
+        "pptxDescription": "原生投影片，方便團隊修改與重複使用。"
       },
       "selectedModelUnavailable": "所選模型當前不可用。配置好之後再傳送。",
       "selectedModelUnavailableToast": "所選模型當前不可用",
@@ -2030,11 +2558,10 @@
         "unpin": "取消置頂"
       },
       "slashPanel": {
-        "hint": "選擇一項操作",
+        "hint": "搜尋操作或工作流程…",
         "useTemplate": "使用模板 {{title}}"
       },
       "temporarilySwitchTo": "臨時切換到",
-      "threadSuggestions": "聊天會話",
       "useForFutureChats": "以後的對話都用這個",
       "useSuggestion": "使用這項建議",
       "workflows": {
@@ -2048,12 +2575,9 @@
     "computerUse": {
       "authorization": "Computer Use 授權",
       "checkingCompatibility": "正在檢查相容性",
-      "cloudBrowser": "雲端瀏覽器",
       "connectMyComputer": "連線我的電腦",
       "downloadMacos": "下載 macOS 版",
-      "hosts": "Computer Use 主機",
       "macosRequirement": "需要搭載 Apple 晶片、執行 macOS 14 或更高版本的 Mac，不支援 Intel Mac。",
-      "noOnlineComputers": "沒有線上的電腦",
       "offline": "離線",
       "setupSteps": {
         "chatDescription": "開啟聊天輸入框的「連接器」，開啟「你的電腦」中的裝置開關。",
@@ -2117,6 +2641,36 @@
       "title": "連接器"
     },
     "documentTitle": "聊天",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "拒絕",
+      "defaultTitle": "需要操作",
+      "loadFailed": "無法載入此請求。",
+      "openConversation": "開啟對話",
+      "selectPlaceholder": "請選擇一項",
+      "submit": "提交",
+      "submitFailed": "無法提交你的回覆，請重試。",
+      "submitted": "已提交回覆",
+      "submitting": "正在提交…",
+      "validation": {
+        "invalidDate": "請輸入有效日期",
+        "invalidDateTime": "請輸入有效日期與時間",
+        "invalidEmail": "請輸入有效電子郵件地址",
+        "invalidInteger": "請輸入整數",
+        "invalidNumber": "請輸入有效數字",
+        "invalidOption": "請選擇有效選項",
+        "invalidUrl": "請輸入有效網址",
+        "invalidValue": "請輸入有效值",
+        "maxItems": "最多選擇 {{max}} 項",
+        "maxLength": "最多 {{max}} 個字元",
+        "maxNumber": "不可大於 {{max}}",
+        "minItems": "至少選擇 {{min}} 項",
+        "minLength": "至少需要 {{min}} 個字元",
+        "minNumber": "不可小於 {{min}}",
+        "required": "此欄位為必填",
+        "selectAtLeastOne": "請至少選擇一項"
+      }
+    },
     "errors": {
       "genericTitle": "這次執行沒能完成",
       "noModelProviderAction": "管理訂閱",
@@ -2233,6 +2787,7 @@
             "amount": "+{{amount}} 積分",
             "confirm": "回去幹活",
             "description": "積分用來支付真正的工作：每一次執行、每一份成果、每一個按時間執行的工作流。",
+            "pendingDescription": "簽到已記錄。符合獎勵條件的積分通常會在 10 分鐘內到帳。",
             "title": "今天這一步完成了"
           },
           "connector": {
@@ -2269,7 +2824,7 @@
           "unit": "每位成員"
         },
         "pendingState": "{{amount}} 待發放",
-        "rewardsNote": "任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
+        "rewardsNote": "完成符合獎勵條件的任務後，積分通常會在 10 分鐘內入帳。任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
         "slack": {
           "action": "新增",
           "description": "團隊日常辦公的地方",
@@ -2284,14 +2839,6 @@
           "description": "把重複的任務變成可複用的技能",
           "name": "搭一個工作流"
         }
-      },
-      "growth": {
-        "addInSlack": "在 Slack 裡新增 {{assistantName}}",
-        "connect": "連線",
-        "credits": "積分",
-        "inSlack": "{{assistantName}} 已在 Slack 裡",
-        "inviteMember": "邀請真人 🤝",
-        "otherChannels": "Telegram 和電話"
       },
       "taglines": {
         "anonymous": {
@@ -2328,18 +2875,20 @@
         "discard": "捨棄",
         "discarded": "已捨棄",
         "discarding": "正在捨棄…",
-        "discardTitle": "捨棄 {{quantity}} 封草稿？",
+        "discardTitle_other": "捨棄 {{count}} 封草稿？",
         "draftCount_other": "{{count}} 封草稿",
         "emailCount_other": "{{count}} 封郵件",
         "expandAll": "全部展開",
         "expandEmail": "展開 {{subject}}",
         "failed": "失敗",
         "fromSender": "寄件人：{{sender}}",
+        "moreEmails_other": "還有 {{count}} 封",
         "noDrafts": "沒有剩餘草稿",
         "review": "檢視批次郵件",
         "selectEmail": "選取 {{subject}}",
         "selectReady": "選取所有可傳送郵件",
         "sendEmails_other": "傳送 {{count}} 封郵件",
+        "sendProgress": "正在傳送 {{done}} / {{total}}…",
         "sendTitle_other": "傳送 {{count}} 封郵件？",
         "sentCount_other": "已傳送 {{count}} 封",
         "separateEmails": "每封草稿將個別傳送。",
@@ -2374,6 +2923,9 @@
         "openEmail": "開啟郵件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失敗",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認",
+        "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
+        "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
+        "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
         "search": "搜尋主旨或寄件者",
         "selectAll": "全選",
         "selected": "已選 {{quantity}} 封",
@@ -2478,8 +3030,8 @@
       "yourPhone": "你的手機"
     },
     "presentationActions": {
-      "animation": "增加動效",
-      "notes": "增加演講稿",
+      "animation": "新增動畫",
+      "notes": "新增演講者備忘稿",
       "video": "轉成影片"
     },
     "promptDocumentTitle": "提示詞",
@@ -2488,7 +3040,6 @@
       "aboutQueuedMessage": "關於這條排隊訊息",
       "automationEvent": "自動化事件",
       "automationEventDescription": "排隊等待，可以開始時自動執行。",
-      "cancellationRecoveryPending": "正在收尾已取消的執行，之後繼續處理排隊中的任務。",
       "event_one": "{{count}} 個事件",
       "event_other": "{{count}} 個事件",
       "itemsWaiting": "{{items}}等待中",
@@ -2623,7 +3174,6 @@
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "檢視活動日誌",
       "viewLogs": "檢視執行日誌",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
@@ -2730,6 +3280,7 @@
         "document": "文件",
         "image": "圖片",
         "presentation": "簡報",
+        "report": "報告",
         "visualization": "視覺化",
         "website": "網站",
         "workflow": "工作流"
@@ -2866,16 +3417,19 @@
           "inbox": {
             "description": "給收到的郵件分類，並準備好回覆草稿供你確認。",
             "prompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
+            "templateTitle": "整理 Gmail 並起草回覆",
             "title": "讓重要郵件不卡住"
           },
           "invoices": {
             "description": "把打了標籤的發票郵件歸檔到 Drive，並留下清晰記錄。",
             "prompt": "當我給 Gmail 郵件打上發票標籤時，幫我把發票歸檔到 Google Drive，並可選在 Google Sheets 裡記錄。開啟之前，幫我確定標籤、目標資料夾和檔案命名規則。",
+            "templateTitle": "把 Gmail 發票歸檔到 Google Drive",
             "title": "讓發票井井有條"
           },
           "meetings": {
             "description": "提前瞭解你要見的人、他們的背景，以及該問什麼。",
             "prompt": "幫我為接下來的外部會議做準備。調研我要見的人和公司，附上來源連結，並給出有價值的交流話題。幫我選擇要包含的日曆和會議，以及每份簡報的傳送時間。",
+            "templateTitle": "調研你的日曆會議",
             "title": "帶著準備走進會議"
           },
           "metrics": {
@@ -2886,6 +3440,7 @@
           "morning": {
             "description": "重要郵件、會議和優先事項，匯成一份早間簡報。",
             "prompt": "幫我建立一份早間簡報，包含重要郵件、今天的會議、優先事項和待跟進的事。我希望在 Slack 收到一份簡短的當日計劃。開啟之前，幫我確定資料來源和早上的傳送時間。",
+            "templateTitle": "晨間簡報",
             "title": "用清晰的計劃開始一天"
           },
           "recap": {
@@ -2901,6 +3456,7 @@
           "weekly": {
             "description": "已完成的工作、待定的決定，以及下週的優先事項。",
             "prompt": "幫我生成每週工作小結，包含完成的成果、待定的決定、跟進事項和接下來的承諾。使用我選擇的工作資料來源，整理成簡潔的 Slack 更新。幫我選擇資料來源、每週傳送時間和接收位置。",
+            "templateTitle": "個人週報",
             "title": "清清爽爽收尾一週"
           }
         }
@@ -2960,12 +3516,12 @@
       "unmuted": "已取消靜音"
     },
     "voice": {
-      "checkingLimit": "正在檢查語音輸入額度",
       "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
       "confirmRecording": "完成",
       "createRecordingFailed": "無法建立語音草稿。",
       "detectionFailed": "語音偵測暫時無法使用。",
       "discarding": "正在刪除語音草稿…",
+      "discardRecording": "放棄錄音",
       "discardRecordingFailed": "無法捨棄語音草稿。",
       "finishRecordingFailed": "無法結束錄音。",
       "input": "語音輸入",
@@ -2974,7 +3530,7 @@
       "inputLimitReachedPro": "語音輸入額度已用完。升級到 Team 可獲得更高額度。",
       "inputLimitReachedProMember": "語音輸入額度已用完。請讓工作區管理員升級到 Team 以獲得更高額度。",
       "inputLimitReachedReset": "語音輸入額度已用完。請等待額度重置。",
-      "insertVoiceRecording": "插入語音",
+      "insertVoiceRecording": "以語音形式附在訊息中",
       "microphoneAccessDenied": "麥克風權限被拒絕。請允許使用麥克風後重試。",
       "noSpeechDetected": "未偵測到語音，請重新錄音。",
       "openingMicrophone": "正在開啟麥克風…",
@@ -2985,13 +3541,13 @@
       "startRecordingFailed": "無法開始錄音。",
       "stopRecording": "停止錄音",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
-      "textOption": "文字",
-      "textTakingShape": "文字正在成形",
-      "transcribeToText": "轉為文字",
+      "textOption": "轉成文字",
+      "timeLeft": "剩餘 {{time}}",
+      "transcribeToText": "轉成可編輯的文字",
       "transcribing": "正在轉寫",
       "uploadingRecording": "正在上傳錄音…",
       "useRecording": "使用錄音",
-      "voiceOption": "語音"
+      "voiceOption": "附上語音"
     },
     "walletAction": {
       "approvalApproved": "審批已通過，等待接續",
@@ -3017,6 +3573,40 @@
     "workflows": {
       "named": "工作流 {{title}}",
       "open": "開啟工作流 {{title}}"
+    },
+    "workspace": {
+      "allowAccessPrompt": "核准 1 小時裝置存取權限即可瀏覽資料夾。",
+      "allowForOneHour": "允許 1 小時",
+      "allowingAccess": "核准中…",
+      "back": "返回",
+      "browseFailed": "無法載入資料夾。",
+      "browseTimeout": "讀取資料夾逾時。",
+      "changeFolder": "更換資料夾…",
+      "chooseComputer": "選擇電腦",
+      "computerOffline": "電腦目前離線。",
+      "confirm": "確定",
+      "connectComputer": "連接新電腦",
+      "enterPath": "輸入路徑",
+      "folderNotFound": "找不到此資料夾。",
+      "folders": "資料夾",
+      "goHome": "主目錄",
+      "label": "工作區",
+      "loadingFolders": "正在載入資料夾…",
+      "needsAccess": "需要裝置存取權限",
+      "noComputers": "尚未連接桌面電腦",
+      "noSubfolders": "沒有子資料夾",
+      "pathLabel": "資料夾路徑",
+      "pathPlaceholder": "~/Downloads/project",
+      "permissionDenied": "沒有權限存取此資料夾。",
+      "recent": "最近使用",
+      "remove": "移除工作區",
+      "retry": "重試",
+      "selectedLabel": "工作區：{{name}}",
+      "switchComputer": "切換電腦…",
+      "truncatedFolders": "僅顯示前 {{limit}} 個資料夾。",
+      "updateDesktopToBrowse": "請更新 Okou Desktop 以瀏覽資料夾。",
+      "upOneLevel": "上一層資料夾",
+      "useThisFolder": "使用此資料夾"
     }
   },
   "cloudflareAccess": {
@@ -3648,14 +4238,14 @@
       "errors": {
         "githubAuthorizationWindow": "無法開啟授權視窗"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "新增機器人",
-        "addDialogDescription": "建立一個 Agent 型別的企業自建應用，然後在飛書開發者後臺完成以下步驟。",
-        "addDialogTitle": "新增飛書機器人",
+        "addDialogDescription": "建立一個 Agent 型別的企業自建應用，然後在{{provider}}開發者後臺完成以下步驟。",
+        "addDialogTitle": "新增{{provider}}機器人",
         "backToIntegrations": "返回整合",
-        "botFallback": "飛書機器人",
+        "botFallback": "{{provider}}機器人",
         "botIconAlt": "{{bot}}機器人圖示",
-        "bots": "飛書機器人",
+        "bots": "{{provider}}機器人",
         "callbackStatusVerified": "回呼已驗證",
         "callbackStatusWaiting": "等待回呼",
         "configured": "已配置",
@@ -3668,7 +4258,7 @@
           "iconAlt": "可選的 {{brandName}} 應用圖示",
           "iconHint": "，也可以使用你喜歡的任意圖示。",
           "iconTitle": "可選的 {{brandName}} 應用圖示",
-          "imageAlt": "飛書建立應用表單，高亮顯示應用名稱、圖示和「建立」按鈕",
+          "imageAlt": "{{provider}}建立應用表單，高亮顯示應用名稱、圖示和「建立」按鈕",
           "title": "建立 Agent 應用"
         },
         "credentials": {
@@ -3678,15 +4268,14 @@
           "imageAlt": "飛書應用建立結果頁，顯示 App ID 和 App Secret 的位置",
           "title": "填寫應用憑證"
         },
-        "developerConsole": "飛書開發者後臺",
-        "dialogAdminRequired": "該應用需要由組織管理員配置。配置完成後，你可以在飛書機器人列表中連線自己的帳號。",
-        "documentTitle": "飛書",
-        "emptyMember": "請組織管理員新增飛書機器人。",
-        "emptyTitle": "還沒有飛書機器人",
+        "developerConsole": "{{provider}}開發者後臺",
+        "dialogAdminRequired": "該應用需要由組織管理員配置。配置完成後，你可以在{{provider}}機器人列表中連線自己的帳號。",
+        "emptyMember": "請組織管理員新增{{provider}}機器人。",
+        "emptyTitle": "還沒有{{provider}}機器人",
         "events": {
           "callbackLabel": "回呼 URL",
-          "continue": "等飛書驗證回呼 URL 並訂閱訊息事件後再繼續。",
-          "description": "開啟「事件配置」，在訂閱方式中選擇「將事件傳送至開發者伺服器」。然後開啟「回呼配置」並貼上回呼 URL。飛書驗證透過後，新增「接收訊息 v1」事件。",
+          "continue": "等{{provider}}驗證回呼 URL 並訂閱訊息事件後再繼續。",
+          "description": "開啟「事件配置」，在訂閱方式中選擇「將事件傳送至開發者伺服器」。然後開啟「回呼配置」並貼上回呼 URL。{{provider}}驗證透過後，新增「接收訊息 v1」事件。",
           "requestAlt": "飛書事件配置頁面，高亮顯示請求 URL 輸入框",
           "requestLabel": "填寫回呼請求 URL",
           "subscriptionAlt": "飛書事件配置頁面，高亮顯示訂閱方式的編輯入口",
@@ -3694,23 +4283,23 @@
           "title": "配置事件推送"
         },
         "faq": {
-          "approvalAnswer": "如果可用範圍設為「全體成員」，發布需要飛書管理員審批。飛書會以私聊方式把審批請求發給管理員，在管理員完成稽核前，應用會一直處於待審批狀態。",
+          "approvalAnswer": "如果可用範圍設為「全體成員」，發布需要{{provider}}管理員審批。{{provider}}會以私聊方式把審批請求發給管理員，在管理員完成稽核前，應用會一直處於待審批狀態。",
           "approvalQuestion": "為什麼應用發布一直在等待審批？",
-          "botFeatureAnswer": "在飛書開發者後臺開啟「應用能力 → 新增應用能力」，在按能力新增中加入機器人能力，然後繼續本指南並發布應用。Agent 應用預設已包含機器人能力。",
+          "botFeatureAnswer": "在{{provider}}開發者後臺開啟「應用能力 → 新增應用能力」，在按能力新增中加入機器人能力，然後繼續本指南並發布應用。Agent 應用預設已包含機器人能力。",
           "botFeatureImageAlt": "Lark 開發者後臺，顯示「新增應用能力」下的機器人能力",
           "botFeatureQuestion": "如果我選的是自定義應用而不是 Agent，該怎麼辦？",
           "challengeAnswer": "這通常說明在「令牌」步驟儲存的 Encrypt Key 或 Verification Token 不正確。返回「令牌」步驟，重新從「事件配置 → 加密策略」中填入這兩個值並儲存，然後再試一次請求 URL。",
-          "challengeQuestion": "為什麼飛書提示「Challenge code didn't get a response」？",
+          "challengeQuestion": "為什麼{{provider}}提示「Challenge code didn't get a response」？",
           "title": "配置常見問題"
         },
-        "loadError": "無法載入飛書設定。",
+        "loadError": "無法載入{{provider}}設定。",
         "manage": "管理",
-        "manageDialogTitle": "管理飛書機器人",
+        "manageDialogTitle": "管理{{provider}}機器人",
         "moreOptions": "{{bot}}的更多選項",
         "pageDescription": "管理此工作區的機器人路由",
         "permissions": {
-          "description": "在飛書開發者後臺開啟「權限管理」，選擇「批次匯入/匯出 > 匯入」，貼上下方的 JSON。其中包含機器人的應用身份權限，以及你所連線帳號的使用者身份權限。",
-          "hint": "保留兩種身份下匯入的全部權限，然後建立並發布新的應用版本。可能需要飛書管理員審批。",
+          "description": "在{{provider}}開發者後臺開啟「權限管理」，選擇「批次匯入/匯出 > 匯入」，貼上下方的 JSON。其中包含機器人的應用身份權限，以及你所連線帳號的使用者身份權限。",
+          "hint": "保留兩種身份下匯入的全部權限，然後建立並發布新的應用版本。可能需要{{provider}}管理員審批。",
           "label": "應用與使用者權限範圍 JSON",
           "menuAlt": "飛書權限管理頁面，高亮顯示批次匯入/匯出權限選單",
           "menuLabel": "開啟批次匯入/匯出權限",
@@ -3729,15 +4318,15 @@
           "title": "發布應用"
         },
         "redirect": {
-          "descriptionAfter": "，開啟「開發配置 → 安全設定」。在重定向 URL 中新增下方地址，讓工作區成員可以把飛書帳號連線到 {{brandName}}。",
+          "descriptionAfter": "，開啟「開發配置 → 安全設定」。在重定向 URL 中新增下方地址，讓工作區成員可以把{{provider}}帳號連線到 {{brandName}}。",
           "descriptionBefore": "在 ",
           "imageAlt": "飛書安全設定頁面，顯示新增 OAuth 重定向 URL 的位置",
           "label": "OAuth 重定向 URL",
           "title": "配置 OAuth 重定向 URL"
         },
         "reviewGuide": "檢視指南",
-        "reviewGuideDescription": "檢視此飛書機器人已完成的配置步驟。",
-        "reviewGuideTitle": "飛書配置指南",
+        "reviewGuideDescription": "檢視此{{provider}}機器人已完成的配置步驟。",
+        "reviewGuideTitle": "{{provider}}配置指南",
         "setupIncomplete": "配置未完成",
         "steps": {
           "back": "上一步",
@@ -3757,10 +4346,10 @@
           "waiting": "等待回呼"
         },
         "toasts": {
-          "botInstalled": "飛書機器人安裝成功",
-          "botUninstalled": "已解除安裝飛書機器人",
-          "connected": "飛書連線成功",
-          "disconnected": "已斷開飛書連線"
+          "botInstalled": "{{provider}}機器人安裝成功",
+          "botUninstalled": "已解除安裝{{provider}}機器人",
+          "connected": "{{provider}}連線成功",
+          "disconnected": "已斷開{{provider}}連線"
         },
         "tokens": {
           "descriptionAfter": "，選擇剛剛建立的應用並進入配置頁面。開啟「事件配置 → 加密策略」，複製 Encrypt Key 和 Verification Token。",
@@ -3772,138 +4361,14 @@
         },
         "uninstallDescription": "此操作會從工作區解除安裝{{bot}}，並斷開所有使用它的 {{brandName}} 帳號。操作無法撤銷。",
         "uninstallTargetFallback": "此機器人",
-        "uninstallTitle": "解除安裝飛書機器人？"
+        "uninstallTitle": "解除安裝{{provider}}機器人？"
       },
       "lark": {
-        "addBot": "新增機器人",
-        "addDialogDescription": "建立一個 Agent 型別的企業自建應用，然後在 Lark 開發者後臺完成以下步驟。",
-        "addDialogTitle": "新增 Lark 機器人",
-        "backToIntegrations": "返回整合",
-        "botFallback": "Lark 機器人",
-        "botIconAlt": "{{bot}}機器人圖示",
-        "bots": "Lark 機器人",
-        "callbackStatusVerified": "回呼已驗證",
-        "callbackStatusWaiting": "等待回呼",
-        "configured": "已配置",
-        "copied": "已複製{{label}}",
-        "copy": "複製",
-        "create": {
-          "descriptionAfter": "，建立企業自建應用並選擇 Agent 型別。名稱和圖示可以自行決定；Agent 模板已包含機器人能力。",
-          "descriptionBefore": "在 ",
-          "downloadIcon": "下載可選的 {{brandName}} 圖示",
-          "iconAlt": "可選的 {{brandName}} 應用圖示",
-          "iconHint": "，也可以使用你喜歡的任意圖示。",
-          "iconTitle": "可選的 {{brandName}} 應用圖示",
-          "imageAlt": "Lark 建立應用表單，高亮顯示應用名稱、圖示和「建立」按鈕",
-          "title": "建立 Agent 應用"
-        },
-        "credentials": {
-          "appId": "App ID",
-          "appSecret": "App Secret",
-          "description": "從「憑證與基礎資訊」中複製 App ID 和 App Secret。",
-          "imageAlt": "飛書應用建立結果頁，顯示 App ID 和 App Secret 的位置",
-          "title": "填寫應用憑證"
-        },
-        "developerConsole": "Lark 開發者後臺",
-        "dialogAdminRequired": "該應用需要由組織管理員配置。配置完成後，你可以在 Lark 機器人列表中連線自己的帳號。",
-        "documentTitle": "Lark",
-        "emptyMember": "請組織管理員新增 Lark 機器人。",
-        "emptyTitle": "還沒有 Lark 機器人",
-        "events": {
-          "callbackLabel": "回呼 URL",
-          "continue": "等 Lark 驗證回呼 URL 並訂閱訊息事件後再繼續。",
-          "description": "開啟「事件配置」，在訂閱方式中選擇「將事件傳送至開發者伺服器」。然後開啟「回呼配置」並貼上回呼 URL。Lark 驗證透過後，新增「接收訊息 v1」事件。",
-          "requestAlt": "飛書事件配置頁面，高亮顯示請求 URL 輸入框",
-          "requestLabel": "填寫回呼請求 URL",
-          "subscriptionAlt": "飛書事件配置頁面，高亮顯示訂閱方式的編輯入口",
-          "subscriptionLabel": "選擇事件訂閱方式",
-          "title": "配置事件推送"
-        },
-        "faq": {
-          "approvalAnswer": "如果可用範圍設為「全體成員」，發布需要 Lark 管理員審批。Lark 會以私聊方式把審批請求發給管理員，在管理員完成稽核前，應用會一直處於待審批狀態。",
-          "approvalQuestion": "為什麼應用發布一直在等待審批？",
-          "botFeatureAnswer": "在 Lark 開發者後臺開啟「應用能力 → 新增應用能力」，在按能力新增中加入機器人能力，然後繼續本指南並發布應用。Agent 應用預設已包含機器人能力。",
-          "botFeatureImageAlt": "Lark 開發者後臺，顯示「新增應用能力」下的機器人能力",
-          "botFeatureQuestion": "如果我選的是自定義應用而不是 Agent，該怎麼辦？",
-          "challengeAnswer": "這通常說明在「令牌」步驟儲存的 Encrypt Key 或 Verification Token 不正確。返回「令牌」步驟，重新從「事件配置 → 加密策略」中填入這兩個值並儲存，然後再試一次請求 URL。",
-          "challengeQuestion": "為什麼 Lark 提示「Challenge code didn't get a response」？",
-          "title": "配置常見問題"
-        },
         "guideReference": "截圖以飛書後臺為參考。請在 Lark 開發者後臺按這些步驟操作。",
-        "loadError": "無法載入 Lark 設定。",
-        "manage": "管理",
-        "manageDialogTitle": "管理 Lark 機器人",
-        "moreOptions": "{{bot}}的更多選項",
         "official": {
           "name": "Okou",
           "popupBlocked": "請允許彈出視窗以連接 Lark 帳號。"
-        },
-        "pageDescription": "管理此工作區的機器人路由",
-        "permissions": {
-          "description": "在 Lark 開發者後臺開啟「權限管理」，選擇「批次匯入/匯出 > 匯入」，貼上下方的 JSON。其中包含機器人的應用身份權限，以及你所連線帳號的使用者身份權限。",
-          "hint": "保留兩種身份下匯入的全部權限，然後建立並發布新的應用版本。可能需要 Lark 管理員審批。",
-          "label": "應用與使用者權限範圍 JSON",
-          "menuAlt": "飛書權限管理頁面，高亮顯示批次匯入/匯出權限選單",
-          "menuLabel": "開啟批次匯入/匯出權限",
-          "reviewAlt": "飛書批次匯入/匯出權限彈窗，高亮顯示匯入的 JSON 和確認按鈕",
-          "reviewLabel": "貼上 JSON 並確認新增權限",
-          "title": "匯入應用與使用者權限"
-        },
-        "publish": {
-          "allMembersAlt": "飛書可用範圍設定，已選擇全體成員",
-          "allMembersLabel": "把應用開放給全體成員",
-          "createVersionAlt": "飛書版本管理頁面，高亮顯示「建立版本」按鈕",
-          "createVersionLabel": "建立應用版本",
-          "description": "建立並發布應用版本，然後編輯可用範圍並選擇全體成員。只有在你授權之後，組織中的其他成員才能使用該應用。",
-          "editAvailabilityAlt": "飛書版本詳情頁，高亮顯示可用範圍的編輯操作",
-          "editAvailabilityLabel": "編輯可用範圍",
-          "title": "發布應用"
-        },
-        "redirect": {
-          "descriptionAfter": "，開啟「開發配置 → 安全設定」。在重定向 URL 中新增下方地址，讓工作區成員可以把 Lark 帳號連線到 {{brandName}}。",
-          "descriptionBefore": "在 ",
-          "imageAlt": "飛書安全設定頁面，顯示新增 OAuth 重定向 URL 的位置",
-          "label": "OAuth 重定向 URL",
-          "title": "配置 OAuth 重定向 URL"
-        },
-        "reviewGuide": "檢視指南",
-        "reviewGuideDescription": "檢視此 Lark 機器人已完成的配置步驟。",
-        "reviewGuideTitle": "Lark 配置指南",
-        "setupIncomplete": "配置未完成",
-        "steps": {
-          "back": "上一步",
-          "checking": "檢查中…",
-          "close": "關閉",
-          "create": "建立應用",
-          "credentials": "應用憑證",
-          "done": "完成",
-          "events": "事件推送",
-          "next": "下一步",
-          "permissions": "應用權限",
-          "publish": "發佈應用",
-          "redirect": "重新導向位址",
-          "tokens": "驗證權杖",
-          "verify": "驗證並繼續",
-          "verifying": "驗證中…",
-          "waiting": "等待回呼"
-        },
-        "toasts": {
-          "botInstalled": "Lark 機器人安裝成功",
-          "botUninstalled": "已解除安裝 Lark 機器人",
-          "connected": "Lark 連線成功",
-          "disconnected": "已斷開 Lark 連線"
-        },
-        "tokens": {
-          "descriptionAfter": "，選擇剛剛建立的應用並進入配置頁面。開啟「事件配置 → 加密策略」，複製 Encrypt Key 和 Verification Token。",
-          "descriptionBefore": "開啟 ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "飛書加密策略頁面，顯示 Encrypt Key 和 Verification Token",
-          "title": "填寫事件驗證令牌",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "此操作會從工作區解除安裝{{bot}}，並斷開所有使用它的 {{brandName}} 帳號。操作無法撤銷。",
-        "uninstallTargetFallback": "此機器人",
-        "uninstallTitle": "解除安裝 Lark 機器人？"
+        }
       },
       "telegram": {
         "loadError": "無法載入 Telegram 設定。",
@@ -3962,10 +4427,7 @@
     "allowedTitle": "Shell 存取已允許",
     "approved": "已授權",
     "blocked": {
-      "chatBusy": "目前聊天正在執行，結束後即可核准。",
-      "computerChanged": "已切換電腦，請選回 {{computer}} 後再核准。",
-      "runActive": "發起申請的執行尚未結束，結束後即可核准。",
-      "runUnavailable": "發起申請的執行已無法使用，請在聊天中重新申請。"
+      "computerChanged": "已切換電腦，請選回 {{computer}} 後再核准。"
     },
     "checkFailed": "無法檢查存取狀態，請稍後再試。",
     "denied": "已拒絕申請",
@@ -4044,7 +4506,6 @@
     "navigation": "本期新功能",
     "next": "下一步",
     "nextFeature": "下一個功能",
-    "preview": "預覽",
     "previous": "上一步",
     "previousFeature": "上一個功能",
     "tryPrompt": "試試這個任務"
@@ -4102,6 +4563,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "請求失敗"
     }
+  },
+  "hostAuthorization": {
+    "allow": "允許目前聊天存取",
+    "blocked": {
+      "chat_busy": "目前聊天正在執行，結束後即可核准。",
+      "host_changed": "主機設定已變更，請重新申請。",
+      "permissions_required": "請先核准配套的連接器權限。",
+      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
+      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
+      "ssh_access_required": "請先批准所需的 SSH 主機。"
+    },
+    "continue": "繼續任務",
+    "dependencies": "依賴的 SSH 主機（需單獨批准）",
+    "details": "存取詳細資訊",
+    "effect": {
+      "ssh": "允許以此遠端使用者執行命令和傳輸檔案，直到關閉存取。",
+      "vnc": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。"
+    },
+    "failed": "操作未完成，請重試以檢查權限並繼續。",
+    "retry": "重試",
+    "scope": "僅此主機 · 僅目前聊天",
+    "status": {
+      "approved": "已允許 {{protocol}} 存取",
+      "denied": "已拒絕 {{protocol}} 存取",
+      "expired": "{{protocol}} 申請已過期",
+      "pending": "{{protocol}} 存取",
+      "revoked": "已撤銷 {{protocol}} 存取",
+      "stale": "{{protocol}} 申請已變更"
+    },
+    "unavailable": "此申請無法使用，請重新申請。"
   },
   "ideation": {
     "all": "全部",
@@ -4494,48 +4985,6 @@
       "stepThree": "確認名稱是 {{assistantName}}，然後點按「新增」。",
       "stepTwo": "選擇「新增到主螢幕」。",
       "title": "安裝 {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "返回 {{brandName}}",
-        "redeem": "兌換積分"
-      },
-      "documentTitle": "領取你的積分",
-      "organizationFallback": "你的組織",
-      "states": {
-        "adminRequired": {
-          "body": "只有組織管理員可以為{{orgName}}兌換活動積分。請讓組織裡的管理員開啟這個連結。",
-          "title": "需要管理員權限"
-        },
-        "alreadyGranted": {
-          "body": "積分已經在{{orgName}}的帳戶裡了，回到應用就能開始使用。",
-          "title": "你已經兌換過這個優惠"
-        },
-        "billingUnavailable": {
-          "body": "支付系統暫時不可用。",
-          "title": "帳單服務暫時不可用"
-        },
-        "broken": {
-          "body": "兌換沒有完成。請聯絡客服。",
-          "title": "出了點問題"
-        },
-        "campaignUnavailable": {
-          "body": "這個優惠碼可能已過期、達到兌換上限，或已被下線。如果你認為這是誤判，請聯絡客服。",
-          "title": "該優惠不可用"
-        },
-        "paymentSuccessful": {
-          "body": "積分正在發放到{{orgName}}。開啟儀表板即可檢視新的餘額。",
-          "title": "支付成功"
-        },
-        "processing": {
-          "body": "正在將額度套用至 {{orgName}}，通常只需幾秒鐘。",
-          "title": "已收到付款"
-        },
-        "ready": {
-          "body": "完成結賬，即可把這些積分加入{{orgName}}的餘額。",
-          "title": "領取你的積分"
-        }
-      }
     }
   },
   "markdown": {
@@ -5320,6 +5769,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "新增裝置",
+    "description": "儲存網路，以便連接裝置時使用。",
+    "discard": "放棄變更",
+    "discardHelp": "未儲存的憑證和變更將被清除。",
+    "discardTitle": "放棄此次設定？",
+    "done": "完成",
+    "getCredentials": "取得憑證",
+    "hideGuide": "收起指南",
+    "notTested": "尚未測試裝置連線。",
+    "oauthCredentials": "OAuth 憑證",
+    "pasteHelp": "可以將兩行 CF-Access 憑證貼到任一欄位。",
+    "saved": "網路已儲存",
+    "savedHelp": "新增裝置時可使用此網路。"
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "取消取代",
+    "discard": "捨棄變更",
+    "discardDescription": "你的變更尚未儲存。",
+    "discardTitle": "捨棄變更？",
+    "noConnections": "尚無連線",
+    "replace": "取代",
+    "saveChanges": "儲存變更"
+  },
   "projects": {
     "archiveProject": "封存",
     "back": "返回",
@@ -5413,39 +5886,12 @@
   },
   "remoteAccessDirectory": {
     "devices": "裝置",
-    "devicesDescription": "管理裝置及其連線。",
-    "networksDescription": "管理裝置連線和自訂連接器使用的私人網路。",
     "noCredentials": "尚未儲存任何憑證。",
     "noMatchingCredentials": "沒有相符的憑證",
     "searchCredentials": "搜尋憑證"
   },
   "remoteAccessGuide": {
-    "accessHelp": "存取設定適用於裝置的所有連線。選擇「{{always}}」可持續允許存取。設為「{{off}}」時，你可以在聊天中核准一小時的存取要求。",
-    "addDevice": "新增裝置",
-    "addDeviceHelp": "在「{{devices}}」中選擇「{{add}}」，為裝置取一個在聊天時容易辨識的名稱。",
-    "askInChat": "在聊天中向 Okou 提出要求",
-    "bannerTitle": "如何使用遠端存取",
-    "chatHelp": "設定裝置的存取權限，然後在要求中提到裝置名稱。如果 Okou 要求存取，請選擇「{{allow}}」。",
-    "chooseConnection": "選擇連線方式",
-    "connectionHelp": "開啟裝置並選擇「{{add}}」。使用 SSH 執行指令，或使用 VNC 控制螢幕。",
-    "connectionTypes": "連線類型",
-    "credentialHelp": "在設定表單中填寫 SSH 或 VNC 登入資訊。新增相容連線時即可重複使用。編輯已儲存的登入資訊會影響所有使用該資訊的連線。",
-    "deviceAccess": "裝置存取權限",
-    "done": "完成",
-    "draftSaveFailed": "草稿已開啟，但無法儲存。",
-    "example": "檢查{{device}}的可用磁碟空間。",
-    "exampleDevice": "我的電腦",
-    "exampleLabel": "試著這樣問",
-    "intro": "告訴 Okou 你想連接什麼。它可以協助你設定裝置和連線，以及所需的私人網路和憑證。",
-    "networkHelp": "如果裝置透過 Tailscale 或 Cloudflare Access 連線，請在「{{networks}}」中選擇「{{add}}」，然後在連線設定中選擇已儲存的網路。若可直接存取主機，請選擇「{{direct}}」。",
-    "openChatFailed": "無法開啟新聊天，請再試一次。",
-    "openInNewChat": "在新聊天中開啟",
-    "quickStart": "快速入門",
-    "reference": "參考",
-    "seeConnections": "查看所有連線類型",
-    "setupPrompt": "請幫我透過 SSH 連接辦公室的電腦，它位於私人網路中。",
-    "setupPromptLabel": "請 Okou 協助設定",
-    "title": "遠端存取指南"
+    "bannerTitle": "如何使用遠端存取"
   },
   "remoteComputerSetup": {
     "addNetwork": "設定 Tailscale",
@@ -5542,11 +5988,9 @@
     "connectionDetails": "連線詳細資料",
     "connectionMethod": "連線方式",
     "connectionSettings": "連線設定",
-    "credentialsDescription": "管理遠端連線可重複使用的登入資訊。",
     "deleteConnection": "刪除連線",
     "deleteNetwork": "刪除網路",
     "deviceAddress": "裝置位址",
-    "deviceHeading": "裝置",
     "direct": "直接連線",
     "directDescription": "輸入裝置位址和登入資訊。",
     "directHelp": "填寫伺服器供應商或管理員提供的外網連線位址。",
@@ -5633,6 +6077,8 @@
     "usedBy": "使用此憑證的連線"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "變更後立即套用於此裝置上的所有連線。",
+    "accessUntil": "至 {{time}}",
     "add": "新增裝置",
     "addConnection": "新增連線",
     "addConnectionTo": "為 {{device}} 新增連線",
@@ -5641,10 +6087,10 @@
     "approval": "遠端裝置存取",
     "approvalTitle": "允許存取 {{device}} 嗎？",
     "approved": "已授權存取裝置",
-    "attachPairedHelp": "所選連線將移至 {{device}}，並使用該裝置的存取設定。",
     "authorizedCount": "{{value}} 台已授權",
     "cancel": "取消",
-    "choosePaired": "選擇已配對的連線",
+    "connectionAddedAccessNudge": "已儲存 {{connection}}。需要讓 Okou 使用此裝置時，請在上方更改存取權限。",
+    "connectionAddedBadge": "已新增",
     "connectionCount_one": "{{count}} 個連線",
     "connectionCount_other": "{{count}} 個連線",
     "connections": "連線",
@@ -5653,7 +6099,6 @@
     "deleteDescription": "此操作將永久刪除這部裝置及其所有連線。",
     "deleteDevice": "刪除裝置",
     "deleteTitle": "刪除「{{device}}」？",
-    "destination": "目標裝置",
     "empty": "目前沒有遠端裝置。",
     "find": "搜尋裝置",
     "findConnections": "搜尋連線",
@@ -5662,16 +6107,12 @@
     "loadFailed": "無法載入遠端裝置。",
     "manage": "管理裝置",
     "moreOptions": "{{name}} 的更多選項",
-    "move": "移動連線",
-    "moveConnection": "將 {{connection}} 移至另一部裝置",
-    "moveHelp": "此連線屬於 {{device}}。移動後將套用目標裝置的存取權限設定。",
-    "moveToDevice": "移至其他裝置",
     "name": "裝置名稱",
     "noConnections": "沒有連線",
+    "noConnectionsHelp": "新增連線即可存取此裝置。",
     "noMatches": "沒有符合的裝置",
     "noMatchingConnections": "沒有符合的連線",
     "off": "關閉",
-    "pairDesktopHelp": "在 Mac 上登入 Okou Desktop。可加入此裝置的電腦操作連線會顯示在這裡。",
     "policy": "{{device}} 的存取權限，{{status}}",
     "rename": "重新命名",
     "renameDevice": "重新命名裝置",
@@ -5700,15 +6141,14 @@
     "cfBlocker": "請裝置管理員為裝置的 hostname 建立應用程式，再繼續設定。",
     "cfBlockerTitle": "找不到應用程式？",
     "clientId": "Client ID",
+    "clientIdHelp": "複製你在 {{provider}} 建立的憑證中的 Client ID。",
     "clientSecret": "Client Secret",
-    "cloudflareCredentialSource": "填寫 Cloudflare Service Token 的 Client ID 和 Client Secret。",
+    "clientSecretHelp": "複製同一組 {{provider}} 憑證中的 Client secret。",
     "cloudflareTitle": "Cloudflare 連線設定",
     "createdToken": "剛建立的 Okou Token",
-    "credentialsTitle": "連接憑據",
     "downloadTailscale": "下載 Tailscale",
     "existingCredentials": "輸入現有憑證",
     "fieldName": "Name",
-    "helpLink": "如何取得？",
     "installedContinue": "已安裝，繼續",
     "installTailscaleHelp": "在要連接的電腦上安裝 Tailscale，登入後保持連線。",
     "missingTags": "返回表單填寫「允許的標籤」，再於 Tags 中選取。",
@@ -5723,7 +6163,6 @@
     "serviceAuth": "Service Auth",
     "serviceToken": "Service Token",
     "tags": "Tags",
-    "tailscaleCredentialSource": "填寫在 Tailscale 中建立的 Client ID 和 Client secret。",
     "tailscaleTitle": "Tailscale 連線設定",
     "ts2a": "在 Trust credentials 頁面，點選「＋ Credential」，選擇「OAuth」。",
     "ts2Title": "建立 OAuth 憑證",
@@ -5778,7 +6217,8 @@
     "actions": {
       "addCredits": "充值積分",
       "openModelSettings": "開啟模型設定",
-      "reconnectClaude": "重新連線 Claude Code"
+      "reconnectClaude": "重新連線 Claude Code",
+      "reconnectGoogleAi": "重新連線 Google AI"
     },
     "askAdmin": "請聯絡工作區管理員充值積分或升級工作區套餐。",
     "claudeReconnect": "Claude Code 訂閱驗證失敗。請在「設定 > 模型」中重新連線 Claude Code，然後重試。",
@@ -5788,6 +6228,7 @@
     "contentPolicyRejected": "模型服務商依據內容安全政策拒絕了這次請求。用相同內容重試仍會失敗。可以換一種說法、開啟新對話，或改用其他模型。",
     "executionTimeout": "本次執行已達到執行時長上限。",
     "failed": "執行失敗",
+    "googleAiReconnect": "Google AI 會話需要重新連線。請在「設定 > 模型」中重新連線 Google AI，然後重試。",
     "modelRoutesUnavailable": "該模型的所有內建線路都暫時不可用。",
     "modelTemporarilyUnavailable": "模型暫時不可用",
     "modelUnavailable": "當前模型不可用。",
@@ -6064,7 +6505,7 @@
         "useAccount": "使用"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "對話模型",
         "effort": "思考強度",
         "effortScale": {
@@ -6085,7 +6526,7 @@
           "lowest": "單次生成成本最低",
           "typical": "單次生成成本一般"
         },
-        "inheritDefault": "預設（Auto）",
+        "inheritDefault": "預設（Okou）",
         "loadError": "無法載入模型。",
         "loading": "正在載入模型…",
         "models": "模型",
@@ -6133,6 +6574,18 @@
       "imageModel": {
         "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
+        "modelDescriptions": {
+          "flux31Image": "逼真的 4K 產品圖",
+          "gptImage2": "擅長圖文排版",
+          "gptImage25Flare": "快速製作配圖",
+          "gptImage25Sunburst": "精準局部修圖",
+          "gptImage26Sunburst": "擅長複雜構圖",
+          "nanoBanana21": "換場景，保持主體一致",
+          "nanoBanana2Lite": "省點數出草稿",
+          "qwenImage3": "中文和多語言排版",
+          "recraft41Vector": "可編輯的向量圖",
+          "seedream55": "直接生成透明底圖"
+        },
         "saveError": "圖片模型沒有儲存成功。"
       },
       "loadError": "無法載入你的工具設定。",
@@ -6185,25 +6638,11 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "在新聊天中預設啟用雲端瀏覽器。你隨時可以在任意聊天裡更改。",
-          "title": "雲端瀏覽器"
-        },
         "defaultModel": {
           "description": "除非聊天或執行另外指定模型，否則使用它。",
           "title": "預設模型"
         },
         "description": "設定新聊天的預設項和訊息傳送方式。",
-        "presentationFormat": {
-          "html": "網頁簡報",
-          "htmlDescription": "除非你要求其他格式，否則使用網頁簡報。",
-          "pptx": "PowerPoint",
-          "pptxDescription": "除非你要求其他格式，否則使用 PowerPoint。",
-          "saveFailed": "無法儲存預設格式，請重試。",
-          "title": "預設簡報格式",
-          "unavailable": "暫時無法讀取你的簡報格式偏好。",
-          "unsetDescription": "選擇你在此工作區的預設簡報格式。"
-        },
         "sectionTitle": "聊天"
       },
       "debug": {
@@ -6676,33 +7115,6 @@
     "unavailable": "該帳號無法使用 SSH 訪問。",
     "username": "SSH 使用者名稱"
   },
-  "sshAuthorization": {
-    "allow": "允許目前聊天存取",
-    "blocked": {
-      "chat_busy": "目前聊天正在執行，結束後即可核准。",
-      "host_changed": "主機設定已變更，請重新申請。",
-      "permissions_required": "請先核准配套的連接器權限。",
-      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
-      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
-      "ssh_access_required": "請先批准所需的 SSH 主機。"
-    },
-    "continue": "繼續任務",
-    "details": "存取詳細資訊",
-    "effect": "允許以此遠端使用者執行命令和傳輸檔案，直到關閉存取。",
-    "failed": "操作未完成，請重試以檢查權限並繼續。",
-    "retry": "重試",
-    "scope": "僅此主機 · 僅目前聊天",
-    "status": {
-      "approved": "已允許 SSH 存取",
-      "denied": "已拒絕 SSH 存取",
-      "expired": "SSH 申請已過期",
-      "pending": "SSH 存取",
-      "revoked": "已撤銷 SSH 存取",
-      "stale": "SSH 申請已變更"
-    },
-    "title": "SSH 存取",
-    "unavailable": "此申請無法使用，請重新申請。"
-  },
   "status": {
     "unread": "未讀"
   },
@@ -6986,34 +7398,6 @@
       "via": "SSH 主機："
     },
     "unavailable": "當前工作區不支援 VNC。"
-  },
-  "vncAuthorization": {
-    "allow": "允許目前聊天存取",
-    "blocked": {
-      "chat_busy": "目前聊天正在執行，結束後即可核准。",
-      "host_changed": "主機設定已變更，請重新申請。",
-      "permissions_required": "請先核准配套的連接器權限。",
-      "run_active": "發起申請的執行尚未結束，結束後即可核准。",
-      "run_unavailable": "發起申請的執行已無法使用，請在聊天中重新申請。",
-      "ssh_access_required": "請先批准所需的 SSH 主機。"
-    },
-    "continue": "繼續任務",
-    "dependencies": "依賴的 SSH 主機（需單獨批准）",
-    "details": "存取詳細資訊",
-    "effect": "允許檢視和控制此桌面，直到存取權限被關閉。依賴的 SSH 主機需單獨批准。",
-    "failed": "操作未完成，請重試以檢查權限並繼續。",
-    "retry": "重試",
-    "scope": "僅此主機 · 僅目前聊天",
-    "status": {
-      "approved": "已允許 VNC 存取",
-      "denied": "已拒絕 VNC 存取",
-      "expired": "VNC 申請已過期",
-      "pending": "VNC 存取",
-      "revoked": "已撤銷 VNC 存取",
-      "stale": "VNC 申請已變更"
-    },
-    "title": "VNC 存取",
-    "unavailable": "此申請無法使用，請重新申請。"
   },
   "workflows": {
     "automations": {
@@ -7465,10 +7849,6 @@
       "settings": "設定",
       "workflow": "工作流",
       "workflows": "工作流"
-    },
-    "composer": {
-      "nextMessage": "輸入下一條訊息…",
-      "placeholder": "讓我幫你自動化工作流、管理任務…"
     },
     "createDialog": {
       "addAutomation": "新增自動化",

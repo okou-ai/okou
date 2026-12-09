@@ -1,3 +1,4 @@
+import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
@@ -11,7 +12,6 @@ import {
 } from "./shared-thread-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { strToU8, zipSync } from "fflate";
 import {
   publicConversation,
   promptFiles,
@@ -330,12 +330,43 @@ test("shared-thread-artifact-lightbox-011 revocation leaves the shared conversat
   await display(panel, "iframe", site.url + site.fragment);
   grants.delete(site.name);
   await press(panel, "Download");
-  await expect(
-    within(panel).findByText("Download failed"),
-  ).resolves.toBeVisible();
+  const notice = "This attachment is currently unavailable.";
+  await expect(within(panel).findByRole("alert")).resolves.toHaveTextContent(
+    notice,
+  );
+  expect(screen.getAllByText(notice)).toHaveLength(1);
   expect(browser.downloads).toStrictEqual([]);
   expect(location.href).toBe(locationBefore);
   await display(panel, "iframe", site.url + site.fragment);
+
+  grants.set(site.name, site);
+  await press(panel, "Download");
+  await waitFor(() => {
+    expect(browser.downloads).toStrictEqual([
+      { filename: site.name, url: site.download, blob: null },
+    ]);
+  });
+  expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
+});
+test("the shared preview keeps a download error in the dialog when the service fails", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  await publicConversation(context, [site], [promptFiles([site])]);
+  click(await screen.findByTestId("markdown-artifact-preview-html"));
+  const panel = await viewer();
+  await display(panel, "iframe", site.url + site.fragment);
+  context.mocks.api(artifactReferencesContract.publicUrl, ({ respond }) => {
+    return respond(500, {
+      error: {
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Reference lookup failed",
+      },
+    });
+  });
+  await press(panel, "Download");
+  await expect(within(panel).findByRole("alert")).resolves.toHaveTextContent(
+    "Download failed",
+  );
+  expect(browser.downloads).toStrictEqual([]);
 });
 test("shared-thread-artifact-lightbox-012 a captioned image card retains its external destination and previews in the conversation", async () => {
   const image = sharedFile("survey0001.png", "image/png");
@@ -409,25 +440,6 @@ test("shared-thread-artifact-lightbox-014 a prompt image opens its named viewer 
   expect(within(panel).getByRole("heading", { name: f.name })).toBeVisible();
   expect(location.href).toBe(before);
   expect(opened.calls).toStrictEqual([]);
-});
-test("shared-thread-artifact-lightbox-016 a signed-out reader can preview a ZIP entry", async () => {
-  const bundle = sharedFile("fieldpack1.zip", "application/zip");
-  const archive = zipSync({
-    "survey.txt": strToU8("The survey is complete."),
-  }).slice();
-  context.mocks.http.get(bundle.url, () => {
-    return new HttpResponse(archive.buffer, {
-      headers: { "Content-Type": bundle.contentType },
-    });
-  });
-
-  await publicConversation(context, [bundle], [promptFiles([bundle])]);
-  click(await findAction("link", bundle.name));
-  const panel = await viewer();
-  await press(panel, "survey.txt");
-  await expect(
-    within(panel).findByText("The survey is complete."),
-  ).resolves.toBeInTheDocument();
 });
 test("shared-thread-artifact-lightbox-015 Escape unwinds the diagram then fullscreen then the note", async () => {
   const f = sharedFile("survey0004.md", "text/markdown");

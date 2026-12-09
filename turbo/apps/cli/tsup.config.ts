@@ -56,6 +56,25 @@ async function buildImageResizeWorker(): Promise<void> {
   );
 }
 
+// The pipe host runs on a user's computer from a Desktop Shell command, so it
+// must be one small dependency-free file (see commands/pipe/wake.ts).
+async function buildPipeHost(): Promise<void> {
+  await build({
+    config: false,
+    entry: { "pipe-host": "src/pipe-host.ts" },
+    outDir: "dist",
+    format: ["esm"],
+    platform: "node",
+    target: "node22",
+    splitting: false,
+    dts: false,
+    sourcemap: false,
+    minify: true,
+    clean: false,
+    removeNodeProtocol: false,
+  });
+}
+
 export default defineConfig({
   entry: ["src/okou.ts"],
   format: ["esm"],
@@ -80,6 +99,7 @@ export default defineConfig({
   },
   onSuccess: async () => {
     await buildImageResizeWorker();
+    await buildPipeHost();
 
     if (!isWatchMode) {
       return;

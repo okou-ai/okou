@@ -24,7 +24,7 @@ const MODEL_ROWS: readonly (readonly [
   sortOrder: number,
   replacedBy: string | null,
 ])[] = [
-  ["okou-1.0", "Auto", 10, null],
+  ["okou-1.0", "Okou", 10, null],
   ["claude-fable-5-1", "Claude Fable 5.1", 20, null],
   ["claude-fable-5", "Claude Fable 5", 30, "claude-fable-5-1"],
   ["claude-opus-5-5", "Claude Opus 5.5", 40, null],
@@ -132,17 +132,12 @@ const RESTRICTED_PLAN_BUILT_IN_MODELS: ReadonlySet<string> = new Set([
   "okou-1.0",
 ]);
 
-/** Seeded `run_model_catalog.pi_route_class` (migration 1301). */
+/** The served Pi route class: Auto is the only Pi route (#54688). */
 const PI_ROUTE_CLASS_BY_MODEL: Readonly<Record<string, "gpt-codex">> = {
   "okou-1.0": "gpt-codex",
-  "gpt-6.1-sol": "gpt-codex",
-  "gpt-6-sol": "gpt-codex",
-  "gpt-6-luna": "gpt-codex",
-  "gpt-5.6-sol": "gpt-codex",
-  "gpt-5.6-luna": "gpt-codex",
 };
 
-export function createMockModelCatalog(): ModelCatalogResponse {
+function createMockModelCatalog(): ModelCatalogResponse {
   const models: MockCatalogModel[] = MODEL_ROWS.map(
     ([model, displayName, sortOrder, replacedBy]) => {
       return {

@@ -10,6 +10,7 @@ import { animationFrame } from "signal-timers";
 import { isEditableTarget, matchShortcut } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
+import { readQuoteText } from "../../lib/markdown/quote-selection.ts";
 import type {
   ComposerFeedbackSignals,
   FeedbackRange,
@@ -63,6 +64,7 @@ export interface ChatThreadFeedbackSelection {
 
 interface CapturedFeedbackSelection {
   readonly text: string;
+  readonly quote: string;
   readonly rect: ChatThreadFeedbackSelection["rect"];
   readonly scrollReferenceRect: ChatThreadFeedbackSelection["rect"];
   readonly threadId: string | null;
@@ -106,6 +108,7 @@ function isSameFeedbackSelection(
 ): boolean {
   return (
     current.text === next.text &&
+    current.quote === next.quote &&
     current.threadId === next.threadId &&
     current.runId === next.runId &&
     current.eventId === next.eventId &&
@@ -367,6 +370,7 @@ function readFeedbackSelection(): CapturedFeedbackSelection | null {
   const rect = rectFromRange(range);
   return {
     text,
+    quote: readQuoteText(range, text),
     rect,
     scrollReferenceRect: rect,
     threadId,
@@ -510,7 +514,7 @@ function createStartFeedback(
       return;
     }
     set(feedback.add$, {
-      quote: selection.text,
+      quote: selection.quote,
       ...(selection.eventId !== undefined && selection.range !== undefined
         ? { eventId: selection.eventId, range: selection.range }
         : {}),
@@ -666,7 +670,7 @@ function createStartForward(
         return false;
       }
       const captured: ChatForwardSelection = {
-        quote: selection.text,
+        quote: selection.quote,
         threadId: selection.threadId,
         runId: selection.runId,
         ...(selection.eventId !== undefined && selection.range !== undefined

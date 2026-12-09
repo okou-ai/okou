@@ -54,7 +54,11 @@ internal class WorkspaceNameField(initialName: String = "") {
     }
 }
 
-internal class ProjectCreationEditor(var restoreFocus: Boolean, initialName: String = "") {
+internal class ProjectCreationEditor(
+    var restoreFocus: Boolean,
+    initialName: String = "",
+    val fromThreadId: String? = null,
+) {
     val field = WorkspaceNameField(initialName)
 }
 
@@ -74,26 +78,59 @@ class WorkspaceNamePresentation : ViewModel() {
     internal var restoreCreationFocus by mutableStateOf(false)
         private set
 
-    internal fun openProjectCreation(restoreFocus: Boolean) {
+    internal fun openProjectCreation(restoreFocus: Boolean, fromThreadId: String? = null) {
         focusReturn = null
         restoreCreationFocus = false
-        val openEditor = creationEditor ?: ProjectCreationEditor(restoreFocus)
+        val openEditor =
+            creationEditor?.takeIf { it.fromThreadId == fromThreadId }
+                ?: ProjectCreationEditor(restoreFocus, fromThreadId = fromThreadId)
         openEditor.restoreFocus = restoreFocus
         creationEditor = openEditor
         creationOpen = true
     }
 
-    internal fun closeProjectCreation(
+    internal fun dismissProjectCreation(
         editor: ProjectCreationEditor,
-        keepForVerification: Boolean = false,
+        chats: ChatListModel?,
     ) {
         if (creationEditor !== editor) return
+        val active =
+            chats?.uiState?.value?.projectList?.creation?.takeIf {
+                it.fromThreadId == editor.fromThreadId
+            }
+        val phase = active?.phase
+        if (phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed) return
         creationOpen = false
-        if (!keepForVerification) creationEditor = null
+        if (phase != ProjectCreatePhase.Unconfirmed) {
+            creationEditor = null
+            if (active != null) chats.dismissProjectCreation()
+        }
         restoreCreationFocus = editor.restoreFocus
     }
 
-    internal fun finishProjectCreation(createdId: String?) {
+    internal fun settleProjectCreation(
+        chats: ChatListModel,
+        creation: ProjectCreation,
+        expansion: ProjectExpansionModel?,
+    ): Boolean {
+        val editor = projectCreation
+        val matches =
+            editor != null &&
+                editor.fromThreadId == creation.fromThreadId &&
+                normalizedRenameName(editor.field.input.text) == creation.name
+        val projectId =
+            creation.id.takeIf { id ->
+                matches && chats.uiState.value.projects.any { it.id == id }
+            }
+        if (!chats.settleProjectCreation(creation, expand = projectId != null, expansion))
+            return false
+        if (editor == null || matches) {
+            finishProjectCreation(projectId.takeIf { creation.fromThreadId == null })
+        }
+        return projectId != null
+    }
+
+    private fun finishProjectCreation(createdId: String?) {
         projectCreation?.let { editor ->
             if (createdId == null) restoreCreationFocus = editor.restoreFocus
             else focusReturn = WorkspaceRenameTarget.Project(createdId, newlyCreated = true)

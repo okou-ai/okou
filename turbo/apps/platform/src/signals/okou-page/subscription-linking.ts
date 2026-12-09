@@ -2,7 +2,6 @@ import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/con
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed } from "ccstate";
 import { captureSubscriptionLinkingEvent } from "../../lib/posthog.ts";
-import { limitingSubscriptionUsageWindow } from "../../lib/subscription-usage-windows.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import { openSettingsDialogAt$ } from "./settings/settings-dialog.ts";
@@ -24,13 +23,9 @@ export const SUBSCRIPTION_PROVIDERS: readonly LinkableSubscriptionProvider[] = [
   "claude-code-oauth-token",
 ];
 
-interface SubscriptionPlanUsage {
-  readonly type: PersonalSubscriptionProviderType;
-  /** The tighter usage window of the active account, when it is reported. */
-  readonly remainingPercent: number | null;
-  /** Which window `remainingPercent` belongs to, so the caption can name it. */
-  readonly limitingWindow: "fiveHour" | "week" | null;
-}
+/** All personal subscriptions shown in composer model groups. */
+export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
+  [...SUBSCRIPTION_PROVIDERS, "antigravity"];
 
 export const subscriptionLinkingEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[
@@ -44,24 +39,6 @@ export const subscriptionLinkingUnlinked$ = computed(async (get) => {
   }
   const { subscriptions } = await get(thirdPartySubscriptions$);
   return subscriptions.length === 0;
-});
-
-/** Usage is read only by the model panel's quota leaves, never its structure. */
-export const subscriptionPlanUsage$ = computed(async (get) => {
-  const { subscriptions } = await get(thirdPartySubscriptions$);
-  return SUBSCRIPTION_PROVIDERS.map((type): SubscriptionPlanUsage => {
-    const active = subscriptions.find((account) => {
-      return account.type === type && account.isActive !== false;
-    });
-    const limiting = limitingSubscriptionUsageWindow(active?.subscriptionUsage);
-    const remainingPercent = limiting?.remainingPercent ?? null;
-    return {
-      type,
-      remainingPercent,
-      limitingWindow:
-        limiting !== null && remainingPercent !== null ? limiting.kind : null,
-    };
-  });
 });
 
 export const trackSubscriptionLinkingOpened$ = command(

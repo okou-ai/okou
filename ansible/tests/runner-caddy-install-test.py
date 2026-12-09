@@ -67,6 +67,8 @@ def main():
         "localhost,",
         "-c",
         "local",
+        "-e",
+        f"ansible_python_interpreter={sys.executable}",
         str(playbook),
     ]
     subprocess.run(command, check=True, timeout=30)

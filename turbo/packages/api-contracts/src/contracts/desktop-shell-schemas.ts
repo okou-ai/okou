@@ -41,7 +41,6 @@ export const desktopShellSessionSchema = object({
   closeReason: string().nullable(),
   oldestCursor: number().int().nonnegative(),
   endCursor: number().int().nonnegative(),
-  idleRemainingSeconds: number().nonnegative(),
   cols: number().int().positive(),
   rows: number().int().positive(),
 });

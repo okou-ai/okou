@@ -1,5 +1,6 @@
 import {
   okouMessageAvatarStill,
+  okouMessageAvatarAnimatedAvif,
   okouMessageAvatarAnimated,
 } from "../../lib/static-assets.ts";
 import { cn } from "@okouai/ui";
@@ -32,6 +33,12 @@ export function OkouMessageAvatar({
   }
   return (
     <picture className="contents">
+      <source
+        className="hidden"
+        type="image/avif"
+        media="(prefers-reduced-motion: no-preference)"
+        srcSet={okouMessageAvatarAnimatedAvif}
+      />
       <source
         className="hidden"
         media="(prefers-reduced-motion: no-preference)"

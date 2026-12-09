@@ -94,7 +94,9 @@ test("raw-video-thumbnail-001 A private poster appears only after authorization 
     expect(video).not.toHaveAttribute("poster");
     reply.resolve();
     await waitFor(() => {
-      return expect(video.getAttribute("poster")).toContain("/cdn-cgi/image/");
+      return expect(video.getAttribute("poster")).toContain(
+        "/cdn-cgi/image/width=800,height=500,",
+      );
     });
     expect(video.getAttribute("poster")).toContain("/" + privatePoster);
     playback(video, clip);

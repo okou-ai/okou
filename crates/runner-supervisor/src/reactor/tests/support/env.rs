@@ -339,6 +339,7 @@ fn build_mock_run_config_with_runtime(
             mitm_jsonl_flush: None,
             connector_runtime_sync: None,
             guest_rpc: None,
+            run_context_mounts: None,
             active_runs: Some(active_runs.clone()),
             fresh_archive_delivery: crate::storage_cache::FreshArchiveDeliveryAdmission::new(),
             decoded_cache: crate::storage_cache::decoded::DecodedCache::new(home.clone()),

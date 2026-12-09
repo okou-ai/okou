@@ -152,10 +152,7 @@ class ChatListApiFixture : Closeable {
     val readRequests = java.util.concurrent.atomic.AtomicInteger()
     @Volatile
     var historyMarkRead: () -> MockResponse = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
-    @Volatile
-    var historyDetail: () -> MockResponse = {
-        jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":false}""")
-    }
+    @Volatile var historyDetail: () -> MockResponse = { jsonResponse("""{"lastReadAt":null}""") }
     @Volatile
     var runActivity: (RecordedRequest) -> MockResponse = { request ->
         val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
@@ -317,7 +314,11 @@ class ChatListApiFixture : Closeable {
                     "member",
                 )
             service =
-                CanonicalWorkspaceSession(identity, WorkspaceTokenProvider { "fixture-token" })
+                CanonicalWorkspaceSession(
+                    identity,
+                    WorkspaceTokenProvider { "fixture-token" },
+                    ::testImageContext,
+                )
         } catch (error: Throwable) {
             try {
                 transport.close()

@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Impossible de vérifier l’accès.</string>
     <string name="auth_selection_failed">Impossible d’ouvrir cet espace de travail.</string>
     <string name="auth_sign_out_failed">Impossible de se déconnecter.</string>
-    <string name="composer_restore_draft">Restaurer le brouillon conservé</string>
     <string name="controls_stop">Arrêter le travail en cours</string>
     <string name="controls_stop_failed">Impossible d’arrêter la tâche.</string>
     <string name="settings">Paramètres</string>
@@ -22,7 +21,7 @@
     <string name="auth_workspace_setup">Configurer un espace de travail sur le Web</string>
     <string name="auth_access_removed">Cet espace de travail n’est plus accessible</string>
     <string name="auth_access_removed_detail">Vérifiez les espaces de travail auxquels ce compte a encore accès.</string>
-    <string name="auth_update_required">Mettez Okou à jour pour continuer.</string>
+    <string name="auth_update_required">Mettez Okou à jour pour continuer</string>
     <string name="auth_unavailable">Impossible de charger la session ou l’espace de travail</string>
     <string name="auth_check_workspace">Vérifier les espaces de travail</string>
     <string name="auth_check_access">Vérifier l’accès</string>
@@ -33,7 +32,7 @@
     <string name="auth_switch_workspace">Changer d’espace de travail</string>
     <string name="auth_switch_workspace_pending">Changement d’espace de travail</string>
     <string name="auth_switch_workspace_failed">Impossible de passer à cet espace de travail.</string>
-    <string name="auth_browser_unavailable">Installez un navigateur pour configurer votre espace de travail.</string>
+    <string name="browser_unavailable">Impossible d’ouvrir le navigateur</string>
     <string name="preference_color_theme">Thème de couleur</string>
     <string name="preference_language">Langue</string>
     <string name="palette_default">Par défaut</string>
@@ -65,19 +64,18 @@
     <string name="instructions_draft_clear_failed">Impossible d’effacer le brouillon local.</string>
     <string name="instructions_save_rejected">Impossible d’enregistrer. Vos modifications sont conservées.</string>
     <string name="instructions_invalid">Le texte contient un caractère non pris en charge.</string>
-    <string name="instructions_checking">Vérification du résultat de l’enregistrement…</string>
     <string name="instructions_save">Enregistrer</string>
     <string name="instructions_discard">Abandonner les modifications</string>
     <string name="composer_new">Nouvelle discussion</string>
     <string name="composer_new_project">Nouvelle discussion dans ce Projet</string>
     <string name="composer_message">Message</string>
+    <string name="composer_empty_prompt">Comment puis-je t’aider ?</string>
     <string name="composer_send">Envoyer</string>
     <string name="composer_send_to">Envoyer à</string>
     <string name="composer_use_project_name">Utiliser ce nom</string>
     <string name="composer_project_target_unavailable">Ce projet est indisponible. Choisissez une autre destination.</string>
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
     <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
-    <string name="composer_local_failed">Les modifications du brouillon ne peuvent pas être enregistrées sur cet appareil.</string>
     <string name="composer_sending">Envoi en cours…</string>
     <string name="composer_retry">Réessayer le même message</string>
     <string name="updates_title">Mises à jour de l’application</string>
@@ -139,4 +137,22 @@
         <item quantity="one">%1$d pièce jointe sera retirée du brouillon avant l’envoi :</item>
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Mises à jour des discussions</string>
+    <string name="push_channel_chat_runs_description">Réponses terminées et échouées</string>
+    <string name="conversation_action_unavailable_title">Action indisponible</string>
+    <string name="conversation_action_unavailable_description">Cette action n’appartient pas à cette discussion ou n’est plus valide.</string>
+    <string name="chat_remote_access">Accès à un appareil distant</string>
+    <string name="chat_remote_allow">Autoriser pendant 1 heure</string>
+    <string name="chat_remote_checking">Vérification de la demande…</string>
+    <string name="chat_remote_check_failed">Impossible de vérifier cette demande.</string>
+    <string name="chat_remote_approving">Autorisation en cours…</string>
+    <string name="chat_remote_approval_failed">Impossible de joindre Okou.</string>
+    <string name="chat_remote_approval_unconfirmed">Impossible de confirmer l’accès. Demandez une nouvelle demande.</string>
+    <string name="chat_remote_allowed">Accès autorisé</string>
+    <string name="chat_remote_sending_followup">Accès autorisé. Envoi du message de suivi…</string>
+    <string name="chat_remote_followup_unconfirmed">Accès autorisé. Impossible de confirmer le message de suivi.</string>
+    <string name="chat_remote_followup_sent">Message de suivi envoyé</string>
+    <string name="chat_remote_cancelled">Demande annulée</string>
+    <string name="chat_remote_browser_handoff">Autorisez %1$s dans votre navigateur.</string>
+    <string name="chat_continue_authorization">Poursuivre l’autorisation</string>
 </resources>

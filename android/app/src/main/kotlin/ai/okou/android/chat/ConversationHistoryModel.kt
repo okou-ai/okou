@@ -4,7 +4,12 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -37,6 +42,7 @@ data class ConversationUiState(
     val cacheUnavailable: Boolean = false,
     val generation: Long = 0,
     val confirmation: HistoryConfirmation? = null,
+    internal val cachedConfirmation: HistoryConfirmation? = null,
     val detail: ThreadDetail? = null,
     val detailPhase: ChatReadPhase = ChatReadPhase.Idle,
     val detailFailure: Exception? = null,
@@ -44,6 +50,8 @@ data class ConversationUiState(
     val refreshStartedStale: Boolean = false,
     val consecutiveReadFailures: Int = 0,
     val readRound: TimeMark? = null,
+    /** Exclusive sequence boundary of an incremental realtime publication in this visit. */
+    internal val liveHistoryAfter: Long? = null,
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
@@ -74,6 +82,7 @@ class ConversationHistoryModel(
         service.markRead(id, boundary.eventId).lastReadAt != null
     },
     private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
+    private val canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     private val recentTimelineBudget: Long = RecentTimelineBudget,
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
@@ -134,12 +143,41 @@ class ConversationHistoryModel(
     internal fun checkpoint(threadId: String): HistoryCheckpoint? =
         confirmed?.history?.checkpoint?.takeIf { current(generation) && it.threadId == threadId }
 
+    internal fun cachedFollowup(
+        threadId: String,
+        generation: Long,
+        key: String,
+    ): ConversationFollowupResult? {
+        val state = mutable.value
+        if (
+            !current(generation) ||
+                state.thread?.id != threadId ||
+                state.phase == HistoryPhase.Missing
+        )
+            return null
+        return followups[threadId]?.takeIf { it.key == key }
+    }
+
     private val dirty = mutableMapOf<String, CachedHistory>()
     // Confirmed access loss survives navigation until a successful history read. A new cache
     // commit waits for the workspace-owned eviction of the denied history.
     private val accessEvictions = mutableMapOf<String, Job>()
-    private val invalidations = Channel<Long>(Channel.CONFLATED)
-    private val invalidationJob = scope.launch { for (ticket in invalidations) catchUp(ticket) }
+
+    private data class HistoryInvalidation(
+        val generation: Long,
+        val liveVisit: ConversationReadSession?,
+    )
+
+    private var pendingHistory: HistoryInvalidation? = null
+    private var resyncRevision = 0L
+    private val invalidations = Channel<Unit>(Channel.CONFLATED)
+    private val invalidationJob = scope.launch {
+        for (ignored in invalidations) {
+            val request = pendingHistory ?: continue
+            pendingHistory = null
+            catchUp(request)
+        }
+    }
     private val detailInvalidations = Channel<Long>(Channel.CONFLATED)
     private val detailInvalidationJob = scope.launch {
         for (ticket in detailInvalidations) {
@@ -159,10 +197,15 @@ class ConversationHistoryModel(
         if (!current(ticket)) throw CancellationException("Conversation owner retired")
     }
 
-    fun open(thread: ConfirmedChat) {
+    fun open(thread: ConfirmedChat, refreshIfSame: Boolean = false) {
         if (retired || !authorized()) return
         if (mutable.value.thread?.id == thread.id) {
             publish(mutable.value.copy(thread = thread))
+            if (refreshIfSame) {
+                val hadInFlightRead = job?.isActive == true
+                refresh()
+                if (hadInFlightRead) refreshAfterSend(thread.id)
+            }
             return
         }
         generation++
@@ -191,6 +234,17 @@ class ConversationHistoryModel(
                 source = restored?.let { ChatListSource.Cache },
                 cacheUnavailable = thread.id in dirty,
                 generation = generation,
+                cachedConfirmation =
+                    restored
+                        ?.takeIf { thread.id !in accessEvictions }
+                        ?.let {
+                            HistoryConfirmation(
+                                generation,
+                                ++revision,
+                                it.history.checkpoint.cursor,
+                                it.transcript.readBoundary,
+                            )
+                        },
             ),
         )
         refresh()
@@ -212,6 +266,12 @@ class ConversationHistoryModel(
                 { projectRead(threadId, it) },
                 readQueues,
                 followups,
+                currentCachedConfirmation = {
+                    val state = mutable.value
+                    state.cachedConfirmation?.takeIf { cached ->
+                        state.confirmation == null && canConfirmCachedRead(threadId, cached)
+                    }
+                },
             )
             .also {
                 visit = it
@@ -245,18 +305,36 @@ class ConversationHistoryModel(
         refreshDetail()
     }
 
-    private fun refreshHistory() {
+    private fun refreshHistory(liveVisit: ConversationReadSession? = null) {
         val state = mutable.value
         val thread = state.thread ?: return
         if (retired || !authorized() || job?.isActive == true) return
         val ticket = generation
+        val resyncAtStart = resyncRevision
+        val liveBaseline =
+            confirmed?.history?.checkpoint?.takeIf {
+                liveVisit != null && liveVisit === visit && state.phase == HistoryPhase.Ready
+            }
         val eviction = accessEvictions[thread.id]
-        val readRound = state.readRound ?: MemorySnapshotClock.markNow()
+        val readRound = state.readRound ?: markContentReadStart(MemorySnapshotClock)
         val startedAt = wallMillis()
+        var cachedConfirmation =
+            if (eviction != null) null
+            else
+                state.cachedConfirmation.takeIf { state.phase == HistoryPhase.Loading }
+                    ?: confirmed?.let {
+                        HistoryConfirmation(
+                            ticket,
+                            ++revision,
+                            it.history.checkpoint.cursor,
+                            it.transcript.readBoundary,
+                        )
+                    }
         publish(
             state.copy(
                 phase = if (eviction == null) HistoryPhase.Loading else HistoryPhase.Missing,
                 confirmation = null,
+                cachedConfirmation = cachedConfirmation,
                 refreshStartedStale =
                     confirmed?.history?.let {
                         contentReadCacheIsStale(it.confirmedAt, startedAt)
@@ -282,21 +360,27 @@ class ConversationHistoryModel(
                 val timeline = projectTimeline(saved)
                 requireCurrent(ticket)
                 confirmed = timeline
+                val loaded =
+                    HistoryConfirmation(
+                        ticket,
+                        ++revision,
+                        saved.checkpoint.cursor,
+                        timeline.transcript.readBoundary,
+                    )
+                cachedConfirmation = loaded
                 publish(
                     mutable.value.copy(
                         transcript = timeline.transcript,
                         source = ChatListSource.Cache,
                         initialReadFailed = false,
                         refreshStartedStale = contentReadCacheIsStale(saved.confirmedAt, startedAt),
+                        cachedConfirmation = loaded,
                     ),
                 )
             }
             try {
-                var next =
-                    CachedHistory(
-                        readWithRetry(thread.id, saved?.checkpoint, ticket),
-                        wallMillis(),
-                    )
+                val fetched = readWithRetry(thread.id, saved?.checkpoint, ticket)
+                var next = CachedHistory(fetched.checkpoint, wallMillis())
                 eviction?.join()
                 requireCurrent(ticket)
                 dirty[thread.id] = next
@@ -323,6 +407,17 @@ class ConversationHistoryModel(
                 val transcript = timeline.transcript
                 readQueues[thread.id]?.observeHistory(transcript.readBoundary)
                 accessEvictions.remove(thread.id)
+                val networkConfirmation =
+                    cachedConfirmation?.takeIf {
+                        it.cursor == next.checkpoint.cursor &&
+                            it.readBoundary == transcript.readBoundary
+                    }
+                        ?: HistoryConfirmation(
+                            ticket,
+                            ++revision,
+                            next.checkpoint.cursor,
+                            transcript.readBoundary,
+                        )
                 publish(
                     mutable.value.copy(
                         transcript = transcript,
@@ -334,13 +429,19 @@ class ConversationHistoryModel(
                         readRound = null,
                         consecutiveReadFailures = 0,
                         // Equal rows still complete a new read; StateFlow may conflate phases.
-                        confirmation =
-                            HistoryConfirmation(
-                                ticket,
-                                ++revision,
-                                next.checkpoint.cursor,
-                                transcript.readBoundary,
-                            ),
+                        confirmation = networkConfirmation,
+                        cachedConfirmation = null,
+                        liveHistoryAfter =
+                            liveBaseline
+                                ?.takeIf {
+                                    visit === liveVisit &&
+                                        resyncRevision == resyncAtStart &&
+                                        saved?.checkpoint === it &&
+                                        fetched.appendedInSinglePage &&
+                                        next.checkpoint === fetched.checkpoint
+                                }
+                                ?.cursor
+                                ?.seqId,
                     ),
                 )
             } catch (cancelled: CancellationException) {
@@ -399,18 +500,21 @@ class ConversationHistoryModel(
         threadId: String,
         checkpoint: HistoryCheckpoint?,
         ticket: Long,
-    ): HistoryCheckpoint {
+    ): HistorySyncResult {
         var failures = 0
+        var retryIndex = 0
         while (true) {
             try {
-                return sync.synchronize(threadId, checkpoint)
+                val result = sync.read(threadId, checkpoint)
+                return if (failures == 0) result else result.copy(appendedInSinglePage = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent(ticket)
-                val retryDelay = chatReadRetryDelayMillis(error, failures)
+                val retryDelay = chatReadRetryDelayMillis(error, retryIndex)
                 if (visit == null || retryDelay == null) throw error
                 failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
+                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
                 publish(mutable.value.copy(consecutiveReadFailures = failures))
                 delay(retryDelay)
                 requireCurrent(ticket)
@@ -426,7 +530,10 @@ class ConversationHistoryModel(
         publish(mutable.value.copy(detailPhase = ChatReadPhase.Loading, detailFailure = null))
         detailJob = scope.launch {
             try {
-                val detail = service.threadDetail(thread.id)
+                val detail =
+                    readWithBoundedRetry({ !retired && authorized() && current(ticket) }) {
+                        service.threadDetail(thread.id)
+                    }
                 requireCurrent(ticket)
                 publish(mutable.value.copy(detail = detail, detailPhase = ChatReadPhase.Ready))
             } catch (cancelled: CancellationException) {
@@ -477,6 +584,7 @@ class ConversationHistoryModel(
                 source = null,
                 phase = HistoryPhase.Missing,
                 confirmation = null,
+                cachedConfirmation = null,
                 initialReadFailed = false,
                 refreshStartedStale = false,
                 readRound = null,
@@ -501,10 +609,21 @@ class ConversationHistoryModel(
         invalidateDetail(threadId)
     }
 
-    fun invalidate(threadId: String? = null) {
+    fun invalidate(threadId: String? = null) = invalidateHistory(threadId, live = false)
+
+    internal fun invalidateLive(threadId: String) = invalidateHistory(threadId, live = true)
+
+    private fun invalidateHistory(threadId: String?, live: Boolean) {
         val selected = mutable.value.thread ?: return
-        if (!retired && authorized() && (threadId == null || threadId == selected.id))
-            invalidations.trySend(generation)
+        if (retired || !authorized() || threadId != null && threadId != selected.id) return
+        if (threadId == null) resyncRevision++
+        // A pending ordinary catch-up owns the next read even if a notification arrives behind it.
+        val pendingOrdinary =
+            pendingHistory?.let {
+                it.generation == generation && it.liveVisit == null
+            } == true
+        pendingHistory = HistoryInvalidation(generation, visit.takeIf { live && !pendingOrdinary })
+        invalidations.trySend(Unit)
     }
 
     fun invalidateDetail(threadId: String? = null) {
@@ -513,11 +632,15 @@ class ConversationHistoryModel(
             detailInvalidations.trySend(generation)
     }
 
-    private suspend fun catchUp(ticket: Long) {
-        if (!current(ticket)) return
+    private suspend fun catchUp(request: HistoryInvalidation) {
+        if (!current(request.generation)) return
         job?.join()
-        if (current(ticket)) {
-            refreshHistory()
+        if (current(request.generation)) {
+            val ordinaryQueued =
+                pendingHistory?.let {
+                    it.generation == request.generation && it.liveVisit == null
+                } == true
+            refreshHistory(request.liveVisit.takeUnless { ordinaryQueued })
             job?.join()
         }
     }
@@ -550,12 +673,7 @@ class ConversationHistoryModel(
         transcript?.searchMessage(sequence) != null
 
     private fun reportAuthorization(error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
     fun close() {
@@ -563,6 +681,7 @@ class ConversationHistoryModel(
         output.close()
         invalidationJob.cancel()
         invalidations.close()
+        pendingHistory = null
         detailInvalidationJob.cancel()
         detailInvalidations.close()
         generation++

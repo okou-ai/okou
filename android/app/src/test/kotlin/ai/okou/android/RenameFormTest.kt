@@ -51,8 +51,15 @@ class RenameFormTest {
         draft.receive("Original")
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertFalse(draft.form("Original", true, null).canSave)
-        draft.receive("Newest")
-        assertEquals("Newest", draft.input.text.toString())
+        // Whitespace edits remain dirty against raw readbacks while Save compares trimmed values.
+        assertFalse(draft.receive("Newest"))
+        assertEquals("  Original  ", draft.input.text.toString())
+        assertEquals(TextRange(3, 7), draft.input.selection)
+        assertTrue(draft.form("Newest", true, null).canSave)
+
+        draft.input.edit { replace(0, length, "Newest") }
+        assertTrue(draft.receive("Fresh"))
+        assertEquals("Fresh", draft.input.text.toString())
     }
 
     @Test

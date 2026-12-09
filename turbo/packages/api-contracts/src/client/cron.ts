@@ -11,7 +11,6 @@ import type {
   cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
-  cronDrainEmailOutboxContract as OriginalCronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
@@ -20,9 +19,11 @@ import type {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract as OriginalCronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
+  cronRefreshCodexTokensContract as OriginalCronRefreshCodexTokensContract,
   cronRenewGmailWatchesContract as OriginalCronRenewGmailWatchesContract,
   cronRenewGoogleCalendarWatchesContract as OriginalCronRenewGoogleCalendarWatchesContract,
   cronRenewGoogleFormsWatchesContract as OriginalCronRenewGoogleFormsWatchesContract,
@@ -161,19 +162,6 @@ export const cronConnectorOauthStateCleanupContract: ClientDescriptor<
   },
 };
 
-export const cronDrainEmailOutboxContract: ClientDescriptor<
-  typeof OriginalCronDrainEmailOutboxContract
-> = {
-  drain: {
-    method: "GET",
-    path: "/api/cron/drain-email-outbox",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
 export const cronExecuteWorkflowAutomationsContract: ClientDescriptor<
   typeof OriginalCronExecuteWorkflowAutomationsContract
 > = {
@@ -280,6 +268,19 @@ export const cronProjectChatEventSearchContract: ClientDescriptor<
   },
 };
 
+export const cronPruneMemoryVersionsContract: ClientDescriptor<
+  typeof OriginalCronPruneMemoryVersionsContract
+> = {
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-memory-versions",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
 export const cronPruneStoragePresignedUrlsContract: ClientDescriptor<
   typeof OriginalCronPruneStoragePresignedUrlsContract
 > = {
@@ -312,6 +313,19 @@ export const cronReconcileImageGenerationsContract: ClientDescriptor<
   process: {
     method: "GET",
     path: "/api/cron/reconcile-image-generations",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronRefreshCodexTokensContract: ClientDescriptor<
+  typeof OriginalCronRefreshCodexTokensContract
+> = {
+  refresh: {
+    method: "GET",
+    path: "/api/cron/refresh-codex-tokens",
     statuses: {
       200: true,
       401: true,

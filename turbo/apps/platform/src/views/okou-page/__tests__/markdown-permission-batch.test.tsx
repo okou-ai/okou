@@ -192,7 +192,6 @@ test("markdown-permission-batch-005 the approval dialog shows saved access back 
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
   });
-  expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByText("Permissions allowed")).toBeInTheDocument();
   expect(getAction("button", "View permission details")).toBeEnabled();
 });

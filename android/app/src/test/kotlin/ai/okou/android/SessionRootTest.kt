@@ -3,6 +3,8 @@ package ai.okou.android
 import ai.okou.android.auth.SessionEntryScreen
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.SessionUiState
+import android.content.Intent
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.key.Key
@@ -27,10 +29,12 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -46,6 +50,37 @@ class SessionRootTest {
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Okou").assertExists()
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
+    }
+
+    @Test
+    fun workspaceSetupReportsMissingBrowserInPlaceAndCanOpenACustomTab() {
+        val app = compose.activity.application as TestOkouApplication
+        val auth = app.authentication as TestAuthentication
+        compose.runOnIdle {
+            auth.available = emptyList()
+            auth.state.value = testAuthenticationState(workspace = null)
+        }
+        compose.waitUntilExactlyOneExists(hasText("No workspace access yet"), 5_000)
+
+        val application = shadowOf(app)
+        val setup = compose.onNodeWithText("Set up a workspace on the web")
+        val error = compose.onNodeWithText("Couldn’t open a browser.")
+        compose.runOnIdle { application.checkActivities(true) }
+        try {
+            setup.performClick()
+            error.assertIsDisplayed()
+            setup.assertIsEnabled()
+            compose.onNodeWithText("Check workspaces").assertIsEnabled()
+        } finally {
+            compose.runOnIdle { application.checkActivities(false) }
+        }
+
+        setup.performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(BuildConfig.WEB_ORIGIN, intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        error.assertDoesNotExist()
     }
 
     @Test

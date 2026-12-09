@@ -88,6 +88,10 @@ final class ThreadActionsFixture: Sendable {
         return ChatHTTPResponse(
           body: "{\"threadId\":\"\(Self.thread)\",\"projectId\":\(project)}")
       }
+      if path == "/api/v2/models" {
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        return userModelsResponse()
+      }
       if request.httpMethod == "POST", path == "/api/chat-threads" {
         let (gate, requested) = state.value.withLock { state in
           state.writes.append(Write(action: "create", eventID: nil, title: nil))
@@ -124,6 +128,18 @@ final class ThreadActionsFixture: Sendable {
     let threadID = String(try XCTUnwrap(path.split(separator: "/").dropFirst(2).first))
     let action =
       request.httpMethod == "DELETE" ? "delete" : String(path.split(separator: "/").last ?? "")
+    let threadPath = "/api/chat-threads/\(threadID)"
+    guard [Self.thread, Self.createdThread].contains(threadID) else {
+      throw URLError(.unsupportedURL)
+    }
+    switch (request.httpMethod, action) {
+    case ("DELETE", "delete") where path == threadPath: break
+    case ("POST", _)
+    where ["mute", "unmute", "archive", "unarchive", "rename", "mark-read"].contains(action)
+      && path == "\(threadPath)/\(action)":
+      break
+    default: throw URLError(.unsupportedURL)
+    }
     let renameBody =
       action == "rename"
       ? try JSONDecoder().decode([String: String].self, from: chatRequestBody(request)) : [:]
@@ -188,14 +204,11 @@ final class ThreadActionsFixture: Sendable {
   private static func read(
     _ request: URLRequest, path: String, state: StateBox, muted: Bool
   ) throws -> ChatHTTPResponse {
+    if request.httpMethod == "PATCH", path == "/api/chat-threads/\(Self.thread)/composer-draft" {
+      return composerDraftResponse(request, state: state)
+    }
+    guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
     switch path {
-    case "/api/user-model-preference":
-      return ChatHTTPResponse(
-        body:
-          "{\"selectedModel\":null,\"serviceTier\":null,\"modelSettings\":{},\"selectedImageModel\":null,\"updatedAt\":null}"
-      )
-    case "/api/run-models": return runModelsResponse()
-    case "/api/model-catalog": return modelCatalogResponse()
     case "/api/chat-threads/\(Self.thread)/metadata":
       return ChatHTTPResponse(
         body:
@@ -209,7 +222,7 @@ final class ThreadActionsFixture: Sendable {
       return ChatHTTPResponse(
         body: #"{"rows":[],"cursor":{"lastEventId":null,"lastSeqId":0},"hasMore":false}"#)
     case "/api/chat-threads/\(Self.createdThread)":
-      return ChatHTTPResponse(body: #"{"lastReadAt":null,"cancellationRecoveryPending":false}"#)
+      return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
     case "/api/chat-threads/\(Self.thread)/event-rows":
       if state.value.withLock({ $0.parentStatus == 404 }) { return missingThread }
       let since =
@@ -241,8 +254,8 @@ final class ThreadActionsFixture: Sendable {
       return parentResponse(state: state)
     case "/api/chat-threads/\(Self.thread)/connector-selections":
       return ChatHTTPResponse(body: "{\"selections\":[]}")
-    case "/api/feature-switches":
-      return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+    case "/api/feature-switches/enabled":
+      return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
       if !state.value.withLock({ $0.snapshotIncludesThread }) {
         return ChatHTTPResponse(
@@ -302,7 +315,7 @@ final class ThreadActionsFixture: Sendable {
     if status != 200 {
       return ChatHTTPResponse(status: status, body: #"{"error":{"message":"Unavailable"}}"#)
     }
-    return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
+    return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
   }
 
   private static var missingSnapshot: ChatHTTPResponse {

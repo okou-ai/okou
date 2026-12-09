@@ -84,7 +84,7 @@ internal class WorkflowGithubRuleRootTest : WorkflowRootTestFixture() {
             "run",
             "Repositories · example/release",
             "GitHub workflows · Android",
-            "Conclusions · Failure, Cancelled",
+            "Conclusions · Failure, Canceled",
             "Branches · main",
             "Triggering events · push, workflow_dispatch",
             "Actors · octocat",

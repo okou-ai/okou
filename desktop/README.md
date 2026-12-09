@@ -9,12 +9,13 @@ PWA, MCP, filesystem sharing, or plugin runtime.
 
 Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
 Clerk resource bundle and Sparkle framework. The root Swift package contains the
-transport, command executor, host lifecycle, and preferences. `ComputerUse/`
-contains the existing native Accessibility and ScreenCaptureKit backend.
+transport, command executor, host lifecycle, and preferences. `desktop/scripts/build.py`
+downloads, SHA-256 verifies, and bundles the pinned `vercel-labs/agent-desktop`
+release binaries (`agent-desktop` and `agent-desktop-macos-helper`) into
+`Contents/Helpers/`, which Desktop Shell prepends to `PATH`.
 
 ```bash
 swift test --package-path desktop -j 4 --parallel --num-workers 2
-swift test --package-path desktop/ComputerUse -j 4 --disable-automatic-resolution
 CLERK_PUBLISHABLE_KEY=pk_test_example \
   OKOU_DESKTOP_PLATFORM_URL=https://staging-app.omby.ai \
   python3 desktop/scripts/build.py --development --package zip
@@ -235,9 +236,9 @@ native ZIP behind deployment of its appcast route. Native releases use the
 canonical API's channel/blocked-version selection; the legacy Squirrel feed
 always returns the retained migration hop.
 
-Release builds generate the app and Computer Use helper dSYMs into the sibling
-`dSYMs/` directory, outside the distributed app. Canonical artifacts retain them
-in `okou-dsyms.tar.gz`; the manifest binds both archives to the same commit,
+Release builds generate the app dSYM into the sibling `dSYMs/` directory,
+outside the distributed app. Canonical artifacts retain it in
+`okou-dsyms.tar.gz`; the manifest binds both archives to the same commit,
 version, size and SHA-256. Promotion checks binary/dSYM UUIDs before and after
 signing and against the published ZIP and mounted DMG, including retained assets
 on a rerun. Sentry upload targets the `desktop` project and waits for processing;

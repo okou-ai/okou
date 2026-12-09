@@ -93,16 +93,17 @@ class ArtifactMentionReaderTest {
             """{"type":"feedback","quote":"Quoted passage","note":[{"type":"future_note","payload":{"keep":true}},$artifact]}"""
         val event = event(feedback)
         val message = message(event)
-        assertEquals(
-            listOf("Quoted passage", "https://example.test/looks-like-a-link"),
-            message.blocks.map { it.title },
-        )
-        assertEquals(
-            listOf(HistoryBlockKind.Reference, HistoryBlockKind.Reference),
-            message.blocks.map { it.kind },
-        )
-        assertEquals(Json.parseToJsonElement(feedback).toString(), message.blocks.first().text)
-        assertEquals(Json.parseToJsonElement(artifact).toString(), message.blocks.last().text)
+        val block = message.blocks.single()
+        assertEquals(HistoryBlockKind.Feedback, block.kind)
+        assertEquals("Quoted passage", block.title)
+        assertEquals(Json.parseToJsonElement(feedback).toString(), block.text)
+        val projected = checkNotNull(block.feedback)
+        assertEquals("Quoted passage", projected.quote)
+        val noteArtifact = projected.note.single()
+        assertEquals(HistoryBlockKind.Reference, noteArtifact.kind)
+        assertEquals("https://example.test/looks-like-a-link", noteArtifact.title)
+        assertEquals(true, noteArtifact.inlineReference)
+        assertEquals(Json.parseToJsonElement(artifact).toString(), noteArtifact.text)
         assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
     }
 
@@ -116,8 +117,10 @@ class ArtifactMentionReaderTest {
         val blocks = message(event).blocks
         assertEquals(HistoryBlockKind.Unsupported, blocks.first().kind)
         assertEquals(Json.parseToJsonElement(future).toString(), blocks.first().text)
-        assertEquals(HistoryBlockKind.Unsupported, blocks.last().kind)
-        assertEquals(Json.parseToJsonElement(artifact).toString(), blocks.last().text)
+        assertEquals(HistoryBlockKind.Feedback, blocks.last().kind)
+        val noteBlock = checkNotNull(blocks.last().feedback).note.single()
+        assertEquals(HistoryBlockKind.Unsupported, noteBlock.kind)
+        assertEquals(Json.parseToJsonElement(artifact).toString(), noteBlock.text)
         val restored = HistoryEvent.decode(event.archiveJson())
         assertEquals(
             Json.parseToJsonElement("""{"version":1,"parts":[$future,$feedback]}"""),

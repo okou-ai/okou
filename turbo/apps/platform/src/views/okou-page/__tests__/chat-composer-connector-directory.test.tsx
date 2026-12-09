@@ -279,7 +279,7 @@ test("chat-composer-connector-scroll-003 A filtered result list starts at the to
   scrollTo(list, 180);
   const { panel } = await accounts(7);
   expect(panel).toBeVisible();
-  const search = screen.getByRole("textbox", { name: "Find connectors..." });
+  const search = screen.getByRole("searchbox", { name: "Find connectors..." });
   await fill(search, "Scroll 2");
   await expect(findFastControl("button", /Scroll 2\b/)).resolves.toBeVisible();
   expect(screen.queryByRole("group", { name: "Scroll 7" })).toBeNull();
@@ -515,7 +515,6 @@ test("chat-composer-connector-status-001 Accounts requiring reconnection remain 
   await customTab();
   const account = await acme();
   expect(account).toBeEnabled();
-  expect(screen.queryByLabelText("Secret")).toBeNull();
   click(account);
   await expect(screen.findByLabelText("Secret")).resolves.toBeEnabled();
 });

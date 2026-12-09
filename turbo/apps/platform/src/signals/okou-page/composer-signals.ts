@@ -25,6 +25,11 @@ import {
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
+import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
+import {
+  createComposerImageModelPicker,
+  composerImageModelForRun$,
+} from "./composer-image-model.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
@@ -42,6 +47,10 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
+import {
+  MAX_MENTION_SUGGESTIONS,
+  rankMentionMatches,
+} from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -71,11 +80,10 @@ import {
   type ComposerUiSignalGroups,
 } from "./chat-composer.ts";
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
-import { createPresentationFormatSetupSignals } from "./composer-presentation-format-setup.ts";
-import type { ComposerTaskSelection } from "./composer-task-handoff.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
+import type { ComposerWorkspaceSignals } from "./thread-workspace.ts";
 import {
-  createComposerConnectorCompletion,
+  createConnectorCompletion,
   createComposerDraftActions,
   createComposerTemplateSelection,
 } from "./composer-business-actions.ts";
@@ -133,12 +141,21 @@ type ComposerSuggestionSignals = Pick<
   | "closeSuggestionMenu$"
   | "setSlashHintMenuRef$"
   | "setMentionHintMenuRef$"
+  | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
   | "insertChatThread$"
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
   readonly chatThreadSuggestionScopeKey$: Computed<string>;
+  /**
+   * The query's project and chat rows, ranked like the full result, without
+   * waiting for the Project's artifacts. The menu shows them while artifact
+   * candidates or a directory search are still pending.
+   */
+  readonly localChatThreadSuggestions$: WorkflowComposerSignals["chatThreadSuggestions$"];
+  /** The query's Project artifacts are part of the @ menu's results. */
+  readonly artifactMentionsActive$: Computed<boolean>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
     [HTMLElement | null, (event: KeyboardEvent) => boolean]
@@ -157,8 +174,6 @@ export interface ComposerSubmission {
   readonly prompt: string;
   readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
-  /** The task and retained parameters for the composer after this send. */
-  readonly taskSelection: ComposerTaskSelection;
 }
 
 export type ComposerSubmissionAction = "send" | "queue";
@@ -212,18 +227,6 @@ interface ComposerModelSignals extends ComposerModelUiSignals {
 }
 
 interface ComposerComputerSignals {
-  readonly computerUseHostId$: Computed<string | null>;
-  readonly cloudBrowserEnabled$: Computed<
-    boolean | undefined | Promise<boolean | undefined>
-  >;
-  readonly setComputerUseHostId$: Command<
-    Promise<void>,
-    [string | null, AbortSignal]
-  >;
-  readonly setCloudBrowserEnabled$: Command<
-    Promise<void>,
-    [boolean, AbortSignal]
-  >;
   readonly computerUseDownloadDialogOpen$: Computed<boolean>;
   readonly setComputerUseDownloadDialogOpen$: Command<void, [boolean]>;
 }
@@ -233,9 +236,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 > {
   readonly sending$: Computed<Promise<boolean>>;
   readonly hasCurrentInvocation$: Computed<boolean>;
-  readonly presentationFormatSetup: ReturnType<
-    typeof createPresentationFormatSetupSignals
-  >;
   /**
    * Sends what the composer currently holds. The second argument is agent-only
    * context for this one send: it reaches the run's prompt through the
@@ -255,7 +255,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 
 interface ComposerQueueSignals {
   readonly pendingEvents$: Computed<Promise<readonly ComposerPendingEvent[]>>;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly removeQueuedMessage$: Command<Promise<void>, [string, AbortSignal]>;
   readonly removeAutomationEvent$: Command<
     Promise<void>,
@@ -286,9 +285,11 @@ export interface ComposerSignals {
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
+  readonly imageModelPicker: ReturnType<typeof createComposerImageModelPicker>;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
+  readonly workspace?: ComposerWorkspaceSignals;
   readonly remoteAccess$: ReturnType<typeof threadRemoteAccess$>;
   readonly pendingRemoteAccess: ReturnType<
     typeof createPendingRemoteAccessSignals
@@ -299,9 +300,7 @@ export interface ComposerSignals {
   readonly workflow: ComposerWorkflowEditorSignals;
   readonly suggestion: ComposerSuggestionSignals;
   readonly connector: ComposerConnectorSignals;
-  readonly connectorCompletion: ReturnType<
-    typeof createComposerConnectorCompletion
-  >;
+  readonly connectorCompletion: ReturnType<typeof createConnectorCompletion>;
   readonly draft: ComposerDraftSignals;
   readonly model: ComposerModelSignals;
   readonly computer: ComposerComputerSignals;
@@ -339,6 +338,7 @@ interface CreateComposerSignalsOptions {
   readonly followup?: ThreadFollowupSignals;
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
+  readonly workspace?: ComposerWorkspaceSignals;
   readonly pendingRemoteAccess?: ReturnType<
     typeof createPendingRemoteAccessSignals
   >;
@@ -350,16 +350,11 @@ interface CreateComposerSignalsOptions {
   readonly selectedModelOauthAvailable$: ComposerModelSignals["selectedModelOauthAvailable$"];
   readonly setModelSelection$: ComposerModelSignals["setModelSelection$"];
   readonly configureSelectedModel$: ComposerModelSignals["configureSelectedModel$"];
-  readonly computerUseHostId$: ComposerComputerSignals["computerUseHostId$"];
-  readonly cloudBrowserEnabled$: ComposerComputerSignals["cloudBrowserEnabled$"];
-  readonly setComputerUseHostId$: ComposerComputerSignals["setComputerUseHostId$"];
-  readonly setCloudBrowserEnabled$: ComposerComputerSignals["setCloudBrowserEnabled$"];
   readonly submitMessage$: Command<
     Promise<boolean>,
     [ComposerSubmissionAction, ComposerSubmission, AbortSignal]
   >;
   readonly cancelRun$: Command<Promise<void>, [AbortSignal]>;
-  readonly cancellationRecoveryPending$: ComposerQueueSignals["cancellationRecoveryPending$"];
   readonly removeQueuedMessage$: ComposerQueueSignals["removeQueuedMessage$"];
   readonly removeAutomationEvent$: ComposerQueueSignals["removeAutomationEvent$"];
 }
@@ -422,6 +417,23 @@ function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
   artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
 ): ComposerSuggestionSignals {
+  const localChatThreadSuggestions$ = computed(async (get) => {
+    const scopeKey = get(artifacts.scopeKey$);
+    const range = get(composer.activeChatThreadSuggestionRange$);
+    const legacy = await get(composer.chatThreadSuggestions$);
+    if (!range) {
+      return { ...legacy, scopeKey };
+    }
+    return {
+      query: range.query,
+      scopeKey,
+      chatThreads: rankMentionMatches(
+        legacy.chatThreads,
+        range.query,
+        MAX_MENTION_SUGGESTIONS,
+      ),
+    };
+  });
   const chatThreadSuggestions$ = computed(async (get) => {
     const scopeKey = get(artifacts.scopeKey$);
     const range = get(composer.activeChatThreadSuggestionRange$);
@@ -433,7 +445,12 @@ function composerSuggestionSignals(
     return {
       query: range.query,
       scopeKey,
-      chatThreads: [...candidates, ...legacy.chatThreads],
+      chatThreads: rankMentionMatches(
+        [...legacy.chatThreads, ...candidates.rows],
+        range.query,
+        MAX_MENTION_SUGGESTIONS,
+      ),
+      artifactsPending: candidates.pending,
     };
   });
   const sessionActive$ = computed((get) => {
@@ -472,6 +489,8 @@ function composerSuggestionSignals(
     activeSlashRange$: composer.activeSlashRange$,
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
+    localChatThreadSuggestions$,
+    artifactMentionsActive$: artifacts.active$,
     chatThreadSuggestionScopeKey$: artifacts.scopeKey$,
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
@@ -486,6 +505,7 @@ function composerSuggestionSignals(
     closeSuggestionMenu$: composer.closeSuggestionMenu$,
     setSlashHintMenuRef$: composer.setSlashHintMenuRef$,
     setMentionHintMenuRef$: composer.setMentionHintMenuRef$,
+    setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
     insertChatThread$: composer.insertChatThread$,
   };
@@ -656,7 +676,7 @@ export function createComposerSignals(
     options.connector ?? createComposerConnectorSignals(options.threadId);
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
-  const connectorCompletion = createComposerConnectorCompletion(connector);
+  const completion = createConnectorCompletion(connector, workflowComposer);
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
@@ -664,13 +684,13 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
+    ...(options.workspace ? { workspace: options.workspace } : {}),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
-      set(submission.presentationFormatSetup.setup$, signal);
-      set(connectorCompletion.registerConnectHost$, signal);
+      set(completion.registerConnectHost$, signal);
     }),
     ...composerRemoteAccessSignals(options, connector),
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
@@ -678,6 +698,7 @@ export function createComposerSignals(
     addMenu: ui.addMenu,
     googleDrivePicker,
     taskChips,
+    imageModelPicker: createComposerImageModelPicker(taskChips),
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
@@ -687,7 +708,7 @@ export function createComposerSignals(
       artifactSuggestions,
     ),
     connector,
-    connectorCompletion,
+    connectorCompletion: completion,
     draft: draftSignals,
     model: {
       ...ui.model,
@@ -698,22 +719,15 @@ export function createComposerSignals(
       setModelSelection$: options.setModelSelection$,
       configureSelectedModel$: options.configureSelectedModel$,
     },
-    computer: {
-      ...createComputerUseGuideSignals(
-        `${options.forwardComposer ? "forward" : "composer"}:${options.threadId ?? "new-chat"}`,
-      ),
-      computerUseHostId$: options.computerUseHostId$,
-      cloudBrowserEnabled$: options.cloudBrowserEnabled$,
-      setComputerUseHostId$: options.setComputerUseHostId$,
-      setCloudBrowserEnabled$: options.setCloudBrowserEnabled$,
-    },
+    computer: createComputerUseGuideSignals(
+      `${options.forwardComposer ? "forward" : "composer"}:${options.threadId ?? "new-chat"}`,
+    ),
     submission: {
       ...submission,
       sending$: eventSignals.sending$,
     },
     queue: {
       pendingEvents$: eventSignals.pendingEvents$,
-      cancellationRecoveryPending$: options.cancellationRecoveryPending$,
       removeQueuedMessage$: createRemoveQueuedMessage(
         options.removeQueuedMessage$,
         workflowComposer,
@@ -1011,57 +1025,12 @@ function joinAdditionalInfo(
   return text.length > 0 ? text : undefined;
 }
 
-function createReadComposerTaskSelection(
-  create: ComposerCreateSignals,
-  taskChips: ComposerTaskChipsSignals,
-) {
-  return command(({ get }): ComposerTaskSelection => {
-    const task = get(taskChips.task$) ?? get(create.mode$);
-    const source = taskChips.visualization;
-    const visualizationSubmission =
-      task === "visualization"
-        ? { source, snapshot: { revision: get(source.revision$) } }
-        : undefined;
-    return {
-      task,
-      presentationSlideCount: get(create.presentationSlideCount$),
-      visualization: get(source.preferences$),
-      ...(visualizationSubmission ? { visualizationSubmission } : {}),
-    };
-  });
-}
-
-function createSubmitMessageWithVisualization(
-  submitMessage$: CreateComposerSignalsOptions["submitMessage$"],
-) {
-  return command(
-    async (
-      { set },
-      action: ComposerSubmissionAction,
-      submission: ComposerSubmission,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      const visualization = submission.taskSelection.visualizationSubmission;
-      if (!visualization) {
-        return await set(submitMessage$, action, submission, signal);
-      }
-      set(visualization.source.trackSubmission$, visualization.snapshot);
-      let submitted = false;
-      {
-        using _visualizationSubmission = {
-          [Symbol.dispose]() {
-            set(
-              visualization.source.finishSubmission$,
-              visualization.snapshot,
-              submitted,
-            );
-          },
-        };
-        submitted = await set(submitMessage$, action, submission, signal);
-      }
-      return submitted;
-    },
-  );
+interface SubmitCurrentInputOptions {
+  readonly options: CreateComposerSignalsOptions;
+  readonly workflowComposer: WorkflowComposerSignals;
+  readonly voice: ComposerVoiceInputSignals;
+  readonly create: ComposerCreateSignals;
+  readonly taskChips: ComposerTaskChipsSignals;
 }
 
 function createSubmitCurrentInput({
@@ -1070,18 +1039,8 @@ function createSubmitCurrentInput({
   voice,
   create,
   taskChips,
-}: {
-  readonly options: CreateComposerSignalsOptions;
-  readonly workflowComposer: WorkflowComposerSignals;
-  readonly voice: ComposerVoiceInputSignals;
-  readonly create: ComposerCreateSignals;
-  readonly taskChips: ComposerTaskChipsSignals;
-}) {
+}: SubmitCurrentInputOptions) {
   const draft = options.draft.signals;
-  const readTaskSelection$ = createReadComposerTaskSelection(create, taskChips);
-  const submitMessage$ = createSubmitMessageWithVisualization(
-    options.submitMessage$,
-  );
   return command(
     async (
       { get, set },
@@ -1131,10 +1090,13 @@ function createSubmitCurrentInput({
       }
       signal.throwIfAborted();
       const mode = get(create.mode$);
-      const taskSelection = set(readTaskSelection$);
+      const selection = get(taskChips.selection$);
+      const imageModel =
+        mode === "image" ? await get(composerImageModelForRun$) : undefined;
+      signal.throwIfAborted();
       const visualization =
-        taskSelection.task === "visualization"
-          ? taskSelection.visualization
+        selection.task === "visualization"
+          ? get(taskChips.visualization.preferences$)
           : undefined;
       const composerAdditionalInfo = buildComposerAdditionalInfo(
         mode,
@@ -1144,6 +1106,9 @@ function createSubmitCurrentInput({
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,
         composerAdditionalInfo,
+        selection.format
+          ? `User-selected presentation format: ${selection.format}`
+          : undefined,
       );
       const editorDocument =
         additionalInfo || voiceClipIds.length > 0
@@ -1153,13 +1118,14 @@ function createSubmitCurrentInput({
               ),
               additionalInfo,
               voiceClipIds,
+              selection.format,
+              imageModel ? imageModelContextPart(imageModel) : undefined,
             )
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
         prompt: visiblePrompt,
         generationTemplate: get(draft.generationTemplate$),
         editorDocument,
-        taskSelection,
       };
       if (!(await set(checkPaidToolForCreation$, mode, signal))) {
         return false;
@@ -1173,7 +1139,7 @@ function createSubmitCurrentInput({
       );
       const recencySignal = get(rootSignal$);
       const submitted = await set(
-        submitMessage$,
+        options.submitMessage$,
         action,
         nextSubmission,
         signal,
@@ -1188,6 +1154,7 @@ function createSubmitCurrentInput({
         );
       }
       if (submitted) {
+        set(taskChips.clearSubmittedTask$, selection);
         await set(taskChips.home.dismissMenu$, menuRevision, signal);
       }
       return submitted;
@@ -1231,20 +1198,29 @@ function createComposerSubmissionSignals(
     create,
     taskChips,
   });
-  const knownPresentation$ = computed((get) => {
-    const task = get(taskChips.task$);
-    return (
-      task === "presentation" ||
-      (task === "visualization" &&
-        get(taskChips.visualization.preferences$).output === "presentation")
-    );
-  });
-  const presentationFormatSetup = createPresentationFormatSetupSignals({
-    knownPresentation$,
-    primaryAction$: primaryAction.primaryAction$,
-    submitCurrentInput$: submitInput$,
-  });
-  const submitCurrentInput$ = presentationFormatSetup.submit$;
+  const pendingOwner$ = state<{ owner: ComposerVoiceInputOwner | null } | null>(
+    null,
+  );
+  const submitCurrentInput$ = command(
+    async (
+      { get, set },
+      action: ComposerPrimaryAction,
+      info: string | undefined,
+      signal: AbortSignal,
+    ) => {
+      const owner = get(owner$);
+      if (get(pendingOwner$)?.owner === owner) {
+        return false;
+      }
+      const pending = { owner };
+      set(pendingOwner$, pending);
+      return await set(submitInput$, action, info, signal).finally(() => {
+        if (get(pendingOwner$) === pending) {
+          set(pendingOwner$, null);
+        }
+      });
+    },
+  );
   const activatePrimaryAction$ = command(
     async (
       { get, set },
@@ -1269,7 +1245,6 @@ function createComposerSubmissionSignals(
   return {
     hasCurrentInvocation$,
     ...primaryAction,
-    presentationFormatSetup,
     submitCurrentInput$,
     activatePrimaryAction$,
   };

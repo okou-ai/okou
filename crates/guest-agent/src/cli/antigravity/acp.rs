@@ -13,13 +13,12 @@ use std::time::Duration;
 
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
-use tokio::io::BufReader;
 use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
 
 use crate::cli::{
     LOG_TAG, child_env,
     child_exit_notifier::ChildExitNotifier,
+    diagnostics::NativeStderrTail,
     exec_boundary,
     line_reader::UnboundedLineError,
     native_child::{NativeChild, NativeChildExitError},
@@ -86,19 +85,41 @@ impl From<AntigravityAcpError> for AgentError {
             AntigravityAcpError::ChildExited { status, .. } => {
                 AgentError::CliProcessExited { message, status }
             }
+            AntigravityAcpError::Disconnected { .. } => AgentError::NativeCliFailure {
+                message,
+                disk_probe: crate::error::CliDiskProbe::Always,
+            },
+            AntigravityAcpError::Io(error) => AgentError::from_cli_io(message, &error),
+            AntigravityAcpError::Rpc { error, .. } => AgentError::NativeCliFailure {
+                message,
+                disk_probe: super::events::rpc_disk_probe_policy(&error),
+            },
+            AntigravityAcpError::Protocol(_) | AntigravityAcpError::Json(_) => {
+                AgentError::NativeCliFailure {
+                    message,
+                    disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+                }
+            }
             _ => AgentError::Execution(message),
         }
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum ClientState {
+    Running,
+    ShuttingDown,
+    Closed,
+}
+
 pub(super) struct AntigravityAcpClient {
     stdio: NativeStdio,
     child: NativeChild,
-    stderr_handle: Option<JoinHandle<()>>,
+    stderr: NativeStderrTail,
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
     notifications: VecDeque<AcpNotification>,
-    closed: bool,
+    state: ClientState,
 }
 
 impl AntigravityAcpClient {
@@ -144,10 +165,9 @@ impl AntigravityAcpClient {
             AntigravityAcpError::Protocol("antigravity acp stderr was not piped".to_string())
         })?;
 
-        // Drain stderr into sink: an OAuth challenge on stderr can include a live URL.
-        let stderr_handle = runtime.spawn(async move {
-            let _ = tokio::io::copy(&mut BufReader::new(stderr), &mut tokio::io::sink()).await;
-        });
+        // Collect a bounded raw stderr tail for URL-redacted
+        // operator logging on failed runs; never surface it to external callers.
+        let stderr = NativeStderrTail::spawn(&runtime, stderr);
 
         let exit_notifier = match ChildExitNotifier::open(&child) {
             Ok(notifier) => Some(notifier),
@@ -163,12 +183,17 @@ impl AntigravityAcpClient {
         Ok(Self {
             stdio: NativeStdio::new(stdin, stdout),
             child: NativeChild::new(child, exit_notifier),
-            stderr_handle: Some(stderr_handle),
+            stderr,
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
             notifications: VecDeque::new(),
-            closed: false,
+            state: ClientState::Running,
         })
+    }
+
+    pub(super) async fn drain_stderr_tail(&mut self) -> &[String] {
+        self.stderr.drain().await;
+        self.stderr.lines()
     }
 
     pub(super) fn pop_notification(&mut self) -> Option<AcpNotification> {
@@ -345,20 +370,54 @@ impl AntigravityAcpClient {
         self.write_message(&reply).await
     }
 
-    pub(super) async fn shutdown(&mut self) -> Result<(), AntigravityAcpError> {
-        if self.closed {
+    pub(super) async fn close_session(&mut self, id: &str) -> Result<(), AntigravityAcpError> {
+        self.request_value("session/close", json!({ "sessionId": id }))
+            .await?;
+        self.notifications.clear();
+        Ok(())
+    }
+
+    pub(super) async fn shutdown(
+        &mut self,
+        session_id: Option<&str>,
+    ) -> Result<(), AntigravityAcpError> {
+        self.shutdown_with_eof_grace(session_id, SHUTDOWN_EOF_GRACE)
+            .await
+    }
+
+    pub(super) async fn shutdown_with_eof_grace(
+        &mut self,
+        session_id: Option<&str>,
+        eof_grace: Duration,
+    ) -> Result<(), AntigravityAcpError> {
+        if self.state == ClientState::Closed {
             return Ok(());
         }
-        if self.stdio.close() && self.child.is_owned() {
-            // Allow `agy acp` to observe stdin EOF, cleanly checkpoint its
-            // SQLite conversation database, and exit before forcing teardown.
-            let _ = self.child.wait_with_timeout(SHUTDOWN_EOF_GRACE).await?;
+        if self.state == ClientState::Running
+            && self.stdio.is_open()
+            && self.in_flight_requests.is_empty()
+            && let Some(id) = session_id
+        {
+            // Close a settled session before EOF so agy does not revive it on a
+            // later startup, then keep the full EOF grace for SQLite checkpointing.
+            self.state = ClientState::ShuttingDown;
+            let _ = tokio::time::timeout(eof_grace, self.close_session(id)).await;
+        }
+        if self.stdio.close()
+            && self.child.is_owned()
+            && !self.child.wait_with_timeout(eof_grace).await?
+        {
+            log_warn!(
+                LOG_TAG,
+                "Antigravity ACP did not exit within {}ms after stdin EOF; forcing termination",
+                eof_grace.as_millis()
+            );
         }
         self.finish_close().await
     }
 
     pub(super) async fn terminate(&mut self) -> Result<(), AntigravityAcpError> {
-        if self.closed {
+        if self.state == ClientState::Closed {
             return Ok(());
         }
         self.stdio.close();
@@ -369,11 +428,7 @@ impl AntigravityAcpClient {
         if !self.child.terminate(SHUTDOWN_SIGKILL_GRACE).await? {
             return Err(AntigravityAcpError::ShutdownTimeout);
         }
-        if let Some(handle) = self.stderr_handle.take() {
-            handle.abort();
-            let _ = handle.await;
-        }
-        self.closed = true;
+        self.state = ClientState::Closed;
         Ok(())
     }
 
@@ -421,7 +476,7 @@ impl AntigravityAcpClient {
         // instead of racing ahead with SIGKILL and reporting Disconnected.
         match self.child.try_observe_exit() {
             Ok(Some(true)) => return self.finish_observed_child_exit(pending_label).await,
-            Ok(Some(false)) => loop {
+            Ok(Some(false)) if self.state != ClientState::ShuttingDown => loop {
                 match tokio::time::timeout(EOF_EXIT_OBSERVATION_GRACE, self.child.observe_exit())
                     .await
                 {
@@ -440,7 +495,7 @@ impl AntigravityAcpClient {
                     Ok(Err(NativeChildExitError::MissingPid)) | Err(_) => break,
                 }
             },
-            Ok(None) => {}
+            Ok(_) => {}
             Err(error) => return self.poison_error(AntigravityAcpError::Io(error)),
         }
 
@@ -491,6 +546,11 @@ impl AntigravityAcpClient {
     }
 
     fn poison_error(&mut self, error: AntigravityAcpError) -> AntigravityAcpError {
+        // Shutdown owns the remaining pipes and must let the child checkpoint
+        // at EOF even if its last ACP response is missing or malformed.
+        if self.state == ClientState::ShuttingDown {
+            return error;
+        }
         let message = match &error {
             AntigravityAcpError::Protocol(message) => message.clone(),
             _ => error.to_string(),
@@ -506,12 +566,10 @@ impl AntigravityAcpClient {
 
 impl Drop for AntigravityAcpClient {
     fn drop(&mut self) {
-        if !self.closed {
+        if self.state != ClientState::Closed {
             self.stdio.close_and_kill(&self.child);
         }
-        if let Some(handle) = self.stderr_handle.take() {
-            handle.abort();
-        }
+        self.stderr.abort();
     }
 }
 

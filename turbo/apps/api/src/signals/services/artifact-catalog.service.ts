@@ -48,6 +48,7 @@ import {
   type ArtifactVisibility,
 } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
+import { projects } from "@okouai/db/schema/project";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -717,6 +718,7 @@ interface ListArtifactCatalogArgs {
   readonly kind?: ArtifactCatalogListQueryKind;
   readonly category?: ArtifactCatalogCategory;
   readonly chatThreadId?: string;
+  readonly projectId?: string;
   readonly keyword?: string;
   readonly direction?: ArtifactCatalogDirection;
 }
@@ -788,6 +790,7 @@ function artifactCatalogQueryHash(
         args.keyword ?? null,
         direction,
         ...(args.category === undefined ? [] : [args.category]),
+        ...(args.projectId ? [{ projectId: args.projectId }] : []),
       ]),
     )
     .digest("hex");
@@ -916,6 +919,78 @@ function librarySummary(
   };
 }
 
+export function artifactProjectThreadFilter(scope: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly projectId: string;
+}) {
+  const ownedProject = new QueryBuilder()
+    .select({ id: projects.id })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.id, scope.projectId),
+        eq(projects.orgId, scope.orgId),
+        eq(projects.userId, scope.userId),
+      ),
+    );
+  return and(
+    eq(chatThreads.projectId, scope.projectId),
+    eq(chatThreads.orgId, scope.orgId),
+    eq(chatThreads.userId, scope.userId),
+    eq(chatThreads.hidden, false),
+    inArray(chatThreads.projectId, ownedProject),
+  );
+}
+
+function projectArtifactCatalog(
+  db: ReadonlyDb,
+  args: Pick<ListArtifactCatalogArgs, "chatThreadId" | "orgId" | "userId"> & {
+    readonly projectId: string;
+  },
+  filters: SQL | undefined,
+  direction: ArtifactCatalogDirection,
+  pageSize: number,
+) {
+  const ownerScope = and(
+    eq(artifacts.orgId, args.orgId),
+    artifactCatalogOwnerFilter(args.userId),
+  );
+  // Editor access already implies membership in the library's discovery set.
+  const page = db
+    .select({
+      artifactId: sql`${artifacts.id}`.mapWith(artifacts.id).as("artifact_id"),
+      threadId: chatThreads.id,
+      threadTitle: chatThreads.title,
+    })
+    .from(chatThreads)
+    .innerJoin(artifacts, eq(artifacts.chatThreadId, chatThreads.id))
+    .where(
+      and(
+        filters,
+        artifactProjectThreadFilter(args),
+        or(
+          ownerScope,
+          args.chatThreadId ? undefined : artifactEditorAccess(args, true),
+        ),
+      ),
+    )
+    .orderBy(...artifactLibraryOrderBy(direction))
+    .limit(pageSize)
+    .as("project_artifact_page");
+
+  // Resolve the full catalog projection only after filtering and ranking.
+  return db
+    .select({
+      ...artifactCatalogSelection(),
+      category: persistedArtifactCategory(),
+      sourceChatThread: { id: page.threadId, title: page.threadTitle },
+    })
+    .from(page)
+    .innerJoin(artifacts, eq(artifacts.id, page.artifactId))
+    .orderBy(...artifactLibraryOrderBy(direction));
+}
+
 export const listArtifactCatalog$ = command(
   async (
     { get },
@@ -925,7 +1000,9 @@ export const listArtifactCatalog$ = command(
     const db = get(db$);
     const limit = args.limit ?? ARTIFACT_CATALOG_DEFAULT_LIMIT;
     const libraryQuery =
-      args.direction !== undefined || args.category !== undefined;
+      args.direction !== undefined ||
+      args.category !== undefined ||
+      args.projectId !== undefined;
     const includeLibraryMetadata = args.direction !== undefined;
     const direction = args.direction ?? "desc";
     const queryHash = artifactCatalogQueryHash(args, direction);
@@ -955,17 +1032,6 @@ export const listArtifactCatalog$ = command(
       keywordFilter,
       cursorFilter,
     );
-    const ownerScope = and(
-      eq(artifacts.orgId, args.orgId),
-      artifactCatalogOwnerFilter(args.userId),
-    );
-    const editorScope = args.chatThreadId
-      ? undefined
-      : and(
-          inArray(artifacts.id, artifactEditorLibraryCandidates(args)),
-          not(ownerScope!),
-          artifactEditorAccess(args, true),
-        );
     const libraryCatalog = (scope: SQL | undefined) => {
       return db
         .select({
@@ -1003,15 +1069,36 @@ export const listArtifactCatalog$ = command(
         ),
       );
     };
-    const ownRows = authorCatalog(args.userId).unionAll(
-      authorCatalog(sharedThreadArtifactAuthorUserId(args.userId)),
-    );
-    const libraryRows = editorScope
-      ? ownRows.unionAll(libraryCatalog(editorScope))
-      : ownRows;
-    const rows: readonly ArtifactCatalogListRow[] = await libraryRows
-      .orderBy(...artifactLibraryOrderBy(direction, true))
-      .limit(limit + 1);
+    const workspaceCatalog = () => {
+      const ownerScope = and(
+        eq(artifacts.orgId, args.orgId),
+        artifactCatalogOwnerFilter(args.userId),
+      );
+      const editorScope = args.chatThreadId
+        ? undefined
+        : and(
+            inArray(artifacts.id, artifactEditorLibraryCandidates(args)),
+            not(ownerScope!),
+            artifactEditorAccess(args, true),
+          );
+      const ownRows = authorCatalog(args.userId).unionAll(
+        authorCatalog(sharedThreadArtifactAuthorUserId(args.userId)),
+      );
+      return (
+        editorScope ? ownRows.unionAll(libraryCatalog(editorScope)) : ownRows
+      )
+        .orderBy(...artifactLibraryOrderBy(direction, true))
+        .limit(limit + 1);
+    };
+    const rows: readonly ArtifactCatalogListRow[] = await (args.projectId
+      ? projectArtifactCatalog(
+          db,
+          { ...args, projectId: args.projectId },
+          filters,
+          direction,
+          limit + 1,
+        )
+      : workspaceCatalog());
     signal.throwIfAborted();
 
     const hasMore = rows.length > limit;

@@ -58,7 +58,11 @@ final class AttachmentDownloadTests: XCTestCase {
     let server = try ChatFileHTTPServer { _ in .init(body: Data("file".utf8)) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
+      else { throw URLError(.unsupportedURL) }
       if denied.withLock({ $0 }) {
         return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"File not found\"}}")
       }
@@ -79,8 +83,13 @@ final class AttachmentDownloadTests: XCTestCase {
     let server = try ChatFileHTTPServer { _ in .init(status: 401) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(body: "{\"url\":\"\(origin)/file\",\"downloadUrl\":\"\(origin)/file\"}")
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
+        body: "{\"url\":\"\(origin)/file\",\"downloadUrl\":\"\(origin)/file\"}")
     }
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
     do {
@@ -101,7 +110,11 @@ final class AttachmentDownloadTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let insecure = Mutex(false)
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
+      else { throw URLError(.unsupportedURL) }
       let url = insecure.withLock { $0 } ? "http://untrusted.example/file" : "\(origin)/poster"
       return ChatHTTPResponse(
         body:
@@ -124,8 +137,13 @@ final class AttachmentDownloadTests: XCTestCase {
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
+        body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
     }
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
     let image = ChatMessageAttachment(id: "image", filename: "image.png", contentType: "image/png")

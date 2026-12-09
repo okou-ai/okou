@@ -18,6 +18,7 @@ use super::{
     protocol::{self, Info},
     sessions::{Engine, Run, Session, StartFailure},
 };
+use crate::guest_rpc::standard_request_deadline;
 
 type Output = Writer<Box<dyn GuestRpcStream>>;
 
@@ -89,7 +90,9 @@ impl Run {
             sandbox_cancelled,
             request,
         } = request;
-        let Some(remaining) = request.remaining_ms.filter(|ms| *ms > 1000) else {
+        let Some(request_deadline) =
+            standard_request_deadline(request.remaining_ms, started, deadline)
+        else {
             let mut writer = Writer::responses(input);
             let scope = Scope {
                 cancelled,
@@ -111,8 +114,7 @@ impl Run {
             sandbox: sandbox_cancelled,
             session: CancellationToken::new(),
             native: Vec::new(),
-            deadline: deadline.min(started + Duration::from_millis(remaining.min(60_000)))
-                - Duration::from_secs(1),
+            deadline: request_deadline - Duration::from_secs(1),
         };
         // Every VNC command has an empty input stream. Consume its explicit
         // End before a fast terminal closes the socket with unread input and

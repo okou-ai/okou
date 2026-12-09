@@ -89,7 +89,6 @@ async function edit(protocol: "vnc" | "ssh", conflict: boolean) {
       ":" +
       host.id,
   });
-  await press("Edit connection");
   const secret = await screen.findByLabelText(/^(?:VNC )?Password$/i, {
     selector: "input",
   });
@@ -116,7 +115,7 @@ test("remote-control-guided-setup-096 Cancelling a shared SSH update preserves t
   });
   await within(dialog).findByText(other.displayName);
   expect(dialog).toHaveTextContent(/shared by 2 connections/);
-  await press("Back", dialog);
+  await press("Cancel", dialog);
   expect(secret).toHaveValue(password);
   expect(updated.settled()).toBeFalsy();
   expect(login.settled()).toBeFalsy();

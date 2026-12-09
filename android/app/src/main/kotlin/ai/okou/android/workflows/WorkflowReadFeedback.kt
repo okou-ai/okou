@@ -15,11 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
-internal class WorkflowReadAnnouncements {
-    val directory = PaneReadAnnouncements()
-    val detail = PaneReadAnnouncements()
-}
-
 internal fun PaneReadAnnouncements.retainWorkflowReads(vararg failures: WorkflowReadFailure?) {
     retain(failures.mapNotNull { (it as? WorkflowReadFailure.Failed)?.feedbackOrder })
 }
@@ -67,6 +62,5 @@ internal fun WorkflowSnackbarHost(snackbar: SnackbarHostState, manageTimeout: Bo
         Modifier.padding(bottom = 8.dp),
         manageTimeout = manageTimeout,
         surfaceModifier = Modifier.testTag("workflow_read_snackbar"),
-        showDismissAction = true,
     )
 }

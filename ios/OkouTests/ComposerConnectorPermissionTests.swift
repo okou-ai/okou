@@ -406,6 +406,7 @@ final class PermissionEditorFixture: Sendable {
           }
           return ChatHTTPResponse(body: try Self.grants(value))
         }
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         switch path {
         case "/api/connector-catalog/discovery":
           return ChatHTTPResponse(body: Self.catalog)

@@ -8,7 +8,9 @@ opaque deployment names as provider identities.
 The DeepSeek V4.1 entry below is historical: its memory execution binding and
 limit override are retired after the
 [production drain gate](https://github.com/okou-ai/okou/blob/9813db4b51faa42c982dcfec1720caf5bd5b1b82/docs/deployment-compatibility.md#deepseek-memory-execution-retirement-2026-10-08).
-The Codex correction remains active in the bundled CLI.
+The `openai-codex` rows and the Codex subscription sources below are historical
+too: Release 2 of #54688 retired the Pi Codex subscription route together with
+its limit corrections, because Codex subscriptions run only on native Codex.
 
 ## Meaning of the numbers
 

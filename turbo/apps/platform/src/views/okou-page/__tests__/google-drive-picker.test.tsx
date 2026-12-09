@@ -4,7 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -82,6 +82,11 @@ const findGooglePicker = () => {
   return screen.findByRole("dialog", { name: "Google file picker" });
 };
 
+async function chooseGoogleAccount() {
+  const menu = await findDriveMenu();
+  click(await findFastControl("menuitem", "Choose a Google account", menu));
+}
+
 async function chooseAnotherGoogleAccount() {
   const menu = await findDriveMenu();
   click(await findFastControl("menuitem", "Use another Google account", menu));
@@ -95,7 +100,7 @@ function findDriveMenu() {
 
 async function launchPicker() {
   await clickUploadFromDrive();
-  await chooseAnotherGoogleAccount();
+  await chooseGoogleAccount();
   return await findGooglePicker();
 }
 
@@ -110,19 +115,27 @@ test("the default-off Add menu keeps local Attach without a Drive entry", async 
   ).toBeNull();
 });
 
-test("directly pasted Drive URLs keep their text chip without authorizing Picker", async () => {
-  const sdk = installGoogleSdk(context);
-  await setupPage({ context, path: "/", featureSwitches });
-  const editor = await findComposerEditor();
-  const url = "https://docs.google.com/presentation/d/reference/edit";
-  const user = userEvent.setup();
-  await user.click(editor);
-  await user.paste(url);
-  await expect(screen.findByText(url)).resolves.toHaveAttribute(
-    "data-drive-link-chip",
-  );
-  expect(sdk.initTokenClient).not.toHaveBeenCalled();
-});
+test.each([true, false])(
+  "pasted Drive and Docs URLs use standard link styling with Picker enabled=%s",
+  async (pickerEnabled) => {
+    const sdk = installGoogleSdk(context);
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.GoogleDrivePicker]: pickerEnabled },
+    });
+    const editor = await findComposerEditor();
+    const docsUrl =
+      "https://docs.google.com/document/d/example/edit?usp=sharing";
+    const driveUrl = "https://drive.google.com/file/d/example/view";
+    const user = userEvent.setup();
+    await user.click(editor);
+    await user.paste(`${docsUrl}\n${driveUrl}`);
+    await expect(screen.findByText(docsUrl)).resolves.toHaveClass("text-link");
+    await expect(screen.findByText(driveUrl)).resolves.toHaveClass("text-link");
+    expect(sdk.initTokenClient).not.toHaveBeenCalled();
+  },
+);
 
 test("a missing Picker configuration reports a failure on click without opening authorization", async () => {
   const sdk = installGoogleSdk(context);
@@ -136,9 +149,9 @@ test("a missing Picker configuration reports a failure on click without opening 
   });
   await setupPage({ context, path: "/", featureSwitches });
   await clickUploadFromDrive();
-  await chooseAnotherGoogleAccount();
+  await chooseGoogleAccount();
   await expect(
-    screen.findByText(/^Could not open Google Drive/),
+    screen.findByText(/^Couldn't open Google Drive/),
   ).resolves.toBeInTheDocument();
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
@@ -161,9 +174,9 @@ test("a blocked Google SDK reports a toast when Drive is selected", async () => 
     expect(item).not.toHaveAttribute("aria-disabled", "true");
   });
   click(item);
-  await chooseAnotherGoogleAccount();
+  await chooseGoogleAccount();
   await expect(
-    screen.findByText(/^Could not open Google Drive/),
+    screen.findByText(/^Couldn't open Google Drive/),
   ).resolves.toBeInTheDocument();
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
@@ -198,7 +211,7 @@ test("after preparation, keyboard selection opens Drive and cancel returns focus
   expect(menu).toContainElement(item);
   const other = await findFastControl(
     "menuitem",
-    "Use another Google account",
+    "Choose a Google account",
     submenu,
   );
   await waitFor(() => {
@@ -361,6 +374,124 @@ test("saved Drive accounts open with server authorization and preserve keyboard 
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
 
+function rememberOnlySavedDriveAccount() {
+  const sdk = installGoogleSdk(context);
+  configurePicker();
+  mockDriveAccounts(() => {
+    return [personalDrive];
+  });
+  context.mocks.api(googleDrivePickerContract.getSession, ({ respond }) => {
+    return respond(200, {
+      kind: "ready",
+      connectionId: personalDrive.connectionId,
+      accessToken: "personal-token",
+      expiresAt: "2027-01-01T00:00:00.000Z",
+    });
+  });
+  return sdk;
+}
+
+async function openSplitDriveRow(user: ReturnType<typeof userEvent.setup>) {
+  const add = await findFastControl("button", "Add");
+  await user.click(add);
+  const menu = await screen.findByRole("menu", { name: "Add" });
+  // The only saved account is remembered, so the row splits.
+  await findFastControl("menuitem", "Switch account", menu);
+  const upload = await findFastControl(
+    "menuitem",
+    "Upload from Google Drive",
+    menu,
+  );
+  await waitFor(() => {
+    expect(upload).not.toHaveAttribute("aria-disabled", "true");
+  });
+  return { add, menu, upload };
+}
+
+test("keyboard focus moves the highlight onto a remembered Drive row's action", async () => {
+  const sdk = rememberOnlySavedDriveAccount();
+  await setupPage({ context, path: "/", featureSwitches });
+  const user = userEvent.setup();
+  const { add, menu, upload } = await openSplitDriveRow(user);
+  const attach = await findFastControl("menuitem", "Attach", menu);
+  await user.keyboard("{Home}");
+  expect(attach).toHaveAttribute("data-highlighted");
+  await user.keyboard("{ArrowDown}");
+  expect(upload).toHaveFocus();
+  expect(upload).toHaveAttribute("data-highlighted");
+  expect(attach).not.toHaveAttribute("data-highlighted");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(add).toHaveFocus();
+  });
+  expect(screen.queryByRole("menu", { name: "Add" })).toBeNull();
+
+  const reopened = await openSplitDriveRow(user);
+  await user.keyboard("{Home}{ArrowDown}");
+  expect(reopened.upload).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await cancelGooglePicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token"]);
+});
+
+test("hovering a remembered Drive action names the account it will use", async () => {
+  const sdk = rememberOnlySavedDriveAccount();
+  await setupPage({ context, path: "/", featureSwitches });
+  const user = userEvent.setup();
+  const { add, upload } = await openSplitDriveRow(user);
+  await user.hover(within(upload).getByText("Upload from Google Drive"));
+  // The tooltip opens after a deliberate 500ms hover delay.
+  const tooltip = await screen.findByRole("tooltip", {}, { timeout: 2000 });
+  expect(tooltip).toHaveTextContent(personalDrive.externalEmail);
+
+  // The tooltip only names the account; clicking it does not upload.
+  click(tooltip);
+  expect(add).toHaveAttribute("aria-expanded", "true");
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu", { name: "Add" })).toBeNull();
+  });
+  expect(
+    screen.queryByRole("dialog", { name: "Google file picker" }),
+  ).toBeNull();
+  expect(sdk.accessTokens).toHaveLength(0);
+});
+
+test("a Drive account list opened while accounts load stays open as the row splits", async () => {
+  installGoogleSdk(context);
+  configurePicker();
+  const loaded = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    async ({ respond }) => {
+      await loaded.promise;
+      return respond(200, [
+        {
+          target: { kind: "builtin", connectorSlug: "google-drive" },
+          label: "Google Drive",
+          icon: null,
+          hasPermissions: false,
+          accounts: [personalDrive],
+        },
+      ]);
+    },
+  );
+  await setupPage({ context, path: "/", featureSwitches });
+  await clickUploadFromDrive();
+  await findDriveMenu();
+  await act(() => {
+    loaded.resolve();
+  });
+  await findFastControl("menuitem", "Switch account");
+  await expect(findDriveMenu()).resolves.toBeVisible();
+  await expect(
+    findDriveAccount(personalDrive.externalEmail),
+  ).resolves.toHaveAttribute("aria-checked", "true");
+});
+
 test("linking a temporarily authorized Drive account shows one selected row and reuses the connection", async () => {
   const sdk = installGoogleSdk(context);
   configurePicker();
@@ -457,7 +588,7 @@ test("an incompatible saved account reports failure without opening Google autho
   click(await findFastControl("menuitem", "Switch account", menu));
   click(await findDriveAccount(personalDrive.externalEmail));
   await expect(
-    screen.findByText(/could not open google drive/i),
+    screen.findByText(/^Couldn't open Google Drive/),
   ).resolves.toBeInTheDocument();
   expect(sdk.accessTokens).toHaveLength(0);
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
@@ -584,11 +715,11 @@ test("canceling while Drive bytes are pending leaves the composer usable", async
   });
   expect(screen.queryByText("Planning brief")).not.toBeInTheDocument();
   expect(
-    screen.queryByText("Failed to upload Planning brief."),
+    screen.queryByText("Couldn't get Planning brief from Google Drive."),
   ).not.toBeInTheDocument();
 });
 
-test("an inaccessible Drive selection reports the shared attachment failure", async () => {
+test("an inaccessible Drive selection reports a Drive download failure", async () => {
   installGoogleSdk(context);
   configurePicker();
   context.mocks.http.get(selectedDriveUrl, () => {
@@ -598,7 +729,7 @@ test("an inaccessible Drive selection reports the shared attachment failure", as
   const picker = await launchPicker();
   click(await findFastControl("button", "Select Planning brief", picker));
   await expect(
-    screen.findByText("Failed to upload Planning brief."),
+    screen.findByText("Couldn't get Planning brief from Google Drive."),
   ).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Remove Planning brief")).toBeNull();
 });

@@ -33,9 +33,10 @@ import {
   userExportEntries,
   userExportParts,
 } from "@okouai/db/schema/user-export-entry";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { sendEmail$ } from "./email-common.service";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import { READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS } from "../../lib/chat-event-snapshot-upgrade";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { logger } from "../../lib/log";
@@ -206,10 +207,10 @@ function collectionSnapshotPins(
           .where(
             and(
               eq(chatEventSnapshots.chatThreadId, threadId),
-              eq(
-                chatEventSnapshots.archiveSchemaVersion,
-                CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-              ),
+              // Chat Event V9 transition (removed in Release 3): V8 or V9 heads.
+              inArray(chatEventSnapshots.archiveSchemaVersion, [
+                ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+              ]),
               eq(chatEventSnapshots.objectKey, entry.sourceKey),
               exists(sql`(select 1 from ${previous})`),
             ),
@@ -1285,18 +1286,14 @@ const notifyStep$ = command(
         ),
       )
       .returning({ id: backgroundJobs.id });
-    // One statement commits the terminal receipt and notification together. The
-    // existing outbox ID also makes a replay after a lost receipt harmless.
     const { rowCount } = await db.execute(sql`
-      with export_notification_lease as materialized (${leased}),
-      completed_export as (${completion.getSQL()})
-      insert into ${emailOutbox} (id, from_address, to_addresses, subject, template, status, attempts)
-      select ${job.id}::uuid, ${email.fromAddress}, ${sql.param(email.toAddresses, emailOutbox.toAddresses)},
-        ${email.subject}, ${sql.param(email.template, emailOutbox.template)}, 'pending', 0
-      from completed_export
-      on conflict (id) do nothing
+      with export_notification_lease as materialized (${leased})
+      ${completion.getSQL()}
     `);
     signal.throwIfAborted();
+    if (rowCount === 1) {
+      await set(sendEmail$, email, signal);
+    }
     return rowCount === 1;
   },
 );

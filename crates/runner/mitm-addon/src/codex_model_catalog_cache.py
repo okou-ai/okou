@@ -98,6 +98,7 @@ import codex_model_catalog_validation as catalog_validation
 import content_encoding
 import flow_metadata
 import http_header_syntax
+import response_streaming
 import stream_capture
 from runtime_url_parsing import split_runtime_url
 from thread_pool import start_thread_pool
@@ -132,7 +133,6 @@ _MAX_MODELS_ETAG_VALUE_BYTES = 8 * 1024
 _MAX_TELEMETRY_MILLISECONDS = 2_147_483_647
 _HTTP_STATUS_SWITCHING_PROTOCOLS = 101
 _HTTP_STATUS_OK = 200
-_HTTP_STATUS_BAD_GATEWAY = 502
 _FLOW_STATE = "_codex_model_catalog_cache_state"
 _FLOW_TELEMETRY = "_codex_model_catalog_cache_telemetry"
 _PREFETCH_REQUEST = "_codex_model_catalog_prefetch_request"
@@ -423,6 +423,18 @@ def _set_telemetry(
     )
 
 
+def _bypass_request(
+    flow: http.HTTPFlow,
+    reason: str,
+    *,
+    entry_age_ms: int | None = None,
+    waited_for_in_flight: bool = False,
+) -> bool:
+    """Publish a request bypass and return its wait signal to the caller."""
+    _set_telemetry(flow, "model_catalog_bypass", bypass_reason=reason, entry_age_ms=entry_age_ms)
+    return waited_for_in_flight
+
+
 def _set_not_stored(
     flow: http.HTTPFlow,
     state: _FlowState,
@@ -528,21 +540,18 @@ async def prepare_request(flow: http.HTTPFlow, *, request_end_stream: bool) -> b
 
     canonical_url = _catalog_url(original_url)
     if canonical_url is None:
-        _set_telemetry(flow, "model_catalog_bypass", bypass_reason="request_url")
-        return False
+        return _bypass_request(flow, "request_url")
 
     bypass_reason = _request_bypass_reason(
         flow,
         request_end_stream=request_end_stream,
     )
     if bypass_reason is not None:
-        _set_telemetry(flow, "model_catalog_bypass", bypass_reason=bypass_reason)
-        return False
+        return _bypass_request(flow, bypass_reason)
 
     credential_digest = _credential_digest(flow)
     if credential_digest is None:
-        _set_telemetry(flow, "model_catalog_bypass", bypass_reason="request_identity")
-        return False
+        return _bypass_request(flow, "request_identity")
 
     key = _CacheKey(canonical_url, credential_digest)
     is_prefetch = flow.metadata.get(_PREFETCH_REQUEST) is True
@@ -572,24 +581,22 @@ async def prepare_request(flow: http.HTTPFlow, *, request_end_stream: bool) -> b
         in_flight = _in_flight.get(key)
         if in_flight is not None:
             if not _waiter_capacity_available(in_flight):
-                _set_telemetry(
+                return _bypass_request(
                     flow,
-                    "model_catalog_bypass",
-                    bypass_reason="request_capacity",
+                    "request_capacity",
                     entry_age_ms=entry_age_ms,
+                    waited_for_in_flight=wait_deadline is not None,
                 )
-                return wait_deadline is not None
             if wait_deadline is None:
                 wait_deadline = now + MAX_IN_FLIGHT_WAIT_SECONDS
             remaining_wait_seconds = wait_deadline - now
             if remaining_wait_seconds <= 0:
-                _set_telemetry(
+                return _bypass_request(
                     flow,
-                    "model_catalog_bypass",
-                    bypass_reason="request_capacity",
+                    "request_capacity",
                     entry_age_ms=entry_age_ms,
+                    waited_for_in_flight=True,
                 )
-                return True
             joined_prefetch = in_flight.prefetch_owner and not is_prefetch
             in_flight.waiters += 1
             try:
@@ -598,13 +605,12 @@ async def prepare_request(flow: http.HTTPFlow, *, request_end_stream: bool) -> b
                     timeout=remaining_wait_seconds,
                 )
             except TimeoutError:
-                _set_telemetry(
+                return _bypass_request(
                     flow,
-                    "model_catalog_bypass",
-                    bypass_reason="request_capacity",
+                    "request_capacity",
                     entry_age_ms=entry_age_ms,
+                    waited_for_in_flight=True,
                 )
-                return True
             finally:
                 in_flight.waiters -= 1
             if completed_entry is None:
@@ -624,13 +630,12 @@ async def prepare_request(flow: http.HTTPFlow, *, request_end_stream: bool) -> b
             return True
 
         if not _reserve_flow_capacity():
-            _set_telemetry(
+            return _bypass_request(
                 flow,
-                "model_catalog_bypass",
-                bypass_reason="request_capacity",
+                "request_capacity",
                 entry_age_ms=entry_age_ms,
+                waited_for_in_flight=wait_deadline is not None,
             )
-            return wait_deadline is not None
         in_flight = _InFlight(
             future=asyncio.get_running_loop().create_future(),
             prefetch_owner=is_prefetch,
@@ -670,23 +675,12 @@ def _bypass_response(
     _release_flow_capacity(state)
 
 
-def _discard_upstream_response_body(_chunk: bytes) -> bytes:
-    return b""
-
-
 def _reject_encoded_response(
     flow: http.HTTPFlow,
     state: _FlowState,
 ) -> None:
-    _set_not_stored(flow, state, "response_encoding")
-    state.finalized = True
-    _release_flow_capacity(state)
-    flow.response = http.Response.make(
-        _HTTP_STATUS_BAD_GATEWAY,
-        b"",
-        {"Content-Type": "text/plain"},
-    )
-    flow.response.stream = _discard_upstream_response_body
+    _bypass_response(flow, state, "response_encoding")
+    response_streaming.replace_with_empty_bad_gateway(flow)
 
 
 def handle_response_headers(flow: http.HTTPFlow) -> bool:

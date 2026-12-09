@@ -15,7 +15,6 @@
   "platformEnvironment": {
     "OKOU_CHAT_THREAD_ID": "fixture-thread-id"
   },
-  "secretValues": ["fixture-secret-value-not-real"],
   "secretConnectorMap": {
     "FIXTURE_API_KEY": "fixture-connector"
   },

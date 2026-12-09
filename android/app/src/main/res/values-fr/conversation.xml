@@ -2,12 +2,6 @@
 <resources>
     <string name="conversation_queue_count">File d’attente (%1$d)</string>
     <string name="conversation_queue_empty">Aucun élément en attente</string>
-    <string name="conversation_queue_message">Message</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="one">Message · %d pièce jointe</item>
-        <item quantity="many">Message · %d pièces jointes</item>
-        <item quantity="other">Message · %d pièces jointes</item>
-    </plurals>
     <string name="conversation_run_queued">En attente de démarrage</string>
     <string name="conversation_welcome">Sur quoi souhaitez-vous travailler\u202F?</string>
     <string name="conversation_welcome_detail">Dites à Okou ce que vous souhaitez faire.</string>
@@ -38,11 +32,9 @@
     <string name="conversation_reply_actions">Actions de la réponse</string>
     <string name="conversation_copy_reply">Copier la réponse</string>
     <string name="conversation_reply_copied">Réponse copiée</string>
-    <string name="conversation_revoke">Retirer le message en attente</string>
     <string name="conversation_queue">File d’attente</string>
     <string name="conversation_queue_automation">Automatisation de workflow</string>
     <string name="conversation_skip_automation">Ignorer cette automatisation</string>
-    <string name="conversation_withdraw_failed">Impossible de retirer le message</string>
     <string name="conversation_skip_failed">Impossible d’ignorer cette automatisation</string>
     <string name="conversation_find">Rechercher des messages</string>
     <string name="conversation_find_turns">Parcourir les échanges</string>
@@ -58,9 +50,7 @@
         <item quantity="other">%d messages correspondants</item>
     </plurals>
     <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
-    <string name="conversation_link_no_browser">Aucun navigateur ne peut ouvrir ce lien</string>
-    <string name="chat_model_check_required">Impossible de vérifier le modèle enregistré.</string>
-    <string name="chat_model_save_rejected">Impossible d’enregistrer le modèle de cette conversation.</string>
+    <string name="chat_model_save_failed">Impossible d’enregistrer le modèle de cette conversation.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Copier le code</string>
     <string name="conversation_code_copied">Code copié</string>
@@ -79,4 +69,25 @@
     <string name="conversation_code_full">Code complet</string>
     <string name="conversation_code_expand">Agrandir la vue du code</string>
     <string name="conversation_code_collapse">Réduire la vue du code</string>
+    <string name="conversation_feedback_suggestion">Suggestion</string>
+    <string name="conversation_feedback_email_draft">un brouillon d’e-mail</string>
+    <string name="conversation_feedback_sent_email">un e-mail envoyé</string>
+    <string name="conversation_feedback_reply_one">Cité depuis votre réponse</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d partie citée depuis votre réponse</item>
+        <item quantity="many">%1$d parties citées depuis votre réponse</item>
+        <item quantity="other">%1$d parties citées depuis votre réponse</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Cité depuis %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d partie citée depuis %2$s</item>
+        <item quantity="many">%1$d parties citées depuis %2$s</item>
+        <item quantity="other">%1$d parties citées depuis %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Transféré depuis «\u00A0%1$s\u00A0»</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d partie transférée depuis «\u00A0%2$s\u00A0»</item>
+        <item quantity="many">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
+        <item quantity="other">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
+    </plurals>
 </resources>

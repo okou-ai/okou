@@ -146,7 +146,6 @@ export function kotlinHistoryFixtureJson(): string {
         }),
         detail: wire(chatThreadByIdContract.get.responses[200], {
           lastReadAt: null,
-          cancellationRecoveryPending: false,
         }),
         readState: wire(chatThreadMarkReadContract.markRead.responses[200], {
           lastReadAt: date,

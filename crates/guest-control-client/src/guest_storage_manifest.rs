@@ -94,9 +94,7 @@ impl GuestControlClient {
         )
         .await?;
         if response.msg_type == MSG_ERROR {
-            let message = guest_control_proto::decode_error(&response.payload)
-                .map_err(protocol_error::invalid_data)?;
-            return Err(io::Error::other(message.to_owned()));
+            return Err(protocol_error::guest_error(&response.payload));
         }
         if response.msg_type != MSG_GUEST_AGENT_INSTRUCTIONS_RESULT {
             return Err(io::Error::new(

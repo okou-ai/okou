@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_model_changed">モデルを%1$sに変更しました</string>
+    <string name="conversation_next_model">選択した%1$sモデルはこの実行後に適用されます</string>
+    <string name="conversation_speed_changed">速度を %1$s に変更しました</string>
+    <string name="conversation_fast_on">Fastモード オン</string>
+    <string name="conversation_fast_off">Fastモード オフ</string>
+    <string name="conversation_fast_will_be_on">Fastモードがオンになります</string>
+    <string name="conversation_fast_will_be_off">Fastモードがオフになります</string>
+    <string name="conversation_model_fast">%1$s Fast</string>
+    <string name="conversation_model_ultrafast">%1$s · Ultrafast</string>
+    <string name="conversation_speed_ultrafast">Ultrafast</string>
+    <string name="conversation_speed_fast">速い</string>
+    <string name="conversation_speed_standard">標準</string>
+</resources>

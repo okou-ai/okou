@@ -26,6 +26,7 @@ import { matchedRoutes, routePath } from "hono/route";
 import { compareAppVersions } from "./lib/app-version";
 import { corsMiddleware } from "./lib/cors";
 import { env } from "./lib/env";
+import { providerUnavailable } from "./lib/error";
 import {
   iosMinimumSupportedVersion,
   iosUpgradeRequired,
@@ -57,6 +58,7 @@ import {
   getDatasetName,
   ingestToAxiom,
 } from "./signals/external/axiom";
+import { clerkReadUnavailable } from "./signals/external/clerk";
 import type { RouteEntry } from "./signals/route-entry";
 import { configureChatRunFinishedEventDispatcher$ } from "./signals/services/chat-run-finished-event-registration.service";
 import {
@@ -655,6 +657,26 @@ function handleError(error: unknown, context: Context): Response {
     return context.json({ error: "Internal server error" }, 500);
   }
 
+  const unavailable = clerkReadUnavailable(error);
+  if (unavailable) {
+    const route = requestRouteTemplate(context);
+    L.error("Clerk read unavailable during request", {
+      type: "provider_unavailable",
+      provider: "clerk",
+      provider_status: unavailable.providerStatus,
+      failure_class: unavailable.failureClass,
+      method: context.req.method,
+      ...(route ? { route } : {}),
+      ...clientHeaderLogFields(context),
+    });
+    const response = providerUnavailable(
+      "Authentication provider is temporarily unavailable",
+    );
+    return context.json(response.body, response.status, {
+      "Cache-Control": "no-store",
+    });
+  }
+
   captureError(error);
 
   if (error instanceof HTTPException) {
@@ -766,9 +788,9 @@ export function createAppWithRoutes({
   }
 
   // A route is registered at the path its contract declares. Registration
-  // uniqueness is asserted against the production route table in
-  // `__tests__/route-registration.test.ts`, not here — test apps deliberately
-  // compose overlapping route slices.
+  // does not reject a repeated method and path, because test apps
+  // deliberately compose overlapping route slices; Hono answers a duplicate
+  // with its first registration.
   for (const entry of routes) {
     const { route } = entry;
     const routeHandler = honoSignalHandler(entry.handler, route, signal, {

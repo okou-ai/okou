@@ -32,6 +32,7 @@ async function visit(
     grantMs?: number;
     requestMs?: number;
     refuse?: Promise<void>;
+    remoteDevices?: boolean;
   } = {},
 ) {
   const id = crypto.randomUUID();
@@ -130,6 +131,9 @@ async function visit(
     context,
     path: options.standalone ? path : RUN_PATH,
     host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.RemoteDevices]: options.remoteDevices ?? false,
+    },
   });
   return {
     url,
@@ -160,11 +164,10 @@ async function label(text: string) {
   });
 }
 test("hides the chat's Shell approval card when device access is enabled", async () => {
-  const switches = { [FeatureSwitchKey.RemoteDevices]: true };
-  context.mocks.api(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, { switches, effectiveSwitches: switches });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDevices] });
   });
-  await visit();
+  await visit({ remoteDevices: true });
   await screen.findByText("Terminal access");
   expect(screen.queryByTestId("desktop-shell-authorization-card")).toBeNull();
 });

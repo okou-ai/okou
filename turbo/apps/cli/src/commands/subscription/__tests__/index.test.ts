@@ -7,6 +7,7 @@ import { subscriptionCommand } from "../index";
 
 const A = "10000000-0000-4000-8000-000000000001";
 const B = "10000000-0000-4000-8000-000000000002";
+const GOOGLE = "10000000-0000-4000-8000-000000000004";
 function account(
   id = A,
   overrides: Partial<ModelProviderResponse> = {},
@@ -77,14 +78,23 @@ describe("okou subscription", () => {
               subscriptionResetSupported: false,
               subscriptionResetCredits: null,
             }),
+            account(GOOGLE, {
+              type: "antigravity",
+              subscriptionResetSupported: false,
+            }),
           ],
         });
       }),
     );
     await subscriptionCommand.parseAsync(["node", "okou", "list", "--json"]);
     const result = JSON.parse(output());
-    expect(result.counts).toEqual({ total: 3, claudeCode: 1, codex: 2 });
-    expect(result.subscriptions).toHaveLength(3);
+    expect(result.counts).toEqual({
+      total: 4,
+      claudeCode: 1,
+      codex: 2,
+      antigravity: 1,
+    });
+    expect(result.subscriptions).toHaveLength(4);
     expect(result.subscriptions[0]).toMatchObject({
       id: A,
       active: true,
@@ -96,6 +106,36 @@ describe("okou subscription", () => {
       resetSupported: false,
       resetCredits: null,
     });
+    expect(result.subscriptions[3]).toMatchObject({
+      id: GOOGLE,
+      provider: "antigravity",
+    });
+  });
+
+  it("labels Google AI in plain-text list and show output", async () => {
+    const google = account(GOOGLE, {
+      type: "antigravity",
+      subscriptionResetSupported: false,
+      needsReconnect: true,
+    });
+    server.use(
+      http.get("http://localhost:3000/api/me/model-providers", () => {
+        return HttpResponse.json({ modelProviders: [google] });
+      }),
+      http.get(`http://localhost:3000/api/me/subscriptions/${GOOGLE}`, () => {
+        return HttpResponse.json(google);
+      }),
+    );
+    await subscriptionCommand.parseAsync(["node", "okou", "list"]);
+    expect(output()).toContain("1 Google AI)");
+    expect(output()).toContain(`${GOOGLE} — Google AI`);
+
+    log.mockClear();
+    await subscriptionCommand.parseAsync(["node", "okou", "show", GOOGLE]);
+    expect(output()).toContain(`${GOOGLE} — Google AI`);
+    expect(output()).toContain(
+      "Reconnect this subscription in Settings > Models.",
+    );
   });
 
   it("prints useful human-readable detail and preserves unknown values", async () => {
@@ -150,13 +190,15 @@ describe("okou subscription", () => {
     expect(resetRequests).toBe(0);
   });
 
-  it("switches the exact account and explains that current runs and other providers are unchanged", async () => {
+  it("switches the exact Google AI account and explains the scope of the change", async () => {
     server.use(
       http.post(
-        `http://localhost:3000/api/me/model-provider-accounts/${B}/activate`,
+        `http://localhost:3000/api/me/model-provider-accounts/${GOOGLE}/activate`,
         async ({ request }) => {
           expect(await request.json()).toEqual({});
-          return HttpResponse.json(account(B, { isActive: true }));
+          return HttpResponse.json(
+            account(GOOGLE, { type: "antigravity", isActive: true }),
+          );
         },
       ),
     );
@@ -164,11 +206,15 @@ describe("okou subscription", () => {
       "node",
       "okou",
       "switch",
-      B,
+      GOOGLE,
       "--json",
     ]);
     const result = JSON.parse(output());
-    expect(result.subscription).toMatchObject({ id: B, active: true });
+    expect(result.subscription).toMatchObject({
+      id: GOOGLE,
+      provider: "antigravity",
+      active: true,
+    });
     expect(result.effect).toContain("subsequent runs");
     expect(result.effect).toContain(
       "running runs keep their captured subscription",
@@ -212,77 +258,5 @@ describe("okou subscription", () => {
     await subscriptionCommand.parseAsync(["node", "okou", "list"]);
     expect(output()).toContain("Subscriptions: 0");
     expect(output()).toContain("Connect a subscription in Settings > Models");
-  });
-});
-
-describe("internal Antigravity subscription", () => {
-  const profileUrl = "http://localhost:3000/api/me/subscriptions/antigravity";
-  const bindingId = "30000000-0000-4000-8000-000000000001";
-  it("prints the assigned browser link for a web-only worker", async () => {
-    server.use(
-      http.get(profileUrl, () => {
-        return HttpResponse.json({
-          status: "connected",
-          bindingId,
-          loginOrigin: "https://member.agy.example.com",
-        });
-      }),
-    );
-    await subscriptionCommand.parseAsync(["antigravity", "status"], {
-      from: "user",
-    });
-    expect(output()).toContain(
-      `https://member.agy.example.com/?arg=${bindingId}`,
-    );
-    expect(output()).not.toContain("ssh -t");
-  });
-  it("shows the assigned sign-in terminal and disconnects only the requested binding", async () => {
-    server.use(
-      http.post(profileUrl, async ({ request }) => {
-        expect(await request.json()).toEqual({});
-        return HttpResponse.json({
-          status: "pending",
-          bindingId,
-          loginHost: "tester@agy.example.com",
-          expiresAt: "2030-10-01T12:00:00.000Z",
-        });
-      }),
-      http.get(profileUrl, () => {
-        return HttpResponse.json({
-          status: "connected",
-          bindingId,
-          loginHost: "tester@agy.example.com",
-        });
-      }),
-      http.delete(`${profileUrl}/${bindingId}`, () => {
-        return HttpResponse.json({ status: "disconnected" });
-      }),
-    );
-    await subscriptionCommand.parseAsync(["antigravity", "connect"], {
-      from: "user",
-    });
-    expect(output()).toContain(`ssh -t -- tester@agy.example.com ${bindingId}`);
-    log.mockClear();
-    await subscriptionCommand.parseAsync(["antigravity", "status"], {
-      from: "user",
-    });
-    expect(output()).toContain(
-      `ssh -t -- tester@agy.example.com verify ${bindingId}`,
-    );
-    log.mockClear();
-    await subscriptionCommand.parseAsync(["antigravity", "status", "--json"], {
-      from: "user",
-    });
-    expect(JSON.parse(output())).toEqual({
-      status: "connected",
-      bindingId,
-      loginHost: "tester@agy.example.com",
-    });
-    log.mockClear();
-    await subscriptionCommand.parseAsync(
-      ["antigravity", "disconnect", bindingId],
-      { from: "user" },
-    );
-    expect(output()).toContain("disconnected");
   });
 });

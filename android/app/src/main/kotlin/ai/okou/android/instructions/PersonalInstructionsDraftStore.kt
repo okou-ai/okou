@@ -1,10 +1,11 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.monotonicTimeSource
 import android.content.Context
 import android.util.AtomicFile
 import java.io.File
@@ -25,6 +26,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Serializable
 data class InstructionsDraft(
@@ -43,6 +45,8 @@ enum class InstructionsCommit {
 @Serializable
 private data class InstructionsDocument(val format: Int, val draft: InstructionsDraft?)
 
+private const val CONFIRMED_SNAPSHOT_CAPACITY = 16
+
 /**
  * Retains workspace editors and confirmed snapshots, and commits save intent across editor
  * lifetimes.
@@ -51,10 +55,8 @@ class PersonalInstructionsDraftStore(
     context: Context,
     private val directory: File = context.noBackupFilesDir.resolve("personal-instructions"),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val nowMillis: () -> Long = MemorySnapshotClock::nowMillis,
+    nowMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) {
-    private data class Confirmed(val value: PersonalInstructions, val atMillis: Long)
-
     private class Write(val value: InstructionsDraft?) {
         val done = CompletableDeferred<InstructionsCommit>()
     }
@@ -65,7 +67,11 @@ class PersonalInstructionsDraftStore(
     private val guard = Any()
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, PersonalInstructionsOwner>()
-    private val confirmed = mutableMapOf<Pair<String, String>, Confirmed>()
+    private val confirmed =
+        TimedLruSnapshots<WorkspaceIdentity, PersonalInstructions>(
+            CONFIRMED_SNAPSHOT_CAPACITY,
+            monotonicTimeSource(nowMillis),
+        )
     private var closed = false
     private val json = Json {
         encodeDefaults = true
@@ -73,35 +79,54 @@ class PersonalInstructionsDraftStore(
     }
 
     // Like the editor registry, the confirmed snapshots are accessed on Main.
-    private fun confirmedKey(identity: WorkspaceIdentity) =
-        identity.workspaceStorageKey() to identity.authorizationScope
+    private fun WorkspaceIdentity.withCanonicalOrigin() =
+        copy(apiOrigin = apiOrigin.toHttpUrl().toString())
 
-    internal fun freshConfirmed(identity: WorkspaceIdentity): PersonalInstructions? {
-        val key = confirmedKey(identity)
-        val snapshot = confirmed[key] ?: return null
-        if (snapshot.atMillis.isFreshMemorySnapshot(nowMillis())) return snapshot.value
-        confirmed.remove(key)
-        return null
-    }
+    internal fun freshConfirmed(identity: WorkspaceIdentity): PersonalInstructions? =
+        confirmed.getFresh(identity.withCanonicalOrigin())
 
     internal fun rememberConfirmed(identity: WorkspaceIdentity, value: PersonalInstructions) {
-        val now = nowMillis()
-        confirmed.values.removeAll { !it.atMillis.isFreshMemorySnapshot(now) }
-        confirmed[confirmedKey(identity)] = Confirmed(value, now)
+        confirmed.put(identity.withCanonicalOrigin(), value)
     }
 
     internal fun forgetConfirmed(identity: WorkspaceIdentity) {
-        confirmed.remove(confirmedKey(identity))
+        val scope = identity.withCanonicalOrigin()
+        evictConfirmed { it == scope }
+    }
+
+    internal fun forgetWorkspace(identity: WorkspaceIdentity) =
+        forgetSession(identity.apiOrigin, identity.userId, identity.sessionId, identity.workspaceId)
+
+    internal fun forgetSession(
+        apiOrigin: String,
+        userId: String,
+        sessionId: String,
+        workspaceId: String? = null,
+    ) {
+        val origin = apiOrigin.toHttpUrl().toString()
+        evictConfirmed {
+            it.apiOrigin == origin &&
+                it.userId == userId &&
+                it.sessionId == sessionId &&
+                (workspaceId == null || it.workspaceId == workspaceId)
+        }
+    }
+
+    private fun evictConfirmed(matches: (WorkspaceIdentity) -> Boolean) {
+        confirmed.retainEntries { scope, snapshot -> snapshot.takeUnless { matches(scope) } }
+        editors.values.filter { matches(it.identity) }.forEach { it.evictConfirmed() }
     }
 
     // Presentation controllers attach on Main. Only attached identities retain a shared editor.
     internal fun attach(
         identity: WorkspaceIdentity,
         connection: PersonalInstructionsOwner.Connection,
-    ): PersonalInstructionsOwner =
-        editors
-            .getOrPut(identity.workspaceStorageKey()) { PersonalInstructionsOwner(this, identity) }
-            .also { it.attach(connection) }
+    ): PersonalInstructionsOwner {
+        val scope = identity.withCanonicalOrigin()
+        return editors
+            .getOrPut(identity.workspaceStorageKey()) { PersonalInstructionsOwner(this, scope) }
+            .also { it.attach(scope, connection) }
+    }
 
     internal fun detach(
         identity: WorkspaceIdentity,

@@ -2,7 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.settings.modelAccountQuotaLabel
+import ai.okou.android.settings.quotas
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -19,11 +22,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -31,32 +40,101 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.NumberFormat
 
 @Composable
 fun AssistantRecoveryPanel(
     model: AssistantRecoveryModel,
     composer: ChatComposerModel,
     target: ComposerTarget,
-    failureId: String,
-    reason: String?,
+    failure: HistoryMessage,
+    restoreOpenModelAccountsFocus: (() -> Unit)? = null,
+    onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
+    onOpenClaude: (() -> Unit)? = null,
 ) {
-    val classification = classifyRunFailure(reason)
-    if (!classification.canContinue && classification.kind != FailureKind.Billing) {
-        AssistantFailureCard(reason)
+    val outputError =
+        if (failure.status == "output.error") {
+            failure.blocks
+                .firstOrNull { it.kind == HistoryBlockKind.Error }
+                ?.text
+                ?.takeIf { it.isNotEmpty() }
+        } else null
+    val initialClassification =
+        if (outputError != null) classifyOutputFailure(outputError, null)
+        else classifyRunFailure(failure.failureReason)
+    if (initialClassification.kind == FailureKind.Terms && onOpenClaude != null) {
+        ConversationFailureCard(failure) {
+            Button(onClick = onOpenClaude, modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(R.string.recovery_open_claude))
+            }
+        }
+        return
+    }
+    val canClassifyFromModel =
+        outputError != null && initialClassification.kind == FailureKind.Unknown
+    val openModelAccounts = onOpenModelAccounts.takeIf {
+        initialClassification.kind == FailureKind.Settings
+    }
+    if (
+        !canClassifyFromModel &&
+            !initialClassification.canContinue &&
+            initialClassification.kind != FailureKind.Billing &&
+            openModelAccounts == null
+    ) {
+        ConversationFailureCard(failure)
         return
     }
     val read by model.uiState.collectAsStateWithLifecycle()
-    val input by composer.uiState.collectAsStateWithLifecycle()
-    if (read.selection?.threadId != target.threadId || read.selection?.failureId != failureId) {
-        AssistantFailureCard(reason)
+    if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
+        ConversationFailureCard(failure)
         return
     }
+    if (canClassifyFromModel && read.selection?.model == null) {
+        ConversationFailureCard(failure)
+        return
+    }
+    if (openModelAccounts != null) {
+        val openFocus = remember { FocusRequester() }
+        var openFocused by remember { mutableStateOf(false) }
+        val restoreModifier =
+            if (restoreOpenModelAccountsFocus == null) Modifier
+            else
+                Modifier.onGloballyPositioned {
+                    if (openFocus.requestFocus()) restoreOpenModelAccountsFocus()
+                }
+        ConversationFailureCard(failure) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { openModelAccounts(openFocused) },
+                    modifier =
+                        Modifier.focusRequester(openFocus).then(restoreModifier).onFocusChanged {
+                            openFocused = it.isFocused
+                        },
+                ) {
+                    Text(stringResource(R.string.recovery_open_model_accounts))
+                }
+            }
+        }
+        return
+    }
+    val resolvedData = read.data
+    if (
+        resolvedData != null &&
+            !resolvedData.classification.canContinue &&
+            resolvedData.classification.kind != FailureKind.Billing
+    ) {
+        ConversationFailureCard(failure)
+        return
+    }
+    val input by composer.uiState.collectAsStateWithLifecycle()
     val entry = input.entry(target)
-    val busy = target.key in input.busy || input.persistence != ComposerPersistence.Durable
+    val busy = input.journal == null || target.key in input.busy
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }
     val unresolvedOther =
         entry.recovery?.let {
@@ -66,6 +144,7 @@ fun AssistantRecoveryPanel(
     val recoveryProgress = read.selection?.let(input.recovering::get)
     val account = read.data?.resetAccount
     var confirmReset by remember(read.selection, account?.id) { mutableStateOf(false) }
+    LaunchedEffect(unknownReset) { if (unknownReset) confirmReset = false }
     if (confirmReset && account != null && !unknownReset) {
         OkouConfirmationDialog(
             title = stringResource(R.string.recovery_reset_title),
@@ -73,7 +152,7 @@ fun AssistantRecoveryPanel(
             onDismiss = { confirmReset = false },
             onConfirm = {
                 confirmReset = false
-                composer.confirmRecoveryReset(target, failureId, account.id)
+                composer.confirmRecoveryReset(target, failure.id, account.id)
             },
             confirmEnabled = !busy && entry.pending == null,
         ) {
@@ -85,10 +164,10 @@ fun AssistantRecoveryPanel(
             )
         }
     }
-    AssistantFailureCard(reason) {
-        if (read.phase == ChatReadPhase.Loading)
+    ConversationFailureCard(failure) {
+        if (read.phase == ChatReadPhase.Loading && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_loading), announced = true)
-        if (read.phase == ChatReadPhase.Failed)
+        if (read.phase == ChatReadPhase.Failed && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
         val data = read.data
         if (data != null) {
@@ -123,18 +202,24 @@ fun AssistantRecoveryPanel(
             if (
                 data.classification.canContinue &&
                     entry.pending == null &&
+                    !input.hasRejectedContinuation(attempt) &&
                     attempt?.submitted != true
             )
-                FlowRow(
-                    Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                ConversationActionButtons {
                     Button(
                         onClick = { composer.recover(target, data.selection.failureId) },
                         enabled = !busy && !unknownReset && !unresolvedOther,
                     ) {
-                        Text(stringResource(R.string.recovery_continue))
+                        Text(
+                            stringResource(
+                                when (data.classification.kind) {
+                                    FailureKind.Retryable,
+                                    FailureKind.Capacity,
+                                    FailureKind.Unavailable -> R.string.recovery_retry
+                                    else -> R.string.recovery_continue
+                                },
+                            ),
+                        )
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
                         val resetEnabled =
@@ -146,7 +231,7 @@ fun AssistantRecoveryPanel(
                                 if (unknownReset)
                                     composer.checkRecoveryReset(
                                         target,
-                                        failureId,
+                                        failure.id,
                                         attempt.reset.idempotencyKey,
                                     )
                                 else confirmReset = true
@@ -166,37 +251,70 @@ fun AssistantRecoveryPanel(
     }
 }
 
-private data class RecoveryFact(@StringRes val label: Int, val value: String)
+private data class RecoveryFact(val label: String, val value: String)
 
 @Composable
 internal fun RecoveryInformation(data: FailureRecoveryData) {
-    val context = LocalContext.current
     val facts = buildList {
         data.account?.let {
-            add(
-                RecoveryFact(
-                    R.string.recovery_account,
-                    it.accountEmail ?: it.workspaceName ?: it.id,
-                ),
-            )
+            add(RecoveryFact(stringResource(R.string.recovery_account), it.label()))
         }
         for (value in data.resetTimes) {
-            val time = remember(value) { runCatching { chatTime(value) }.getOrNull() }
-            if (time != null) {
-                val formatted =
-                    DateUtils.formatDateTime(
-                        context,
-                        time,
-                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                    )
-                add(RecoveryFact(R.string.recovery_reset_time, formatted))
+            recoveryDate(value)?.let {
+                add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
             }
         }
         data.account?.subscriptionResetCredits?.let {
-            add(RecoveryFact(R.string.recovery_credits, it.toString()))
+            add(RecoveryFact(stringResource(R.string.recovery_credits), it.toString()))
         }
-        data.billing?.let { add(RecoveryFact(R.string.recovery_billing, it.credits.toString())) }
+        data.billing?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_billing), it.credits.toString()))
+        }
     }
+    RecoveryFacts(facts)
+}
+
+@Composable
+internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsItem) {
+    val locale = LocalConfiguration.current.locales[0]
+    val percent =
+        remember(locale) {
+            NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 1 }
+        }
+    val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val quotas = remember(account) { account.quotas() }
+    val facts = buildList {
+        add(RecoveryFact(stringResource(R.string.recovery_account), account.label()))
+        for (quota in quotas) {
+            quota.remaining?.let {
+                add(RecoveryFact(modelAccountQuotaLabel(quota), percent.format(it / 100)))
+            }
+        }
+        recoveryDate(account.subscriptionNextResetAt)?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
+        }
+        account.subscriptionResetCredits?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_credits), integer.format(it)))
+        }
+    }
+    RecoveryFacts(facts)
+}
+
+@Composable
+private fun recoveryDate(value: String?): String? {
+    val context = LocalContext.current
+    val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
+    return time?.let {
+        DateUtils.formatDateTime(
+            context,
+            it,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+        )
+    }
+}
+
+@Composable
+private fun RecoveryFacts(facts: List<RecoveryFact>) {
     if (facts.isEmpty()) return
     val style = MaterialTheme.typography.bodyMedium
     val valueStyle = style.copy(fontFeatureSettings = "tnum")
@@ -212,7 +330,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
                     maxItemsInEachRow = if (stacked) 1 else 2,
                 ) {
                     Text(
-                        stringResource(fact.label),
+                        fact.label,
                         style = style,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -230,17 +348,29 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 @Composable
 internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Unit = {}) {
     val copy = assistantRunFailureCopy(reason)
-    FailureFeedbackCard(copy.title, copy.description, content)
+    FailureFeedbackCard(copy.title, description = copy.description, content = content)
+}
+
+@Composable
+internal fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
+    FailureFeedbackCard(
+        title = R.string.conversation_action_unavailable_title,
+        modifier = modifier,
+        description = R.string.conversation_action_unavailable_description,
+        testTag = "conversation_unavailable_action_card",
+    )
 }
 
 @Composable
 internal fun FailureFeedbackCard(
     @StringRes title: Int,
+    modifier: Modifier = Modifier,
     @StringRes description: Int? = null,
+    testTag: String = "conversation_failure_card",
     content: @Composable () -> Unit = {},
 ) {
     Surface(
-        Modifier.fillMaxWidth().testTag("conversation_failure_card"),
+        modifier.fillMaxWidth().testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -248,22 +378,13 @@ internal fun FailureFeedbackCard(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
                 stringResource(title),
-                style =
-                    MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                style = MaterialTheme.typography.titleMedium,
             )
             if (description != null)
                 Text(
                     stringResource(description),
                     modifier = Modifier.padding(top = 4.dp),
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                        ),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             content()
@@ -272,7 +393,7 @@ internal fun FailureFeedbackCard(
 }
 
 @Composable
-private fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
+internal fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
     Text(
         text,
         modifier =
@@ -281,7 +402,7 @@ private fun RecoveryNote(text: String, error: Boolean = false, announced: Boolea
                     if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     else Modifier,
                 ),
-        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        style = MaterialTheme.typography.bodyMedium,
         color =
             if (error) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,

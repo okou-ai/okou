@@ -2,7 +2,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use std::time::Duration;
 
@@ -37,11 +36,7 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
 
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("dropping an oversized event must not block CLI completion")?;
@@ -54,12 +49,6 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
             "[WARN] [sandbox:guest-agent] Discarding oversized Claude Code event at sequence 0"
         ),
         "oversized event omitted its warning: {log}"
-    );
-    let source_event = prompt.split_once('\n').ok_or("missing source event")?.1;
-    assert!(
-        std::fs::read_to_string(runtime.paths.agent_log_file())?
-            .lines()
-            .any(|line| line == source_event)
     );
     events.assert_calls_async(0).await;
 

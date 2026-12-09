@@ -1,13 +1,15 @@
+import {
+  PrivateNetworkSettingsFooter,
+  usePrivateNetworkForm,
+} from "./private-network-settings.tsx";
+import { RemoteNetworkConnections } from "./remote-network-summary.tsx";
 import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import {
   RemoteNetworkScopeField,
   RemoteNetworkScopeConfirmation,
 } from "./remote-network-scope.tsx";
-import {
-  useRemoteNetworkSubmitLabel,
-  useRemoteNetworkGuidePage,
-} from "./remote-network-help.tsx";
+import { useRemoteNetworkSubmitLabel } from "./remote-network-help.tsx";
 import { remoteNetworkScopeStatus$ } from "../../signals/remote-network-scope.ts";
 import {
   RemoteEditorFrame,
@@ -132,7 +134,7 @@ function TailscaleSaveNotice({
   if (dialog.kind === "delete" && dialog.config?.scope === "organization") {
     return (
       <div className="grid gap-3 text-sm">
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {error === "uncertain"
             ? t(($) => {
                 return $.cloudflareAccess.deleteUncertain;
@@ -147,7 +149,7 @@ function TailscaleSaveNotice({
   }
   return (
     <div className="grid gap-3 text-sm">
-      <p role="alert">
+      <p role="alert" className="text-sm text-destructive">
         {uncertain
           ? t(($) => {
               return $.tailscale.uncertain;
@@ -236,9 +238,11 @@ function useOperationBlocked(
 function TailscaleFormFields({
   dialog,
   disabled,
+  standard,
 }: {
   readonly dialog: TailscaleDialogState;
   readonly disabled: boolean;
+  readonly standard: boolean;
 }) {
   const edit = dialog.kind === "create" || dialog.kind === "edit";
   return (
@@ -247,15 +251,20 @@ function TailscaleFormFields({
         <fieldset disabled={disabled} className="grid min-w-0 gap-4">
           <TailscaleFields
             config={dialog.config}
+            standard={standard}
             disabled={disabled}
             scopeField={
               <RemoteNetworkScopeField
                 provider="tailscale"
+                standard={standard}
                 config={dialog.config}
                 disabled={disabled}
               />
             }
           />
+          {standard && dialog.config && (
+            <RemoteNetworkConnections config={dialog.config} standard />
+          )}
         </fieldset>
       ) : (
         dialog.config && (
@@ -310,11 +319,13 @@ function useTailscaleFormSubmission(
 
 export function TailscaleDialog({
   inline = false,
+  standard = false,
   onCancel,
   onBack,
   saveAction = saveTailscale$,
 }: {
   readonly inline?: boolean;
+  readonly standard?: boolean;
   readonly onCancel?: () => void;
   readonly onBack?: () => void;
   readonly saveAction?: typeof saveTailscale$;
@@ -326,6 +337,7 @@ export function TailscaleDialog({
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
       dialog={dialog}
       inline={inline}
+      standard={standard}
       onCancel={onCancel}
       onBack={onBack}
       saveAction={saveAction}
@@ -336,12 +348,14 @@ export function TailscaleDialog({
 function TailscaleDialogForm({
   dialog,
   inline,
+  standard,
   onCancel,
   onBack,
   saveAction,
 }: {
   readonly dialog: TailscaleDialogState;
   readonly inline: boolean;
+  readonly standard: boolean;
   readonly onCancel?: () => void;
   readonly onBack?: () => void;
   readonly saveAction: typeof saveTailscale$;
@@ -359,35 +373,46 @@ function TailscaleDialogForm({
   } = useTailscaleFormSubmission(saveAction, dialog);
   const close = useSet(closeTailscaleDialog$);
   const mount = useSet(mountTailscaleForm$);
-  const guide = useRemoteNetworkGuidePage("tailscale");
+  const ui = usePrivateNetworkForm({
+    provider: "tailscale",
+    dialog,
+    standard,
+    inline,
+    onCancel,
+    close,
+    mount,
+    title,
+    description,
+  });
+  const { settings } = ui;
   return (
     <RemoteEditorFrame
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
-      wide={inline}
+      {...ui.frame}
       formLayout
-      entry={guide}
-      title={title}
-      description={description}
       busy={busy}
-      onClose={onCancel ?? close}
+      onClose={ui.dismiss}
     >
       <form
         id="remote-network-tailscale"
         data-draft-version={remoteFormVersion(dialog)}
-        ref={mount}
+        {...ui.form}
+        data-network-provider="tailscale"
+        data-network-id={dialog.config?.id}
+        data-network-scope={dialog.config?.scope}
         autoComplete="off"
-        hidden={Boolean(guide)}
-        className={
-          guide ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
-        }
         aria-busy={busy}
         onSubmit={(event) => {
           event.preventDefault();
           submit(event.currentTarget);
         }}
       >
-        <DialogBody className="grid gap-4">
-          <TailscaleFormFields dialog={dialog} disabled={busy || uncertain} />
+        <DialogBody className={ui.bodyClassName}>
+          <TailscaleFormFields
+            dialog={dialog}
+            standard={settings}
+            disabled={busy || uncertain}
+          />
           {!busy && (error !== null || uncertain) && (
             <TailscaleSaveNotice dialog={dialog} error={error} />
           )}
@@ -397,18 +422,25 @@ function TailscaleDialogForm({
             configId={dialog.config?.id}
           />
         </DialogBody>
-        <RemoteFormFooter
-          separated
-          onBack={onBack}
-          onCancel={onCancel ?? close}
-          cancelLabel={t(($) => {
-            return $.cloudflareAccess.cancel;
-          })}
-          cancelDisabled={busy}
-          submitDisabled={submitDisabled}
-          destructive={dialog.kind === "delete"}
-          submitLabel={submitLabel}
-        />
+        {settings && dialog.config ? (
+          <PrivateNetworkSettingsFooter
+            resource={{ kind: "tailscale", config: dialog.config }}
+            busy={busy}
+            disabled={submitDisabled}
+          />
+        ) : (
+          <RemoteFormFooter
+            onBack={onBack}
+            onCancel={ui.dismiss}
+            cancelLabel={t(($) => {
+              return $.cloudflareAccess.cancel;
+            })}
+            cancelDisabled={busy}
+            submitDisabled={submitDisabled}
+            destructive={dialog.kind === "delete"}
+            submitLabel={submitLabel}
+          />
+        )}
       </form>
     </RemoteEditorFrame>
   );

@@ -448,9 +448,7 @@ pub(super) async fn fresh_guest_memory_snapshot_for_progress(
             return FreshGuestMemorySnapshotResult::Deadline;
         }
         match guest.memory_snapshot(request_timeout).await {
-            Ok(snapshot) => {
-                FreshGuestMemorySnapshotResult::Snapshot(guest_memory_snapshot(snapshot))
-            }
+            Ok(snapshot) => FreshGuestMemorySnapshotResult::Snapshot(snapshot),
             Err(error) => {
                 info!(
                     id = %log_id,
@@ -704,7 +702,28 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
         match statistics {
             Ok(Ok(stats)) => {
                 let deficit_mib = summary.observe(&stats);
-                if deficit_mib == 0 {
+                let settlement = if deficit_mib == 0 {
+                    Some((
+                        SandboxFinalExecParkSubstageOutcome::TargetReached,
+                        "balloon fully inflated, proceeding to pause",
+                        None,
+                    ))
+                } else if deficit_mib <= tolerance_mib {
+                    Some((
+                        SandboxFinalExecParkSubstageOutcome::WithinTolerance,
+                        "balloon inflated within tolerance, proceeding to pause",
+                        None,
+                    ))
+                } else if summary.is_pressure_limited_partial_reclaim(deficit_mib, tolerance_mib) {
+                    Some((
+                        SandboxFinalExecParkSubstageOutcome::PressureLimited,
+                        "balloon pressure-limited partial reclaim, proceeding to pause",
+                        Some(BALLOON_PRESSURE_LIMITED_REASON),
+                    ))
+                } else {
+                    None
+                };
+                if let Some((telemetry_outcome, message, reason)) = settlement {
                     info!(
                         id = %log_id,
                         actual = stats.actual_mib,
@@ -723,66 +742,12 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
                         reported_free_mib = ?summary.reported_free_mib(),
                         reported_available_mib = ?summary.reported_available_mib(),
                         reported_total_mib = ?summary.reported_total_mib(),
-                        "balloon fully inflated, proceeding to pause"
+                        reason,
+                        "{message}"
                     );
                     return BalloonSettleWaitResult::Settled(BalloonSettleResult {
                         park_outcome: SandboxParkOutcome::Reusable,
-                        telemetry_outcome: SandboxFinalExecParkSubstageOutcome::TargetReached,
-                    });
-                }
-
-                if deficit_mib <= tolerance_mib {
-                    info!(
-                        id = %log_id,
-                        actual = stats.actual_mib,
-                        target = target_mib,
-                        deficit_mib,
-                        tolerance_mib,
-                        elapsed_ms = summary.elapsed_ms(),
-                        sample_count = summary.sample_count,
-                        requested_target_mib = summary.requested_target_mib,
-                        first_observed_target_mib = ?summary.first_observed_target_mib,
-                        observed_target_mib = ?summary.last_observed_target_mib,
-                        target_observed = summary.target_observed,
-                        first_actual_mib = ?summary.first_actual_mib,
-                        max_actual_mib = ?summary.max_actual_mib,
-                        actual_delta_mib = ?summary.actual_delta_mib(),
-                        reported_free_mib = ?summary.reported_free_mib(),
-                        reported_available_mib = ?summary.reported_available_mib(),
-                        reported_total_mib = ?summary.reported_total_mib(),
-                        "balloon inflated within tolerance, proceeding to pause"
-                    );
-                    return BalloonSettleWaitResult::Settled(BalloonSettleResult {
-                        park_outcome: SandboxParkOutcome::Reusable,
-                        telemetry_outcome: SandboxFinalExecParkSubstageOutcome::WithinTolerance,
-                    });
-                }
-
-                if summary.is_pressure_limited_partial_reclaim(deficit_mib, tolerance_mib) {
-                    info!(
-                        id = %log_id,
-                        actual = stats.actual_mib,
-                        target = target_mib,
-                        deficit_mib,
-                        tolerance_mib,
-                        elapsed_ms = summary.elapsed_ms(),
-                        sample_count = summary.sample_count,
-                        requested_target_mib = summary.requested_target_mib,
-                        first_observed_target_mib = ?summary.first_observed_target_mib,
-                        observed_target_mib = ?summary.last_observed_target_mib,
-                        target_observed = summary.target_observed,
-                        first_actual_mib = ?summary.first_actual_mib,
-                        max_actual_mib = ?summary.max_actual_mib,
-                        actual_delta_mib = ?summary.actual_delta_mib(),
-                        reported_free_mib = ?summary.reported_free_mib(),
-                        reported_available_mib = ?summary.reported_available_mib(),
-                        reported_total_mib = ?summary.reported_total_mib(),
-                        reason = BALLOON_PRESSURE_LIMITED_REASON,
-                        "balloon pressure-limited partial reclaim, proceeding to pause"
-                    );
-                    return BalloonSettleWaitResult::Settled(BalloonSettleResult {
-                        park_outcome: SandboxParkOutcome::Reusable,
-                        telemetry_outcome: SandboxFinalExecParkSubstageOutcome::PressureLimited,
+                        telemetry_outcome,
                     });
                 }
 
@@ -866,31 +831,6 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
     }
 }
 
-pub(super) fn guest_memory_snapshot(
-    snapshot: guest_control_proto::MemorySnapshot,
-) -> GuestMemorySnapshot {
-    GuestMemorySnapshot {
-        mem_total_bytes: snapshot.mem_total_bytes,
-        mem_free_bytes: snapshot.mem_free_bytes,
-        mem_available_bytes: snapshot.mem_available_bytes,
-        buffers_bytes: snapshot.buffers_bytes,
-        cached_bytes: snapshot.cached_bytes,
-        anon_pages_bytes: snapshot.anon_pages_bytes,
-        mapped_bytes: snapshot.mapped_bytes,
-        dirty_bytes: snapshot.dirty_bytes,
-        writeback_bytes: snapshot.writeback_bytes,
-        shmem_bytes: snapshot.shmem_bytes,
-        slab_bytes: snapshot.slab_bytes,
-        slab_reclaimable_bytes: snapshot.slab_reclaimable_bytes,
-        slab_unreclaimable_bytes: snapshot.slab_unreclaimable_bytes,
-        unevictable_bytes: snapshot.unevictable_bytes,
-        kernel_stack_bytes: snapshot.kernel_stack_bytes,
-        page_tables_bytes: snapshot.page_tables_bytes,
-        swap_total_bytes: snapshot.swap_total_bytes,
-        swap_free_bytes: snapshot.swap_free_bytes,
-    }
-}
-
 pub(super) async fn terminal_guest_memory_snapshot(
     guest: &Arc<tokio::sync::Mutex<Option<Arc<GuestControlClient>>>>,
     log_id: &str,
@@ -904,7 +844,7 @@ pub(super) async fn terminal_guest_memory_snapshot(
         return None;
     };
     match guest.memory_snapshot(GUEST_MEMORY_SNAPSHOT_TIMEOUT).await {
-        Ok(snapshot) => Some(guest_memory_snapshot(snapshot)),
+        Ok(snapshot) => Some(snapshot),
         Err(error) => {
             warn!(
                 id = %log_id,

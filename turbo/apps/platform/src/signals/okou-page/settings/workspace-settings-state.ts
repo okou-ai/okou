@@ -618,6 +618,7 @@ export const inviteMember$ = command(
       signal,
       {
         expectedErrors: {
+          403: ["INVITATION_LIMIT_REACHED"],
           409: ["INVITEE_ALREADY_MEMBER"],
           429: ["INVITATION_SEND_RATE_LIMITED"],
         },

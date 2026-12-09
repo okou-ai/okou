@@ -50,7 +50,6 @@ const internalChatDatabaseSetup$ = state<ChatDatabaseSetup>({
   setup: NEVER_RESOLVED_PROMISE,
   aborted: NEVER_RESOLVED_PROMISE,
 });
-const projectRealtimeReadyState$ = state<Promise<void> | null>(null);
 const internalReloadIndexedDbDiagnostics$ = state(0);
 const resetChatDatabaseOwner$ = resetSignal();
 
@@ -84,12 +83,6 @@ const executeChatEventSyncRound$ = command(
       dataKey,
       signal,
     );
-  },
-);
-
-export const setProjectRealtimeReady$ = command(
-  ({ set }, ready: Promise<void>): void => {
-    set(projectRealtimeReadyState$, ready);
   },
 );
 
@@ -271,19 +264,6 @@ const queryChatDatabaseCommand$ = command(
         template: `${query.dataKey.kind}.${query.consistency}`,
       },
       async () => {
-        if (
-          query.dataKey.kind === "project-event" &&
-          query.consistency === "catch-up"
-        ) {
-          const projectRealtimeReady = get(projectRealtimeReadyState$);
-          if (!projectRealtimeReady) {
-            throw new Error("Chat database realtime is not initialized");
-          }
-          // The only baseline must follow the subscription that carries its
-          // invalidations, including when realtime connects after the page.
-          await projectRealtimeReady;
-          signal.throwIfAborted();
-        }
         const { runtime, syncChatEvents$ } = get(installedChatDatabase$);
         return await runtime.query(query, signal, (dataKey, syncSignal) => {
           return set(syncChatEvents$, dataKey, syncSignal);

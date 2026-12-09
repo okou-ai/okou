@@ -19,7 +19,8 @@ import {
   type FeishuResourceType,
   type FeishuUploadCompleteBody,
 } from "@okouai/api-contracts/contracts/integrations";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { chatEvents } from "@okouai/db/schema/chat-event";
+import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 
@@ -52,10 +53,6 @@ import {
   allocateUploadedArtifact$,
   materializeUploadedArtifact$,
 } from "../services/uploaded-artifact.service";
-import {
-  FEISHU_RUN_FILE_INDEX_KIND,
-  feishuRunFileIndexSchema,
-} from "../services/feishu-run-file-index";
 import {
   feishuInstallationAvailabilityReadPlan,
   feishuInstallationEnabledFromRows,
@@ -171,27 +168,33 @@ const resolveDownloadTarget$ = command(
     if (!args.runId) {
       return null;
     }
-    const [fileIndex] = await get(db$)
-      .select({ payload: agentRunCallbacks.payload })
-      .from(agentRunCallbacks)
+    const [context] = await get(db$)
+      .select({
+        installationId: chatFeishuContext.installationId,
+        messageFiles: chatFeishuContext.messageFiles,
+      })
+      .from(chatEvents)
+      .innerJoin(
+        chatFeishuContext,
+        eq(chatFeishuContext.id, chatEvents.contextId),
+      )
       .where(
         and(
-          eq(agentRunCallbacks.runId, args.runId),
-          eq(agentRunCallbacks.internalKind, FEISHU_RUN_FILE_INDEX_KIND),
+          eq(chatEvents.id, args.runId),
+          eq(chatEvents.contextType, "feishu"),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    const parsed = feishuRunFileIndexSchema.safeParse(fileIndex?.payload);
-    if (!parsed.success) {
+    if (!context?.installationId || !context.messageFiles) {
       return null;
     }
-    const file = parsed.data.files?.find((candidate) => {
+    const file = context.messageFiles.find((candidate) => {
       return candidate.fileId === args.fileKey;
     });
     return file
       ? {
-          installationId: parsed.data.installationId,
+          installationId: context.installationId,
           messageId: file.messageId,
           fileKey: file.fileKey,
           type: file.type,

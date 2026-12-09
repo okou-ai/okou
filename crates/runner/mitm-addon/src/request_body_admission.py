@@ -92,6 +92,14 @@ class RequestBodyAdmissionLease:
         self._body_bytes = body_bytes
         self._released = False
 
+    def transfer_to_flow(self, flow: http.HTTPFlow) -> None:
+        """Attach a freshly reserved lease and release it if attachment raises."""
+        try:
+            self._budget.attach_to_flow(flow, self)
+        except BaseException:
+            self._budget.release(self)
+            raise
+
 
 class RequestBodyAdmissionBudget:
     """Own independent count and byte totals for one request-body policy."""

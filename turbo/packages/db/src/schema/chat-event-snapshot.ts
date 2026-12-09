@@ -45,7 +45,7 @@ export const chatEventSnapshots = pgTable(
      * thread has at most one pointer per version.
      */
     archiveSchemaVersion: integer("archive_schema_version")
-      .default(8)
+      .default(9)
       .notNull(),
     /** Immutable content-addressed object referenced by this pointer. */
     objectKey: text("object_key").notNull(),
@@ -72,7 +72,7 @@ export const chatEventSnapshots = pgTable(
       ),
       check(
         "chat_event_snapshots_archive_schema_version_check",
-        sql`${table.archiveSchemaVersion} = 8`,
+        sql`${table.archiveSchemaVersion} IN (8, 9)`,
       ),
       check(
         "chat_event_snapshots_terminal_cursor_check",

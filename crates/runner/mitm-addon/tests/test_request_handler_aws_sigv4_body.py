@@ -1374,7 +1374,7 @@ def test_payload_dependent_sigv4_releases_new_admission_after_attach_failure(
         content_length="4",
     )
     original_admission = aws_sigv4_body_admission.reserve(4)
-    aws_sigv4_body_admission.attach_to_flow(flow, original_admission)
+    original_admission.transfer_to_flow(flow)
 
     try:
         with (

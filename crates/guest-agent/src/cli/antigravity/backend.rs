@@ -1,77 +1,74 @@
 //! Antigravity ACP execution backend with mid-turn steer support.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
 use guest_telemetry::{log_info, log_warn};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use crate::cli::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use crate::cli::heartbeat_monitor::wait_for_native_heartbeat;
 use crate::cli::jsonl_result::JsonlResultSummary;
 use crate::cli::native_execution::{
-    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutput, native_execution_result,
-    run_with_execution_deadline,
+    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutcome, NativeRunOutput,
+    native_execution_result, run_with_execution_deadline,
 };
 use crate::cli::{
-    BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
-    CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG,
-    ParsedEventAction, child_env, cli_exit_summary_from_status, session_output, user_env_value,
+    CliEventIngestor, CliExecutionControls, CliExecutionResult, CliFailureDiagnostic,
+    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction, child_env,
+    cli_exit_summary_from_status, session_output, user_env_value,
 };
 use crate::env::Framework;
 use crate::error::AgentError;
 use crate::http::HttpClient;
-use crate::masker::SecretMasker;
 use crate::paths;
 
 use super::acp::{
     AcpIncoming, AntigravityAcpClient, AntigravityAcpConfig, AntigravityAcpError, JsonRpcError,
 };
-use super::events::EventProjector;
+use super::events::{EventProjector, PromptFailure};
 use super::{Launch, configure_env};
 
 const ACP_EVENT_LABEL: &str = "antigravity acp session";
-const CANCEL_GRACE: Duration = Duration::from_secs(5);
+/// Exceeds `agy`'s internal 5-second `holdTurnWithMuHeld` / `FinishTurnAfter`
+/// cancel release timers so timeout and user-cancellation paths can drain the
+/// in-flight `session/prompt` response and run `session/close` + EOF SQLite
+/// checkpointing, while staying within the Runner's 90-second supervision grace.
+const CANCEL_GRACE: Duration = Duration::from_secs(8);
+/// Bounds silence after a post-handoff recognized terminal error notice so
+/// `agy 1.5.25` runs do not hang until the execution deadline when an
+/// active-turn model error orphans the steered `session/prompt` response.
+/// Exceeds `agy`'s 5-second internal turn timers and ordinary SSE streaming
+/// pauses so quoted `"\n⚠ ..."` prose is not prematurely cancelled.
+/// Removable once all deployed sandboxes run an upstream `agy` release that
+/// settles handed-off steered prompts after active-turn executor errors.
+const ORPHANED_TERMINAL_NOTICE_GRACE: Duration = Duration::from_secs(10);
+const MAX_OPERATOR_STDERR_LINES: usize = 20;
+const MAX_OPERATOR_STDERR_LINE_BYTES: usize = 4096;
+const REDACTED_URL: &str = "[redacted-url]";
 
 enum AcpRunEvent {
     Incoming(Result<AcpIncoming, AntigravityAcpError>),
     ActiveInput(Option<ActiveInputFrame>),
+    OrphanedTerminalNoticeTimedOut,
 }
 
 struct EventSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
-    agent_log: &'a mut BestEffortAgentLog,
-    masker: &'a SecretMasker,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
 }
 
 impl EventSink<'_, '_> {
     async fn ingest(&mut self, event: Value) -> Result<(), AgentError> {
-        let mut transcript = event.clone();
-        self.masker.mask_value(&mut transcript);
-        let raw_line = transcript.to_string();
-        let action = self
-            .ingestor
-            .begin_event(
-                self.agent_log,
-                &raw_line,
-                &event,
-                self.masker,
-                Framework::Antigravity,
-            )
-            .await;
+        let action = self.ingestor.begin_event(&event, Framework::Antigravity);
         if matches!(action, ParsedEventAction::Forward) {
-            self.ingestor.enqueue_event(
-                event,
-                self.masker,
-                self.should_send_events,
-                self.event_tx,
-            )?;
+            self.ingestor
+                .enqueue_event(event, self.should_send_events, self.event_tx)?;
         }
         Ok(())
     }
@@ -92,7 +89,7 @@ impl EventSink<'_, '_> {
             if event.get("type").and_then(Value::as_str) == Some("result") {
                 summary = Some(JsonlResultSummary::from_event(&event));
                 if let Some(result) = event.get("result").and_then(Value::as_str) {
-                    println!("{}", self.masker.mask_string(result));
+                    println!("{result}");
                 }
             }
             self.ingest(event).await?;
@@ -102,7 +99,6 @@ impl EventSink<'_, '_> {
 }
 
 pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
-    masker: &SecretMasker,
     mut heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     controls: CliExecutionControls<'_>,
@@ -123,7 +119,6 @@ pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
     )?;
 
     let run_result = run_antigravity_acp(
-        masker,
         &mut heartbeat_monitor,
         &http,
         should_send_events,
@@ -137,7 +132,6 @@ pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
 }
 
 async fn run_antigravity_acp(
-    masker: &SecretMasker,
     heartbeat_monitor: &mut HeartbeatMonitor,
     http: &HttpClient,
     should_send_events: bool,
@@ -159,7 +153,6 @@ async fn run_antigravity_acp(
     let launch = Launch::prepare(runtime)?;
     let acp_config = build_acp_config(&launch, runtime, workload_containment.cloned())?;
 
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
     let mut ingestor = CliEventIngestor::new_with_session_metadata(
         runtime,
         CliStartupTiming::default(),
@@ -175,23 +168,26 @@ async fn run_antigravity_acp(
             ..Default::default()
         },
     );
-    let mut projector = EventProjector::new(&launch.model.slug, session_output, masker);
-    let mut client =
-        AntigravityAcpClient::spawn(acp_config).map_err(|error| acp_error(masker, error))?;
+    let mut projector = EventProjector::new(&launch.model.slug, session_output);
+    let mut client = AntigravityAcpClient::spawn(acp_config)?;
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
-        agent_log: &mut agent_log,
-        masker,
         should_send_events,
         event_tx,
     };
 
     let mut active_session_id: Option<String> = None;
-    let mut in_flight_prompts: HashSet<i64> = HashSet::new();
+    let mut in_flight_prompts: VecDeque<i64> = VecDeque::new();
+    let mut pending_steered: HashMap<i64, ActiveInputFrame> = HashMap::new();
+    // Steers whose own `session/prompt` request ID settled early with `end_turn`
+    // while another prompt ID remained in flight (`agy` bundles concurrent steers
+    // into the active turn and hands off completion ownership to a single ID,
+    // which can also resolve a newer concurrent steer ID ahead of an older one).
+    let mut handed_off_steered: BTreeMap<i64, ActiveInputFrame> = BTreeMap::new();
 
     let run = async {
-        // 1. Handshake: initialize -> session/new -> session/set_mode -> session/set_config_option
+        // 1. Initialize and configure the session before accepting prompts.
         let init_res = race_with_heartbeat(
             client.request_value(
                 "initialize",
@@ -211,19 +207,17 @@ async fn run_antigravity_acp(
             return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
         }
 
-        let (session_response, resumed) =
-            match start_or_resume_session(&mut client, runtime, heartbeat_monitor).await? {
-                Ok(outcome) => outcome,
-                Err(error) => {
-                    return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink)
-                        .await;
-                }
-            };
-
-        let session_id = session_id_from_response(
-            &session_response,
-            resumed.then_some(runtime.resume_session_id.as_ref()),
-        )?;
+        let session_id = match race_with_heartbeat(
+            start_or_resume_session(&mut client, runtime),
+            heartbeat_monitor,
+        )
+        .await?
+        {
+            Ok(id) => id,
+            Err(error) => {
+                return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
+            }
+        };
         active_session_id = Some(session_id.clone());
         sink.ingest(projector.begin_session(session_id.clone()))
             .await?;
@@ -277,9 +271,11 @@ async fn run_antigravity_acp(
                 return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink).await;
             }
         };
-        in_flight_prompts.insert(initial_id);
+        in_flight_prompts.push_back(initial_id);
 
         let mut active_input_open = true;
+        let mut turn_had_handoff = false;
+        let mut orphaned_notice_deadline: Option<tokio::time::Instant> = None;
 
         // 3. Event and steer loop.
         loop {
@@ -288,9 +284,38 @@ async fn run_antigravity_acp(
                 &mut active_input,
                 active_input_open,
                 heartbeat_monitor,
+                orphaned_notice_deadline,
             )
             .await?;
             match event {
+                AcpRunEvent::OrphanedTerminalNoticeTimedOut => {
+                    orphaned_notice_deadline = None;
+                    let Some(latched) = projector.latch_orphaned_terminal_notice() else {
+                        continue;
+                    };
+                    log_warn!(
+                        LOG_TAG,
+                        "Antigravity ACP steered prompt did not settle within {}s after terminal notice; cancelling orphaned session",
+                        ORPHANED_TERMINAL_NOTICE_GRACE.as_secs(),
+                    );
+                    sink.ingest_all(latched.events).await?;
+                    fail_all_pending_steered(
+                        &mut pending_steered,
+                        &mut handed_off_steered,
+                        &active_input,
+                    );
+                    active_input.close_terminal();
+                    return settle_orphaned_terminal_notice(
+                        &mut client,
+                        &session_id,
+                        &mut in_flight_prompts,
+                        &mut projector,
+                        &mut sink,
+                        heartbeat_monitor,
+                        latched.failure,
+                    )
+                    .await;
+                }
                 AcpRunEvent::ActiveInput(Some(frame)) => {
                     if let Some(early_result) = send_steered_prompt(
                         &mut client,
@@ -298,6 +323,8 @@ async fn run_antigravity_acp(
                         frame,
                         &session_id,
                         &mut in_flight_prompts,
+                        &mut pending_steered,
+                        &mut handed_off_steered,
                         &mut projector,
                         &mut sink,
                         heartbeat_monitor,
@@ -306,25 +333,86 @@ async fn run_antigravity_acp(
                     {
                         return Ok(early_result);
                     }
+                    if orphaned_notice_deadline.is_some() {
+                        orphaned_notice_deadline =
+                            Some(tokio::time::Instant::now() + ORPHANED_TERMINAL_NOTICE_GRACE);
+                    }
                 }
                 AcpRunEvent::ActiveInput(None) => {
                     active_input_open = false;
                 }
                 AcpRunEvent::Incoming(Err(error)) => {
+                    fail_all_pending_steered(
+                        &mut pending_steered,
+                        &mut handed_off_steered,
+                        &active_input,
+                    );
                     active_input.close_terminal();
                     return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink)
                         .await;
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Notification(notification))) => {
-                    let events = projector.project_notification(&notification)?;
-                    sink.ingest_all(events).await?;
+                    let projected = projector.project_notification_with_progress(&notification)?;
+                    let has_pending_notice = projector.has_pending_terminal_notice();
+                    if projected.turn_progress
+                        && !projector.has_terminal_prompt_failure()
+                        && !projector.has_pending_notice_candidate()
+                    {
+                        confirm_active_pending_steer(
+                            initial_id,
+                            &in_flight_prompts,
+                            &mut pending_steered,
+                            &mut handed_off_steered,
+                            &active_input,
+                        )?;
+                    }
+                    if turn_had_handoff && has_pending_notice {
+                        if orphaned_notice_deadline.is_none() || projected.notice_text_appended {
+                            orphaned_notice_deadline =
+                                Some(tokio::time::Instant::now() + ORPHANED_TERMINAL_NOTICE_GRACE);
+                        }
+                    } else {
+                        orphaned_notice_deadline = None;
+                    }
+                    sink.ingest_all(projected.events).await?;
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Response { id, outcome, .. })) => {
-                    in_flight_prompts.remove(&id);
+                    remove_in_flight_prompt(&mut in_flight_prompts, id);
+                    orphaned_notice_deadline = None;
                     match outcome {
                         Ok(result) => {
+                            turn_had_handoff = !in_flight_prompts.is_empty();
                             let flushed = projector.record_prompt_response(&result);
+                            let failed_or_cancelled =
+                                result.get("stopReason").and_then(Value::as_str)
+                                    == Some("cancelled")
+                                    || projector.has_terminal_prompt_failure();
+                            if let Some(frame) = pending_steered.remove(&id) {
+                                if failed_or_cancelled {
+                                    active_input.mark_backend_failed(&frame);
+                                } else {
+                                    handed_off_steered.insert(id, frame);
+                                }
+                            }
+                            if in_flight_prompts.is_empty() {
+                                if failed_or_cancelled {
+                                    fail_all_pending_steered(
+                                        &mut pending_steered,
+                                        &mut handed_off_steered,
+                                        &active_input,
+                                    );
+                                } else {
+                                    for (_, frame) in std::mem::take(&mut handed_off_steered) {
+                                        active_input
+                                            .mark_backend_accepted_without_replay(&frame)?;
+                                    }
+                                }
+                            }
                             sink.ingest_all(flushed).await?;
+                            if active_input_open && projector.has_terminal_prompt_failure() {
+                                active_input.close_terminal();
+                                active_input_open = false;
+                            }
                             if in_flight_prompts.is_empty() {
                                 if active_input_open
                                     && let Some(frame) = active_input.try_next_frame()
@@ -335,6 +423,8 @@ async fn run_antigravity_acp(
                                         frame,
                                         &session_id,
                                         &mut in_flight_prompts,
+                                        &mut pending_steered,
+                                        &mut handed_off_steered,
                                         &mut projector,
                                         &mut sink,
                                         heartbeat_monitor,
@@ -361,6 +451,11 @@ async fn run_antigravity_acp(
                             }
                         }
                         Err(rpc_error) => {
+                            fail_all_pending_steered(
+                                &mut pending_steered,
+                                &mut handed_off_steered,
+                                &active_input,
+                            );
                             active_input.close_terminal();
                             return finish_rpc_error_result(rpc_error, &mut projector, &mut sink)
                                 .await;
@@ -371,13 +466,14 @@ async fn run_antigravity_acp(
         }
     };
 
-    let run_outcome = run_with_execution_deadline(
+    let mut run_outcome = run_with_execution_deadline(
         run,
         runtime.agent_execution_deadline,
         &user_cancellation,
         &active_input_controller,
     )
     .await;
+    fail_all_pending_steered(&mut pending_steered, &mut handed_off_steered, &active_input);
     active_input.close_terminal();
 
     let cancelled_cleanly = if run_outcome.is_timeout_or_cancellation()
@@ -400,8 +496,7 @@ async fn run_antigravity_acp(
             Ok(Err(error)) => {
                 log_warn!(
                     LOG_TAG,
-                    "Antigravity ACP cancellation failed; terminating child: {}",
-                    masker.mask_string(&error.to_string())
+                    "Antigravity ACP cancellation failed; terminating child: {error}"
                 );
                 false
             }
@@ -417,30 +512,50 @@ async fn run_antigravity_acp(
         false
     };
 
+    if !cancelled_cleanly {
+        let flushed = projector.flush_after_rpc_error();
+        if let Err(error) = sink.ingest_all(flushed).await {
+            log_warn!(
+                LOG_TAG,
+                "Failed to flush buffered Antigravity assistant text before shutdown: {error}"
+            );
+        }
+    }
+
     let shutdown_result = run_outcome
         .retire_child(
             &mut client,
             cancelled_cleanly,
-            AntigravityAcpClient::shutdown,
+            async |client| client.shutdown(active_session_id.as_deref()).await,
             AntigravityAcpClient::terminate,
-            masker,
             "Antigravity ACP shutdown failed after cancel; terminating",
         )
         .await;
 
-    // Keep the temporary hooks directory alive until the child has exited.
+    let succeeded_cleanly = shutdown_result.is_ok()
+        && matches!(
+            &run_outcome,
+            NativeRunOutcome::Completed(result)
+                if matches!(result.as_ref(), Ok(cli_result) if cli_result.exit_code == 0)
+        );
+    if !succeeded_cleanly {
+        let raw_stderr = client.drain_stderr_tail().await;
+        apply_stderr_disk_evidence(&mut run_outcome, &projector, raw_stderr);
+        log_operator_stderr_tail(raw_stderr);
+    }
+    drop(client);
+
+    // Keep the agent definition and hooks available until the child has exited.
     drop(launch);
 
     let active_input_result = run_outcome
         .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
-    agent_log.flush().await;
 
     run_outcome.finish(
         shutdown_result,
         active_input_result,
         NativeRunOutput::AntigravityAcp,
-        masker,
         || ingestor.failure_diagnostic(),
     )
 }
@@ -451,7 +566,9 @@ async fn send_steered_prompt(
     active_input: &ActiveInputWriter,
     frame: ActiveInputFrame,
     session_id: &str,
-    in_flight_prompts: &mut HashSet<i64>,
+    in_flight_prompts: &mut VecDeque<i64>,
+    pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    handed_off_steered: &mut BTreeMap<i64, ActiveInputFrame>,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
@@ -470,12 +587,18 @@ async fn send_steered_prompt(
     .await;
     match send_res {
         Ok(Ok(req_id)) => {
-            active_input.mark_backend_accepted_without_replay(&frame)?;
-            in_flight_prompts.insert(req_id);
+            in_flight_prompts.push_back(req_id);
+            active_input.mark_written_pending_confirmation(&frame.uuid);
+            pending_steered.insert(req_id, frame);
+            // Yield once after clearing `sink_in_flight` so a cancellation or
+            // deadline firing mid-write settles immediately without polling
+            // another ACP notification or response.
+            tokio::task::yield_now().await;
             Ok(None)
         }
         Ok(Err(error)) => {
             active_input.mark_backend_failed(&frame);
+            fail_all_pending_steered(pending_steered, handed_off_steered, active_input);
             active_input.close_terminal();
             handle_acp_transport_or_rpc_error(error, projector, sink)
                 .await
@@ -483,41 +606,152 @@ async fn send_steered_prompt(
         }
         Err(heartbeat_err) => {
             active_input.mark_backend_failed(&frame);
+            fail_all_pending_steered(pending_steered, handed_off_steered, active_input);
             active_input.close_terminal();
             Err(heartbeat_err)
         }
     }
 }
 
+fn remove_in_flight_prompt(in_flight_prompts: &mut VecDeque<i64>, id: i64) {
+    if let Some(index) = in_flight_prompts.iter().position(|&req_id| req_id == id) {
+        in_flight_prompts.remove(index);
+    }
+}
+
+fn confirm_active_pending_steer(
+    initial_id: i64,
+    in_flight_prompts: &VecDeque<i64>,
+    pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    handed_off_steered: &mut BTreeMap<i64, ActiveInputFrame>,
+    active_input: &ActiveInputWriter,
+) -> Result<(), AgentError> {
+    let Some(&active_id) = in_flight_prompts.front() else {
+        return Ok(());
+    };
+    if active_id == initial_id {
+        return Ok(());
+    }
+    if let Some(active_frame) = pending_steered.remove(&active_id) {
+        handed_off_steered.insert(active_id, active_frame);
+    }
+    for (_, frame) in std::mem::take(handed_off_steered) {
+        active_input.mark_backend_accepted_without_replay(&frame)?;
+    }
+    Ok(())
+}
+
+fn fail_all_pending_steered(
+    pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    handed_off_steered: &mut BTreeMap<i64, ActiveInputFrame>,
+    active_input: &ActiveInputWriter,
+) {
+    for (_, frame) in std::mem::take(handed_off_steered) {
+        active_input.mark_backend_failed(&frame);
+    }
+    for (_, frame) in pending_steered.drain() {
+        active_input.mark_backend_failed(&frame);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn settle_orphaned_terminal_notice(
+    client: &mut AntigravityAcpClient,
+    session_id: &str,
+    in_flight_prompts: &mut VecDeque<i64>,
+    projector: &mut EventProjector<'_>,
+    sink: &mut EventSink<'_, '_>,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+    failure: PromptFailure,
+) -> Result<CliExecutionResult, NativeRunError> {
+    if !in_flight_prompts.is_empty() {
+        let cancel_outcome = tokio::select! {
+            biased;
+            timed = tokio::time::timeout(
+                CANCEL_GRACE,
+                cancel_active_session(
+                    client,
+                    session_id,
+                    in_flight_prompts,
+                    projector,
+                    sink,
+                ),
+            ) => timed,
+            heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
+                return Err(NativeRunError::from_heartbeat(
+                    heartbeat_result,
+                    ANTIGRAVITY_ACP_LABEL,
+                ));
+            }
+        };
+        let cancel_failed = match cancel_outcome {
+            Ok(Ok(())) => false,
+            Ok(Err(error)) => {
+                log_warn!(
+                    LOG_TAG,
+                    "Antigravity ACP orphaned-prompt cancellation failed; terminating child: {error}",
+                );
+                true
+            }
+            Err(_) => {
+                log_warn!(
+                    LOG_TAG,
+                    "Antigravity ACP orphaned-prompt cancellation timed out; terminating child"
+                );
+                true
+            }
+        };
+        if cancel_failed {
+            client.terminate().await.map_err(AgentError::from)?;
+        }
+    }
+    let (terminal, diagnostic) = projector.finish_failure(failure);
+    finish_failure_result(terminal, diagnostic, sink).await
+}
+
 async fn cancel_active_session(
     client: &mut AntigravityAcpClient,
     session_id: &str,
-    in_flight_prompts: &mut HashSet<i64>,
+    in_flight_prompts: &mut VecDeque<i64>,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
 ) -> Result<(), AgentError> {
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))
-        .await
-        .map_err(|error| acp_error(sink.masker, error))?;
+        .await?;
+    let mut first_rpc_error: Option<AntigravityAcpError> = None;
     while !in_flight_prompts.is_empty() {
-        let incoming = client
-            .next_incoming("session/cancel drain")
-            .await
-            .map_err(|error| acp_error(sink.masker, error))?;
+        let incoming = client.next_incoming("session/cancel drain").await?;
         match incoming {
             AcpIncoming::Notification(notification) => {
                 let events = projector.project_notification(&notification)?;
                 sink.ingest_all(events).await?;
             }
-            AcpIncoming::Response { id, outcome, .. } => {
-                in_flight_prompts.remove(&id);
-                if let Ok(result) = outcome {
-                    let flushed = projector.record_prompt_response(&result);
-                    sink.ingest_all(flushed).await?;
+            AcpIncoming::Response {
+                id,
+                method,
+                outcome,
+            } => {
+                remove_in_flight_prompt(in_flight_prompts, id);
+                match outcome {
+                    Ok(result) => {
+                        let flushed = projector.record_prompt_response(&result);
+                        sink.ingest_all(flushed).await?;
+                    }
+                    Err(rpc_error) => {
+                        let flushed = projector.flush_after_rpc_error();
+                        sink.ingest_all(flushed).await?;
+                        first_rpc_error.get_or_insert_with(|| AntigravityAcpError::Rpc {
+                            method,
+                            error: Box::new(rpc_error),
+                        });
+                    }
                 }
             }
         }
+    }
+    if let Some(error) = first_rpc_error {
+        return Err(error.into());
     }
     Ok(())
 }
@@ -532,6 +766,7 @@ async fn handle_acp_transport_or_rpc_error(
             finish_rpc_error_result(*error, projector, sink).await
         }
         AntigravityAcpError::ChildExited { status, .. } => {
+            sink.ingest_all(projector.flush_after_rpc_error()).await?;
             let (raw_exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
             let exit_code = if raw_exit_code == 0 { 1 } else { raw_exit_code };
             let diagnostic = CliFailureDiagnostic {
@@ -548,6 +783,7 @@ async fn handle_acp_transport_or_rpc_error(
             ))
         }
         AntigravityAcpError::Disconnected { .. } => {
+            sink.ingest_all(projector.flush_after_rpc_error()).await?;
             let diagnostic = CliFailureDiagnostic {
                 message: "Antigravity exited without a terminal result".into(),
                 source: FailureDetailSource::FallbackExitCode,
@@ -556,7 +792,7 @@ async fn handle_acp_transport_or_rpc_error(
             };
             Ok(acp_execution_result(1, None, None, Some(diagnostic)))
         }
-        other => Err(NativeRunError::Execution(acp_error(sink.masker, other))),
+        other => Err(NativeRunError::Execution(other.into())),
     }
 }
 
@@ -589,6 +825,7 @@ async fn next_acp_run_event(
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
+    orphaned_notice_deadline: Option<tokio::time::Instant>,
 ) -> Result<AcpRunEvent, NativeRunError> {
     if active_input_open && let Some(frame) = active_input.try_next_frame() {
         return Ok(AcpRunEvent::ActiveInput(Some(frame)));
@@ -598,6 +835,14 @@ async fn next_acp_run_event(
             notification,
         ))));
     }
+
+    let orphaned_notice_sleep = async {
+        match orphaned_notice_deadline {
+            Some(deadline) => tokio::time::sleep_until(deadline).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(orphaned_notice_sleep);
 
     tokio::select! {
         biased;
@@ -609,6 +854,9 @@ async fn next_acp_run_event(
         }
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(NativeRunError::from_heartbeat(heartbeat_result, ANTIGRAVITY_ACP_LABEL))
+        }
+        () = &mut orphaned_notice_sleep, if orphaned_notice_deadline.is_some() => {
+            Ok(AcpRunEvent::OrphanedTerminalNoticeTimedOut)
         }
     }
 }
@@ -622,13 +870,11 @@ fn build_acp_config(
         .argv
         .split_first()
         .ok_or_else(|| AgentError::Execution("empty antigravity command".into()))?;
-    let mut child_env_values = child_env::values_for_runtime(runtime);
-    configure_env(&mut child_env_values);
-    if let Some(containment) = workload_containment.as_ref() {
-        let (key, value) = containment.tool_placement_env();
-        child_env_values.push((key.to_string(), value));
-    }
-    let child_env_values = child_env::normalize_values(child_env_values);
+    let tool_placement_env = workload_containment
+        .as_ref()
+        .map(crate::workload_containment::WorkloadContainment::tool_placement_env);
+    let child_env_values =
+        build_child_env_values(child_env::values_for_runtime(runtime), tool_placement_env)?;
     Ok(AntigravityAcpConfig {
         binary: PathBuf::from(binary),
         args: args.to_vec(),
@@ -638,33 +884,65 @@ fn build_acp_config(
     })
 }
 
+pub(super) fn build_child_env_values(
+    mut child_env_values: Vec<(String, String)>,
+    tool_placement_env: Option<(&'static str, String)>,
+) -> Result<Vec<(String, String)>, AgentError> {
+    configure_env(&mut child_env_values);
+    let prepend_tool_shim = if let Some((key, value)) = tool_placement_env {
+        child_env_values.push((key.to_string(), value));
+        true
+    } else {
+        false
+    };
+    let mut child_env_values = child_env::normalize_values(child_env_values);
+    if prepend_tool_shim {
+        prepend_tool_shim_to_path(&mut child_env_values)?;
+    }
+    Ok(child_env_values)
+}
+
+fn prepend_tool_shim_to_path(values: &mut [(String, String)]) -> Result<(), AgentError> {
+    let shim_dir = guest_contracts::guest_binary::TOOL_EXEC_SHIM_DIR;
+    let shim_path = Path::new(shim_dir);
+    let Some((_, existing)) = values.iter_mut().find(|(key, _)| key == "PATH") else {
+        return Err(AgentError::Execution(
+            "Antigravity child environment is missing PATH".into(),
+        ));
+    };
+    if existing.is_empty() {
+        *existing = shim_dir.to_string();
+    } else {
+        let remaining: Vec<&str> = existing
+            .split(':')
+            .filter(|entry| Path::new(entry) != shim_path)
+            .collect();
+        *existing = if remaining.is_empty() {
+            shim_dir.to_string()
+        } else {
+            format!("{shim_dir}:{}", remaining.join(":"))
+        };
+    }
+    Ok(())
+}
+
 async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
     runtime: &CliRuntimeConfig<'_>,
-    heartbeat_monitor: &mut HeartbeatMonitor,
-) -> Result<Result<(Value, bool), AntigravityAcpError>, NativeRunError> {
+) -> Result<String, AntigravityAcpError> {
     let resume_session_id = runtime.resume_session_id.as_ref();
     if resume_session_id.is_empty() {
-        return Ok(race_with_heartbeat(
-            client.request_value("session/new", build_session_new_params(runtime)),
-            heartbeat_monitor,
-        )
-        .await?
-        .map(|value| (value, false)));
+        return new_session(client, &runtime.append_system_prompt).await;
     }
-    let resumed = race_with_heartbeat(
-        client.request_value(
-            "session/resume",
-            build_session_resume_params(runtime, resume_session_id),
-        ),
-        heartbeat_monitor,
-    )
-    .await?;
-    match resumed {
-        Ok(value) => Ok(Ok((value, true))),
-        Err(AntigravityAcpError::Rpc { method, error })
+    // agy can restart an old executor with its previous Run's append. Attach it
+    // before closing it; closing an unattached ID leaves that executor running.
+    match resume_session(client, resume_session_id, "").await {
+        Ok(_) => {
+            client.close_session(resume_session_id).await?;
+            resume_session(client, resume_session_id, &runtime.append_system_prompt).await
+        }
+        Err(AntigravityAcpError::Rpc { error, .. })
             if has_non_empty_recovery_prompt(runtime.native_continuation)
-                && method == "session/resume"
                 && is_missing_or_unreadable_session_error(&error) =>
         {
             log_warn!(
@@ -673,37 +951,68 @@ async fn start_or_resume_session(
             );
             let mut fresh = runtime.clone();
             fresh.enable_native_recovery();
-            Ok(race_with_heartbeat(
-                client.request_value("session/new", build_session_new_params(&fresh)),
-                heartbeat_monitor,
-            )
-            .await?
-            .map(|value| (value, false)))
+            new_session(client, &fresh.append_system_prompt).await
         }
-        Err(error) => Ok(Err(error)),
+        Err(error) => Err(error),
     }
+}
+
+async fn new_session(
+    client: &mut AntigravityAcpClient,
+    append_system_prompt: &str,
+) -> Result<String, AntigravityAcpError> {
+    // agy persists an append supplied at creation. Resume the new ID to apply
+    // the Run's prompt in memory before the first turn.
+    let response = client
+        .request_value("session/new", session_params().into())
+        .await?;
+    let id = session_id_from_response(&response, None)?;
+    if append_system_prompt.is_empty() {
+        return Ok(id);
+    }
+    resume_session(client, &id, append_system_prompt).await
+}
+
+async fn resume_session(
+    client: &mut AntigravityAcpClient,
+    session_id: &str,
+    append_system_prompt: &str,
+) -> Result<String, AntigravityAcpError> {
+    let mut params = session_params();
+    params.insert("sessionId".into(), json!(session_id));
+    if !append_system_prompt.is_empty() {
+        params.insert(
+            "_meta".into(),
+            json!({ "antigravity": { "systemPrompt": { "append": append_system_prompt } } }),
+        );
+    }
+    let response = client
+        .request_value("session/resume", params.into())
+        .await?;
+    session_id_from_response(&response, Some(session_id))
+}
+
+fn session_params() -> Map<String, Value> {
+    Map::from_iter([
+        ("cwd".into(), json!(paths::CANONICAL_WORKING_DIR)),
+        ("mcpServers".into(), json!([])),
+    ])
 }
 
 pub(super) fn session_id_from_response(
     response: &Value,
     resumed_session_id: Option<&str>,
-) -> Result<String, AgentError> {
+) -> Result<String, AntigravityAcpError> {
     let raw_id = match response.get("sessionId") {
-        Some(value) => value
-            .as_str()
-            .ok_or_else(|| AgentError::Execution("Invalid Antigravity session ID".into()))?,
-        None => resumed_session_id
-            .ok_or_else(|| AgentError::Execution("Invalid Antigravity session ID".into()))?,
-    };
-    if uuid::Uuid::try_parse(raw_id).is_err() {
-        return Err(AgentError::Execution(
-            "Invalid Antigravity session ID".into(),
-        ));
+        Some(value) => value.as_str(),
+        None => resumed_session_id,
     }
+    .filter(|id| uuid::Uuid::try_parse(id).is_ok())
+    .ok_or_else(|| AntigravityAcpError::Protocol("Invalid Antigravity session ID".into()))?;
     if let Some(expected) = resumed_session_id
         && raw_id != expected
     {
-        return Err(AgentError::Execution(
+        return Err(AntigravityAcpError::Protocol(
             "Antigravity session/resume returned a different session ID".into(),
         ));
     }
@@ -721,50 +1030,6 @@ pub(super) fn has_non_empty_recovery_prompt(
 fn is_missing_or_unreadable_session_error(error: &JsonRpcError) -> bool {
     (error.code == -32603 && error.message.starts_with("Failed to read session "))
         || (error.code == -32002 && error.message.starts_with("Session not found"))
-}
-
-fn build_session_new_params(runtime: &CliRuntimeConfig<'_>) -> Value {
-    if runtime.append_system_prompt.is_empty() {
-        json!({
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-        })
-    } else {
-        json!({
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-            "_meta": {
-                "antigravity": {
-                    "systemPrompt": {
-                        "append": runtime.append_system_prompt.as_ref(),
-                    }
-                }
-            }
-        })
-    }
-}
-
-fn build_session_resume_params(runtime: &CliRuntimeConfig<'_>, session_id: &str) -> Value {
-    if runtime.append_system_prompt.is_empty() {
-        json!({
-            "sessionId": session_id,
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-        })
-    } else {
-        json!({
-            "sessionId": session_id,
-            "cwd": paths::CANONICAL_WORKING_DIR,
-            "mcpServers": [],
-            "_meta": {
-                "antigravity": {
-                    "systemPrompt": {
-                        "append": runtime.append_system_prompt.as_ref(),
-                    }
-                }
-            }
-        })
-    }
 }
 
 fn prompt_params(session_id: &str, text: &str) -> Value {
@@ -803,12 +1068,173 @@ async fn race_with_heartbeat<T>(
     }
 }
 
-fn acp_error(masker: &SecretMasker, error: AntigravityAcpError) -> AgentError {
-    let message = masker.mask_string(&error.to_string());
-    match error {
-        AntigravityAcpError::ChildExited { status, .. } => {
-            AgentError::CliProcessExited { message, status }
+fn apply_stderr_disk_evidence(
+    outcome: &mut NativeRunOutcome,
+    projector: &EventProjector<'_>,
+    stderr: &[String],
+) {
+    let NativeRunOutcome::Completed(result) = outcome else {
+        return;
+    };
+    match result.as_mut() {
+        Ok(cli)
+            if cli.exit_code != 0
+                && cli.failure_diagnostic.as_ref().is_some_and(|failure| {
+                    failure.source == FailureDetailSource::AntigravityResult
+                }) =>
+        {
+            cli.disk_full_signal = projector.settled_disk_full_signal(stderr);
         }
-        _ => AgentError::Execution(message),
+        Err(NativeRunError::Execution(error)) => {
+            error.apply_stderr_disk_evidence(stderr);
+        }
+        _ => {}
     }
+}
+
+fn log_operator_stderr_tail(raw_stderr: &[String]) {
+    let lines = sanitize_operator_stderr_lines(raw_stderr);
+    if lines.is_empty() {
+        return;
+    }
+    log_warn!(
+        LOG_TAG,
+        "Captured {} Antigravity ACP stderr line(s)",
+        raw_stderr.len()
+    );
+    for line in lines {
+        log_warn!(LOG_TAG, "Antigravity ACP stderr: {line}");
+    }
+}
+
+/// Redact URLs (including OAuth challenges), escape control characters, and
+/// bound line count and byte length for operator logs.
+pub(super) fn sanitize_operator_stderr_lines(raw_stderr: &[String]) -> Vec<String> {
+    if raw_stderr.is_empty() {
+        return Vec::new();
+    }
+    let total = raw_stderr.len();
+    let omitted = total.saturating_sub(MAX_OPERATOR_STDERR_LINES);
+    let mut lines =
+        Vec::with_capacity(total.min(MAX_OPERATOR_STDERR_LINES) + usize::from(omitted > 0));
+    if omitted > 0 {
+        lines.push(format!("omitted {omitted} earlier line(s)"));
+    }
+    for line in raw_stderr.iter().skip(omitted) {
+        lines.push(sanitize_operator_stderr_line(line));
+    }
+    lines
+}
+
+fn sanitize_operator_stderr_line(line: &str) -> String {
+    let redacted = redact_urls(line);
+    let mut sanitized = String::with_capacity(redacted.len().min(MAX_OPERATOR_STDERR_LINE_BYTES));
+    let mut truncated = false;
+    for ch in redacted.chars() {
+        if ch.is_control() {
+            let escaped = ch.escape_debug().to_string();
+            if sanitized.len() + escaped.len() > MAX_OPERATOR_STDERR_LINE_BYTES {
+                truncated = true;
+                break;
+            }
+            sanitized.push_str(&escaped);
+        } else {
+            if sanitized.len() + ch.len_utf8() > MAX_OPERATOR_STDERR_LINE_BYTES {
+                truncated = true;
+                break;
+            }
+            sanitized.push(ch);
+        }
+    }
+    if truncated {
+        sanitized.push_str("...[truncated]");
+    }
+    sanitized
+}
+
+fn redact_urls(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut output = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rest) = input.get(cursor..)
+        && let Some(rel_sep) = rest.find("://")
+    {
+        let sep = cursor + rel_sep;
+        let mut scheme_start = sep;
+        while scheme_start > cursor
+            && bytes
+                .get(scheme_start - 1)
+                .is_some_and(|byte| is_uri_scheme_tail_byte(*byte))
+        {
+            scheme_start -= 1;
+        }
+        while scheme_start < sep
+            && bytes
+                .get(scheme_start)
+                .is_some_and(|byte| !byte.is_ascii_alphabetic())
+        {
+            scheme_start += 1;
+        }
+        let valid_scheme = scheme_start < sep;
+        let url_body_start = sep + 3;
+        let mut url_end = url_body_start;
+        while bytes
+            .get(url_end)
+            .is_some_and(|byte| !is_url_terminator(*byte))
+        {
+            url_end += 1;
+        }
+        let url_end = trim_unbalanced_url_closers(bytes, url_body_start, url_end);
+        if valid_scheme && url_end > url_body_start {
+            if let Some(prefix) = input.get(cursor..scheme_start) {
+                output.push_str(prefix);
+            }
+            output.push_str(REDACTED_URL);
+            cursor = url_end;
+        } else {
+            if let Some(prefix) = input.get(cursor..url_body_start) {
+                output.push_str(prefix);
+            }
+            cursor = url_body_start;
+        }
+    }
+    if let Some(tail) = input.get(cursor..) {
+        output.push_str(tail);
+    }
+    output
+}
+
+fn is_uri_scheme_tail_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+}
+
+fn is_url_terminator(byte: u8) -> bool {
+    byte.is_ascii_whitespace()
+        || byte.is_ascii_control()
+        || matches!(byte, b'"' | b'\'' | b'`' | b'<' | b'>')
+}
+
+fn trim_unbalanced_url_closers(bytes: &[u8], body_start: usize, mut url_end: usize) -> usize {
+    while url_end > body_start {
+        let Some(&last) = bytes.get(url_end - 1) else {
+            break;
+        };
+        let opener = match last {
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
+            _ => break,
+        };
+        let Some(slice) = bytes.get(body_start..url_end) else {
+            break;
+        };
+        let opens = slice.iter().filter(|&&b| b == opener).count();
+        let closes = slice.iter().filter(|&&b| b == last).count();
+        if closes > opens {
+            url_end -= 1;
+        } else {
+            break;
+        }
+    }
+    url_end
 }

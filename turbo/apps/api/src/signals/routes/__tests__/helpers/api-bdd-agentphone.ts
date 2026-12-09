@@ -1,4 +1,3 @@
-import { mockClerkUsers } from "./clerk-users";
 import { createHash, createHmac, randomInt, randomUUID } from "node:crypto";
 
 import {
@@ -7,7 +6,7 @@ import {
   type PhoneUploadCompleteBody,
   type PhoneUploadInitBody,
 } from "@okouai/api-contracts/contracts/integrations";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
+import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { HttpResponse, http } from "msw";
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
 
@@ -25,17 +24,15 @@ import {
 } from "./api-bdd-integrations";
 import { sessionHistoryBlobBodyForKey } from "./api-bdd-session-history";
 import { installArtifactReferenceStorage } from "./artifact-reference-storage";
-import { createRouteMocks } from "./route-test";
 import { integrationsPhoneUploadCompleteRoutes } from "../../integrations-phone-upload-complete";
 import { integrationsPhoneUploadInitRoutes } from "../../integrations-phone-upload-init";
 import { integrationsPhoneDownloadFileRoutes } from "../../integrations-phone-download-file";
-import { logsRoutes } from "../../logs";
+import { integrationsAgentPhoneRoutes } from "../../integrations-agentphone";
 
 const TEST_APP_ROUTES = Object.freeze([
   ...integrationsPhoneDownloadFileRoutes,
   ...integrationsPhoneUploadCompleteRoutes,
   ...integrationsPhoneUploadInitRoutes,
-  ...logsRoutes,
 ]);
 
 export const AGENTPHONE_BDD_AGENT_ID = "agt-bdd-agentphone";
@@ -190,28 +187,6 @@ function buildAgentPhoneInboundWebhookBody(args: {
   });
 }
 
-function authenticate(
-  context: TestContext,
-  actor: ApiTestUser,
-): { readonly authorization: string } {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    actor.orgRole,
-  );
-  const emailId = `email_${actor.userId}`;
-  mockClerkUsers(context, [
-    {
-      id: actor.userId,
-      emailAddresses: [{ id: emailId, emailAddress: actor.email }],
-      primaryEmailAddressId: emailId,
-      firstName: "BDD",
-      lastName: "AgentPhone",
-    },
-  ]);
-  return { authorization: "Bearer clerk-session" };
-}
-
 export function createAgentPhoneBddApi(context: TestContext) {
   const integrations = createBddIntegrationApi(context);
   const conversationParticipants = new Map<string, readonly string[]>();
@@ -252,9 +227,17 @@ export function createAgentPhoneBddApi(context: TestContext) {
     statuses: readonly (200 | 400 | 401 | 404 | 500)[] = [200],
     webhookId: string | null = `evt-bdd-agentphone-${randomUUID()}`,
   ) {
-    const response = await integrations.requestAgentPhoneWebhook(
-      rawBody,
-      agentPhoneWebhookHeaders(rawBody, webhookId),
+    const client = setupApp({ context, routes: integrationsAgentPhoneRoutes })(
+      integrationsAgentPhoneContract,
+    );
+    const response = await accept(
+      client.webhook({
+        body: rawBody,
+        extraHeaders: {
+          "content-type": "application/json",
+          ...agentPhoneWebhookHeaders(rawBody, webhookId),
+        },
+      }),
       statuses,
     );
     if (response.status === 200) {
@@ -344,7 +327,9 @@ export function createAgentPhoneBddApi(context: TestContext) {
       return reactions;
     },
 
-    captureAgentPhoneSends(): AgentPhoneSendCapture {
+    captureAgentPhoneSends(
+      rejectSend?: (message: AgentPhoneProviderSend) => string | undefined,
+    ): AgentPhoneSendCapture {
       const messages: AgentPhoneProviderSend[] = [];
       const typing: string[] = [];
       server.use(
@@ -370,6 +355,13 @@ export function createAgentPhoneBddApi(context: TestContext) {
             if (!send.toNumber) {
               return HttpResponse.json(
                 { detail: "Provide to_number or recipients" },
+                { status: 422 },
+              );
+            }
+            const rejection = rejectSend?.(send);
+            if (rejection) {
+              return HttpResponse.json(
+                { error: { code: rejection } },
                 { status: 422 },
               );
             }
@@ -477,27 +469,6 @@ export function createAgentPhoneBddApi(context: TestContext) {
           : client.complete({ headers, body }),
         statuses,
       );
-    },
-
-    /**
-     * Read a run's agent session id through the public activity-detail API
-     * (GET /api/logs/:id) — the public session projection for activity details.
-     */
-    async readRunSessionId(actor: ApiTestUser, runId: string): Promise<string> {
-      const client = setupApp({ context, routes: logsRoutes })(
-        logsByIdContract,
-      );
-      const response = await accept(
-        client.getById({
-          headers: authenticate(context, actor),
-          params: { id: runId },
-        }),
-        [200],
-      );
-      if (!response.body.sessionId) {
-        throw new Error(`Expected run ${runId} to expose a session id`);
-      }
-      return response.body.sessionId;
     },
 
     async downloadPhoneFileRaw(

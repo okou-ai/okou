@@ -1,5 +1,6 @@
 import ChatDataTestSupport
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import ChatData
@@ -99,6 +100,47 @@ final class ChatConnectorAccessTests: XCTestCase {
     let approved = try XCTUnwrap(policies.first { $0.connectionId == FixtureData.siblingID })
     XCTAssertTrue(approved.enabled)
     XCTAssertNotNil(approved.expiresAt)
+  }
+
+  func testAccessFixtureRejectsAccountWritesOutsideTheCanonicalAPIPath() async throws {
+    struct ApprovalBody: Encodable { let target: ChatConnectorTarget }
+    struct PolicyBody: Encodable {
+      let target: ChatConnectorTarget
+      let policy: String
+    }
+    let reports = Mutex<[String]>([])
+    let fixture = ConnectorAccessHTTPFixture(onUnhandledRequest: { message in
+      reports.withLock { $0.append(message) }
+    })
+    let target = ChatConnectorTarget.builtin("slack")
+    let account = "connector-account-access/\(FixtureData.siblingID)"
+    let approval = try JSONEncoder().encode(ApprovalBody(target: target))
+    let policy = try JSONEncoder().encode(PolicyBody(target: target, policy: "allow-always"))
+    // The routes exist only under /api; a fixture that accepts another prefix hides a 404.
+    for (method, path, body) in [
+      ("POST", "/v1/\(account)/approve", approval), ("PUT", "/v1/\(account)/policy", policy)
+    ] {
+      let url = try XCTUnwrap(URL(string: fixture.http.baseURL.absoluteString + path))
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      request.httpBody = body
+      do {
+        _ = try await fixture.http.session.data(for: request)
+        XCTFail("The fixture accepted \(method) \(path)")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .unsupportedURL)
+      }
+      XCTAssertTrue(
+        reports.withLock { messages in
+          let reported = messages.contains { $0.contains("\(method) \(url.absoluteString)") }
+          messages.removeAll()
+          return reported
+        })
+    }
+    let policies = try await ChatComposerAccess(client: fixture.http.client).accountPolicies(
+      target: target)
+    XCTAssertEqual(policies.first { $0.connectionId == FixtureData.siblingID }?.enabled, false)
+    XCTAssertTrue(reports.withLock { $0.isEmpty })
   }
 
   func testBuiltinAndCustomConnectionsMakeAccountsAvailableToChatsByDefault() async throws {

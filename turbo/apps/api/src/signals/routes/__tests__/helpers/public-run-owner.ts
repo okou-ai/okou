@@ -14,7 +14,6 @@ import { flushWaitUntilForTest } from "../../../context/wait-until";
 import { settleIncludingAbort } from "../../../utils";
 import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
-import { createRunReadsApi } from "./api-bdd-run-reads";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 
 /** Own the actual Runs of one unique public-flow actor, including failed setup. */
@@ -150,37 +149,34 @@ async function cleanupPublicRuns(
   const receipt: RunCleanupReceiptEntry[] = [];
   const settledRuns = await settleIncludingAbort(async () => {
     const runs = createRunsApi(context);
-    const reads = createRunReadsApi(context);
-    let page = await reads.requestListLogs(actor, { limit: 100 }, [200]);
-    const all = [...page.body.data];
-    const cursors = new Set<string>();
-    while (page.body.pagination.hasMore) {
-      const cursor = page.body.pagination.nextCursor;
-      if (!cursor || (options.afterSuccessfulCleanup && cursors.has(cursor))) {
-        throw new Error("Expected the public Run-list continuation cursor");
+    // Runs this fixture observed at the Runner boundary, plus the actor's
+    // running Runs reported by the public queue.
+    const runIds = new Set(tokens.keys());
+    const queue = await runs.readRunQueue(actor);
+    for (const task of queue.body.runningTasks) {
+      if (task.isOwner && task.runId) {
+        runIds.add(task.runId);
       }
-      cursors.add(cursor);
-      page = await reads.requestListLogs(actor, { limit: 100, cursor }, [200]);
-      all.push(...page.body.data);
     }
-    for (const run of all) {
-      let completionAcknowledged = false;
-      if (["queued", "pending", "running"].includes(run.status)) {
-        await runs.requestCancelRun(actor, run.id, [200]);
+    for (const runId of runIds) {
+      const cancel = await runs.requestCancelRun(actor, runId, [200, 400, 404]);
+      if (cancel.status === 404) {
+        continue;
       }
-      const token = tokens.get(run.id);
-      if (token && !["completed", "failed", "timeout"].includes(run.status)) {
+      let completionAcknowledged = false;
+      const token = tokens.get(runId);
+      if (token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
-          { runId: run.id, exitCode: 1, error: "Run cancelled" },
+          { runId, exitCode: 1, error: "Run cancelled" },
           { authorization: `Bearer ${token}` },
           [200],
         );
         completionAcknowledged = true;
       }
       receipt.push({
-        id: run.id,
-        status: run.status,
-        startedAt: run.startedAt,
+        id: runId,
+        status: cancel.status === 200 ? "cancelled" : "terminal",
+        startedAt: null,
         completionAcknowledged,
       });
     }

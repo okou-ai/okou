@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.artifacts.ArtifactMediaCache
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
@@ -14,25 +15,94 @@ import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.push.AndroidNotificationReconciler
+import ai.okou.android.push.AndroidNotificationTray
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.AndroidPushStore
+import ai.okou.android.push.CanonicalAndroidPushService
+import ai.okou.android.push.FirebasePushConfigs
+import ai.okou.android.push.FirebasePushTokenProvider
+import ai.okou.android.push.NotificationTapInbox
+import ai.okou.android.push.PushDiagnostics
+import ai.okou.android.push.PushForegroundTracker
+import ai.okou.android.push.PushNotificationRenderer
+import ai.okou.android.push.SystemNotificationTrayStore
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
+import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
+import android.content.Context
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.media3.common.Player
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.svg.SvgDecoder
+import coil3.video.VideoFrameDecoder
 import java.io.File
-import kotlin.time.AbstractLongTimeSource
-import kotlin.time.DurationUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 
-open class OkouApplication : Application() {
+open class OkouApplication : Application(), SingletonImageLoader.Factory {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
+    // The first image transfer clears working files left by a previous process.
+    private val imageReadDirectory by lazy {
+        cacheDir.resolve("image_reads").apply { deleteRecursively() }
+    }
+    private val imageLoader by lazy {
+        configureImageLoader(
+                ImageLoader.Builder(this)
+                    .components {
+                        add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+                        add(SvgDecoder.Factory())
+                        add(VideoFrameDecoder.Factory())
+                    }
+                    .diskCache {
+                        DiskCache.Builder()
+                            .directory(cacheDir.resolve("image_cache").toOkioPath())
+                            .maxSizeBytes(256L * 1024 * 1024)
+                            .build()
+                    },
+            )
+            .build()
+    }
+    private val mediaCacheLazy = lazy { ArtifactMediaCache(this, mediaCacheDirectory()) }
+    internal val mediaCache: ArtifactMediaCache
+        get() = mediaCacheLazy.value
+
+    protected open fun mediaCacheDirectory(): File = cacheDir.resolve("media_cache")
+
+    internal open fun createMediaPlayer(context: Context, video: Boolean): Player =
+        mediaCache.createPlayer(context, video)
+
+    internal fun releaseMediaCacheIfInitialized() {
+        if (mediaCacheLazy.isInitialized()) mediaCacheLazy.value.release()
+    }
+
+    protected open fun configureImageLoader(builder: ImageLoader.Builder): ImageLoader.Builder =
+        builder
+
+    override fun newImageLoader(context: Context): ImageLoader = imageLoader
+
+    internal fun createImageReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        imageReadDirectory.mkdirs()
+        return File.createTempFile("read-", ".image", imageReadDirectory)
+    }
+
     open val updates by lazy {
         val directory = File(filesDir, "updates")
         AppUpdates(
@@ -45,10 +115,7 @@ open class OkouApplication : Application() {
             FileUpdateStore(directory),
             BuildConfig.VERSION_NAME,
             Build.VERSION.SDK_INT,
-            clock =
-                object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
-                    override fun read() = SystemClock.elapsedRealtime()
-                },
+            clock = MemorySnapshotClock,
         )
     }
     val chatCache by lazy { ChatCacheStore(this) }
@@ -86,12 +153,63 @@ open class OkouApplication : Application() {
         }
     }
     open val composerJournal by lazy { ComposerJournalStore(this) }
+    val incomingShares = IncomingShareInbox()
+    val notificationTaps = NotificationTapInbox()
     val runControlOwners by lazy { RunControlOwners() }
     val authentication by lazy { createAuthentication() }
+    val pushForeground = PushForegroundTracker()
+    internal val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
+    private val pushService by lazy {
+        CanonicalAndroidPushService(
+            BuildConfig.API_ORIGIN,
+            authentication,
+            onUpdateRequired = updates::requireUpdate,
+        )
+    }
+    open val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
+    internal val notificationTray by lazy {
+        AndroidNotificationTray(authentication, SystemNotificationTrayStore(this), pushForeground)
+    }
+    open val notificationReconciler: AndroidNotificationReconciler by lazy {
+        createNotificationReconciler()
+    }
 
     open fun createAuthentication(): Authentication = ClerkAuthentication(this)
 
+    protected open fun createPushRegistrar(): AndroidPushRegistrar {
+        val store =
+            AndroidPushStore.create(applicationScope) {
+                noBackupFilesDir.resolve("android-push-registration.preferences_pb")
+            }
+        return AndroidPushRegistrar(
+            authentication = authentication,
+            store = store,
+            service = pushService,
+            tokenProvider = FirebasePushTokenProvider(this),
+            apiOrigin = BuildConfig.API_ORIGIN,
+            applicationId =
+                FirebasePushConfigs.forApplicationId(BuildConfig.APPLICATION_ID)?.apiApplicationId,
+            notificationsEnabled = { PushNotificationRenderer.canPostNotifications(this) },
+            ensureChannel = { PushNotificationRenderer.ensureChatRunsChannel(this) },
+            scope = applicationScope,
+            diagnostics = pushDiagnostics,
+        )
+    }
+
+    protected open fun createNotificationReconciler(): AndroidNotificationReconciler =
+        AndroidNotificationReconciler(
+            authentication = authentication,
+            service = pushService,
+            tray = notificationTray,
+            scope = applicationScope,
+        )
+
     protected open fun startCrashReporting() = CrashReporting.start(this)
+
+    protected open fun startPushRegistration() {
+        pushRegistrar.start()
+        notificationReconciler.start()
+    }
 
     open fun createWorkspaceSession(
         identity: WorkspaceIdentity,
@@ -100,6 +218,7 @@ open class OkouApplication : Application() {
         CanonicalWorkspaceSession(
             identity,
             tokens,
+            imageContext = { this },
             // Locale.getDefault() may be the previous member's app language, not the device
             // language.
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),
@@ -108,7 +227,13 @@ open class OkouApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        applicationScope.launch {
+            cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
+            cacheDir.resolve("artifact-image-reads").deleteRecursively()
+            cacheDir.resolve("coil3_disk_cache").deleteRecursively()
+        }
         startCrashReporting()
         authentication.initialize()
+        startPushRegistration()
     }
 }

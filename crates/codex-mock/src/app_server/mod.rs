@@ -165,6 +165,7 @@ impl AppServerState {
                 "initialize" => return self.handle_initialize(id, params, output),
                 "thread/start" => Self::handle_thread_start,
                 "thread/resume" => Self::handle_thread_resume,
+                "thread/inject_items" => Self::handle_thread_inject_items,
                 "turn/start" => Self::handle_turn_start,
                 "turn/steer" => Self::handle_turn_steer,
                 "turn/interrupt" => Self::handle_turn_interrupt,

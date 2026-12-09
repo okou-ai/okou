@@ -7,7 +7,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
+import { authenticatedSessionGuard$ } from "../auth.ts";
 import type { ComposerCreateMode } from "./composer-create.ts";
 
 /** Paid tools the App can still show, toggle or name; retired IDs stay parseable only. */
@@ -23,24 +23,8 @@ export const reloadDisabledPaidTools$ = command(({ set }) => {
 
 /** One current session, never the last resolved preferences of another owner. */
 const paidToolsClient$ = computed(async (get) => {
-  const identity = get(authenticatedSessionKey$);
   const createClient = get(apiClient$);
-  const clerk = await get(clerk$);
-  const assertCurrent = () => {
-    if (
-      !identity ||
-      !clerk.user ||
-      !clerk.organization ||
-      !clerk.session ||
-      JSON.stringify([
-        clerk.organization.id,
-        clerk.user.id,
-        clerk.session.id,
-      ]) !== identity
-    ) {
-      throw new DOMException("Paid tools owner changed", "AbortError");
-    }
-  };
+  const assertCurrent = await get(authenticatedSessionGuard$);
   assertCurrent();
   const client = createClient(paidToolsContract, {
     getTokenGuard: () => {

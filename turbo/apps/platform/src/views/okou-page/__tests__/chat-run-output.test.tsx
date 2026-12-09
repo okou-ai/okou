@@ -149,6 +149,18 @@ test("chat-session-output-stream-011 completing the run ends its live subscripti
   expect(screen.getByText("The complete report")).toBeVisible();
 });
 
+test("A completed reply replaces an abandoned live preview in the main response", async () => {
+  const api = await conversation();
+  api.nextBlock("I will check the");
+  await expect(screen.findByText("I will check the")).resolves.toBeVisible();
+
+  api.persist("The complete report");
+  api.finish();
+
+  await expect(screen.findByText("The complete report")).resolves.toBeVisible();
+  expect(screen.queryByText("I will check the")).not.toBeInTheDocument();
+});
+
 test("chat-session-output-stream-010 closing the streamed PDF embed reveals its preview through completion", async () => {
   const wire = await conversation();
   const open = "![Port survey](https://a.okou.io/harbor7pdf.pdf";

@@ -11,7 +11,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import { agentRuns } from "./agent-run";
 import { chatThreads } from "./chat-thread";
 
 export const chatResponseFeedbackRating = pgEnum(
@@ -31,14 +30,9 @@ export const chatResponseFeedback = pgTable(
         { onDelete: "cascade" },
       )
       .notNull(),
-    runId: uuid("run_id")
-      .references(
-        () => {
-          return agentRuns.id;
-        },
-        { onDelete: "cascade" },
-      )
-      .notNull(),
+    // Unconstrained correlation ID so historical feedback survives agent_runs deletion.
+    // Thread deletion still cascades via threadId.
+    runId: uuid("run_id").notNull(),
     rating: chatResponseFeedbackRating("rating").notNull(),
     reasons: text("reasons")
       .array()

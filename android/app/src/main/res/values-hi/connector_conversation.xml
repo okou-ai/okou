@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_service">कनेक्टर</string>
+    <string name="chat_connector_member_approval">कनेक्टर खाते को मंज़ूरी दें</string>
+    <string name="chat_connector_member_scope">यह मंज़ूरी इस कार्यस्थान में इस खाते का उपयोग करने वाली सभी चैट पर लागू होती है।</string>
+    <string name="chat_connector_review_permissions">कनेक्टर अनुमतियों की समीक्षा करें</string>
+    <string name="chat_connector_permission_count">माँगी गई अनुमतियाँ: %1$d</string>
+    <string name="chat_connector_review">समीक्षा करें</string>
+    <string name="chat_connector_continue">जारी रखें</string>
+    <string name="chat_connector_allow">अनुमति दें</string>
+    <string name="chat_connector_deny">अस्वीकार करें</string>
+    <string name="chat_connector_currently_allowed">फ़िलहाल अनुमत</string>
+    <string name="chat_connector_currently_denied">फ़िलहाल अस्वीकृत</string>
+    <string name="chat_connector_duration_hour">1 घंटा</string>
+    <string name="chat_connector_duration_day">24 घंटे</string>
+    <string name="chat_connector_duration_week">7 दिन</string>
+    <string name="chat_connector_duration_always">हमेशा</string>
+    <string name="chat_connector_other_endpoints">अन्य एंडपॉइंट</string>
+    <string name="chat_connector_apply_failed">अनुरोध सहेजा नहीं जा सका।</string>
+    <string name="chat_connector_saved">अनुरोध सहेजा गया</string>
+    <string name="chat_connector_saving">अनुरोध सहेजा जा रहा है…</string>
+    <string name="chat_connector_sending">अगला संदेश भेजा जा रहा है…</string>
+    <string name="chat_connector_followup_failed">अगले संदेश की पुष्टि नहीं हो सकी।</string>
+    <string name="chat_connector_access_duration">एक्सेस की अवधि</string>
+</resources>

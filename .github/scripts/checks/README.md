@@ -9,6 +9,22 @@ commands directly or with their specified shell, and Python commands with
 `python3`. Preserve each child's exit status. `run-semgrep.sh` uses POSIX `sh`;
 the other shell commands use Bash. No helper changes the caller's shell state.
 
+## App product dependency names
+
+Run `python3 .github/scripts/checks/check-product-names.py <base> [head]` to
+check a PR or merge-group tree (head defaults to `HEAD`). Each source or
+configuration file inherits its own counts of existing Atom and Marketing
+identifiers from the base commit. Removing a reference lowers the next PR's
+allowance. Adding a name, repeating it more times, or moving it to another file
+fails. New file paths are checked as well.
+
+The check covers App code, API contracts, deployment settings, CI and database
+definitions. SQL migrations can drop or rename an existing object, while new
+object names and rename destinations are checked. Migration filenames and
+generated Drizzle metadata are bookkeeping. The schema declarations and SQL
+statements are checked directly. Documentation, dependency lockfiles and the
+guard's own policy and fixtures are outside its source inventory.
+
 ## Invocation Contracts
 
 Run repository checks from the repository root unless the table says otherwise.

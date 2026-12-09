@@ -624,9 +624,7 @@ export function CreditBalanceSection() {
   const signal = useGet(pageSignal$);
   const setBillingSubPage = useSet(setBillingSubPage$);
   const requestBuyCredits = useSet(requestBuyCreditsScroll$);
-  const isAdminLoadable = useLoadable(isOrgAdmin$);
-  const isAdmin =
-    isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
+  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const goToComparePlans = () => {
     setActiveSection("billing", signal);
     setBillingSubPage(true, "credit_balance");

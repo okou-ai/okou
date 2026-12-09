@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,6 +16,9 @@ import {
   vncHost,
   REMOTE_TIMESTAMP,
 } from "./connectors-remote-control-test-helpers.ts";
+
+// The login method radios also carry a "Password" label.
+const PASSWORD_FIELD_SELECTOR = "input:not([type='radio'])";
 
 const context = testContext();
 const base = "/connectors?scope=remote-control";
@@ -63,7 +67,11 @@ async function start(query: string) {
     vncCredentials: [screenLogin],
     tailscale: [network],
   });
-  await setupPage({ context, path: query });
+  await setupPage({
+    context,
+    path: query,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
 }
 const action = (name: string | RegExp, container?: HTMLElement) => {
   return findFastControl("button", name, container);
@@ -93,29 +101,29 @@ test.each([
     click(await remoteMenuItem(account.name, "Edit credential"));
     const dialog = await screen.findByRole("dialog");
     const controls = within(dialog);
-    const toggle = await controls.findByRole("checkbox", {
-      name: "Change login details",
+    const toggle = await action("Change login details", dialog);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(
+      controls.queryByLabelText(/^Password$/, {
+        selector: PASSWORD_FIELD_SELECTOR,
+      }),
+    ).toBeNull();
+    await userEvent.setup({ delay: null }).click(toggle);
+    const password = await controls.findByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
     });
-    expect(toggle).not.toBeChecked();
-    expect(controls.queryByLabelText(/^Password$/)).toBeNull();
-    await userEvent
-      .setup({ delay: null })
-      .click(controls.getByText("Change login details"));
-    const password = await controls.findByLabelText(/^Password$/);
     expect(password).toHaveAttribute("type", "password");
     expect(password).toBeRequired();
     expect(password).toHaveValue("");
     await fill(password, "sample-password");
-    await userEvent
-      .setup({ delay: null })
-      .click(controls.getByText("Change login details"));
+    await press("Cancel replacement", dialog);
     await waitFor(() => {
       return expect(password).not.toBeInTheDocument();
     });
-    await userEvent
-      .setup({ delay: null })
-      .click(controls.getByText("Change login details"));
-    const fresh = await controls.findByLabelText(/^Password$/);
+    await press("Change login details", dialog);
+    const fresh = await controls.findByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    });
     expect(fresh).toHaveValue("");
     expect(fresh).toBeRequired();
     expect(fresh).toHaveAttribute("type", "password");
@@ -139,23 +147,15 @@ test("remote-control-guided-setup-085 The saved-login bookmark still explains di
     const hostName = record.hosts[0]!.displayName;
     click(await findFastControl("link", hostName, details));
     const connection = await screen.findByRole("dialog", {
-      name: "Connection details",
+      name: hostName,
     });
-    await expect(
-      within(connection).findByText(hostName),
-    ).resolves.toBeVisible();
-    const back = await findFastControl("button", "Back", connection);
-    expect(back).toHaveAccessibleName("Back");
-    expect(back.querySelector("svg")).toBeNull();
-    expect(
-      queryFastControl("button", "Delete connection", connection),
-    ).toBeNull();
-    click(back);
+    expect(queryFastControl("button", "Back", connection)).toBeNull();
+    click(await findFastControl("button", "Close", connection));
     const returned = await screen.findByRole("dialog", { name: record.name });
     await expect(
       findFastControl("link", hostName, returned),
     ).resolves.toBeVisible();
-    await press("Back", returned);
+    await press("Cancel", returned);
   }
   click(await screen.findByTestId("connectors-scope-remote-control"));
   await screen.findByText(ssh.displayName);
@@ -178,18 +178,28 @@ test("Back keeps a credential name within its detail and clears replacement secr
   };
   const { name, editor } = await edit();
   await fill(name, "Draft login");
-  const change = within(editor).getByRole("checkbox", {
-    name: "Change login details",
-  });
+  const change = await action("Change login details", editor);
   await userEvent.setup({ delay: null }).click(change);
-  await fill(within(editor).getByLabelText(/^Password$/), "fixture-only");
+  await fill(
+    within(editor).getByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    }),
+    "fixture-only",
+  );
   expect(name).toHaveValue("Draft login");
-  await press("Back", editor);
+  await press("Cancel", editor);
   const reopened = await edit();
   expect(reopened.name).toHaveValue("Draft login");
-  expect(within(reopened.editor).queryByLabelText(/^Password$/)).toBeNull();
-  await press("Back", reopened.editor);
-  await press("Back", await screen.findByRole("dialog", { name: shell.name }));
+  expect(
+    within(reopened.editor).queryByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    }),
+  ).toBeNull();
+  await press("Cancel", reopened.editor);
+  await press(
+    "Cancel",
+    await screen.findByRole("dialog", { name: shell.name }),
+  );
   click(await findFastControl("link", shell.name));
   expect((await edit()).name).toHaveValue(shell.name);
 });
@@ -232,7 +242,11 @@ test("remote-control-guided-setup-033 Reopening network settings discards the re
 });
 test("remote-control-guided-setup-013 The Tailscale-only preparation guide closes back through the two distinct setup pages", async () => {
   mockRemoteInventory(context);
-  await setupPage({ context, path: base + "&setup=computer" });
+  await setupPage({
+    context,
+    path: base + "&setup=computer",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await press("Set up Tailscale");
   const dialog = await screen.findByRole("dialog", {
     name: "Download Tailscale",
@@ -255,7 +269,11 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
 });
 test("remote-control-guided-setup-050 Switching to private networks abandons an unfinished SSH login", async () => {
   mockRemoteInventory(context);
-  await setupPage({ context, path: base + "&setup=ssh&step=login" });
+  await setupPage({
+    context,
+    path: base + "&setup=ssh&step=login",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const name = await screen.findByLabelText("SSH username");
   await fill(name, "draft-owner");
   await press("Close");

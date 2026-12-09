@@ -6,7 +6,6 @@
 use crate::common;
 
 use guest_agent::active_input::ActiveInputControlOutcome;
-use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::time::Duration;
 use tokio::process::Command;
@@ -102,12 +101,10 @@ async fn codex_app_server_backend_fails_visible_on_stale_active_turn_child()
         ActiveInputControlOutcome::Accepted
     );
 
-    let masker = SecretMasker::from_raw("");
     let result = tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         ),

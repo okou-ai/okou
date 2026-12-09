@@ -9,6 +9,7 @@ struct MessageZoomableImage: UIViewRepresentable {
     MessageImageScrollView(image: image, accessibilityLabel: accessibilityLabel)
   }
   func updateUIView(_ view: MessageImageScrollView, context: Context) {
+    view.zoomChanged = context.environment.imagePreviewZoomChanged
     view.adjustZoom(to: zoomStep)
   }
 }
@@ -18,7 +19,7 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
   private let imageSize: CGSize
   private var viewport: CGSize = .zero
   private var zoomStep = 0
-  var zoomChanged: ((Bool) -> Void)?
+  var zoomChanged: (@MainActor (Bool) -> Void)?
 
   init(image: UIImage, accessibilityLabel: String) {
     imageView = UIImageView(image: image)
@@ -48,8 +49,8 @@ final class MessageImageScrollView: UIScrollView, UIScrollViewDelegate {
     guard bounds.size != viewport, bounds.width > 0, bounds.height > 0 else { return }
     viewport = bounds.size
     let fit = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
-    minimumZoomScale = min(1, fit)
     maximumZoomScale = max(4, fit * 8)
+    minimumZoomScale = zoomChanged == nil ? min(1, fit) : fit
     setZoomScale(minimumZoomScale, animated: false)
     centerImage()
     updatePagingInteraction()

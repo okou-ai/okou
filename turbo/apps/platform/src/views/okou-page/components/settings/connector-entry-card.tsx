@@ -48,10 +48,11 @@ export function ConnectorEntryCard({
   footer,
   action,
   interactive,
+  insetDescription = false,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
-  readonly description: string;
+  readonly description: ReactNode;
   readonly showDescription: boolean;
   readonly indicator?: ReactNode;
   readonly status?: ReactNode;
@@ -59,6 +60,8 @@ export function ConnectorEntryCard({
   readonly footer?: ReactNode;
   readonly action: ReactNode;
   readonly interactive: boolean;
+  /** Starts the description under the label, leaving the icon in its own column. */
+  readonly insetDescription?: boolean;
 }) {
   return (
     <div
@@ -88,7 +91,13 @@ export function ConnectorEntryCard({
         {indicator}
       </div>
       {showDescription ? (
-        <div className="px-5 pb-4 pt-1">
+        <div
+          className={cn(
+            "pb-4 pr-5 pt-1",
+            // px-5 + the 20px icon box + gap-2.5 puts the text under the label.
+            insetDescription ? "pl-[50px]" : "pl-5",
+          )}
+        >
           <div
             data-testid="connector-help-text"
             className="line-clamp-2 text-xs text-muted-foreground"

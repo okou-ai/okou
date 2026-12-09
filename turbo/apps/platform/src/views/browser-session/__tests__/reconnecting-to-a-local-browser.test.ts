@@ -68,7 +68,7 @@ test("browser-automatic-recovery-070 A name-resolution rejection is reported and
   const session = cdp.pageSession("origin");
   cdp.rejectNextNavigation("net::ERR_NAME_NOT_RESOLVED");
   await fill(address(), "unreachable.example");
-  click(await findFastControl("button", "Open address"));
+  await userEvent.keyboard("{Enter}");
   await waitFor(() => {
     return expect(reports).toStrictEqual([
       expect.objectContaining({
@@ -295,9 +295,7 @@ test("browser-automatic-recovery-027 The replaced window retains its draft and c
   const { field, user, cdp } = await editDuringRecovery(true);
   expect(browserTab("Other")).toHaveAttribute("aria-selected", "true");
   await user.keyboard("{Enter}");
-  await expect(
-    findFastControl("button", "Open address"),
-  ).resolves.toBeDisabled();
+  await screen.findByText("The browser is not ready. Try again shortly.");
   expect(
     cdp.targets.map((t) => {
       return t.url;

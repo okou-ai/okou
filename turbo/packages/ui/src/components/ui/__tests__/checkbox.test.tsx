@@ -53,6 +53,7 @@ describe("Checkbox", () => {
 
     const checkbox = screen.getByRole("checkbox", { name: "Select all" });
     expect(checkbox).toBePartiallyChecked();
+    expect(checkbox.querySelector("svg.lucide-minus")).toBeInTheDocument();
 
     await user.click(checkbox);
 
@@ -71,6 +72,7 @@ describe("Checkbox", () => {
       />,
     );
     expect(checkbox).toBeChecked();
+    expect(checkbox.querySelector("svg.lucide-check")).toBeInTheDocument();
     expect(checkbox).not.toBePartiallyChecked();
 
     await user.keyboard(" ");

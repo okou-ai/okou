@@ -41,10 +41,10 @@ final class ChatConnectorManagementTests: XCTestCase {
     let sizes = Mutex<[Int]>([])
     let fixture = ChatHTTPFixture { request in
       switch request.url!.path {
-      case "/api/connector-account-access":
+      case "/api/connector-account-access" where request.httpMethod == "GET":
         sizes.withLock { $0.append(0) }
         return ChatHTTPResponse(body: "[" + rows.joined(separator: ",") + "]")
-      case "/api/connector-accounts/inspect":
+      case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
         let batch = try JSONDecoder().decode(Body.self, from: chatRequestBody(request)).selections
         sizes.withLock { $0.append(batch.count) }
         let results = try batch.map { selection in
@@ -128,9 +128,10 @@ final class ChatConnectorManagementTests: XCTestCase {
   {
     ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/connector-account-access":
+      case "/api/connector-account-access" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: Fixture.managedOverview)
-      case "/api/connector-accounts/inspect":
+      case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
+        try Fixture.validateManagedInspection(request)
         return ChatHTTPResponse(body: Fixture.managedInspection(kind: kind, slug: slug))
       default: throw URLError(.unsupportedURL)
       }

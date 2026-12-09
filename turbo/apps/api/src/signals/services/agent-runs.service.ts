@@ -1,21 +1,9 @@
 import { computed, type Computed } from "ccstate";
-import {
-  modelProviderCredentialScopeSchema,
-  modelProviderTypeSchema,
-} from "@okouai/api-contracts/contracts/model-providers";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { publicRunFailureReason } from "../../lib/run-failure";
 import { isOrgTier, type OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import type {
   ConcurrencyMemberUsage,
-  GetRunResponse,
   QueueResponse,
-  RunStatus,
 } from "@okouai/api-contracts/contracts/runs";
-import {
-  sandboxStartupPathSchema,
-  type SandboxStartupPath,
-} from "@okouai/api-contracts/contracts/runner-primitives";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -29,18 +17,8 @@ import {
   totalConcurrencyLimit,
 } from "./org-concurrency-entitlements.service";
 import { orgPlanCapabilities } from "./org-plan-entitlement-read.service";
-import { personalSubscriptionAccountIdentity } from "./execution-model-source.service";
 
 type RunningTaskItem = QueueResponse["runningTasks"][number];
-type RunSourceRow = Pick<
-  typeof agentRuns.$inferSelect,
-  | "modelProvider"
-  | "modelRuntimeProvider"
-  | "selectedModel"
-  | "modelProviderCredentialScope"
-  | "modelProviderId"
-  | "modelProviderAccountIdentity"
->;
 
 interface RunningRunRow {
   readonly id: string;
@@ -174,181 +152,6 @@ function runningTaskItem(
     startedAt: run.startedAt?.toISOString() ?? null,
     isOwner,
   };
-}
-
-function runSourceResponse(
-  run: RunSourceRow,
-  account: NonNullable<GetRunResponse["source"]>["account"],
-): NonNullable<GetRunResponse["source"]> {
-  return {
-    providerType: run.modelProvider
-      ? (modelProviderTypeSchema.safeParse(run.modelProvider).data ?? null)
-      : null,
-    runtimeProviderType: run.modelRuntimeProvider
-      ? (modelProviderTypeSchema.safeParse(run.modelRuntimeProvider).data ??
-        null)
-      : null,
-    model: run.selectedModel,
-    credentialScope: run.modelProviderCredentialScope
-      ? (modelProviderCredentialScopeSchema.safeParse(
-          run.modelProviderCredentialScope,
-        ).data ?? null)
-      : null,
-    account,
-  };
-}
-
-export function agentRunById(args: {
-  readonly runId: string;
-  readonly userId: string;
-  readonly orgId: string;
-}): Computed<Promise<GetRunResponse | null>> {
-  return computed(async (get): Promise<GetRunResponse | null> => {
-    const [run] = await get(db$)
-      .select({
-        id: agentRuns.id,
-        launchSnapshot: agentRuns.launchSnapshot,
-        status: agentRuns.status,
-        prompt: agentRuns.prompt,
-        sandboxId: agentRuns.sandboxId,
-        result: agentRuns.result,
-        failureReason: agentRuns.failureReason,
-        createdAt: agentRuns.createdAt,
-        startedAt: agentRuns.startedAt,
-        completedAt: agentRuns.completedAt,
-        modelProvider: agentRuns.modelProvider,
-        modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-        selectedModel: agentRuns.selectedModel,
-        modelProviderCredentialScope: agentRuns.modelProviderCredentialScope,
-        modelProviderId: agentRuns.modelProviderId,
-        modelProviderAccountIdentity: agentRuns.modelProviderAccountIdentity,
-      })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-
-    if (!run) {
-      return null;
-    }
-
-    const sourceDb = get(db$);
-    const source = await (async (): Promise<
-      NonNullable<GetRunResponse["source"]>
-    > => {
-      let account: NonNullable<GetRunResponse["source"]>["account"] = {
-        status: "unknown",
-      };
-      if (
-        run.modelProviderCredentialScope === "member" &&
-        run.modelProviderId &&
-        run.modelProviderAccountIdentity &&
-        (run.modelProvider === "codex-oauth-token" ||
-          run.modelProvider === "claude-code-oauth-token")
-      ) {
-        const [captured] = await sourceDb
-          .select({
-            id: modelProviderAccounts.id,
-            type: modelProviderAccounts.type,
-            externalAccountId: modelProviderAccounts.externalAccountId,
-            accountEmail: modelProviderAccounts.accountEmail,
-            workspaceName: modelProviderAccounts.workspaceName,
-            disconnectedAt: modelProviderAccounts.disconnectedAt,
-          })
-          .from(modelProviderAccounts)
-          .where(
-            and(
-              eq(modelProviderAccounts.id, run.modelProviderId),
-              eq(modelProviderAccounts.orgId, args.orgId),
-              eq(modelProviderAccounts.userId, args.userId),
-              eq(modelProviderAccounts.type, run.modelProvider),
-            ),
-          )
-          .limit(1);
-        account =
-          !captured || captured.disconnectedAt
-            ? { status: "unavailable" }
-            : personalSubscriptionAccountIdentity(captured) ===
-                run.modelProviderAccountIdentity
-              ? { status: "connected", id: captured.id }
-              : { status: "unknown" };
-      }
-      return runSourceResponse(run, account);
-    })();
-
-    return {
-      runId: run.id,
-      status: run.status as RunStatus,
-      prompt: run.prompt,
-      sandboxId: run.sandboxId || undefined,
-      result:
-        run.result === null
-          ? undefined
-          : (run.result as GetRunResponse["result"]),
-      failureReason: publicRunFailureReason(
-        run.status,
-        run.failureReason,
-        run.modelProvider,
-      ),
-      createdAt: run.createdAt.toISOString(),
-      startedAt: run.startedAt?.toISOString(),
-      completedAt: run.completedAt?.toISOString(),
-      source,
-    };
-  });
-}
-
-export function agentRunRunner(args: {
-  readonly runId: string;
-  readonly userId: string;
-  readonly orgId: string;
-}): Computed<
-  Promise<{
-    readonly sandboxStartupPath: SandboxStartupPath | null;
-    readonly runnerHostname: string | null;
-    readonly runnerVersion: string | null;
-    readonly runnerId: string | null;
-    readonly runnerHeartbeatGeneration: number | null;
-  } | null>
-> {
-  return computed(async (get) => {
-    const [row] = await get(db$)
-      .select({
-        sandboxStartupPath: agentRuns.sandboxStartupPath,
-        runnerHostname: agentRuns.runnerHostname,
-        runnerVersion: agentRuns.runnerVersion,
-        runnerId: agentRuns.runnerId,
-        runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-      })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-
-    if (!row) {
-      return null;
-    }
-
-    return {
-      sandboxStartupPath: sandboxStartupPathSchema
-        .nullable()
-        .parse(row.sandboxStartupPath),
-      runnerHostname: row.runnerHostname,
-      runnerVersion: row.runnerVersion,
-      runnerId: row.runnerId,
-      runnerHeartbeatGeneration: row.runnerHeartbeatGeneration,
-    };
-  });
 }
 
 export function organizationTier(orgId: string): Computed<Promise<OrgTier>> {

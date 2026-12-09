@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.19.33](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.32...runner-lifecycle-v0.19.33) (2026-12-09)
+
+## [0.19.32](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.31...runner-lifecycle-v0.19.32) (2026-12-09)
+
+## [0.19.31](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.30...runner-lifecycle-v0.19.31) (2026-12-08)
+
+## [0.19.30](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.29...runner-lifecycle-v0.19.30) (2026-12-08)
+
+## [0.19.29](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.28...runner-lifecycle-v0.19.29) (2026-12-08)
+
+## [0.19.28](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.27...runner-lifecycle-v0.19.28) (2026-12-07)
+
+## [0.19.27](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.26...runner-lifecycle-v0.19.27) (2026-12-07)
+
+## [0.19.26](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.25...runner-lifecycle-v0.19.26) (2026-12-07)
+
+## [0.19.25](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.24...runner-lifecycle-v0.19.25) (2026-12-07)
+
+## [0.19.24](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.23...runner-lifecycle-v0.19.24) (2026-12-07)
+
+## [0.19.23](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.22...runner-lifecycle-v0.19.23) (2026-12-07)
+
+## [0.19.22](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.21...runner-lifecycle-v0.19.22) (2026-12-07)
+
+## [0.19.21](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.20...runner-lifecycle-v0.19.21) (2026-12-06)
+
+## [0.19.20](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.19...runner-lifecycle-v0.19.20) (2026-12-06)
+
+## [0.19.19](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.18...runner-lifecycle-v0.19.19) (2026-12-06)
+
+## [0.19.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.17...runner-lifecycle-v0.19.18) (2026-12-06)
+
+## [0.19.17](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.16...runner-lifecycle-v0.19.17) (2026-12-05)
+
+## [0.19.16](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.15...runner-lifecycle-v0.19.16) (2026-12-04)
+
+
+### Refactoring
+
+* **runner-lifecycle:** share exact idle sandbox reservation ([#54315](https://github.com/okou-ai/okou/issues/54315)) ([ae88510](https://github.com/okou-ai/okou/commit/ae885107f25aea85bdf91add8a89805d96824f4c))
+
+## [0.19.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.14...runner-lifecycle-v0.19.15) (2026-12-04)
+
+## [0.19.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.13...runner-lifecycle-v0.19.14) (2026-12-04)
+
 ## [0.19.13](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.19.12...runner-lifecycle-v0.19.13) (2026-12-04)
 
 

@@ -8,8 +8,10 @@ import { prepareSignedOutDocument } from "./entrypoint-fixture.ts";
 const context = testContext();
 
 test("gift sign-in preserves the code for the user and redacts it from errors and analytics", async () => {
-  const gift = new URL("https://app.okou.ai/gift?redeemCode=PRIVATE-GIFT%2B7");
-  const signIn = new URL("/sign-in", gift);
+  const gift = new URL(
+    "https://www.okou.ai/en/gift?redeemCode=PRIVATE-GIFT%2B7",
+  );
+  const signIn = new URL("/sign-in", location.origin);
   signIn.searchParams.set("redirect_url", gift.href);
   const { sentry, posthog } = prepareSignedOutDocument(context, signIn.href);
   startPlatformEntrypoint();

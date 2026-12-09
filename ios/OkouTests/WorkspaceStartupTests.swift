@@ -15,7 +15,7 @@ final class WorkspaceStartupTests: XCTestCase {
       throw URLError(.unsupportedURL)
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     let startup = Task { await store.start(userID: "user", workspaceID: "workspace") }
     startup.cancel()
     await startup.value
@@ -31,7 +31,9 @@ final class WorkspaceStartupTests: XCTestCase {
     let requestedRealtime = Mutex(false)
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Existing chat")
+      case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
+        return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       case "/api/indicators":
@@ -49,13 +51,13 @@ final class WorkspaceStartupTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
     store.newChatDraft = "Input entered before navigation finishes"
     let startup = Task { await store.start(userID: "user", workspaceID: "workspace") }
     addTeardownBlock { @MainActor in
-      store.close()
+      let closing = store.close()
       startup.cancel()
       await startup.value
+      await closing.value
     }
     await fulfillment(of: [realtime], timeout: 3)
     try await waitForBusinessResult(
@@ -77,6 +79,7 @@ final class WorkspaceStartupTests: XCTestCase {
     defer { releaseCatchUp.open() }
     let holdCatchUp = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return snapshot
       case "/api/projects/snapshot":
@@ -174,6 +177,7 @@ final class WorkspaceStartupTests: XCTestCase {
     let updated = Mutex(false)
     let offline = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      if request.url?.path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Cached chat")
@@ -197,7 +201,7 @@ final class WorkspaceStartupTests: XCTestCase {
     try await writer.prefetchThreadList()
     let reader = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, cache: directory.cache(scope: scope))
-    defer { reader.close() }
+    defer { await reader.close().value }
     await reader.list.restoreCached()
     await reader.list.restoreCached()
     XCTAssertEqual(reader.list.threads.map(\.title), ["Cached chat"])
@@ -218,10 +222,11 @@ final class WorkspaceStartupTests: XCTestCase {
         description: "Thread catch-up starts after cached chats")
       let cachePrimed = Mutex(false)
       let releaseCatchUp = HTTPResponseGate()
-      defer { releaseCatchUp.open() }
       let fixture = ChatHTTPFixture { request in
         switch request.url?.path {
-        case "/api/chat-threads/snapshot": return threadSnapshot(title: "Cached chat")
+        case "/api/chat-threads/snapshot":
+          try requireListSnapshotRead(request)
+          return threadSnapshot(title: "Cached chat")
         case "/api/chat-threads/events":
           if cachePrimed.withLock({ $0 }) {
             catchUpStarted.fulfill()
@@ -243,18 +248,24 @@ final class WorkspaceStartupTests: XCTestCase {
       cachePrimed.withLock { $0 = true }
       let store = WorkspaceStore(
         client: fixture.client, webURL: fixture.baseURL, cache: cache)
-      defer { store.close() }
+      defer {
+        let closing = store.close()
+        releaseCatchUp.open()
+        await closing.value
+      }
       let startup = Task { await store.start(userID: "user", workspaceID: "workspace") }
       await fulfillment(of: [catchUpStarted], timeout: 2)
       XCTAssertEqual(store.list.threads.map(\.title), ["Cached chat"])
 
+      var closing: Task<Void, Never>?
       if cancelStartup {
         startup.cancel()
       } else {
-        store.close()
+        closing = store.close()
       }
       releaseCatchUp.open()
       await startup.value
+      await closing?.value
 
       XCTAssertEqual(store.list.threads.map(\.title), ["Cached chat"])
     }
@@ -263,21 +274,19 @@ final class WorkspaceStartupTests: XCTestCase {
   func testClosedStoreIgnoresDelayedHistoryAndDoesNotAffectFreshStore() async throws {
     let oldReadStarted = expectation(description: "Old store is waiting for history")
     let releaseOldResponse = HTTPResponseGate()
-    defer { releaseOldResponse.open() }
     let oldMarkReadRequests = Mutex<[String]>([])
     let oldFixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Old workspace chat")
+      case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
+        return threadSnapshot(title: "Old workspace chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(
           body: "{\"unreadAt\":{},\"threads\":{\"\(storeThreadID)\":\"unread\"}}")
       case "/api/chat-threads/\(storeThreadID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
         let cursor = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
           .queryItems?.first { $0.name == "sinceSeqId" }?.value
@@ -291,36 +300,39 @@ final class WorkspaceStartupTests: XCTestCase {
             ),
             historyEvent(sequence: 2, type: "run.completed")
           ], lastSequence: 2)
-      case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
-      case "/api/chat-threads/\(storeThreadID)/mark-read":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+      case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
         oldMarkReadRequests.withLock { $0.append(request.httpMethod ?? "") }
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T12:00:00Z\"}")
       default: throw URLError(.unsupportedURL)
       }
     }
     let oldStore = WorkspaceStore(client: oldFixture.client, webURL: oldFixture.baseURL)
-    defer { oldStore.close() }
+    defer {
+      let closing = oldStore.close()
+      releaseOldResponse.open()
+      await closing.value
+    }
     await oldStore.refresh()
     oldStore.setPhase(.active)
     oldStore.selectedThreadID = storeThreadID
     let oldConversation = try XCTUnwrap(oldStore.conversation(for: storeThreadID))
     let oldRead = Task { await oldConversation.refresh() }
     await fulfillment(of: [oldReadStarted], timeout: 2)
-    oldStore.close()
+    let closing = oldStore.close()
 
     let freshFixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Fresh workspace chat")
+      case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
+        return threadSnapshot(title: "Fresh workspace chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/chat-threads/\(storeThreadID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
         let cursor = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
           .queryItems?.first { $0.name == "sinceSeqId" }?.value
@@ -332,16 +344,16 @@ final class WorkspaceStartupTests: XCTestCase {
               payload: "{\"content\":\"Fresh workspace answer\"}"),
             historyEvent(sequence: 2, type: "run.completed")
           ], lastSequence: 2)
-      case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
-      case "/api/chat-threads/\(storeThreadID)/mark-read":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+      case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T10:00:00Z\"}")
       default: throw URLError(.unsupportedURL)
       }
     }
     // The same thread identity deliberately verifies that history caches belong to each store.
     let freshStore = WorkspaceStore(client: freshFixture.client, webURL: freshFixture.baseURL)
-    defer { freshStore.close() }
+    defer { await freshStore.close().value }
     freshStore.setPhase(.active)
     freshStore.selectedThreadID = storeThreadID
     await freshStore.refresh()
@@ -351,6 +363,7 @@ final class WorkspaceStartupTests: XCTestCase {
 
     releaseOldResponse.open()
     await oldRead.value
+    await closing.value
 
     XCTAssertTrue(oldConversation.messages.isEmpty)
     XCTAssertTrue(oldMarkReadRequests.withLock { $0.isEmpty })

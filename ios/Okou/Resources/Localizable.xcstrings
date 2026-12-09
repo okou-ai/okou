@@ -1,6 +1,117 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "What can I help with?": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Wobei kann ich helfen?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿En qué puedo ayudarte?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Comment puis-je t’aider ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "मैं कैसे मदद कर सकता हूँ?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Ada yang bisa saya bantu?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Come posso aiutarti?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "何をお手伝いしましょうか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "무엇을 도와드릴까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Como posso ajudar?" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "想让我帮你做什么？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "想讓我幫你做什麼？" }
+        }
+      }
+    },
+    "Search workflows…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Workflows suchen…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar flujos de trabajo…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher des workflows…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वर्कफ़्लो खोजें…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Cari alur kerja…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca flussi di lavoro…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ワークフローを検索…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "워크플로 검색…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Buscar fluxos de trabalho…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索工作流…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋工作流程…" }
+        }
+      }
+    },
+    "Search chats…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Chats suchen…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar chats…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher des chats…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "चैट खोजें…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Cari chat…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca chat…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "チャットを検索…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "채팅 검색…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Buscar conversas…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索聊天…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋聊天…" }
+        }
+      }
+    },
     "Add connection on Web": {
       "localizations": {
         "de": {
@@ -2047,6 +2158,191 @@
               }
             }
           }
+        }
+      }
+    },
+    "%lld connections": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld Verbindung" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld Verbindungen" }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld connection" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld connections" }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld conexión" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld conexiones" }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld connexion" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld connexions" }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld कनेक्शन" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld कनेक्शन" }
+              }
+            }
+          }
+        },
+        "id": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld koneksi" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld koneksi" }
+              }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld connessione" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld connessioni" }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld 件の接続" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld 件の接続" }
+              }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "연결 %lld개" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "연결 %lld개" }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld conexão" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld conexões" }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld 个连接" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld 个连接" }
+              }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld 個連線" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld 個連線" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Last seen %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Zuletzt gesehen %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Última conexión %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Dernière connexion %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पिछली बार ऑनलाइन %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Terakhir aktif %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Ultimo accesso %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "最終オンライン %@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "마지막 접속 %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Última conexão %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "上次在线 %@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "上次上線 %@" }
         }
       }
     },
@@ -5318,43 +5614,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "聊天" }
-        }
-      }
-    },
-    "Live updates unavailable": {
-      "localizations": {
-        "de": {
-          "stringUnit": {"state": "translated", "value": "Live-Updates nicht verfügbar"}
-        },
-        "es": {
-          "stringUnit": {"state": "translated", "value": "Actualizaciones en tiempo real no disponibles"}
-        },
-        "fr": {
-          "stringUnit": {"state": "translated", "value": "Mises à jour en direct indisponibles"}
-        },
-        "hi": {
-          "stringUnit": {"state": "translated", "value": "लाइव अपडेट उपलब्ध नहीं हैं"}
-        },
-        "id": {
-          "stringUnit": {"state": "translated", "value": "Pembaruan langsung tidak tersedia"}
-        },
-        "it": {
-          "stringUnit": {"state": "translated", "value": "Aggiornamenti in tempo reale non disponibili"}
-        },
-        "ja": {
-          "stringUnit": {"state": "translated", "value": "リアルタイム更新を利用できません"}
-        },
-        "ko": {
-          "stringUnit": {"state": "translated", "value": "실시간 업데이트를 사용할 수 없음"}
-        },
-        "pt-BR": {
-          "stringUnit": {"state": "translated", "value": "Atualizações em tempo real indisponíveis"}
-        },
-        "zh-Hans": {
-          "stringUnit": {"state": "translated", "value": "实时更新不可用"}
-        },
-        "zh-Hant": {
-          "stringUnit": {"state": "translated", "value": "即時更新無法使用"}
         }
       }
     },
@@ -12188,43 +12447,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "已達上限" }
-        }
-      }
-    },
-    "Live Activities": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Live-Aktivitäten" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Actividades en vivo" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Activités en direct" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "लाइव ऐक्टिविटी" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Aktivitas Langsung" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Attività in tempo reale" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "ライブアクティビティ" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "실시간 현황" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Atividades ao Vivo" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "实时活动" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "即時動態" }
         }
       }
     },

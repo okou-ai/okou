@@ -44,7 +44,12 @@ final class ChatDraftTests: XCTestCase {
   }
 
   func testIncompleteRemoteResponseFailsInsteadOfBecomingAnEmptyDraft() async throws {
-    let fixture = ChatHTTPFixture { _ in ChatHTTPResponse(body: "{\"draftUserMessage\":null}") }
+    let fixture = ChatHTTPFixture { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/chat-drafts/composer") else {
+        throw URLError(.unsupportedURL)
+      }
+      return ChatHTTPResponse(body: "{\"draftUserMessage\":null}")
+    }
     do {
       _ = try await ChatDraftRepository(client: fixture.client).load(.workspace)
       XCTFail("Missing required draft metadata must not silently clear local content")
@@ -53,7 +58,13 @@ final class ChatDraftTests: XCTestCase {
 
   func testOnlyCanonicalThreadDraftMissesRetireTheParent() async throws {
     let code = Mutex("CHAT_THREAD_NOT_FOUND")
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/chat-drafts/composer"), ("GET", "/api/chat-threads/chat/composer-draft"),
+        ("PATCH", "/api/chat-threads/chat/composer-draft"):
+        break
+      default: throw URLError(.unsupportedURL)
+      }
       let current = code.withLock { $0 }
       return ChatHTTPResponse(
         status: 404, body: #"{"error":{"code":"\#(current)","message":"Missing"}}"#)

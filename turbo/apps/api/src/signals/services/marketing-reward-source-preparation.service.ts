@@ -1,3 +1,4 @@
+import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { command } from "ccstate";
@@ -10,11 +11,11 @@ import {
   notExists,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+
 import { env } from "../../lib/env";
 import { writeDb$ } from "../external/db";
 import { captureMarketingInvitationAuthority$ } from "./marketing-invitation-observation.service";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { archiveLegacyRewardEvents$ } from "./get-started-task-facts.service";
 import { MARKETING_REWARD_EVENT_JOB_KIND } from "./marketing-reward-event-publication";
 
 /** Operational source preparation never invokes campaign or financial processing. */
@@ -26,14 +27,10 @@ export const prepareMarketingRewardSources$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const events = await set(
-      deliverMarketingRewardEvents$,
-      { maxJobs },
-      signal,
-    );
+    const events = await set(archiveLegacyRewardEvents$, { maxJobs }, signal);
     signal.throwIfAborted();
     const db = set(writeDb$);
-    const facts = alias(backgroundJobs, "invitation_facts");
+    const facts = getStartedTaskFacts;
     const pending = await db
       .select({ total: count() })
       .from(backgroundJobs)
@@ -58,9 +55,7 @@ export const prepareMarketingRewardSources$ = command(
               .from(facts)
               .where(
                 and(
-                  eq(facts.kind, MARKETING_REWARD_EVENT_JOB_KIND),
-                  eq(facts.handlerVersion, 6),
-                  eq(facts.status, "completed"),
+                  sql`${facts.input}->>'type'='invitation.status-observed'`,
                   eq(facts.userId, getStartedClaims.actorUserId),
                   eq(facts.orgId, getStartedClaims.orgId),
                   sql`${facts.input}->>'environment' = ${env("ENV")}`,

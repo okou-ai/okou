@@ -1,4 +1,5 @@
 import ChatDomain
+import Textual
 import UIKit
 
 /// Extend the rendered text's native edit menu through its public responder chain.
@@ -34,6 +35,12 @@ final class MessageSelectionCell: UICollectionViewCell {
     prefetchedContent = view
     recycleContent = recycle
     attachPrefetchedContent()
+  }
+
+  /// Recycles the shown tree before UIKit reuses this cell, for another cell showing its row.
+  func releaseContent(ifShowing view: UIView) {
+    guard prefetchedContent === view else { return }
+    releaseContent()
   }
 
   private func releaseContent() {
@@ -98,15 +105,57 @@ final class MessageSelectionCell: UICollectionViewCell {
     guard let message, let input = selectedInput(in: contentView),
       let selected = input.selectedTextRange, !selected.isEmpty,
       let document = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument),
-      let visibleText = input.text(in: document),
+      let (visibleText, range) = Self.resolvedSelection(
+        in: input, document: document, selected: selected),
       let selection = ChatFeedbackSelection(
-        message: message,
-        range: NSRange(
-          location: input.offset(from: input.beginningOfDocument, to: selected.start),
-          length: input.offset(from: selected.start, to: selected.end)),
-        visibleText: visibleText)
+        message: message, range: range, visibleText: visibleText)
     else { return nil }
     return (input, selection)
+  }
+
+  private static func resolvedSelection(
+    in input: UIView & UITextInput, document: UITextRange, selected: UITextRange
+  ) -> (String, NSRange)? {
+    let rawRange = NSRange(
+      location: input.offset(from: input.beginningOfDocument, to: selected.start),
+      length: input.offset(from: selected.start, to: selected.end))
+    if let attributed = input.attributedText?(in: document) {
+      guard rawRange.location >= 0, rawRange.length > 0,
+        NSMaxRange(rawRange) <= attributed.length
+      else { return nil }
+      let prefix = expandedText(
+        from: attributed.attributedSubstring(from: NSRange(location: 0, length: rawRange.location)))
+      let passage = expandedText(from: attributed.attributedSubstring(from: rawRange))
+      let suffix = expandedText(
+        from: attributed.attributedSubstring(
+          from: NSRange(
+            location: NSMaxRange(rawRange), length: attributed.length - NSMaxRange(rawRange))))
+      return (
+        prefix + passage + suffix,
+        NSRange(location: prefix.utf16.count, length: passage.utf16.count)
+      )
+    }
+    guard let visibleText = input.text(in: document) else { return nil }
+    return (visibleText, rawRange)
+  }
+
+  /// Expand Textual attachment placeholders (`U+FFFC`) to their plain-text descriptions.
+  private static func expandedText(from attributedText: NSAttributedString) -> String {
+    guard attributedText.length > 0 else { return "" }
+    let key = NSAttributedString.Key(AttributeScopes.TextualAttributes.AttachmentAttribute.name)
+    let string = attributedText.string as NSString
+    var result = ""
+    attributedText.enumerateAttribute(
+      key, in: NSRange(location: 0, length: attributedText.length)
+    ) { value, range, _ in
+      let segment = string.substring(with: range)
+      if let attachment = value as? AnyAttachment {
+        result += segment.replacingOccurrences(of: "\u{FFFC}", with: attachment.description)
+      } else {
+        result += segment
+      }
+    }
+    return result
   }
 
   private func selectedInput(in view: UIView) -> (UIView & UITextInput)? {

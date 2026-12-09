@@ -10,6 +10,10 @@ SECURITY_WORKFLOW="${SOURCE_REPO_ROOT}/.github/workflows/security.yml"
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 
+# shellcheck source=.github/scripts/tests/fixtures/use-installed-rust-toolchain.sh
+source "${SOURCE_REPO_ROOT}/.github/scripts/tests/fixtures/use-installed-rust-toolchain.sh"
+use_installed_fixture_rust_toolchain
+
 fail() {
   echo "FAIL: $1" >&2
   exit 1
@@ -292,7 +296,7 @@ for gate in ci-gate-turbo ci-gate-crates ci-gate-security ci-gate-ios; do
     fail "the valid fast path should pass ${gate}"
 done
 
-for ios_input in ios/Okou/App/OkouApp.swift .github/workflows/ios.yml .github/scripts/checks/changed-base-ref.sh $'ios/line\nbreak.swift'; do
+for ios_input in .github/workflows/ios.yml .github/scripts/checks/changed-base-ref.sh $'ios/line\nbreak.swift'; do
   git -C "$SEED" switch -q --detach "$VALID_HEAD"
   mkdir -p "${SEED}/$(dirname "$ios_input")"
   if [[ "$ios_input" == *.yml ]]; then

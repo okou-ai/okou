@@ -34,22 +34,26 @@ export function NetworkProviderPicker() {
           detach(choose("tailscale", tags, signal), Reason.DomCallback);
         }}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
-          <Network size={20} aria-hidden />
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
+          <Network size={18} aria-hidden />
         </span>
-        <span className="grid flex-1 gap-1">
-          <span>
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="text-sm font-medium">
             {t(($) => {
               return $.tailscale.title;
             })}
           </span>
-          <span className="text-xs font-normal text-muted-foreground">
+          <span className="text-xs font-normal leading-relaxed text-muted-foreground">
             {t(($) => {
               return $.remoteControlSetup.networkTailscaleHelp;
             })}
           </span>
         </span>
-        <ChevronRight size={16} aria-hidden />
+        <ChevronRight
+          size={14}
+          className="shrink-0 text-muted-foreground"
+          aria-hidden
+        />
       </Button>
       <Button
         variant="outline"
@@ -59,25 +63,29 @@ export function NetworkProviderPicker() {
           detach(choose("cloudflare_access", "", signal), Reason.DomCallback);
         }}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
-          <Cloud size={20} aria-hidden />
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
+          <Cloud size={18} aria-hidden />
         </span>
-        <span className="grid flex-1 gap-1">
-          <span>
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="text-sm font-medium">
             {t(($) => {
               return $.cloudflareAccess.title;
             })}
           </span>
-          <span className="text-xs font-normal text-muted-foreground">
+          <span className="text-xs font-normal leading-relaxed text-muted-foreground">
             {t(($) => {
               return $.remoteControlSetup.networkCloudflareHelp;
             })}
           </span>
         </span>
-        <ChevronRight size={16} aria-hidden />
+        <ChevronRight
+          size={14}
+          className="shrink-0 text-muted-foreground"
+          aria-hidden
+        />
       </Button>
       {choosing.state === "hasError" && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.remoteControlSetup.failedLoad;
           })}

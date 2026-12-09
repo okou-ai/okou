@@ -1,19 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { command } from "ccstate";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { boolean, object } from "zod";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { browserAuthorizationRequests } from "@okouai/db/schema/browser-authorization-request";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import {
-  publishDesktopShellAuthorizationChangedSafely,
-  publishThreadListChanged,
-} from "../external/realtime";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 
 const BROWSER_AUTHORIZATION_REQUEST_TTL_MS = 60 * 60 * 1000;
 const BROWSER_AUTHORIZATION_URL_PREFIX = "vm0_browser_authorization_request";
@@ -210,7 +203,7 @@ export const readBrowserAuthorizationRequest$ = command(
     }
 
     const [thread] = await get(db$)
-      .select({ cloudBrowserEnabled: chatThreads.cloudBrowserEnabled })
+      .select({ id: chatThreads.id })
       .from(chatThreads)
       .where(
         and(
@@ -229,7 +222,7 @@ export const readBrowserAuthorizationRequest$ = command(
       chatThreadId: loaded.request.chatThreadId,
       expiresAt: loaded.request.expiresAt.toISOString(),
       completedAt: loaded.request.completedAt?.toISOString() ?? null,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled,
+      cloudBrowserEnabled: true,
     };
   },
 );
@@ -252,13 +245,9 @@ export const applyBrowserAuthorizationRequest$ = command(
       return loaded;
     }
 
-    const enabledThread = db
-      .update(chatThreads)
-      .set({
-        computerUseHostId: null,
-        cloudBrowserEnabled: true,
-        updatedAt: now,
-      })
+    const [thread] = await db
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
       .where(
         and(
           eq(chatThreads.id, loaded.request.chatThreadId),
@@ -266,50 +255,18 @@ export const applyBrowserAuthorizationRequest$ = command(
           eq(chatThreads.orgId, args.orgId),
         ),
       )
-      .returning({ id: chatThreads.id });
-    const completedRequest = db
-      .update(browserAuthorizationRequests)
-      .set({ completedAt: now, updatedAt: now })
-      .where(
-        and(
-          eq(browserAuthorizationRequests.id, loaded.request.id),
-          sql`EXISTS (SELECT 1 FROM enabled_thread)`,
-        ),
-      );
-    const [result] = parseRawRows(
-      object({ applied: boolean() }),
-      await db.execute(
-        chatThreadEventInsertSql(
-          {
-            kind: "computer_use_host_updated",
-            userId: args.userId,
-            orgId: args.orgId,
-            chatThreadId: loaded.request.chatThreadId,
-            computerUseHostId: null,
-            cloudBrowserEnabled: true,
-            createdAt: now,
-          },
-          {
-            cte: sql`enabled_thread AS (${enabledThread.getSQL()})`,
-            gate: sql`EXISTS (SELECT 1 FROM enabled_thread)`,
-            result: sql`, completed_request AS (${completedRequest.getSQL()})
-              SELECT EXISTS (SELECT 1 FROM enabled_thread) AS applied`,
-          },
-        ),
-      ),
-    );
+      .limit(1);
     signal.throwIfAborted();
-    if (!result?.applied) {
+    if (!thread) {
       return { status: "scope_not_found" };
     }
 
-    await publishThreadListChanged({
-      userId: args.userId,
-      orgId: args.orgId,
-    });
+    await db
+      .update(browserAuthorizationRequests)
+      .set({ completedAt: now, updatedAt: now })
+      .where(eq(browserAuthorizationRequests.id, loaded.request.id));
     signal.throwIfAborted();
-    await publishDesktopShellAuthorizationChangedSafely(args.userId);
-    signal.throwIfAborted();
+
     return { status: "applied" };
   },
 );

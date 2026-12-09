@@ -5,7 +5,7 @@ use serde_json::json;
 #[test]
 fn shared_pi_transport_evidence_round_trips_without_requiring_it_on_semantic_errors() {
     let message: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-stream-terminated.json"
+            "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json"
         ))
         .unwrap();
     let details = &message["diagnostics"][0]["details"];
@@ -14,7 +14,7 @@ fn shared_pi_transport_evidence_round_trips_without_requiring_it_on_semantic_err
     assert_eq!(evidence.phase, ModelTransportPhase::ResponseBody);
     assert_eq!(
         evidence.cause_code,
-        Some(ModelTransportErrorCode::UndErrResContentLengthMismatch)
+        Some(ModelTransportErrorCode::UndErrSocket)
     );
     assert!(!evidence.signal_aborted);
     assert_eq!(

@@ -4,6 +4,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.entryTitleStyle
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import androidx.compose.foundation.Image
@@ -35,10 +36,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 // Keep each control's existing hover and keyboard focus treatment.
 internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocusIndication = false)
@@ -55,12 +54,21 @@ internal fun ConversationToolbarActions(
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
     onFind: ((restoreFocus: Boolean) -> Unit)? = null,
+    canShare: () -> Boolean = { false },
+    onShare: ((restoreFocus: Boolean) -> Unit)? = null,
+    dismissToken: Int = 0,
 ) {
     val actions = thread?.let { state.rowActions(it) }.orEmpty()
     if (actions.isEmpty() && openResources == null && onFind == null) return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
         var delete by remember { mutableStateOf(false) }
+        LaunchedEffect(dismissToken) {
+            if (dismissToken > 0) {
+                menu = false
+                delete = false
+            }
+        }
         val focus = actionsFocus ?: remember { FocusRequester() }
         if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
         var keyboardFocused by remember { mutableStateOf(false) }
@@ -104,22 +112,29 @@ internal fun ConversationToolbarActions(
                                 open(restoreFocus)
                             }
                         },
+                        onShare
+                            ?.takeIf { canShare() }
+                            ?.let { share ->
+                                WorkspaceMenuItem(
+                                    stringResource(R.string.conversation_share_title),
+                                    R.drawable.ic_share,
+                                ) {
+                                    menu = false
+                                    share(restoreFocus)
+                                    restoreFocus = false
+                                }
+                            },
                     )
                 WorkspaceMenu(
                     items =
                         readingActions +
                             actions.map { action ->
                                 WorkspaceMenuItem(
-                                    if (action == ChatRowAction.MoveProject)
-                                        projectMoveLabel(
-                                            state
-                                                .projectDestinations(checkNotNull(thread))
-                                                .singleOrNull(),
-                                        )
-                                    else stringResource(action.label()),
+                                    stringResource(action.label()),
                                     action.icon(),
                                     enabled = !busy,
                                     destructive = action == ChatRowAction.Delete,
+                                    key = action.menuItemKey(),
                                 ) {
                                     menu = false
                                     when (action) {
@@ -181,29 +196,12 @@ internal fun NewConversationWelcome(modifier: Modifier = Modifier) {
             Text(
                 stringResource(R.string.conversation_welcome),
                 textAlign = textAlignment,
-                style =
-                    MaterialTheme.typography.headlineSmall.copy(
-                        fontSize =
-                            when {
-                                short -> 20.sp
-                                wide -> 30.sp
-                                else -> 28.sp
-                            },
-                        lineHeight =
-                            when {
-                                short -> 28.sp
-                                wide -> 38.sp
-                                else -> 36.sp
-                            },
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.sp,
-                    ),
+                style = entryTitleStyle(short),
             )
             Text(
                 stringResource(R.string.conversation_welcome_detail),
                 Modifier.padding(top = if (short) 4.dp else 12.dp),
-                style =
-                    MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 24.sp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = textAlignment,
             )

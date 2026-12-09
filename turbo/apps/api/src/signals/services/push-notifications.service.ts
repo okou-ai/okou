@@ -1,11 +1,15 @@
 import { command } from "ccstate";
 import { recordIosNotificationFact } from "./ios-notification-telemetry";
+import { androidPushRegistrations } from "@okouai/db/schema/android-push-registration";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
-import { isActiveIosPushSession$ } from "./ios-push-registrations.service";
-import { pushIosLiveActivities$ } from "./ios-live-activities.service";
+import { hasFcmConfiguration, sendFcmNotification } from "../external/fcm";
+import {
+  isActiveNativePushSession$,
+  isClerkSessionCheckUnavailable,
+} from "./native-push-session.service";
 import webpush, { WebPushError } from "web-push";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
@@ -32,8 +36,6 @@ interface PushDelivery {
   readonly runId: string;
   readonly status: "completed" | "failed";
   readonly notification: PushNotification;
-  /** How the run ended, for a Live Activity that follows its chat. */
-  readonly detail?: string | null;
 }
 
 interface NativePushDelivery {
@@ -45,8 +47,7 @@ interface NativePushDelivery {
 
 function nativeRunNotification(
   args: PushDelivery,
-  unreadCount: number | undefined,
-  liveActivityAlerted: boolean,
+  unreadCount?: number,
 ): NativePushDelivery {
   const notificationId = `${args.runId}:${args.status}`;
   return {
@@ -61,11 +62,7 @@ function nativeRunNotification(
           ).slice(0, 120),
           body: args.notification.body.slice(0, 512),
         },
-        // The installation's Live Activity already alerted for this run, so
-        // the notification only files it and updates the badge.
-        ...(liveActivityAlerted
-          ? { "interruption-level": "passive" }
-          : { sound: "default" }),
+        sound: "default",
         ...(unreadCount === undefined ? {} : { badge: unreadCount }),
         "content-available": 1,
         "mutable-content": 1,
@@ -82,34 +79,53 @@ function nativeRunNotification(
   };
 }
 
+interface AndroidPushDelivery {
+  readonly orgId: string;
+  readonly runId: string;
+  readonly notificationId: string;
+  readonly payload: string;
+}
+
 /**
- * A Live Activity that follows the chat shows the run's end; unless the chat
- * is quiet, its alert stands in for the notification's sound and banner.
+ * Bound UTF-16 length without splitting surrogate pairs or leaving lone
+ * surrogates that FCM's Protobuf JSON parser rejects as invalid UTF-8.
  */
-const pushLiveActivityEnd$ = command(
-  ({ set }, args: PushDelivery, quiet: boolean, signal: AbortSignal) => {
-    return set(
-      pushIosLiveActivities$,
-      {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.threadId,
-        ...(quiet
-          ? {}
-          : {
-              end: {
-                threadId: args.threadId,
-                title:
-                  args.notification.title ?? BRAND_PRESENTATION.assistantName,
-                body: args.notification.body,
-                detail: args.detail ?? null,
-              },
-            }),
-      },
-      signal,
-    );
-  },
-);
+function truncateWellFormed(value: string, maxUnits: number): string {
+  let end = Math.min(value.length, maxUnits);
+  const last = value.charCodeAt(end - 1);
+  if (end < value.length && last >= 0xd8_00 && last <= 0xdb_ff) {
+    end -= 1;
+  }
+  return Array.from(value.slice(0, end))
+    .filter((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 0xd8_00 || code > 0xdf_ff;
+    })
+    .join("");
+}
+
+function androidRunNotification(args: PushDelivery): AndroidPushDelivery {
+  const notificationId = `${args.runId}:${args.status}`;
+  return {
+    orgId: args.orgId,
+    runId: args.runId,
+    notificationId,
+    payload: JSON.stringify({
+      version: 1,
+      userId: args.userId,
+      workspaceId: args.orgId,
+      threadId: args.threadId,
+      runId: args.runId,
+      status: args.status,
+      notificationId,
+      title: truncateWellFormed(
+        args.notification.title ?? BRAND_PRESENTATION.assistantName,
+        120,
+      ),
+      body: truncateWellFormed(args.notification.body, 512),
+    }),
+  };
+}
 
 function notificationUrl(pathOrUrl: string) {
   if (/^https?:\/\//u.test(pathOrUrl)) {
@@ -118,6 +134,92 @@ function notificationUrl(pathOrUrl: string) {
   const path = pathOrUrl.startsWith("/") ? pathOrUrl : `/${pathOrUrl}`;
   return `${env("APP_URL")}${path}`;
 }
+
+const loadUserPushTargets$ = command(
+  async (
+    { get },
+    args: {
+      readonly userId: string;
+      readonly webConfigured: boolean;
+      readonly apnsConfigured: boolean;
+      readonly fcmConfigured: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const [web, ios, android] = await Promise.all([
+      args.webConfigured
+        ? db
+            .select()
+            .from(pushSubscriptions)
+            .where(eq(pushSubscriptions.userId, args.userId))
+        : Promise.resolve([]),
+      args.apnsConfigured
+        ? db
+            .select()
+            .from(iosPushRegistrations)
+            .where(
+              and(
+                eq(iosPushRegistrations.userId, args.userId),
+                eq(iosPushRegistrations.enabled, true),
+              ),
+            )
+        : Promise.resolve([]),
+      args.fcmConfigured
+        ? db
+            .select()
+            .from(androidPushRegistrations)
+            .where(
+              and(
+                eq(androidPushRegistrations.userId, args.userId),
+                eq(androidPushRegistrations.enabled, true),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+    signal.throwIfAborted();
+    return { web, ios, android };
+  },
+);
+
+const sendWebPushTargets$ = command(
+  async (
+    { set },
+    args: {
+      readonly userId: string;
+      readonly orgId: string;
+      readonly subscriptions: readonly (typeof pushSubscriptions.$inferSelect)[];
+      readonly notification: PushNotification;
+      readonly publicKey: string;
+      readonly privateKey: string;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    // Web presence is scoped to the notification's org and only gates Web Push.
+    const foreground = await isUserInForeground(
+      args.userId,
+      args.orgId,
+      signal,
+    );
+    if (foreground) {
+      return;
+    }
+    await Promise.all(
+      args.subscriptions.map((subscription) => {
+        return set(
+          sendWebSubscription$,
+          {
+            subscription,
+            notification: args.notification,
+            publicKey: args.publicKey,
+            privateKey: args.privateKey,
+          },
+          signal,
+        );
+      }),
+    );
+  },
+);
 
 /**
  * Send push notifications to all registered devices for a user.
@@ -133,9 +235,11 @@ export const sendUserPushNotifications$ = command(
     signal.throwIfAborted();
     const publicKey = optionalEnv("VAPID_PUBLIC_KEY");
     const privateKey = optionalEnv("VAPID_PRIVATE_KEY");
-    const nativeConfigured =
+    const webConfigured = Boolean(publicKey && privateKey);
+    const apnsConfigured =
       hasApnsConfiguration("production") || hasApnsConfiguration("sandbox");
-    if ((!publicKey || !privateKey) && !nativeConfigured) {
+    const fcmConfigured = hasFcmConfiguration();
+    if (!webConfigured && !apnsConfigured && !fcmConfigured) {
       return;
     }
 
@@ -155,38 +259,31 @@ export const sendUserPushNotifications$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    const quiet = !thread || thread.muted || thread.hidden || thread.archived;
-    const alerted = await set(pushLiveActivityEnd$, args, quiet, signal);
-    if (quiet) {
+    if (!thread || thread.muted || thread.hidden || thread.archived) {
       return;
     }
 
-    const subscriptions = await get(db$)
-      .select()
-      .from(pushSubscriptions)
-      .where(eq(pushSubscriptions.userId, args.userId));
-    signal.throwIfAborted();
-    const nativeSubscriptions = nativeConfigured
-      ? await get(db$)
-          .select()
-          .from(iosPushRegistrations)
-          .where(
-            and(
-              eq(iosPushRegistrations.userId, args.userId),
-              eq(iosPushRegistrations.enabled, true),
-            ),
-          )
-      : [];
+    const targets = await set(
+      loadUserPushTargets$,
+      {
+        userId: args.userId,
+        webConfigured,
+        apnsConfigured,
+        fcmConfigured,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (
-      (!publicKey || !privateKey || subscriptions.length === 0) &&
-      nativeSubscriptions.length === 0
+      targets.web.length === 0 &&
+      targets.ios.length === 0 &&
+      targets.android.length === 0
     ) {
       return;
     }
 
     const unreadCounts = await Promise.all(
-      nativeSubscriptions.map((subscription) => {
+      targets.ios.map((subscription) => {
         return subscription.notificationStateRevision !== subscription.revision
           ? Promise.resolve(undefined)
           : get(db$).$count(
@@ -201,48 +298,44 @@ export const sendUserPushNotifications$ = command(
       }),
     );
     signal.throwIfAborted();
+    const androidDelivery =
+      targets.android.length > 0 ? androidRunNotification(args) : null;
     const deliveries = await Promise.allSettled([
-      // iOS owns foreground presentation; another client's presence must not suppress its alert.
-      ...nativeSubscriptions.map((subscription, index) => {
+      // Native clients own foreground presentation; Web presence must not suppress their alerts.
+      ...targets.ios.map((subscription, index) => {
         return set(
           sendNativeRegistration$,
-          nativeRunNotification(
-            args,
-            unreadCounts[index],
-            alerted.has(subscription.installationId),
-          ),
+          nativeRunNotification(args, unreadCounts[index]),
           subscription,
           signal,
         );
       }),
-      (async () => {
-        if (!publicKey || !privateKey || subscriptions.length === 0) {
-          return;
-        }
-        // Web presence is scoped to the notification's org and only gates Web Push.
-        const foreground = await isUserInForeground(
-          args.userId,
-          args.orgId,
-          signal,
-        );
-        if (foreground) {
-          return;
-        }
-        await Promise.all(
-          subscriptions.map((subscription) => {
+      ...(androidDelivery
+        ? targets.android.map((subscription) => {
             return set(
-              sendWebSubscription$,
+              sendAndroidRegistration$,
+              androidDelivery,
+              subscription,
+              signal,
+            );
+          })
+        : []),
+      ...(publicKey && privateKey && targets.web.length > 0
+        ? [
+            set(
+              sendWebPushTargets$,
               {
-                subscription,
+                userId: args.userId,
+                orgId: args.orgId,
+                subscriptions: targets.web,
                 notification: args.notification,
                 publicKey,
                 privateKey,
               },
               signal,
-            );
-          }),
-        );
-      })(),
+            ),
+          ]
+        : []),
     ]);
     signal.throwIfAborted();
     for (const delivery of deliveries) {
@@ -311,13 +404,28 @@ const sendNativeRegistration$ = command(
     if (!hasApnsConfiguration(subscription.environment)) {
       return;
     }
-    if (
-      !(await set(
-        isActiveIosPushSession$,
+    const activeSession = await settle(
+      set(
+        isActiveNativePushSession$,
         { ...subscription, orgId: args.orgId },
         signal,
-      ))
-    ) {
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          "Skipping iOS push while Clerk session verification is unavailable",
+          {
+            runId: args.runId,
+            error: activeSession.error,
+          },
+        );
+        return;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
       return;
     }
     // Re-read the generation after the external session check. Never send a replaced binding.
@@ -406,6 +514,118 @@ const sendNativeRegistration$ = command(
         durationMs: performance.now() - started,
       });
       log.debug("APNs accepted notification", {
+        notificationId: args.notificationId,
+        runId: args.runId,
+        durationMs: performance.now() - started,
+      });
+    }
+  },
+);
+
+const sendAndroidRegistration$ = command(
+  async (
+    { get, set },
+    args: AndroidPushDelivery,
+    subscription: typeof androidPushRegistrations.$inferSelect,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (!hasFcmConfiguration()) {
+      return;
+    }
+    const activeSession = await settle(
+      set(
+        isActiveNativePushSession$,
+        {
+          userId: subscription.userId,
+          sessionId: subscription.sessionId,
+          orgId: args.orgId,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          "Skipping Android push while Clerk session verification is unavailable",
+          {
+            runId: args.runId,
+            error: activeSession.error,
+          },
+        );
+        return;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
+      return;
+    }
+    // Re-read the generation after the external session check. Never send a replaced binding.
+    const [current] = await get(db$)
+      .select({ revision: androidPushRegistrations.revision })
+      .from(androidPushRegistrations)
+      .where(
+        and(
+          eq(
+            androidPushRegistrations.installationId,
+            subscription.installationId,
+          ),
+          eq(androidPushRegistrations.revision, subscription.revision),
+          eq(androidPushRegistrations.enabled, true),
+        ),
+      );
+    signal.throwIfAborted();
+    if (!current) {
+      return;
+    }
+    const started = performance.now();
+    const result = await settle(
+      sendFcmNotification(
+        {
+          fcmToken: subscription.fcmToken,
+          payload: args.payload,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!result.ok) {
+      log.warn("FCM provider request failed", {
+        runId: args.runId,
+        error: result.error,
+        durationMs: performance.now() - started,
+      });
+      return;
+    }
+    if (result.value.kind === "invalid_token") {
+      log.warn("FCM registration disabled", {
+        notificationId: args.notificationId,
+        runId: args.runId,
+        status: result.value.status,
+        errorCode: result.value.errorCode,
+      });
+      await set(writeDb$)
+        .update(androidPushRegistrations)
+        .set({ enabled: false, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(
+              androidPushRegistrations.installationId,
+              subscription.installationId,
+            ),
+            eq(androidPushRegistrations.revision, subscription.revision),
+          ),
+        );
+      signal.throwIfAborted();
+    } else if (result.value.kind === "rejected") {
+      log.warn("FCM rejected notification", {
+        runId: args.runId,
+        status: result.value.status,
+        errorCode: result.value.errorCode,
+        durationMs: performance.now() - started,
+      });
+    } else {
+      log.debug("FCM accepted notification", {
         notificationId: args.notificationId,
         runId: args.runId,
         durationMs: performance.now() - started,

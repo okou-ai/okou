@@ -38,15 +38,13 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalogItemForSlug,
+  createDebouncedConnectorKeyword,
   relatedConnectorCatalog,
   withConnectorCompletion,
 } from "../../external/connectors.ts";
+import { pageSignal$ } from "../../page-signal.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
-import {
-  OAUTH_API_BASE,
-  apiClient$,
-  type ApiClientFactory,
-} from "../../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import {
   resetSignal,
   waitLoopUntil,
@@ -516,8 +514,12 @@ export const setConnectorsCategoryFilter$ = command(
   },
 );
 
+const connectorsSearchDebounce = createDebouncedConnectorKeyword();
+const debouncedConnectorsSearch$ =
+  connectorsSearchDebounce.debouncedFor(connectorsSearch$);
+
 export const connectorCatalogDiscovery$ = relatedConnectorCatalog(
-  connectorsSearch$,
+  debouncedConnectorsSearch$,
   connectorsCategoryFilter$,
 );
 
@@ -574,11 +576,21 @@ export const filteredConnectorCatalogItems$ = computed(async (get) => {
 });
 
 export const setConnectorsSearch$ = command(({ get, set }, value: string) => {
+  const normalized = value.trim() ? value : "";
+  if (normalized === get(connectorsSearch$)) {
+    return;
+  }
   const params = new URLSearchParams(get(searchParams$));
-  if (value.trim()) {
-    params.set(CONNECTORS_SEARCH_PARAM, value);
+  if (normalized) {
+    params.set(CONNECTORS_SEARCH_PARAM, normalized);
+    set(
+      connectorsSearchDebounce.scheduleKeyword$,
+      normalized,
+      get(pageSignal$),
+    );
   } else {
     params.delete(CONNECTORS_SEARCH_PARAM);
+    set(connectorsSearchDebounce.cancel$);
   }
   set(replaceSearchParams$, params);
 });
@@ -1369,12 +1381,7 @@ const pollConnectorOAuthDeviceAuth$ = command(
     }: PollConnectorOAuthDeviceAuthArgs,
     signal: AbortSignal,
   ): Promise<BuiltinConnectorConnectionResult | false> => {
-    const client = createClient(
-      builtinConnectorOauthDeviceAuthSessionContract,
-      {
-        apiBase: OAUTH_API_BASE,
-      },
-    );
+    const client = createClient(builtinConnectorOauthDeviceAuthSessionContract);
     const isCurrentRequest = (state: BuiltinConnectorOAuthDeviceAuthState) => {
       return isCurrentConnectorOAuthDeviceAuthRequest(
         state,
@@ -1470,9 +1477,6 @@ const connectConnectorOAuthDeviceAuth$ = command(
         const createClient = get(apiClient$);
         const client = createClient(
           builtinConnectorOauthDeviceAuthSessionContract,
-          {
-            apiBase: OAUTH_API_BASE,
-          },
         );
         const options = await set(
           resolveConnectorPostConnectOptions$,
@@ -1699,9 +1703,7 @@ const connectConnectorExternalCodeCommand$ = command(
       );
 
       const createClient = get(apiClient$);
-      const client = createClient(builtinConnectorExternalCodeSessionContract, {
-        apiBase: OAUTH_API_BASE,
-      });
+      const client = createClient(builtinConnectorExternalCodeSessionContract);
       const options = await set(
         resolveConnectorPostConnectOptions$,
         connectorSlug,
@@ -1813,9 +1815,7 @@ const completeConnectorExternalCode$ = command(
 
     const flowSignal = set(resetConnectorExternalCodeFlowSignal$, signal);
     const createClient = get(apiClient$);
-    const client = createClient(builtinConnectorExternalCodeSessionContract, {
-      apiBase: OAUTH_API_BASE,
-    });
+    const client = createClient(builtinConnectorExternalCodeSessionContract);
     const completeResult = await accept(
       client.complete({
         params: { connectorSlug, sessionId: current.sessionId },
@@ -2122,9 +2122,7 @@ const startConnectorBrowserAuthorization$ = command(
       );
     }
     return await accept(
-      get(apiClient$)(builtinConnectorOauthStartContract, {
-        apiBase: OAUTH_API_BASE,
-      }).start({
+      get(apiClient$)(builtinConnectorOauthStartContract).start({
         ...request,
         fetchOptions: { signal },
         body: {

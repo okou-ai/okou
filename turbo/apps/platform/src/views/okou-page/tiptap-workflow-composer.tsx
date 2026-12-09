@@ -1,13 +1,13 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useGet,
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import type { ReactNode } from "react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { useEditorState } from "@tiptap/react";
@@ -20,9 +20,10 @@ import {
   type KeyboardEventLike,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
-import { i18n } from "../../i18n/index.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
+import type { ComposerChatThreadSuggestionResult } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerMentionSuggestionMenu } from "./chat-thread-suggestion.tsx";
@@ -35,6 +36,7 @@ import {
   type ComposerSlashWorkflowMatch,
 } from "../../signals/okou-page/workflow-composer-domain";
 import {
+  COMPOSER_CREATE_ICONS,
   scrollSlashWorkflowIntoView,
   slashWorkflowOptionId,
   SlashWorkflowMenu,
@@ -52,17 +54,19 @@ import {
   SLASH_PANEL_SHOW_MORE_ID,
   slashActionOptionId,
 } from "./slash-template-panel.tsx";
-import type { SlashAction } from "./slash-actions.ts";
+import { slashActionMatches, type SlashAction } from "./slash-actions.ts";
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import {
   useComposerKeyboard,
   type ComposerActions,
 } from "./composer-actions.ts";
 
-import { composerCreatePlaceholder } from "../../signals/okou-page/composer-create.ts";
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { useCreateTabs } from "./composer-capabilities.ts";
 
 function isMacKeyboard(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -116,16 +120,6 @@ function resolveMacControlLineNavigation(
   );
 }
 
-function workflowComposerPlaceholder(sending: boolean | undefined): string {
-  return sending
-    ? i18n.t(($) => {
-        return $.workflows.composer.nextMessage;
-      })
-    : i18n.t(($) => {
-        return $.workflows.composer.placeholder;
-      });
-}
-
 function workflowComposerHasContent(editor: Editor): boolean {
   let textblockCount = 0;
   for (let index = 0; index < editor.state.doc.childCount; index++) {
@@ -144,14 +138,15 @@ function workflowComposerHasContent(editor: Editor): boolean {
 function WorkflowComposerPlaceholder({
   composer,
   followup,
+  showDefaultPlaceholder,
   acceptFollowup,
 }: {
   composer: ComposerSignals;
-  followup: string | undefined;
+  followup: string;
+  showDefaultPlaceholder: boolean;
   acceptFollowup: () => boolean;
 }) {
-  const sending = useLastResolved(composer.submission.sending$);
-  const createMode = useGet(composer.create.mode$);
+  const { t } = useTranslation();
   const hasInput = useGet(composer.editor.hasInput$);
   const hasEditorContent = useEditorState({
     editor: composer.editor.editor,
@@ -162,27 +157,38 @@ function WorkflowComposerPlaceholder({
   const hasTemplateAttachment = useGet(
     composer.template.hasTemplateAttachment$,
   );
-  if (hasInput || hasEditorContent || followup === "") {
+  if (hasInput || hasEditorContent || (!followup && !showDefaultPlaceholder)) {
     return null;
   }
   return (
     <div
       className={cn(
-        "pointer-events-none absolute left-0 px-4 text-[0.9375rem] leading-6 text-muted-foreground/80",
+        "pointer-events-none absolute right-0 left-0 z-10 px-4 text-[0.9375rem] leading-6 text-muted-foreground/80",
+        followup && "flex items-baseline gap-2",
         hasTemplateAttachment ? "top-[54px]" : "top-0 pt-4",
-        followup !== undefined && "right-0 z-10 flex items-baseline gap-2",
       )}
     >
-      <span
-        aria-hidden="true"
-        className={followup ? "min-w-0 line-clamp-2 wrap-anywhere" : undefined}
-      >
-        {followup ??
-          (createMode
-            ? composerCreatePlaceholder(createMode)
-            : workflowComposerPlaceholder(sending))}
-      </span>
-      {followup && <FollowupAcceptButton onAccept={acceptFollowup} />}
+      {followup ? (
+        <>
+          <span aria-hidden="true" className="min-w-0 truncate">
+            {followup}
+          </span>
+          <FollowupAcceptButton onAccept={acceptFollowup} />
+        </>
+      ) : (
+        <div aria-hidden="true">
+          <span className="block truncate composer-wide:hidden">
+            {t(($) => {
+              return $.chat.composer.emptyPromptCompact;
+            })}
+          </span>
+          <span className="hidden truncate composer-wide:block">
+            {t(($) => {
+              return $.chat.composer.emptyPrompt;
+            })}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -393,7 +399,11 @@ function handleSuggestionMenuKeyDown(
   context: ComposerSuggestionKeyDownContext,
   onKeyDown: ComposerKeyDownContext["onKeyDown"],
 ): boolean {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+  if (
+    (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+    // An open menu with no rows (no match yet) leaves the caret its arrows.
+    context.suggestionOrder.length > 0
+  ) {
     event.preventDefault();
     const direction = event.key === "ArrowDown" ? 1 : -1;
     const next = nextSuggestionIndex(
@@ -449,9 +459,12 @@ interface ComposerSuggestionMenuState {
   readonly cascade: boolean;
   /** The chat actions a typed slash query names. */
   readonly searchActions: readonly SlashAction[];
+  readonly quickActions: readonly SlashAction[];
   readonly showWorkflows: boolean;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
+  readonly mentionsLoading: boolean;
   readonly showMentions: boolean;
+  readonly highlightSuggestion: (index: number) => void;
   readonly selectWorkflow: (workflow: ComposerSlashWorkflow) => void;
   readonly selectChatThread: (chatThread: ComposerChatThreadSuggestion) => void;
   readonly handleKeyDown: (event: KeyboardEvent) => boolean;
@@ -460,7 +473,7 @@ interface ComposerSuggestionMenuState {
 /** The slash menu's workflow actions and focus handoff. */
 function useSlashTemplatePanelActions(
   composer: ComposerSignals,
-  close: () => void,
+  close: ComposerSuggestionMenuState["close"],
 ) {
   const clearSlashRange = useSet(composer.suggestion.clearSlashRange$);
   const insertText = useSet(composer.editor.insertText$);
@@ -484,11 +497,57 @@ function useSlashTemplatePanelActions(
       navigate(ROUTES.workflows);
     },
     /** Consumes the token and closes the menu before an action takes over. */
-    leave(): void {
+    leave(restoreEditorFocus?: boolean): void {
       clearSlashRange();
-      close();
+      close(restoreEditorFocus);
     },
   };
+}
+
+function useCreateSlashActions(
+  composer: ComposerSignals,
+  query: string | undefined,
+  leaveSlash: (restoreEditorFocus?: boolean) => void,
+): readonly SlashAction[] {
+  const { t } = useTranslation();
+  const openCapability = useSet(composer.taskChips.home.openCapability$);
+  const pageSignal = useGet(pageSignal$);
+  const tabs = useCreateTabs();
+  // The slash query ends at the caret, which can be inside a longer token.
+  const { empty, $head } = composer.editor.editor.state.selection;
+  const nextText = $head.nodeAfter?.text;
+  if (!query || !empty || (nextText && !/^\s/u.test(nextText))) {
+    return [];
+  }
+  const labels = t(
+    ($) => {
+      return $.chat.taskChips.tasks;
+    },
+    { returnObjects: true },
+  );
+  return tabs
+    .map(({ task }): SlashAction => {
+      return {
+        id: `create-${task}`,
+        Icon: COMPOSER_CREATE_ICONS[task],
+        label: labels[task],
+        keywords: [task === "visualization" ? "chart" : task],
+        hint:
+          task === "image"
+            ? t(($) => {
+                return $.settings.paidTools.tools["image-generation"]
+                  .description;
+              })
+            : undefined,
+        run: () => {
+          leaveSlash(true);
+          detach(openCapability(task, pageSignal), Reason.DomCallback);
+        },
+      };
+    })
+    .filter((action) => {
+      return slashActionMatches(action, query);
+    });
 }
 
 function useComposerWorkflowSuggestions(
@@ -516,7 +575,10 @@ function useComposerWorkflowSuggestions(
 }
 
 /**
- * The @-mention menu shows results for the current query.
+ * The @-mention menu shows results for the current query. Project and chat
+ * rows show as soon as they are ranked; while the Project's artifacts are still
+ * loading or being searched for, a placeholder row holds their place. A query
+ * with no match keeps the menu open to say so.
  */
 function useComposerMentionSuggestions(
   composer: ComposerSignals,
@@ -525,22 +587,53 @@ function useComposerMentionSuggestions(
   const chatThreadRange = useGet(
     composer.suggestion.activeChatThreadSuggestionRange$,
   );
-  const chatThreadResult = useLastResolved(
+  // The last result stays while the same query refreshes (a catalog change or
+  // a directory search), so its rows and the selection over them hold still.
+  const merged = useLastResolved(composer.suggestion.chatThreadSuggestions$);
+  const mergedState = useLoadableState(
     composer.suggestion.chatThreadSuggestions$,
   );
+  const local = useLastResolved(
+    composer.suggestion.localChatThreadSuggestions$,
+  );
+  const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
   const scopeKey = useGet(composer.suggestion.chatThreadSuggestionScopeKey$);
-  const result =
-    chatThreadRange &&
-    chatThreadResult &&
-    chatThreadResult.query === chatThreadRange.query &&
-    chatThreadResult.scopeKey === scopeKey
-      ? chatThreadResult
-      : null;
-  const chatThreads = result?.chatThreads ?? [];
+  function current(
+    result: ComposerChatThreadSuggestionResult | undefined,
+  ): result is ComposerChatThreadSuggestionResult {
+    return (
+      chatThreadRange !== null &&
+      result !== undefined &&
+      result.query === chatThreadRange.query &&
+      result.scopeKey === scopeKey
+    );
+  }
+  let chatThreads: readonly ComposerChatThreadSuggestion[] = [];
+  let loading = false;
+  let resolved = false;
+  if (current(merged)) {
+    chatThreads = merged.chatThreads;
+    // Artifacts that became part of this query after its first rows (the
+    // Project's candidates load once the query starts) are still to come.
+    loading =
+      merged.artifactsPending === true ||
+      (artifactsActive &&
+        mergedState === "loading" &&
+        !merged.chatThreads.some((row) => {
+          return row.kind === "artifact";
+        }));
+    resolved = true;
+  } else if (current(local) && artifactsActive && mergedState !== "hasError") {
+    // The query's artifacts are on their way; a failed load keeps the menu's
+    // previous behavior and is reported where the query started it.
+    chatThreads = local.chatThreads;
+    loading = true;
+    resolved = true;
+  }
   return {
     chatThreads,
-    showMentions:
-      slashRange === null && chatThreadRange !== null && chatThreads.length > 0,
+    loading,
+    showMentions: slashRange === null && chatThreadRange !== null && resolved,
   };
 }
 
@@ -548,6 +641,7 @@ interface SuggestionRows {
   readonly showWorkflows: boolean;
   /** The typed query's actions, indexed before the workflows. */
   readonly actions: readonly SlashAction[];
+  readonly quickActions: readonly SlashAction[];
   /** How many rows sit above the workflow suggestions. */
   readonly headCount: number;
   readonly expandIndex: number | null;
@@ -585,7 +679,10 @@ function suggestionRowCount(rows: SuggestionRows): number {
     return rows.chatThreads.length;
   }
   return rows.expandIndex === null
-    ? rows.headCount + rows.workflows.length + (rows.workflowActions ? 2 : 0)
+    ? rows.headCount +
+        rows.workflows.length +
+        rows.quickActions.length +
+        (rows.workflowActions ? 2 : 0)
     : rows.expandIndex + 1;
 }
 
@@ -606,7 +703,10 @@ function suggestionActionRow(
   index: number,
   rows: SuggestionRows,
 ): SlashAction | undefined {
-  return rows.actions[index];
+  return (
+    rows.actions[index] ??
+    rows.quickActions[index - rows.headCount - rows.workflows.length]
+  );
 }
 
 function selectSlashSuggestionRow(
@@ -737,6 +837,11 @@ function useComposerSuggestionMenu({
   const workflowOverview = slashRange?.query === "";
   const collapseWorkflows = workflowOverview && !workflowsExpanded;
   const templatePanel = useSlashTemplatePanelActions(composer, close);
+  const createActions = useCreateSlashActions(
+    composer,
+    slashRange?.query,
+    templatePanel.leave,
+  );
   const insertWorkflow = useSet(composer.workflow.insertWorkflow$);
   const insertChatThread = useSet(composer.suggestion.insertChatThread$);
   const workflowResult = useComposerWorkflowSuggestions(
@@ -758,9 +863,11 @@ function useComposerSuggestionMenu({
     panel: templatePanel,
   });
   const actionsOverview = slashActions.overview;
+  const searchActions = [...createActions, ...slashActions.searchActions];
   const rows = buildSuggestionRows({
     showWorkflows,
-    actions: slashActions.searchActions,
+    actions: searchActions,
+    quickActions: slashActions.quickActions,
     collapseWorkflows,
     workflows: workflowSuggestions,
     workflowActions: workflowOverview && workflowsExpanded,
@@ -819,10 +926,13 @@ function useComposerSuggestionMenu({
     newWorkflow: templatePanel.newWorkflow,
     actionsOverview,
     cascade: actionsOverview !== null && isDesktop,
-    searchActions: slashActions.searchActions,
+    searchActions,
+    quickActions: slashActions.quickActions,
     showWorkflows,
     chatThreads,
+    mentionsLoading: mentions.loading,
     showMentions,
+    highlightSuggestion: setSelectedIndex,
     selectWorkflow: insertWorkflow,
     selectChatThread: insertChatThread,
     handleKeyDown,
@@ -895,8 +1005,11 @@ function ComposerSuggestionSession({
     );
   };
   const setSlashHintMenuRef = useSet(composer.suggestion.setSlashHintMenuRef$);
+  const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
   const setMentionHintMenuRef = useSet(
-    composer.suggestion.setMentionHintMenuRef$,
+    artifactsActive
+      ? composer.suggestion.setArtifactMentionHintMenuRef$
+      : composer.suggestion.setMentionHintMenuRef$,
   );
 
   return (
@@ -940,6 +1053,7 @@ function ComposerSuggestionSession({
             ) : (
               <SlashTemplatePanel
                 actions={suggestionMenu.searchActions}
+                quickActions={suggestionMenu.quickActions}
                 reversed={suggestionMenu.reversed}
                 reverseWorkflows={suggestionMenu.reverseWorkflows}
                 workflows={suggestionMenu.workflows}
@@ -966,8 +1080,10 @@ function ComposerSuggestionSession({
             menuRef={setMentionHintMenuRef}
             anchor={suggestionAnchor}
             chatThreads={suggestionMenu.chatThreads}
+            loading={suggestionMenu.mentionsLoading}
             selectedIndex={suggestionMenu.selectedIndex}
             onSelectChatThread={suggestionMenu.selectChatThread}
+            onHighlight={suggestionMenu.highlightSuggestion}
           />
         )}
       </Popover>
@@ -978,22 +1094,13 @@ function ComposerSuggestionSession({
 function useFollowupPlaceholder(
   composer: ComposerSignals,
   sessionActive: boolean,
+  showDefaultPlaceholder: boolean,
 ) {
-  const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
   const source = useRecommendedFollowupSource(composer.followup);
-  const followup = switches
-    ? switches[FeatureSwitchKey.FollowupPlaceholder]
-      ? (source?.followups[0]?.prompt ?? "")
-      : undefined
-    : "";
+  const followup = source?.followups[0]?.prompt ?? "";
   const hasInput = useGet(composer.editor.hasInput$);
   const insertText = useSet(composer.editor.insertText$);
-  const { t } = useTranslation();
-  const nativePlaceholder =
-    followup ??
-    t(($) => {
-      return $.chat.composer.placeholder;
-    });
   const editor = composer.editor.editor;
   const acceptFollowup = () => {
     if (
@@ -1007,6 +1114,13 @@ function useFollowupPlaceholder(
     insertText(followup);
     return true;
   };
+  const displayPlaceholder =
+    followup ||
+    (showDefaultPlaceholder
+      ? t(($) => {
+          return $.chat.composer.emptyPrompt;
+        })
+      : "");
   const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;
   const placeholderRef = (element: HTMLDivElement | null) => {
     const props = editor.options.editorProps;
@@ -1014,7 +1128,7 @@ function useFollowupPlaceholder(
     if (
       !element ||
       typeof attributes !== "object" ||
-      (attributes.placeholder === nativePlaceholder &&
+      (attributes.placeholder === displayPlaceholder &&
         Boolean(props.handleKeyDown) === tabEnabled)
     ) {
       return;
@@ -1024,8 +1138,8 @@ function useFollowupPlaceholder(
         ...props,
         attributes: {
           ...attributes,
-          placeholder: nativePlaceholder,
-          "aria-placeholder": nativePlaceholder,
+          placeholder: displayPlaceholder,
+          "aria-placeholder": displayPlaceholder,
         },
         handleKeyDown: tabEnabled
           ? (view, event) => {
@@ -1060,9 +1174,14 @@ function ComposerSuggestionMenu({
   readonly children: ReactNode;
 }) {
   const sessionActive = useGet(composer.suggestion.sessionActive$);
+  const features = useLastResolved(featureSwitches$);
+  const showDefaultPlaceholder =
+    features?.[FeatureSwitchKey.ComposerPlaceholder] === true &&
+    !composer.editor.forwardComposer;
   const { followup, placeholderRef, acceptFollowup } = useFollowupPlaceholder(
     composer,
     sessionActive,
+    showDefaultPlaceholder,
   );
   const selectedTask = useGet(composer.taskChips.task$);
   const selectTask = useSet(composer.taskChips.selectTask$);
@@ -1071,11 +1190,7 @@ function ComposerSuggestionMenu({
     <>
       <div
         ref={placeholderRef}
-        className={cn(
-          "relative flex min-h-full flex-col",
-          followup !== undefined &&
-            "[&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none",
-        )}
+        className="relative flex min-h-full flex-col [&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none"
         onKeyDownCapture={(event) => {
           if (
             sessionActive ||
@@ -1099,6 +1214,7 @@ function ComposerSuggestionMenu({
         <WorkflowComposerPlaceholder
           composer={composer}
           followup={followup}
+          showDefaultPlaceholder={showDefaultPlaceholder}
           acceptFollowup={acceptFollowup}
         />
         {children}

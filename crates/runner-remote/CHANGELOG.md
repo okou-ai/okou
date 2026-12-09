@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.33.66](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.65...runner-remote-v0.33.66) (2026-12-09)
+
+## [0.33.65](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.64...runner-remote-v0.33.65) (2026-12-09)
+
+## [0.33.64](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.63...runner-remote-v0.33.64) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+## [0.33.63](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.62...runner-remote-v0.33.63) (2026-12-08)
+
+## [0.33.62](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.61...runner-remote-v0.33.62) (2026-12-07)
+
+## [0.33.61](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.60...runner-remote-v0.33.61) (2026-12-07)
+
+## [0.33.60](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.59...runner-remote-v0.33.60) (2026-12-07)
+
+## [0.33.59](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.58...runner-remote-v0.33.59) (2026-12-07)
+
+## [0.33.58](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.57...runner-remote-v0.33.58) (2026-12-07)
+
+## [0.33.57](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.56...runner-remote-v0.33.57) (2026-12-07)
+
+## [0.33.56](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.55...runner-remote-v0.33.56) (2026-12-07)
+
+## [0.33.55](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.54...runner-remote-v0.33.55) (2026-12-07)
+
+
+### Refactoring
+
+* **runner-remote:** share remote observation delivery policy ([#54704](https://github.com/okou-ai/okou/issues/54704)) ([cb94e9e](https://github.com/okou-ai/okou/commit/cb94e9e317fbb64c8ebebbaf8f74ce30678a2837)) [#54703](https://github.com/okou-ai/okou/issues/54703)
+
+## [0.33.54](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.53...runner-remote-v0.33.54) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-network:** share bounded axiom diagnostic ingestion ([#54659](https://github.com/okou-ai/okou/issues/54659)) ([1a35d76](https://github.com/okou-ai/okou/commit/1a35d76bd503bdd418c60a2cc7788cd8d65d1154)) [#54654](https://github.com/okou-ai/okou/issues/54654)
+
+## [0.33.53](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.52...runner-remote-v0.33.53) (2026-12-06)
+
+## [0.33.52](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.51...runner-remote-v0.33.52) (2026-12-06)
+
+## [0.33.51](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.50...runner-remote-v0.33.51) (2026-12-06)
+
+## [0.33.50](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.49...runner-remote-v0.33.50) (2026-12-05)
+
+## [0.33.49](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.48...runner-remote-v0.33.49) (2026-12-05)
+
+## [0.33.48](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.47...runner-remote-v0.33.48) (2026-12-05)
+
+
+### Refactoring
+
+* **runner-remote:** share ordinary guest rpc deadlines ([#54366](https://github.com/okou-ai/okou/issues/54366)) ([2e7252b](https://github.com/okou-ai/okou/commit/2e7252b805175e3f212ce1482104d869022b3423))
+
+## [0.33.47](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.46...runner-remote-v0.33.47) (2026-12-04)
+
+## [0.33.46](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.45...runner-remote-v0.33.46) (2026-12-04)
+
+## [0.33.45](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.44...runner-remote-v0.33.45) (2026-12-04)
+
 ## [0.33.44](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.43...runner-remote-v0.33.44) (2026-12-04)
 
 ## [0.33.43](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.42...runner-remote-v0.33.43) (2026-12-03)

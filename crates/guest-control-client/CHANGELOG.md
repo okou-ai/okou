@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.24.30](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.29...guest-control-client-v0.24.30) (2026-12-09)
+
+## [0.24.29](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.28...guest-control-client-v0.24.29) (2026-12-09)
+
+## [0.24.28](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.27...guest-control-client-v0.24.28) (2026-12-08)
+
+## [0.24.27](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.26...guest-control-client-v0.24.27) (2026-12-07)
+
+## [0.24.26](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.25...guest-control-client-v0.24.26) (2026-12-07)
+
+## [0.24.25](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.24...guest-control-client-v0.24.25) (2026-12-07)
+
+## [0.24.24](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.23...guest-control-client-v0.24.24) (2026-12-07)
+
+## [0.24.23](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.22...guest-control-client-v0.24.23) (2026-12-07)
+
+## [0.24.22](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.21...guest-control-client-v0.24.22) (2026-12-07)
+
+## [0.24.21](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.20...guest-control-client-v0.24.21) (2026-12-06)
+
+## [0.24.20](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.19...guest-control-client-v0.24.20) (2026-12-06)
+
+## [0.24.19](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.18...guest-control-client-v0.24.19) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-control-client:** share guest error conversion for control responses ([#54497](https://github.com/okou-ai/okou/issues/54497)) ([8ea5bda](https://github.com/okou-ai/okou/commit/8ea5bdaf6f61c0ab83d8d40448ec5428e4547a7e))
+* **guest-control-client:** share the request write and response lifecycle ([#54552](https://github.com/okou-ai/okou/issues/54552)) ([eb994a1](https://github.com/okou-ai/okou/commit/eb994a14e417ed6805fd1a5a62a77ccfc0169c58))
+
+## [0.24.18](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.17...guest-control-client-v0.24.18) (2026-12-05)
+
+## [0.24.17](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.16...guest-control-client-v0.24.17) (2026-12-04)
+
+## [0.24.16](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.15...guest-control-client-v0.24.16) (2026-12-04)
+
+## [0.24.15](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.14...guest-control-client-v0.24.15) (2026-12-04)
+
 ## [0.24.14](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.13...guest-control-client-v0.24.14) (2026-12-03)
 
 

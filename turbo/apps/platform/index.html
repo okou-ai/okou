@@ -7,6 +7,25 @@
     <script data-okou-lifecycle="">
       (function () {
         const controller = new AbortController();
+        // WebKit keeps a discarded document alive while an AbortSignal.any()
+        // result derived from a never-aborted source still has abort
+        // listeners. Abort the root before the document is discarded so its
+        // dependents release it. unload runs after every pagehide listener
+        // and is skipped when the page enters the back/forward cache. Other
+        // engines collect these documents, and Chromium and Gecko exclude
+        // pages with unload listeners from the back/forward cache.
+        const userAgent = window.navigator.userAgent;
+        if (/AppleWebKit\//.test(userAgent) && !/Chrome\//.test(userAgent)) {
+          window.addEventListener(
+            "unload",
+            () => {
+              controller.abort(
+                new DOMException("Document unloaded", "AbortError"),
+              );
+            },
+            { once: true, signal: controller.signal },
+          );
+        }
         window._okou = {
           rootSignal: controller.signal,
           async switchClerkSession(sessionId) {

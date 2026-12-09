@@ -184,6 +184,7 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
     let guest_agent = common::command_output_with_timeout(
         guest_agent_command
             .env_clear()
+            .env("OKOU_TEST_DISABLE_HTTP_RETRY_DELAY", "1")
             .env(
                 "PATH",
                 std::env::var("PATH")

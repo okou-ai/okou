@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.23.1](https://github.com/okou-ai/okou/compare/runner-types-v0.23.0...runner-types-v0.23.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **telemetry:** attribute Antigravity subscription LLM usage via run identity ([#55251](https://github.com/okou-ai/okou/issues/55251)) ([a3483c6](https://github.com/okou-ai/okou/commit/a3483c6adc5d6769768192040339045c7c703b3c))
+
+## [0.23.0](https://github.com/okou-ai/okou/compare/runner-types-v0.22.23...runner-types-v0.23.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+## [0.22.23](https://github.com/okou-ai/okou/compare/runner-types-v0.22.22...runner-types-v0.22.23) (2026-12-08)
+
+## [0.22.22](https://github.com/okou-ai/okou/compare/runner-types-v0.22.21...runner-types-v0.22.22) (2026-12-07)
+
+## [0.22.21](https://github.com/okou-ai/okou/compare/runner-types-v0.22.20...runner-types-v0.22.21) (2026-12-07)
+
+## [0.22.20](https://github.com/okou-ai/okou/compare/runner-types-v0.22.19...runner-types-v0.22.20) (2026-12-07)
+
+## [0.22.19](https://github.com/okou-ai/okou/compare/runner-types-v0.22.18...runner-types-v0.22.19) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.22.18](https://github.com/okou-ai/okou/compare/runner-types-v0.22.17...runner-types-v0.22.18) (2026-12-07)
+
+## [0.22.17](https://github.com/okou-ai/okou/compare/runner-types-v0.22.16...runner-types-v0.22.17) (2026-12-06)
+
+## [0.22.16](https://github.com/okou-ai/okou/compare/runner-types-v0.22.15...runner-types-v0.22.16) (2026-12-06)
+
+## [0.22.15](https://github.com/okou-ai/okou/compare/runner-types-v0.22.14...runner-types-v0.22.15) (2026-12-06)
+
+## [0.22.14](https://github.com/okou-ai/okou/compare/runner-types-v0.22.13...runner-types-v0.22.14) (2026-12-05)
+
+## [0.22.13](https://github.com/okou-ai/okou/compare/runner-types-v0.22.12...runner-types-v0.22.13) (2026-12-04)
+
+## [0.22.12](https://github.com/okou-ai/okou/compare/runner-types-v0.22.11...runner-types-v0.22.12) (2026-12-04)
+
+## [0.22.11](https://github.com/okou-ai/okou/compare/runner-types-v0.22.10...runner-types-v0.22.11) (2026-12-04)
+
 ## [0.22.10](https://github.com/okou-ai/okou/compare/runner-types-v0.22.9...runner-types-v0.22.10) (2026-12-03)
 
 ## [0.22.9](https://github.com/okou-ai/okou/compare/runner-types-v0.22.8...runner-types-v0.22.9) (2026-12-03)

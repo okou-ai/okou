@@ -2,7 +2,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use serde_json::json;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -29,12 +28,7 @@ async fn dropping_execution_during_drain_closes_active_upload()
     let system_log = tmp.path().join("system.log");
     let _log = common::SystemLogOverrideGuard::set(&system_log);
     let execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
     let (mut upload, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await??;
     let mut request_started = [0u8; 1];

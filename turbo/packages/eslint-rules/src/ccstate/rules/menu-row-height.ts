@@ -2,11 +2,11 @@
  * ESLint rule: menu-row-height
  *
  * Keeps the row height of popup lists with the shared component instead of the
- * call site. `DropdownMenuItem`, `DropdownMenuSubTrigger` and `SelectItem` each
- * draw the app's 36px row; a caller that restates the height with `py-*` or
- * `h-*` silently forks it, which is how the composer's `+` menu ended up at
- * 32px, the account and growth menus at 40px, and the model picker beside them
- * at 36px.
+ * call site. `DropdownMenuItem`, `DropdownMenuSubTrigger`, `PopoverItem` and
+ * `SelectItem` each draw the app's 36px row; a caller that restates the height
+ * with `py-*` or `h-*` silently forks it, which is how the composer's `+` menu
+ * ended up at 32px, the account and growth menus at 40px, and the model picker
+ * beside them at 36px.
  *
  * Content still owns the row: the shared class is padding, not a fixed height,
  * so a wrapping row grows on its own. `min-h-*` stays allowed because it only
@@ -21,6 +21,7 @@ import { createRule } from "../utils.ts";
 const MENU_ROWS = new Set([
   "DropdownMenuItem",
   "DropdownMenuSubTrigger",
+  "PopoverItem",
   "SelectItem",
 ]);
 

@@ -1,21 +1,31 @@
 import { command } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
+import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_DRAFT_BATCH_TITLE_LIMIT,
+  mailDraftBatchRefUrl,
+  mailDraftBatchSchema,
+} from "@okouai/core/mail-draft-batch";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
+  createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
+  getMailDraftBatch$,
   getMailDraft$,
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
+  type MailDraftRateLimitedResult,
 } from "../services/mail-draft.service";
 
 const listThreadMailParams$ = pathParamsOf(mailContract.listThreadMail);
@@ -112,20 +122,90 @@ const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return linkMutationResponse(result);
 });
 
+const mailRateLimitedResponse$ = command(
+  ({ set }, status: 400 | 409, result: MailDraftRateLimitedResult) => {
+    if (result.retryAfterSeconds !== undefined) {
+      set(setResHeader$, "Retry-After", String(result.retryAfterSeconds));
+    }
+    set(setResHeader$, "Cache-Control", "no-store");
+    return {
+      status,
+      body: {
+        error: {
+          code: MAIL_RATE_LIMITED_CODE,
+          message: result.message,
+        },
+      },
+    };
+  },
+);
+
+const createBatchBody$ = bodyResultOf(mailContract.createBatch);
+const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  const bodyResult = await get(createBatchBody$);
+  signal.throwIfAborted();
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const { threadId, ...input } = bodyResult.data;
+  const batch = mailDraftBatchSchema.safeParse(input);
+  if (!batch.success) {
+    return badRequestMessage(
+      `Supply at least one draft ID and a title of 1–${MAIL_DRAFT_BATCH_TITLE_LIMIT} characters.`,
+    );
+  }
+  const result = await set(
+    createMailDraftBatch$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      threadId,
+      ...batch.data,
+      ...(auth.tokenType === "agent" ? { runId: auth.runId } : {}),
+    },
+    signal,
+  );
+  if (result.kind === "not_found") {
+    return notFound(result.message);
+  }
+  return {
+    status: 200 as const,
+    body: {
+      batchId: result.batchId,
+      batchUrl: mailDraftBatchRefUrl(env("APP_URL"), result.batchId).href,
+    },
+  };
+});
+
+const getBatchParams$ = pathParamsOf(mailContract.getBatch);
+const getBatchInner$ = command(async ({ get, set }) => {
+  const auth = get(organizationAuthContext$);
+  const batch = await set(getMailDraftBatch$, {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    ...get(getBatchParams$),
+  });
+  return batch === null
+    ? notFound("Mail draft batch not found")
+    : { status: 200 as const, body: batch };
+});
+
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
 const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  return mutationResponse(
-    await set(
-      getMailDraft$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        ...get(getDraftParams$),
-      },
-      signal,
-    ),
+  const result = await set(
+    getMailDraft$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(getDraftParams$),
+    },
+    signal,
   );
+  return result.kind === "rate_limited"
+    ? set(mailRateLimitedResponse$, 409, result)
+    : mutationResponse(result);
 });
 
 const getAttachmentParams$ = pathParamsOf(mailContract.getAttachment);
@@ -212,6 +292,9 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  if (result.kind === "rate_limited") {
+    return set(mailRateLimitedResponse$, 400, result);
+  }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)
     : mutationResponse(result);
@@ -239,6 +322,14 @@ export const mailRoutes: readonly RouteEntry[] = [
   {
     route: mailContract.linkDraft,
     handler: authRoute(mailDraftLinkAuth, linkDraftInner$),
+  },
+  {
+    route: mailContract.createBatch,
+    handler: authRoute(mailDraftLinkAuth, createBatchInner$),
+  },
+  {
+    route: mailContract.getBatch,
+    handler: authRoute(mailDraftHumanAuth, getBatchInner$),
   },
   {
     route: mailContract.getDraft,

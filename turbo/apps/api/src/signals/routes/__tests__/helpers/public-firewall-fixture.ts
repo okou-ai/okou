@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { expect } from "vitest";
 
+import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { env, mockEnv } from "../../../../lib/env";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -11,7 +12,6 @@ import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
 import { createConnectorBddApi } from "./api-bdd-connectors";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { createFirewallApi } from "./api-bdd-firewall";
-import { createRunReadsApi } from "./api-bdd-run-reads";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { deleteFeatureSwitchesForUser } from "./feature-switches";
@@ -27,7 +27,7 @@ export function createPublicFirewallFixture(
   if (!orgId) {
     throw new Error("Expected an owned firewall organization");
   }
-  const customerId = `cus_firewall_${randomUUID()}`;
+  const customerId = apiTestStripeCustomerId(orgId);
   const subscriptionId = `sub_firewall_${randomUUID()}`;
   const invoiceId = `in_public_cash_${randomUUID()}`;
   const kmsKeyId = env("SECRETS_KMS_KEY_ID");
@@ -46,32 +46,23 @@ export function createPublicFirewallFixture(
     const runs = createRunsApi(context);
     runs.acceptStorageDownloads();
     runs.acceptTelemetryIngest();
-    const accepted = await createRunReadsApi(context).requestListLogs(
-      actor,
-      { limit: 100 },
-      [200],
-    );
-    for (const run of accepted.body.data) {
-      runIds.add(run.id);
+    const queue = await runs.readRunQueue(actor);
+    for (const task of queue.body.runningTasks) {
+      if (task.isOwner && task.runId) {
+        runIds.add(task.runId);
+      }
     }
     for (const runId of runIds) {
-      const response = await runs.requestReadRun(
+      const cancel = await runs.requestCancelRun(
         actor,
         runId,
-        deletedRuns.has(runId) ? [200, 404] : [200],
+        deletedRuns.has(runId) ? [200, 400, 404] : [200, 400],
       );
-      if (response.status === 404 && deletedRuns.has(runId)) {
+      if (cancel.status === 404 && deletedRuns.has(runId)) {
         continue;
       }
-      if (response.status !== 200) {
-        throw new Error("Expected the owned Run to remain readable");
-      }
-      const run = response.body;
-      if (run.status === "pending" || run.status === "running") {
-        await runs.requestCancelRun(actor, runId, [200]);
-      }
       const token = executions.get(runId);
-      if (token && ["pending", "running", "cancelled"].includes(run.status)) {
+      if (token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId, exitCode: 1, error: "Owned carrier cancelled" },
           { authorization: `Bearer ${token}` },

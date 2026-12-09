@@ -4,22 +4,33 @@ import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-
 import { throwOAuthError } from "./error";
 import { effectiveOAuthScopes, reportedOAuthScopes } from "./scope";
 
-type GoogleOAuthConnectorSlug =
-  | "gmail"
-  | "google-ads"
-  | "google-analytics"
-  | "google-calendar"
-  | "google-cloud"
-  | "google-contacts"
-  | "google-docs"
-  | "google-drive"
-  | "google-forms"
-  | "google-maps"
-  | "google-meet"
-  | "google-play"
-  | "google-search-console"
-  | "google-sheets"
-  | "youtube";
+const GOOGLE_OAUTH_CONNECTOR_SLUGS = [
+  "gmail",
+  "google-ads",
+  "google-analytics",
+  "google-calendar",
+  "google-cloud",
+  "google-contacts",
+  "google-docs",
+  "google-drive",
+  "google-forms",
+  "google-maps",
+  "google-meet",
+  "google-play",
+  "google-search-console",
+  "google-sheets",
+  "youtube",
+] as const;
+
+type GoogleOAuthConnectorSlug = (typeof GOOGLE_OAUTH_CONNECTOR_SLUGS)[number];
+
+const GOOGLE_OAUTH_CONNECTOR_SLUG_SET: ReadonlySet<string> = new Set(
+  GOOGLE_OAUTH_CONNECTOR_SLUGS,
+);
+
+export function isGoogleOAuthConnectorSlug(slug: string): boolean {
+  return GOOGLE_OAUTH_CONNECTOR_SLUG_SET.has(slug);
+}
 
 const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 

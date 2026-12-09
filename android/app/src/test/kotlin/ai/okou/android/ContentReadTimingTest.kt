@@ -194,6 +194,28 @@ class ContentReadTimingTest {
         assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_001L))
     }
 
+    @Test
+    fun markContentReadStartKeepsImmediateReplacementReadsDistinct() {
+        val first = markContentReadStart()
+        val second = markContentReadStart()
+        assertTrue(first !== second)
+        val startedAt = mutableStateOf<TimeMark?>(first)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            if (rememberContentReadSkeleton(startedAt.value)) {
+                Box(Modifier.size(24.dp).testTag("skeleton"))
+            }
+        }
+        val skeleton = compose.onNodeWithTag("skeleton")
+        compose.mainClock.advanceTimeBy(304)
+        skeleton.assertExists()
+
+        updateRead { startedAt.value = second }
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(304)
+        skeleton.assertExists()
+    }
+
     private fun updateRead(change: () -> Unit) {
         // Publish the snapshot before advancing the clock with auto-advance disabled.
         compose.runOnIdle { Snapshot.withMutableSnapshot(change) }

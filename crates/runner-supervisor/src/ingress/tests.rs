@@ -128,6 +128,13 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
         (
             base.replace(
                 "Content-Type: application/json",
+                "Content-Type: application/json\r\nContent-Encoding: identity",
+            ),
+            400,
+        ),
+        (
+            base.replace(
+                "Content-Type: application/json",
                 "Content-Type: application/json\r\nUpgrade: websocket",
             ),
             400,
@@ -272,6 +279,8 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
     owned.settle(dispatch::Disposition::Accepted(Instant::now()));
     let response = sending.await.unwrap();
     assert_eq!(response.0, 200);
+    assert!(response.2.contains("content-type: application/json"));
+    assert!(response.2.contains("cache-control: no-store"));
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&response.1).unwrap(),
         serde_json::json!({
@@ -500,6 +509,7 @@ async fn unix_health_uses_official_service_auth_and_routes_are_disjoint() {
     let second_path = directory.join(format!("{}.sock", identity(2).runner_id()));
     let token = TOKEN;
     let valid = health_request(identity(1), token);
+    let dispatch = "control/runs/00000000-0000-0000-0000-00000000abcd/dispatch";
     let (status, body, _) = request(&first_path, &valid).await;
     assert_eq!(status, 200);
     assert_eq!(body, "ok");
@@ -524,6 +534,20 @@ async fn unix_health_uses_official_service_auth_and_routes_are_disjoint() {
             404,
         ),
         (valid.replace("control/health", "control%2fhealth"), 404),
+        (valid.replace("control/health", dispatch), 405),
+        (
+            valid.replace("control/health", &dispatch.replace("abcd", "ABCD")),
+            404,
+        ),
+        (
+            valid
+                .replace(
+                    "control/health",
+                    "control/runs/00000000-0000-0000-0000-00000000abcd/wss-ticket",
+                )
+                .replace(TOKEN, "wrong-token"),
+            404,
+        ),
         (
             valid.replace("control/health", "sandbox/../control/health"),
             404,

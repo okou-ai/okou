@@ -94,7 +94,13 @@ def emit_addon_process_event(
     )
     payload["level"] = level
 
-    record = _bounded_event(payload, message)
+    write_addon_pipe_record(_bounded_event(payload, message))
+
+
+def write_addon_pipe_record(record: bytes) -> None:
+    """Write one bounded record atomically to the Runner's stderr pipe."""
+    if len(record) > MAX_ADDON_PROCESS_EVENT_BYTES:
+        return
     try:
         fd = os.open("/proc/self/fd/2", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
         try:

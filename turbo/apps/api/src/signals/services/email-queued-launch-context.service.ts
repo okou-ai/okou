@@ -7,11 +7,7 @@ import {
 } from "@okouai/db/schema/email-integration";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { db$ } from "../external/db";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 import type { EmailDeliveryTarget } from "./email-chat-callback-payload";
@@ -23,19 +19,10 @@ interface EmailQueuedSource {
   readonly chatThreadId: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly featureSwitchContext: FeatureSwitchContext;
 }
 
 function createEmailQueuedContext(args: EmailQueuedSource) {
   return computed(async (get) => {
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.EmailIntegration,
-        args.featureSwitchContext,
-      )
-    ) {
-      return null;
-    }
     const [row] = await get(db$)
       .select({
         messageText: chatEmailContext.messageText,
@@ -107,7 +94,12 @@ export function createEmailQueuedDelivery(args: EmailQueuedSource) {
 }
 
 export const loadEmailQueuedLaunchMaterial$ = command(
-  async ({ get }, args: EmailQueuedSource) => {
+  async (
+    { get },
+    args: EmailQueuedSource & {
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+  ) => {
     const row = await get(createEmailQueuedContext(args));
     if (!row) {
       return null;

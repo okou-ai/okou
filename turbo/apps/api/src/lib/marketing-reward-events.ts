@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   discriminatedUnion,
   iso,
@@ -184,17 +183,3 @@ export const marketingRewardSourceEventSchema = union([
 export type MarketingRewardSourceEvent = zInfer<
   typeof marketingRewardSourceEventSchema
 >;
-
-export const marketingRewardEventReceiptSchema = object({
-  version: literal(1),
-  environment,
-  eventId: uuid(),
-  hash: string().regex(/^[a-f0-9]{64}$/u),
-  receivedAt: iso.datetime(),
-}).strict();
-
-export function marketingRewardEventHash(event: MarketingRewardSourceEvent) {
-  return createHash("sha256")
-    .update(JSON.stringify(marketingRewardSourceEventSchema.parse(event)))
-    .digest("hex");
-}

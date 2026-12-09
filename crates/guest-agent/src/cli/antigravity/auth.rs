@@ -13,26 +13,17 @@
 //! installs it atomically with `0600` permissions.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use guest_contracts::runtime_paths::{PrivateFileReplacementTarget, replace_private_atomic};
 use serde_json::Value;
 
 use crate::error::AgentError;
+use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
 /// Platform environment entry carrying the native local login document as JSON.
 pub(super) const CREDENTIAL_ENV: &str = "OKOU_ANTIGRAVITY_OAUTH_TOKEN";
 
-/// `agy` config directory, relative to the member's home directory. Confirmed
-/// against `agy 1.5.15` (`~/.gemini/antigravity-cli/{settings.json,cache,...}`).
-const CONFIG_REL_DIR: &[&str] = &[".gemini", "antigravity-cli"];
-
-/// Native credential file name inside [`CONFIG_REL_DIR`]. The CLI stores the
-/// personal OAuth grant under its `standalone-oauth-token` keyring item and, on
-/// Linux hosts without a system keyring, falls back to this file. Confirmed at
-/// first real sign-in during acceptance; isolated here as the single source of
-/// truth so a correction is a one-line change.
-const CREDENTIAL_FILE: &str = "antigravity-oauth-token";
 const SETTINGS_FILE: &str = "settings.json";
 
 const CONFIG_DIR_MODE: u32 = 0o700;
@@ -76,12 +67,6 @@ impl AntigravityCredential {
         let native_json = serde_json::to_string(&value)?;
         Ok(Self { native_json })
     }
-}
-
-fn config_dir(home_dir: &str) -> PathBuf {
-    let mut path = PathBuf::from(home_dir);
-    path.extend(CONFIG_REL_DIR);
-    path
 }
 
 /// Create (or validate) the `agy` config directory as a private `0700` real
@@ -136,8 +121,8 @@ pub(super) fn reconcile_credential(
     home_dir: &str,
     credential: Option<&AntigravityCredential>,
 ) -> Result<(), AgentError> {
-    let config_dir = config_dir(home_dir);
-    let token_path = config_dir.join(CREDENTIAL_FILE);
+    let config_dir = antigravity_config_dir(home_dir);
+    let token_path = config_dir.join(ANTIGRAVITY_CREDENTIAL_FILE);
     match credential {
         Some(credential) => {
             prepare_config_dir(&config_dir)?;
@@ -160,7 +145,7 @@ pub(super) fn reconcile_credential(
 /// Write `settings.json` inside `~/.gemini/antigravity-cli` atomically before
 /// launching `agy acp` (which does not accept a `--settings` CLI flag).
 pub(super) fn write_settings(home_dir: &str, settings: &Value) -> Result<(), AgentError> {
-    let config_dir = config_dir(home_dir);
+    let config_dir = antigravity_config_dir(home_dir);
     prepare_config_dir(&config_dir)?;
     let settings_path = config_dir.join(SETTINGS_FILE);
     let bytes = serde_json::to_vec(settings)?;
@@ -195,11 +180,8 @@ mod tests {
         .to_string()
     }
 
-    fn token_path(home: &Path) -> PathBuf {
-        let mut path = home.to_path_buf();
-        path.extend(CONFIG_REL_DIR);
-        path.push(CREDENTIAL_FILE);
-        path
+    fn token_path(home: &Path) -> std::path::PathBuf {
+        home.join(".gemini/antigravity-cli/antigravity-oauth-token")
     }
 
     #[test]

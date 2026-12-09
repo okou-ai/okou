@@ -24,10 +24,12 @@ final class ShellSessionsTests: XCTestCase {
       return .null
     }
   }
-  private func fixture(idle: Duration = .seconds(900)) async throws -> (ShellSessions, URL) {
+  private func fixture(
+    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+  ) async throws -> (ShellSessions, URL) {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    let owner = ShellSessions(home: home, idleTimeout: idle)
+    let owner = ShellSessions(home: home, now: now)
     await owner.configure(permissionId: permission, revision: 0)
     return (owner, home)
   }
@@ -79,7 +81,9 @@ final class ShellSessionsTests: XCTestCase {
     let list = await request(owner, "shell.list")
     XCTAssertEqual(list["result"]["sessions"].array?.count, 1)
     let exited = await request(
-      owner, "shell.cmd", ["sessionId": .string(id), "command": .string("exit 7")])
+      owner, "shell.cmd",
+      ["sessionId": .string(id), "command": .string("printf 'last words'; exit 7")])
+    XCTAssertTrue(output(exited).contains("last words"))
     XCTAssertEqual(exited["result"]["session"]["state"].string, "closed")
     XCTAssertEqual(exited["result"]["session"]["shellExitCode"].number, 7)
     XCTAssertEqual(exited["result"]["session"]["commandState"].string, "unknown")
@@ -193,12 +197,10 @@ final class ShellSessionsTests: XCTestCase {
     await owner.stop()
   }
 
-  func testShellDispatchDoesNotRequireGUIHelperAndStopRetiresQueuedClaims() async throws {
+  func testShellDispatchAndStopRetireQueuedClaims() async throws {
     let (owner, home) = try await fixture()
     defer { try? FileManager.default.removeItem(at: home) }
-    let executor = CommandExecutor(
-      helper: NativeProcess(executable: home.appendingPathComponent("missing-gui-helper")),
-      shells: owner)
+    let executor = CommandExecutor(shells: owner)
     await executor.configureShell(enabled: true, policyRevision: 1)
     let capabilities = await executor.supportedCapabilities()
     let permission = try XCTUnwrap(capabilities.first { $0.hasPrefix("shell.permission:") })
@@ -207,7 +209,7 @@ final class ShellSessionsTests: XCTestCase {
     let claim = ComputerUseCommandClaim.Command(
       id: "operation", kind: .shellCmd, status: .running, hostId: "computer", hostName: "Mac",
       payload: .init(command: "sleep 60", waitMs: 1000, shellPermissionId: String(permission)),
-      result: nil, error: nil, timeoutMs: 25000, createdAt: time, claimedAt: time,
+      timeoutMs: 25000, createdAt: time, claimedAt: time,
       completedAt: nil)
     let first = await executor.execute(claim, claimStarted: .now)
     XCTAssertEqual(first["status"].string, "succeeded")
@@ -224,8 +226,32 @@ final class ShellSessionsTests: XCTestCase {
     await executor.stop()
   }
 
-  func testBoundedNonConsumingOutputAndIdleExpiry() async throws {
-    let (owner, home) = try await fixture(idle: .milliseconds(400))
+  func testShellPrependsBundledHelpersDirectoryToPathAfterUserZshrc() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let helpers = home.appendingPathComponent("Helpers")
+    try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    try "export PATH=/usr/bin:/bin\n".write(
+      to: home.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+    let stub = helpers.appendingPathComponent("agent-desktop")
+    try "#!/bin/sh\necho bundled-agent-desktop\n".write(
+      to: stub, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+    let owner = ShellSessions(home: home, helpersDirectory: helpers)
+    await owner.configure(permissionId: permission, revision: 1)
+    let reply = await finish(
+      owner,
+      await request(
+        owner, "shell.cmd", ["command": .string("command -v agent-desktop && agent-desktop")]))
+    XCTAssertEqual(reply["status"].string, "succeeded")
+    let text = output(reply)
+    XCTAssertTrue(text.contains(stub.path), text)
+    XCTAssertTrue(text.contains("bundled-agent-desktop"), text)
+    await owner.stop()
+  }
+
+  func testBoundedNonConsumingOutput() async throws {
+    let (owner, home) = try await fixture()
     defer { try? FileManager.default.removeItem(at: home) }
     let first = await finish(
       owner, await request(owner, "shell.cmd", ["command": .string("yes x | head -c 1200000")]))
@@ -237,11 +263,83 @@ final class ShellSessionsTests: XCTestCase {
     XCTAssertGreaterThan(a["result"]["lostBytes"].number ?? 0, 0)
     XCTAssertLessThanOrEqual(
       Data(base64Encoded: a["result"]["outputBase64"].string ?? "")?.count ?? 0, 32768)
-    try await Task.sleep(for: .milliseconds(250))
-    _ = await request(owner, "shell.status", ["sessionId": .string(id)])
-    try await Task.sleep(for: .milliseconds(200))
-    let closed = await request(owner, "shell.status", ["sessionId": .string(id)])
-    XCTAssertEqual(closed["result"]["session"]["closeReason"].string, "idle_timeout")
     await owner.stop()
+  }
+
+  func testSessionsAndBackgroundJobsOutliveInactivity() async throws {
+    let skew = ClockSkew()
+    let (owner, home) = try await fixture(now: { .now + skew.value })
+    defer { try? FileManager.default.removeItem(at: home) }
+    let started = await finish(
+      owner, await request(owner, "shell.cmd", ["command": .string("sleep 600 & echo $! > job")]))
+    XCTAssertEqual(started["result"]["session"]["exitCode"].number, 0)
+    let id = try XCTUnwrap(started["result"]["session"]["id"].string)
+    let job = try XCTUnwrap(
+      pid_t(
+        String(contentsOf: home.appendingPathComponent("job"), encoding: .utf8)
+          .trimmingCharacters(in: .whitespacesAndNewlines)))
+    skew.value = .seconds(86_400)
+    let later = await request(owner, "shell.status", ["sessionId": .string(id)])
+    XCTAssertEqual(later["result"]["session"]["state"].string, "open")
+    XCTAssertEqual(kill(job, 0), 0)
+    await owner.stop()
+  }
+
+  func testShellExportsIsolatedAgentDesktopHomeAndEmitsLifecycleEvents() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+
+    let recorder = LifecycleRecorder()
+    let owner = ShellSessions(home: home, onLifecycle: { event in recorder.record(event) })
+    await owner.configure(permissionId: permission, revision: 1)
+
+    let reply = await finish(
+      owner,
+      await request(
+        owner, "shell.cmd",
+        ["command": .string("printf '%s' \"$AGENT_DESKTOP_HOME\" > agent_home")]))
+    XCTAssertEqual(reply["status"].string, "succeeded")
+    let id = try XCTUnwrap(reply["result"]["session"]["id"].string)
+    let exportedPath = try String(
+      contentsOf: home.appendingPathComponent("agent_home"), encoding: .utf8
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    XCTAssertFalse(exportedPath.isEmpty)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: exportedPath))
+
+    await owner.stop()
+    let events = recorder.all()
+    let openedHome = events.compactMap { event -> URL? in
+      if case .opened(let sessionId, let dir) = event, sessionId == id { return dir }
+      return nil
+    }.first
+    let closedHome = events.compactMap { event -> URL? in
+      if case .closed(let sessionId, let dir, _) = event, sessionId == id { return dir }
+      return nil
+    }.first
+    XCTAssertEqual(openedHome?.path, exportedPath)
+    XCTAssertEqual(closedHome?.path, exportedPath)
+    XCTAssertTrue(events.contains(.activity(shellSessionId: id)))
+    if let closedHome { try? FileManager.default.removeItem(at: closedHome) }
+  }
+}
+
+private final class LifecycleRecorder: @unchecked Sendable {
+  private let lock = NSLock()
+  private var events: [ShellSessionLifecycleEvent] = []
+  func record(_ event: ShellSessionLifecycleEvent) {
+    lock.withLock { events.append(event) }
+  }
+  func all() -> [ShellSessionLifecycleEvent] {
+    lock.withLock { events }
+  }
+}
+
+private final class ClockSkew: @unchecked Sendable {
+  private let lock = NSLock()
+  private var offset = Duration.zero
+  var value: Duration {
+    get { lock.withLock { offset } }
+    set { lock.withLock { offset = newValue } }
   }
 }

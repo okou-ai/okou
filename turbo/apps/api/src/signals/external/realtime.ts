@@ -1,6 +1,7 @@
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
+import { SignJWT } from "jose";
 import type { RunnerSshInvalidate } from "@okouai/api-contracts/contracts/runner-ssh";
 import type { RunnerVncInvalidate } from "@okouai/api-contracts/contracts/runner-vnc";
 import {
@@ -10,6 +11,7 @@ import {
   computerUseHostChannelScope,
   computerUseHostChannelName,
   computerUseCommandsChangedEvent,
+  computerUseAccessRevokedEvent,
   computerUseCommandResultChannelName,
   computerUseCommandResultChangedEvent,
   type RealtimeSubscription,
@@ -208,12 +210,28 @@ export async function createOAuthChatRealtimeToken(
   return now() >= expiresAtMs ? null : token;
 }
 
-export async function createPlatformRealtimeToken(
+const PLATFORM_REALTIME_TOKEN_TTL_SECONDS = 60 * 60;
+const PLATFORM_REALTIME_TOKEN_TTL_MS =
+  PLATFORM_REALTIME_TOKEN_TTL_SECONDS * 1000;
+
+function parseAblyApiKey(apiKey: string): {
+  readonly keyName: string;
+  readonly keySecret: string;
+} {
+  const separatorIndex = apiKey.indexOf(":");
+  const keyName = separatorIndex === -1 ? "" : apiKey.slice(0, separatorIndex);
+  const keySecret =
+    separatorIndex === -1 ? "" : apiKey.slice(separatorIndex + 1);
+  if (keyName.length === 0 || keySecret.length === 0) {
+    throw new Error("Invalid ABLY_API_KEY format");
+  }
+  return { keyName, keySecret };
+}
+
+function platformRealtimeCapability(
   userId: string,
   orgId: string | undefined,
-  signal: AbortSignal,
-): Promise<Ably.TokenRequest> {
-  signal.throwIfAborted();
+): Record<string, CapabilityOp[]> {
   const capability: Record<string, CapabilityOp[]> = {
     [getUserChannelName(userId)]: ["subscribe"],
   };
@@ -227,9 +245,46 @@ export async function createPlatformRealtimeToken(
       "subscribe",
     ];
   }
+  return capability;
+}
+
+export async function createPlatformRealtimeJwt(
+  userId: string,
+  orgId: string | undefined,
+  signal: AbortSignal,
+): Promise<string> {
+  signal.throwIfAborted();
+  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
+  const issuedAt = Math.floor(now() / 1000);
+  const capability = platformRealtimeCapability(userId, orgId);
+  const token = await new SignJWT({
+    "x-ably-capability": JSON.stringify(capability),
+    "x-ably-clientId": userId,
+  })
+    .setProtectedHeader({
+      typ: "JWT",
+      alg: "HS256",
+      kid: keyName,
+    })
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(issuedAt + PLATFORM_REALTIME_TOKEN_TTL_SECONDS)
+    .sign(new TextEncoder().encode(keySecret));
+  signal.throwIfAborted();
+  const scope = `user:${userId}${orgId === undefined ? "" : `/org:${orgId}`}`;
+  L.debug(`Generated platform realtime JWT for ${scope}`);
+  return token;
+}
+
+export async function createPlatformRealtimeToken(
+  userId: string,
+  orgId: string | undefined,
+  signal: AbortSignal,
+): Promise<Ably.TokenRequest> {
+  signal.throwIfAborted();
+  const capability = platformRealtimeCapability(userId, orgId);
   const tokenParams = {
     capability,
-    ttl: 60 * 60 * 1000,
+    ttl: PLATFORM_REALTIME_TOKEN_TTL_MS,
     clientId: userId,
   };
   const scope = `user:${userId}${orgId === undefined ? "" : `/org:${orgId}`}`;
@@ -290,6 +345,34 @@ export function publishComputerUseCommandsChangedSafely(target: {
         channelName,
       });
     }),
+  );
+}
+
+/** Notify an online host immediately when its access or credential is revoked. */
+export function publishComputerUseAccessRevokedSafely(target: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly hostId: string;
+  readonly connectionGeneration: number;
+}): void {
+  const channelName = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  waitUntil(
+    tapError(
+      ablyClient()
+        .channels.get(channelName)
+        .publish(computerUseAccessRevokedEvent, null),
+      (error) => {
+        L.warn("Unable to publish computer-use access revocation", {
+          error,
+          channelName,
+        });
+      },
+    ),
   );
 }
 
@@ -669,6 +752,17 @@ export async function publishConnectorPermissionUpdatedSafely(
 }
 
 /**
+ * Notify the user's open surfaces that a member-wide connector account access
+ * policy changed (approved or updated in any client). Payload is intentionally
+ * empty so subscribers reload their authoritative policies.
+ */
+export async function publishConnectorAccountAccessChangedSafely(
+  userId: string,
+): Promise<void> {
+  await publishUserSignal([userId], "connectorAccountAccessChanged");
+}
+
+/**
  * Notify a chat thread that a Browser user-action request changed. The card
  * re-fetches the persisted request state after this best-effort signal.
  */
@@ -735,7 +829,7 @@ const rewardProjectionClient = singleton(() => {
 });
 
 /** Await provider acceptance so the durable projection job owns retry, not waitUntil. */
-export async function publishMarketingRewardProjection(
+export async function publishGetStartedProgressChanged(
   target: {
     readonly actorUserId: string;
     readonly beneficiaryUserId: string | null;
@@ -959,4 +1053,16 @@ export function publishPhoneUseDevicesChanged(target: {
   userId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, phoneUseDevicesChangedEvent);
+}
+
+/** Invalidate the task read model after Stripe commits an offer, withdrawal or payment. */
+export async function notifyInvoiceRewardChanged(
+  orgId: string,
+  userId: string | null,
+): Promise<void> {
+  if (userId) {
+    await publishUserSignal([userId], GET_STARTED_REWARDS_CHANGED_EVENT);
+  } else {
+    await publishOrgSignal(orgId, GET_STARTED_REWARDS_CHANGED_EVENT);
+  }
 }

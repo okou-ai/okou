@@ -1,4 +1,5 @@
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { holdResponseField } from "./browser-response-fixture.ts";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { screen, within, waitFor, act } from "@testing-library/react";
@@ -19,6 +20,7 @@ async function enter(params: string, host?: ReturnType<typeof sshHost>) {
   await setupPage({
     context,
     path: "/connectors?scope=remote-control&" + params,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
 }
 const install = "Install and sign in",
@@ -40,7 +42,7 @@ test("remote-control-guided-setup-004 The device guide walks forward and back to
   await w.findByText(permissions);
   click(await findFastControl("button", "Back", d));
   await w.findByText(install);
-  click(await findFastControl("button", "Back", d));
+  click(await findFastControl("button", "Cancel", d));
   await waitFor(() => {
     return expect(d).not.toBeInTheDocument();
   });
@@ -113,10 +115,7 @@ test("remote-control-guided-setup-012 An inaccessible saved SSH link explains wh
 test("remote-control-guided-setup-026 VNC setup returns directly to the connection choices", async () => {
   await enter("setup=add");
   const control = await findFastControl("button", /Control.*screen/i);
-  expect(screen.queryByText("Connection method")).toBeNull();
   expect(screen.queryByText(/^Back$/)).toBeNull();
-  expect(screen.queryByText("Add a private network")).toBeNull();
-  expect(screen.queryByText(/Install Tailscale/)).toBeNull();
   click(control);
   await screen.findByRole("heading", { name: /login method/i });
   await findFastControl("button", "Close");
@@ -172,6 +171,7 @@ test.each([
   await setupPage({
     context,
     path: "/connectors?scope=remote-control&setup=ssh&step=login",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   await boundary.received.promise;
   await screen.findByLabelText(/^SSH username$/i);
@@ -194,7 +194,11 @@ test.each([
 test("Opening the device section refreshes the list and returning to Remote access loads the latest count", async () => {
   const original = vncHost(91, "Night desk");
   const inventory = mockRemoteInventory(context, { vnc: [original] });
-  await setupPage({ context, path: "/connectors?scope=private-network" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const control = await screen.findByTestId("connectors-scope-remote-control");
   await waitFor(() => {
     expect(control).toHaveTextContent(/Connections\s*1/);
@@ -224,7 +228,11 @@ test("remote-control-guided-setup-117 An inventory notification keeps the last S
   const inventory = mockRemoteInventory(context, {
     ssh: [sshHost(17, "Warehouse scanner")],
   });
-  await setupPage({ context, path: "/connectors?scope=private-network" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const remote = await screen.findByTestId("connectors-scope-remote-control");
   await waitFor(() => {
     expect(remote).toHaveTextContent(/Connections\s*1$/);

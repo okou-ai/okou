@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handoff_plan_title">Mejorar el plan del espacio de trabajo</string>
+    <string name="handoff_plan_compare">Comparar planes</string>
+    <string name="handoff_plan_current">Plan actual: %1$s</string>
+    <string name="handoff_wallet_callback">La autorización de la cartera de Link ha finalizado. Continúa la tarea anterior.</string>
+    <string name="handoff_wallet_connect_title">Autorizar cartera de Link</string>
+    <string name="handoff_wallet_spend_title">Revisar compra</string>
+    <string name="handoff_wallet_hosted_title">Continuar en Link</string>
+    <string name="handoff_wallet_check_failed">No se pudo comprobar la autorización.</string>
+    <string name="handoff_wallet_spend_pending">Esperando la aprobación de la compra</string>
+    <string name="handoff_wallet_connect_pending">Esperando autorización</string>
+    <string name="handoff_wallet_authorized">Autorizado</string>
+    <string name="handoff_wallet_approved">Aprobado. esperando para continuar</string>
+    <string name="handoff_wallet_spend_continued">Solicitud de compra reanudada</string>
+    <string name="handoff_wallet_expired">Autorización caducada</string>
+    <string name="handoff_wallet_failed">Autorización no completada</string>
+    <string name="handoff_wallet_stopped">La espera automática ha finalizado.</string>
+    <string name="handoff_wallet_authorize">Autorizar</string>
+    <string name="handoff_wallet_review">Revisar</string>
+</resources>

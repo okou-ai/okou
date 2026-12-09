@@ -5,7 +5,7 @@ import {
 } from "@okouai/db/schema/member-memory";
 import type { FileEntryWithHash } from "@okouai/api-contracts/contracts/storage-content-hash";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { and, eq, getTableColumns, is, SQL, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, is, isNull, SQL, sql } from "drizzle-orm";
 import {
   PgDialect,
   QueryBuilder,
@@ -248,6 +248,9 @@ function storageCommitAdmission(
   `;
   const mount = sql`SELECT m.value FROM commit_run AS r CROSS JOIN LATERAL jsonb_array_elements(r."storageMounts") WITH ORDINALITY AS m(value,position) WHERE m.value->>'storageId'=${input.storageId} AND m.value->'writeback'='true'::jsonb ORDER BY m.position LIMIT 1`;
   const storage = memoryStorageAdmission(input);
+  // The share lock orders reuse against version retention: a retirement
+  // committed first is re-read here and excludes the version, and a
+  // retirement that starts later waits until this publication is visible.
   const version = new QueryBuilder()
     .select(memoryVersionSelection())
     .from(memoryVersions)
@@ -255,9 +258,11 @@ function storageCommitAdmission(
       and(
         eq(memoryVersions.memoryId, input.storageId),
         eq(memoryVersions.id, input.versionId),
+        isNull(memoryVersions.retiringAt),
       ),
     )
     .limit(1)
+    .for("share")
     .getSQL();
   const parent = input.parentVersionId;
   const lineage = parent
@@ -304,9 +309,29 @@ function headTransition(input: CommitStorageForStorageInput) {
     AND v.id IS DISTINCT FROM ${memoryParentVersion(input)}`;
 }
 
+/** An admitted, non-conflicting publication that neither reused nor registered its version. */
+export function storageCommitOmittedVersion(
+  row: output<typeof storageCommitPublicationRow> | undefined,
+): boolean {
+  return Boolean(
+    row?.run &&
+    row.storage &&
+    row.admitted &&
+    !row.memoryConflict &&
+    !row.version,
+  );
+}
+
+/**
+ * An omitted version is being retired, was retired after the commit read it,
+ * or conflicts with registered metadata. `omittedVersionConflicts` comes from
+ * a fresh read after the statement: only a persistent metadata conflict is an
+ * error, and the retention cases ask the Run to prepare and upload again.
+ */
 export function storageCommitPublicationResult(
   row: output<typeof storageCommitPublicationRow> | undefined,
   input: CommitStorageForStorageInput,
+  omittedVersionConflicts: boolean,
 ): CommitStorageResponse {
   if (!row) {
     throw new Error("Missing Storage publication result");
@@ -329,8 +354,13 @@ export function storageCommitPublicationResult(
     );
   }
   if (!row.version) {
-    throw new Error(
-      `Storage version ${input.versionId} conflicts with committed metadata`,
+    if (omittedVersionConflicts) {
+      throw new Error(
+        `Storage version ${input.versionId} conflicts with committed metadata`,
+      );
+    }
+    return conflict(
+      `Memory version ${input.versionId} is being retired; prepare the latest memory before publishing again.`,
     );
   }
   return storageCommitSuccess({
@@ -412,6 +442,9 @@ function memoryCandidateStatement(
   input: CommitStorageForStorageInput,
   verification: VerifiedStorageCommit,
 ) {
+  // Only an object probe proves the candidate's objects exist. Metadata read
+  // from a registered row reuses that row and cannot recreate it after
+  // retention removed the row together with its objects.
   return insertSelectedStorageSql(
     memoryVersions,
     {
@@ -424,9 +457,9 @@ function memoryCandidateStatement(
       message: input.message ?? null,
       createdBy: input.runId ? "agent" : "user",
     },
-    sql`locked_storage WHERE NOT EXISTS (SELECT 1 FROM existing_version)`,
+    sql`locked_storage WHERE ${!verification.registered} AND NOT EXISTS (SELECT 1 FROM existing_version)`,
     { ...memoryVersionReturning(), newlyInserted: sql`xmax=0` },
-    sql`(id) DO UPDATE SET id=excluded.id WHERE ${memoryVersions.memoryId}=excluded.memory_id AND ${memoryVersions.objectPrefix}=excluded.object_prefix`,
+    sql`(id) DO UPDATE SET id=excluded.id WHERE ${memoryVersions.memoryId}=excluded.memory_id AND ${memoryVersions.objectPrefix}=excluded.object_prefix AND ${memoryVersions.retiringAt} IS NULL`,
   );
 }
 function memoryLineageStatement(input: CommitStorageForStorageInput) {

@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use guest_contracts::managed_task::{TaskHandle, TaskStartup};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::framing::read_bounded_length;
+
 const VERSION: u8 = 1;
 const MAX_FRAME: usize = 4096;
 
@@ -146,15 +148,7 @@ fn write_frame(stream: &mut impl Write, value: &impl Serialize) -> io::Result<()
 }
 
 fn read_frame<T: DeserializeOwned>(stream: &mut impl Read) -> io::Result<T> {
-    let mut length = [0; 4];
-    stream.read_exact(&mut length)?;
-    let length = u32::from_be_bytes(length) as usize;
-    if !(2..=MAX_FRAME).contains(&length) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid task frame size",
-        ));
-    }
+    let length = read_bounded_length(stream, 2..=MAX_FRAME, "invalid task frame size")?;
     let mut version = [0; 1];
     stream.read_exact(&mut version)?;
     if version != [VERSION] {

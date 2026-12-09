@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.2.147](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.146...guest-task-exec-v0.2.147) (2026-12-09)
+
+## [0.2.146](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.145...guest-task-exec-v0.2.146) (2026-12-09)
+
+## [0.2.145](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.144...guest-task-exec-v0.2.145) (2026-12-08)
+
+## [0.2.144](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.143...guest-task-exec-v0.2.144) (2026-12-07)
+
+## [0.2.143](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.142...guest-task-exec-v0.2.143) (2026-12-07)
+
+## [0.2.142](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.141...guest-task-exec-v0.2.142) (2026-12-07)
+
+## [0.2.141](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.140...guest-task-exec-v0.2.141) (2026-12-07)
+
+## [0.2.140](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.139...guest-task-exec-v0.2.140) (2026-12-07)
+
+## [0.2.139](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.138...guest-task-exec-v0.2.139) (2026-12-07)
+
+## [0.2.138](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.137...guest-task-exec-v0.2.138) (2026-12-06)
+
+## [0.2.137](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.136...guest-task-exec-v0.2.137) (2026-12-06)
+
+## [0.2.136](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.135...guest-task-exec-v0.2.136) (2026-12-06)
+
+## [0.2.135](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.134...guest-task-exec-v0.2.135) (2026-12-05)
+
+## [0.2.134](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.133...guest-task-exec-v0.2.134) (2026-12-04)
+
+## [0.2.133](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.132...guest-task-exec-v0.2.133) (2026-12-04)
+
 ## [0.2.132](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.131...guest-task-exec-v0.2.132) (2026-12-03)
 
 ## [0.2.131](https://github.com/okou-ai/okou/compare/guest-task-exec-v0.2.130...guest-task-exec-v0.2.131) (2026-12-03)

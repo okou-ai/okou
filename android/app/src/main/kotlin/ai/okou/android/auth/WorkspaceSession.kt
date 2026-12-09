@@ -4,15 +4,17 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
+import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionUpdate
-import ai.okou.android.api.generated.FeatureSwitches
+import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
@@ -31,6 +33,7 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
@@ -46,10 +49,10 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListService
-import ai.okou.android.chat.ChatSnapshotUnavailable
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
+import ai.okou.android.chat.ConversationShareService
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryBatch
 import ai.okou.android.chat.HistoryCursor
@@ -58,6 +61,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RealtimeSnapshot
+import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.RunOutputTarget
@@ -66,6 +70,7 @@ import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
 import ai.okou.android.chat.historyJson
@@ -93,7 +98,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -115,10 +119,16 @@ interface WorkspaceSession :
     WorkspaceSearchService,
     AssistantRecoveryService {
     val artifacts: ArtifactService
+    val conversationSharing: ConversationShareService?
+        get() = null
+
     val forYou: ai.okou.android.foryou.ForYouService?
         get() = null
 
     val connectors: ConnectorService?
+        get() = null
+
+    val conversationActions: WorkspaceConversationActionService?
         get() = null
 
     val workflowService: WorkflowService?
@@ -128,6 +138,9 @@ interface WorkspaceSession :
         get() = null
 
     val builtInTools: BuiltInToolsService?
+        get() = null
+
+    val remoteDevices: RemoteDeviceActionService?
         get() = null
 
     suspend fun usagePackCredits(): ai.okou.android.api.generated.UsagePackCredits
@@ -140,8 +153,6 @@ interface WorkspaceSession :
 
     suspend fun preferences(): UserPreferences
 
-    suspend fun defaultModelPreference(): DefaultModelPreference
-
     suspend fun updateDefaultModelPreference(
         update: UpdateDefaultModelPreference,
     ): DefaultModelPreference
@@ -150,7 +161,15 @@ interface WorkspaceSession :
 
     suspend fun updateEmailSubscription(subscribed: Boolean): EmailSubscriptionUpdate
 
-    suspend fun featureSwitches(): FeatureSwitches
+    suspend fun featureSwitches(): EnabledFeatureSwitches
+
+    suspend fun labFeatureSwitches(): ai.okou.android.api.generated.LabFeatureSwitches
+
+    suspend fun updateFeatureSwitches(
+        switches: Map<String, Boolean>,
+    ): ai.okou.android.api.generated.FeatureSwitches
+
+    suspend fun resetFeatureSwitches(): ai.okou.android.api.generated.DeletedFeatureSwitches
 
     suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences
 
@@ -168,15 +187,25 @@ fun interface WorkspaceSessionFactory {
 class CanonicalWorkspaceSession(
     private val identity: WorkspaceIdentity,
     tokens: WorkspaceTokenProvider,
+    imageContext: () -> android.content.Context,
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
-) : WorkspaceSession, WorkflowService, ChatAttachmentService, ComposerWorkflowService {
+) :
+    WorkspaceSession,
+    WorkflowService,
+    ChatAttachmentService,
+    ComposerWorkflowService,
+    ConversationShareService,
+    RemoteDeviceActionService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
         ai.okou.android.foryou.CanonicalForYouService(api)
     }
 
     override val attachmentService: ChatAttachmentService
+        get() = this
+
+    override val conversationSharing: ConversationShareService
         get() = this
 
     override val workflowService: WorkflowService
@@ -201,8 +230,17 @@ class CanonicalWorkspaceSession(
         get() = builtInToolsService
 
     override val connectors = ConnectorService(api)
+    override val conversationActions = WorkspaceConversationActionService(api)
+    override val remoteDevices: RemoteDeviceActionService
+        get() = this
+
+    override suspend fun remoteDeviceDirectory() = api.remoteDeviceDirectory()
+
+    override suspend fun approveRemoteDevice(threadId: String, deviceId: String) =
+        api.approveRemoteDevice(threadId, deviceId)
+
     private val transfers = SignedTransferClient()
-    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin)
+    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {
         ignoreUnknownKeys = true
         explicitNulls = true
@@ -210,12 +248,22 @@ class CanonicalWorkspaceSession(
 
     override suspend fun chatSnapshot() = api.chatSnapshot()
 
+    override suspend fun createConversationShare(
+        threadId: String,
+        request: CreateConversationShareRequest,
+    ) = api.createConversationShare(threadId, request)
+
+    override suspend fun conversationShareVisibility(id: String) =
+        api.conversationShareVisibility(id)
+
+    override suspend fun updateConversationShareVisibility(
+        id: String,
+        request: UpdateConversationShareVisibilityRequest,
+    ) = api.updateConversationShareVisibility(id, request)
+
     override suspend fun workflows() = api.workflows()
 
     override suspend fun workflow(id: String) = api.workflow(id)
-
-    override suspend fun workflowRunHistory(id: String, cursor: String?) =
-        api.workflowRunHistory(id, cursor)
 
     override suspend fun workflowAutomations() = api.workspaceWorkflowAutomations()
 
@@ -235,8 +283,8 @@ class CanonicalWorkspaceSession(
     override suspend fun setAutomationEnabled(id: String, enabled: Boolean) =
         api.setWorkflowAutomationEnabled(id, enabled)
 
-    override suspend fun searchArtifacts(keyword: String, cursor: String?): SearchArtifactPage {
-        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = cursor, limit = 25)
+    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
         return SearchArtifactPage(
             page.items.map { SearchArtifactHit(it.id, it.title, it.kind, it.thumbnail) },
             page.nextCursor,
@@ -290,7 +338,7 @@ class CanonicalWorkspaceSession(
                     identity.workspaceId,
                     currentCoroutineContext(),
                 ) {
-                    archiveJson.encodeToString(api.realtimeToken())
+                    api.realtimeToken()
                 }
                 .use { connection ->
                     coroutineScope {
@@ -361,11 +409,7 @@ class CanonicalWorkspaceSession(
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
 
-    override suspend fun recoveryCatalog() = api.recoveryCatalog()
-
-    override suspend fun recoveryModels() = api.recoveryModels()
-
-    override suspend fun defaultModelPreference() = api.defaultModelPreference()
+    override suspend fun userModels() = api.userModels()
 
     override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
         api.updateDefaultModelPreference(update)
@@ -376,6 +420,13 @@ class CanonicalWorkspaceSession(
         api.updateEmailSubscription(subscribed)
 
     override suspend fun featureSwitches() = api.featureSwitches()
+
+    override suspend fun labFeatureSwitches() = api.labFeatureSwitches()
+
+    override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+        api.updateFeatureSwitches(switches)
+
+    override suspend fun resetFeatureSwitches() = api.resetFeatureSwitches()
 
     override suspend fun recoverySubscriptions() = api.recoverySubscriptions()
 
@@ -415,7 +466,6 @@ class CanonicalWorkspaceSession(
                             InputStatusVariant3Status.REVOKED -> TextDisposition.Revoked
                             InputStatusVariant3Status.UNAVAILABLE -> null
                         },
-                        observed.input?.seqId,
                     )
             }
         if (result.threadId != threadId || result.eventId != eventId)
@@ -503,8 +553,8 @@ class CanonicalWorkspaceSession(
     override suspend fun deleteThread(threadId: String, eventId: String) =
         api.deleteThread(threadId, eventId)
 
-    override suspend fun createProject(projectId: String, name: String) =
-        api.createProject(projectId, name).asConfirmedProject(projectId)
+    override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
+        api.createProject(projectId, name, fromThreadId).asConfirmedProject(projectId)
 
     override suspend fun projectDetail(projectId: String) =
         api.projectDetail(projectId).asConfirmedProject(projectId)
@@ -572,9 +622,8 @@ class CanonicalWorkspaceSession(
             val address = url.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
             try {
                 transfers.download(address, read)
-            } catch (error: ApiFailure.Http) {
-                throw ChatSnapshotUnavailable(error.status, error.retryAfterSeconds)
             } catch (error: IOException) {
+                if (error is SignedTransferHttpException) throw error
                 throw ApiFailure.Network(error)
             } catch (_: SerializationException) {
                 throw ApiFailure.IncompatibleResponse()
@@ -614,6 +663,7 @@ class CanonicalWorkspaceSession(
         }
 
     override fun close() {
+        artifacts.images.close()
         try {
             api.close()
         } finally {

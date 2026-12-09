@@ -1,3 +1,4 @@
+import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { command } from "ccstate";
 
 import {
@@ -18,11 +19,21 @@ interface MembershipRequestArgs {
 
 export const acceptMembershipRequest$ = command(
   async (
-    _ctx,
+    { set },
     args: MembershipRequestArgs,
     signal: AbortSignal,
-  ): Promise<MembershipRequestResult> => {
+  ): Promise<
+    | MembershipRequestResult
+    | { readonly kind: "member_limit_reached"; readonly limit: number | null }
+  > => {
     if (args.role !== "admin") {
+      return { kind: "forbidden" };
+    }
+    const policy = await set(syncOrgMemberLimit$, args.orgId, signal, {
+      invite: "direct",
+    });
+    signal.throwIfAborted();
+    if (!policy) {
       return { kind: "forbidden" };
     }
     const result = await acceptClerkMembershipRequest({
@@ -31,7 +42,9 @@ export const acceptMembershipRequest$ = command(
     });
     signal.throwIfAborted();
     if (!result.ok) {
-      return { kind: "clerk_failed" };
+      return result.memberLimitReached
+        ? { kind: "member_limit_reached", limit: policy.limit }
+        : { kind: "clerk_failed" };
     }
     return { kind: "ok" };
   },

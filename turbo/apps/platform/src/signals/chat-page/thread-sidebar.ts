@@ -23,11 +23,6 @@ import {
 } from "../artifacts-page/artifact-catalog-preview.ts";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import {
-  createZipArtifactPreviewScope,
-  type ZipArtifactPreviewScope,
-} from "../zip-artifact-preview.ts";
-import { isZipArtifact } from "../../lib/zip-artifact.ts";
-import {
   createTextPreviewComputed,
   isTextPreviewKind,
   type TextPreviewComputed,
@@ -120,7 +115,6 @@ export type ArtifactRef = {
   readonly text$?: TextPreviewComputed;
   /** The prepared tree for markdown-kind refs, diagram signals embedded. */
   readonly markdownTree$?: MarkdownPreviewTreeComputed;
-  readonly zipPreview?: ZipArtifactPreviewScope;
 };
 
 export type ArtifactFileRef = {
@@ -165,14 +159,12 @@ interface ThreadArtifactPreviewContext {
   readonly threadId: string;
 }
 
-function withContentPreview(
+function withTextPreview(
   ref: AttachmentArtifactRef,
   { openDiagram$, threadId }: ThreadArtifactPreviewContext,
 ): AttachmentArtifactRef {
   if (!isTextPreviewKind(ref.kind)) {
-    return ref.kind === "file" && isZipArtifact(ref.filename, ref.contentType)
-      ? { ...ref, zipPreview: createZipArtifactPreviewScope(ref.resourceUrl$) }
-      : ref;
+    return ref;
   }
   const text$ =
     ref.text$ ?? createTextPreviewComputed(ref.url, ref.resourceUrl$);
@@ -197,7 +189,7 @@ function materializeArtifactRef(
   signal: AbortSignal,
 ): AttachmentArtifactRef {
   if (typeof input === "string") {
-    return withContentPreview(artifactRefFromUrl(input), previewContext);
+    return withTextPreview(artifactRefFromUrl(input), previewContext);
   }
   if (!("file" in input)) {
     const kind = classifyChatAttachment({
@@ -205,7 +197,7 @@ function materializeArtifactRef(
       filename: input.filename,
       url: input.url,
     });
-    return withContentPreview(
+    return withTextPreview(
       {
         url: input.url,
         groupId: input.groupId,
@@ -225,7 +217,7 @@ function materializeArtifactRef(
     );
   }
   const resource = createObjectUrlResource(input.file, signal);
-  return withContentPreview(
+  return withTextPreview(
     {
       url: resource.url,
       ...createAttachmentPreviewSignals(resource.url),
@@ -295,7 +287,6 @@ export interface ThreadSidebarSignals {
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
-  readonly selectedArtifactZipPreview: ZipArtifactPreviewScope;
   readonly close$: Command<void, []>;
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
@@ -445,30 +436,42 @@ function createOpenCatalogArtifactCommand(
   );
 }
 
+function registeredBatch(
+  batches: readonly MailDraftBatchSignals[],
+  batchId: string,
+): MailDraftBatchSignals | undefined {
+  return batches.find((candidate) => {
+    return candidate.batchId === batchId;
+  });
+}
+
 function createThreadSidebarTargetSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
   internalTarget$: State<NonMailThreadSidebarTarget | null>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ) {
+  const batches$ = computed((get) => {
+    return mailBatchRegistry ? get(mailBatchRegistry.values$) : [];
+  });
   const target$ = computed((get): ThreadSidebarTarget | null => {
     const location = get(threadMailLocation$);
     if (location?.threadId === threadId && location.view === "batch") {
-      const batch = location.batch;
-      const signals = mailBatchRegistry
-        ? get(mailBatchRegistry.values$).find((candidate) => {
-            return (
-              candidate.title === batch.title &&
-              candidate.mailDraftIds.length === batch.mailDraftIds.length &&
-              candidate.mailDraftIds.every((id, index) => {
-                return id === batch.mailDraftIds[index];
-              })
-            );
-          })
-        : undefined;
+      const signals = registeredBatch(get(batches$), location.batchId);
       return signals ? { type: "email-batch", signals } : null;
     }
     if (location?.threadId === threadId && location.view === "detail") {
+      const fromBatch =
+        location.fromBatchId === undefined
+          ? undefined
+          : registeredBatch(get(batches$), location.fromBatchId);
+      // Wait for the batch read; a draft outside the batch never opens from it.
+      if (
+        location.fromBatchId !== undefined &&
+        !fromBatch?.mailDraftIds.includes(location.mailDraftId)
+      ) {
+        return null;
+      }
       const signals = get(mailRegistry.values$).find((candidate) => {
         return candidate.mailDraftId === location.mailDraftId;
       });
@@ -477,9 +480,7 @@ function createThreadSidebarTargetSignals(
             type: "email-draft",
             signals,
             ...(location.fromList ? { fromMailList: true } : {}),
-            ...(location.fromBatch
-              ? { fromMailBatch: location.fromBatch }
-              : {}),
+            ...(fromBatch ? { fromMailBatch: fromBatch } : {}),
           }
         : null;
     }
@@ -500,13 +501,13 @@ function createThreadSidebarTargetSignals(
         if (!mailBatchRegistry || location?.threadId !== threadId) {
           return;
         }
-        const batch =
+        const batchId =
           location.view === "batch"
-            ? location.batch
+            ? location.batchId
             : location.view === "detail"
-              ? location.fromBatch
+              ? location.fromBatchId
               : undefined;
-        if (!batch) {
+        if (!batchId) {
           return;
         }
         const features = await get(featureSwitches$);
@@ -514,9 +515,8 @@ function createThreadSidebarTargetSignals(
         if (!features[FeatureSwitchKey.MailBatchSend]) {
           return;
         }
-        const signals = set(mailBatchRegistry.register$, batch);
-        set(mailBatchRegistry.subscribe$, signal);
-        if (location.view === "batch") {
+        const signals = await set(mailBatchRegistry.resolve$, batchId, signal);
+        if (signals && location.view === "batch") {
           await set(signals.initializeSelection$, signal);
           signal.throwIfAborted();
         }
@@ -567,7 +567,6 @@ function createThreadSidebarPreviewSignals(
     selectedArtifactResourceUrl$: preview.resourceUrl$,
     selectedArtifactImageUrl$: preview.imageUrl$,
     selectedArtifactShareUrl$: preview.shareUrl$,
-    selectedArtifactZipPreview: preview.zipPreview,
   };
 }
 

@@ -4,7 +4,6 @@ use api_contracts::generated::constants::client::headers::{
 };
 use api_contracts::generated::constants::client::types::CLIENT_TYPE_GUEST_AGENT;
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use serde::{Serialize, Serializer};
 use serde_json::json;
@@ -196,13 +195,11 @@ async fn for_config_uses_config_api_url_for_webhook_routes()
         then.status(200);
     });
 
-    let masker = SecretMasker::from_raw("");
     let event = json!({"type": "test", "data": "env route"});
     guest_agent::events::send_event_for_config(
         &guest_agent::http::HttpClient::for_config(&config)?,
         event,
         7,
-        &masker,
         &config,
         &paths,
     )
@@ -726,7 +723,6 @@ async fn private_http_warnings_wait_until_telemetry_releases_its_sink() {
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         TEST_RUN_ID.to_string(),
         &paths,
-        Arc::new(SecretMasker::from_raw("")),
         http_client!(),
     );
 
@@ -853,9 +849,8 @@ async fn send_event_uses_explicit_api_config_route_instead_of_env_route()
     )?;
     let config = shared_guest_config()?;
     let paths = shared_guest_paths();
-    let masker = SecretMasker::from_raw("");
     let event = json!({"type": "test", "data": "explicit route"});
-    guest_agent::events::send_event_for_config(&http, event, 3, &masker, &config, &paths).await?;
+    guest_agent::events::send_event_for_config(&http, event, 3, &config, &paths).await?;
 
     explicit_mock.assert_calls_async(1).await;
     env_mock.assert_calls_async(0).await;

@@ -481,9 +481,9 @@ case.
 
 API tests must not import the logger or read the logger and telemetry stubs
 (`axiomLogging`, `sdkIngest`, `useRealTelemetry`) through `context.mocks`.
-Assert HTTP responses and their observable effects. Only the suites whose
-subject is the logger, its Axiom transport or the telemetry SDK client are named
-exceptions. Request-log wiring and flush ownership have no route-observable
+Assert HTTP responses and their observable effects. Only a suite whose subject
+is the logger, its Axiom transport or the telemetry SDK client may be named as
+an exception. Request-log wiring and flush ownership have no route-observable
 contract and are not tested.
 
 ### Boundary Test Controls
@@ -496,7 +496,6 @@ never construct business state:
 - tracked `waitUntil` flushing and detached-error ownership hooks;
 - scoped application-clock control;
 - external client mocks such as the KMS client;
-- logger reset;
 - the delegation limit `updateMaxAutonomyBudgetForTest$`.
 
 The delegation limit is an exception Ethan approved in #37440. Production
@@ -517,29 +516,22 @@ Token reuse and expiry tests keep the same configuration for their lifetime.
 Cross-deployment cache tests explicitly model replacement instances and retain
 their persistent-cache isolation requirements.
 
-Credential signers are listed only so the frozen consumers below keep compiling;
-they are governed by
-the credential ratchet, not by this allowlist.
-
 ### Credentials From Real Flows
 
 Obtain credentials through the real sign-in, chat send, heartbeat and Runner
 execution flow. `api/no-test-credential-forging` rejects test use of
-`signSandboxJwtForTests`, `signPatJwtForTests`, `signSkillImportJwtForTests`,
-`generateSandboxToken` and `verifyOkouToken`, including
-aliased, namespace and destructured access. Files that already used them are
-listed in `credentialForgingLegacyConsumers`. That list may only shrink: a file
-leaves it by using the real flow, and the list is deleted once it is empty.
-Never add a file to it.
+`generateSandboxToken` and `verifyOkouToken`, including aliased, namespace and
+destructured access. It also keeps rejecting the removed test signers
+`signSandboxJwtForTests`, `signPatJwtForTests` and `signSkillImportJwtForTests`
+so they cannot return. No file is exempt.
 
 ### Test Lint Exceptions
 
 Exceptions name exact files with a stated responsibility; globs are rejected.
 `apiTestInfrastructure` covers lifecycle owners such as global setup, the PGlite
-engine, the DB transport binding and connection teardown, plus the API database
-library's own self-tests until they move to an owning package. An exception
-grants only the specific access its entry names and never permits constructing
-or observing business state.
+engine, the DB transport binding and connection teardown. An exception grants
+only the specific access its entry names and never permits constructing or
+observing business state.
 
 The API service-directory test ban has no file exceptions. Loading the lint
 config fails when any listed exception, control or legacy path no longer
@@ -599,7 +591,6 @@ from configuration or arguments.
 | `routes`                        | Production files under `src/signals/routes`                                                 | Gateways, foundation, admission, core                    |
 | `bootstrap`                     | The four production entry/registration modules                                              | Gateways, foundation, admission, core, routes            |
 | `tests-0`, `tests-1`, `tests-2` | The canonical test, bench and fixture roots, partitioned by path                            | Gateways, foundation, admission, core, routes            |
-| `bootstrap-wiring`              | The dedicated bootstrap wiring test                                                         | Gateways, foundation, admission, core, routes, bootstrap |
 
 `tsconfig.tests.json` is the authoritative test-root manifest; it is not an
 additional checked program. `scripts/prepare-typecheck-tests.mjs` parses it with
@@ -631,7 +622,7 @@ From `turbo`, the public commands remain:
 
 ```shell
 # Pi declarations -> regression tests/preparation/boundaries -> gateways ->
-# foundation -> admission -> core -> routes -> bootstrap -> tests 0/1/2 -> bootstrap wiring
+# foundation -> admission -> core -> routes -> bootstrap -> worker -> tests 0/1/2
 TSC_CHECKERS=2 pnpm --filter api run check-types
 
 # Standalone aggregate core: prepare Pi and gateway prerequisites first.

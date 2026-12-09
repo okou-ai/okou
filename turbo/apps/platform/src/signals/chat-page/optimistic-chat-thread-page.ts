@@ -2,6 +2,7 @@ import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
+  ChatThreadWorkspace,
   GenerationTemplateRequest,
   ResolvedAttachFile,
   UserMessageDocument,
@@ -9,9 +10,8 @@ import type {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { phoneUseContract } from "@okouai/api-contracts/client/phone-use";
 import type { PhoneUseSelection } from "@okouai/api-contracts/contracts/phone-use";
-import type { AvailableRunModelsResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import type { UserModelPreferenceResponse } from "@okouai/api-contracts/contracts/user-model-preference";
+import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed } from "ccstate";
@@ -22,9 +22,7 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { modelCatalog$, type ModelCatalog } from "../external/model-catalog.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
-import { userModelPreference$ } from "../external/user-model-preference.ts";
+import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
 import { clearComposerDraft$ } from "../okou-page/workspace-draft.ts";
 import {
@@ -34,10 +32,6 @@ import {
   type PendingThreadIdentity,
 } from "../okou-page/chat-draft.ts";
 import { chatPageModelSelection$ } from "../okou-page/chat-page.ts";
-import {
-  rememberComposerTaskForThread$,
-  type ComposerTaskSelection,
-} from "../okou-page/composer-task-handoff.ts";
 import {
   isServiceTierAvailableForSelection,
   resolveDefaultModelSelection,
@@ -94,16 +88,13 @@ interface SendNewThreadMessageRequest {
   generationTemplate: GenerationTemplateRequest | undefined;
   generationTemplateTitleSnapshot?: string;
   editorDocument?: EditorDocumentSnapshot;
-  computerUseHostId?: string | null;
-  cloudBrowserEnabled?: boolean;
-  /** What the composer was set to make, for the thread this send creates. */
-  composerTask?: ComposerTaskSelection;
   routeSearchParams?: URLSearchParams;
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
   onOptimisticSend?: (threadId: string) => void;
   initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
   initialPhoneUse?: PhoneUseSelection;
+  workspace?: ChatThreadWorkspace;
 }
 
 interface PreparedNewThreadPayload {
@@ -175,8 +166,6 @@ function newThreadSendBody({
   modelSelection,
   realAgentInPreviewEnabled,
   userMessage,
-  computerUseHostId,
-  cloudBrowserEnabled,
   sourceRunId,
 }: {
   threadId: string;
@@ -185,8 +174,6 @@ function newThreadSendBody({
   modelSelection: ModelProviderSelection;
   realAgentInPreviewEnabled: boolean;
   userMessage: UserMessageDocument;
-  computerUseHostId?: string | null;
-  cloudBrowserEnabled?: boolean;
   sourceRunId?: string;
 }) {
   const runOptions = runOptionsFromModelProviderSelection(modelSelection);
@@ -198,24 +185,18 @@ function newThreadSendBody({
     ...(runOptions ? { runOptions } : {}),
     ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
     userMessage,
-    ...(computerUseHostId === undefined ? {} : { computerUseHostId }),
-    ...(cloudBrowserEnabled === undefined ? {} : { cloudBrowserEnabled }),
     ...(sourceRunId === undefined ? {} : { sourceRunId }),
   };
 }
 
 function resolveNewThreadModelSelection(
   modelSelection: ModelProviderSelection | null,
-  args: {
-    readonly models: AvailableRunModelsResponse | null | undefined;
-    readonly userPreference: UserModelPreferenceResponse | null | undefined;
-    readonly catalog: ModelCatalog;
-  },
+  models: V2ModelsResponse,
 ): ModelProviderSelection | null {
   if (modelSelection) {
     return modelSelection.codexServiceTier !== undefined &&
       !isServiceTierAvailableForSelection({
-        models: args.models,
+        models,
         selectedModel: modelSelection.selectedModel,
         tier:
           modelSelection.codexServiceTier === "fast"
@@ -225,11 +206,7 @@ function resolveNewThreadModelSelection(
       ? { ...modelSelection, codexServiceTier: undefined }
       : modelSelection;
   }
-  return resolveDefaultModelSelection({
-    userPreference: args.userPreference,
-    models: args.models,
-    catalog: args.catalog,
-  });
+  return resolveDefaultModelSelection(models);
 }
 
 const resolveNewThreadModelSelection$ = command(
@@ -238,25 +215,17 @@ const resolveNewThreadModelSelection$ = command(
     override: ModelProviderSelection | null | undefined,
     signal: AbortSignal,
   ) => {
-    const [modelSelection, models, userPreference, catalog] = await Promise.all(
-      [
-        override === undefined ? get(chatPageModelSelection$) : override,
-        get(availableRunModels$),
-        get(userModelPreference$),
-        get(modelCatalog$),
-      ],
-    );
+    const [modelSelection, models] = await Promise.all([
+      override === undefined ? get(chatPageModelSelection$) : override,
+      get(userModels$),
+    ]);
     signal.throwIfAborted();
-    const resolved = resolveNewThreadModelSelection(modelSelection, {
-      models,
-      userPreference,
-      catalog,
-    });
+    const resolved = resolveNewThreadModelSelection(modelSelection, models);
     if (
       resolved &&
       (await set(selectedModelAvailable$, resolved.selectedModel, signal))
     ) {
-      return { modelSelection: resolved, models, catalog };
+      return { modelSelection: resolved, models };
     }
     toast.error(
       i18n.t(($) => {
@@ -335,8 +304,7 @@ const mintOptimisticThreadWithEvent$ = command(
       readonly selectedModel: string | null;
       readonly serviceTier: "priority" | "ultrafast" | null;
       readonly modelSettings: ModelSettings;
-      readonly computerUseHostId: string | null;
-      readonly cloudBrowserEnabled: boolean;
+      readonly workspace: ChatThreadWorkspace | null;
     },
     signal: AbortSignal,
   ): void => {
@@ -353,8 +321,7 @@ const mintOptimisticThreadWithEvent$ = command(
       selectedModel: args.selectedModel,
       modelSettings: args.modelSettings,
       serviceTier: args.serviceTier,
-      computerUseHostId: args.computerUseHostId,
-      cloudBrowserEnabled: args.cloudBrowserEnabled,
+      workspace: args.workspace,
     });
   },
 );
@@ -367,22 +334,17 @@ async function createChatThread(
     readonly clientThreadId: string;
     readonly eventId: string;
     readonly modelSelection: ModelProviderSelection;
-    readonly models: AvailableRunModelsResponse;
-    readonly catalog: ModelCatalog;
-    readonly codexExecution: boolean;
+    readonly models: V2ModelsResponse;
     readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
     readonly initialPhoneUse?: PhoneUseSelection;
+    readonly workspace?: ChatThreadWorkspace;
   },
   signal: AbortSignal,
 ): Promise<void> {
   const { selectedModel } = args.modelSelection;
   const selectedEffort = requestedNewThreadReasoningEffort(
     args.modelSelection,
-    args.models.models.find((entry) => {
-      return entry.model === selectedModel;
-    }),
-    args.catalog,
-    args.codexExecution,
+    findUserModel(args.models, selectedModel),
   );
   const client = args.createClient(chatThreadsContract);
   await accept(
@@ -397,6 +359,7 @@ async function createChatThread(
           ? {}
           : { reasoningEffort: selectedEffort }),
         ...(args.title ? { title: args.title } : {}),
+        ...(args.workspace ? { workspace: args.workspace } : {}),
         ...(args.initialRemoteAccessOverrides?.length
           ? {
               initialRemoteAccessOverrides: [
@@ -441,17 +404,9 @@ export const startNewChatThreadCreate$ = command(
     const { projectId } = target;
     const threadId = crypto.randomUUID();
     const eventId = crypto.randomUUID();
-    const models = await get(availableRunModels$);
+    const models = await get(userModels$);
     signal.throwIfAborted();
-    const userPreference = await get(userModelPreference$);
-    signal.throwIfAborted();
-    const catalog = await get(modelCatalog$);
-    signal.throwIfAborted();
-    const modelSelection = resolveNewThreadModelSelection(null, {
-      models,
-      userPreference,
-      catalog,
-    });
+    const modelSelection = resolveNewThreadModelSelection(null, models);
     if (!modelSelection) {
       throw new Error("A model selection is required");
     }
@@ -465,8 +420,7 @@ export const startNewChatThreadCreate$ = command(
         selectedModel: modelSelection.selectedModel,
         modelSettings: modelSelection.modelSettings ?? {},
         serviceTier: apiServiceTierFromSelection(modelSelection),
-        computerUseHostId: null,
-        cloudBrowserEnabled: false,
+        workspace: null,
       },
       signal,
     );
@@ -483,10 +437,6 @@ export const startNewChatThreadCreate$ = command(
           eventId,
           modelSelection,
           models,
-          catalog,
-          codexExecution: (await get(featureSwitches$))[
-            FeatureSwitchKey.CodexExecution
-          ],
         },
         signal,
       );
@@ -535,7 +485,7 @@ const mintNewThreadSubmission$ = command(
     { set },
     request: Pick<
       SendNewThreadMessageRequest,
-      "projectId" | "title" | "computerUseHostId" | "cloudBrowserEnabled"
+      "projectId" | "title" | "workspace"
     >,
     identity: Omit<PendingThreadIdentity, "intent">,
     submission: {
@@ -566,8 +516,7 @@ const mintNewThreadSubmission$ = command(
         selectedModel: modelSelection.selectedModel,
         modelSettings: modelSelection.modelSettings ?? {},
         serviceTier: apiServiceTierFromSelection(modelSelection),
-        computerUseHostId: request.computerUseHostId ?? null,
-        cloudBrowserEnabled: request.cloudBrowserEnabled ?? false,
+        workspace: request.workspace ?? null,
       },
       signal,
     );
@@ -634,10 +583,9 @@ const reserveNewThreadSubmissionIdentity$ = command(
             title: request.title,
             userMessage,
             modelSelection,
-            computerUseHostId: request.computerUseHostId,
-            cloudBrowserEnabled: request.cloudBrowserEnabled,
             initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
             initialPhoneUse: request.initialPhoneUse,
+            workspace: request.workspace,
           }),
         );
     signal.throwIfAborted();
@@ -683,12 +631,10 @@ function newThreadRecordOptions(args: {
   };
   readonly resolved: {
     readonly modelSelection: ModelProviderSelection;
-    readonly models: AvailableRunModelsResponse;
-    readonly catalog: ModelCatalog;
+    readonly models: V2ModelsResponse;
   };
-  readonly codexExecution: boolean;
 }): Parameters<typeof createChatThread>[0] {
-  const { createClient, request, identity, resolved, codexExecution } = args;
+  const { createClient, request, identity, resolved } = args;
   return {
     createClient,
     projectId: request.projectId,
@@ -697,10 +643,9 @@ function newThreadRecordOptions(args: {
     eventId: identity.chatThreadEventId,
     modelSelection: resolved.modelSelection,
     models: resolved.models,
-    catalog: resolved.catalog,
-    codexExecution,
     initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
     initialPhoneUse: request.initialPhoneUse,
+    workspace: request.workspace,
   };
 }
 
@@ -708,7 +653,9 @@ function requiresThreadBeforeSend(
   request: SendNewThreadMessageRequest,
   customDirection: boolean,
 ): boolean {
-  return Boolean(request.initialPhoneUse || customDirection);
+  return Boolean(
+    request.initialPhoneUse || request.workspace || customDirection,
+  );
 }
 
 const sendNewThreadMessage$ = command(
@@ -721,7 +668,6 @@ const sendNewThreadMessage$ = command(
     readonly sendResult: Promise<void>;
   } | null> => {
     const { prompt } = request;
-    const { computerUseHostId, cloudBrowserEnabled } = request;
     const draft = request.draft ?? get(talkDraft$);
     const direction = get(draft.suggestionDirection$);
     const submittedInput = get(draft.input$);
@@ -771,7 +717,6 @@ const sendNewThreadMessage$ = command(
       request,
       identity: { threadId, chatThreadEventId },
       resolved,
-      codexExecution: features[FeatureSwitchKey.CodexExecution],
     });
     const createResult = requiresThreadBeforeSend(request, customDirection)
       ? createNewThreadRecord(creation, signal)
@@ -790,8 +735,6 @@ const sendNewThreadMessage$ = command(
       realAgentInPreviewEnabled:
         features[FeatureSwitchKey.RealAgentInPreview] ?? false,
       userMessage: annotatedUserMessage,
-      computerUseHostId,
-      cloudBrowserEnabled,
       sourceRunId: request.forward?.runId,
     });
     // Custom follow-ups keep the complete composer and card until the input is
@@ -810,9 +753,6 @@ const sendNewThreadMessage$ = command(
       },
       signal,
     );
-    if (request.composerTask) {
-      set(rememberComposerTaskForThread$, threadId, request.composerTask);
-    }
     request.onOptimisticSend?.(threadId);
     const clearDraftResult = set(
       clearSubmittedNewThreadDraft$,

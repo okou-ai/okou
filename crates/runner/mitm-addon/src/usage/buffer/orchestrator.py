@@ -14,6 +14,7 @@ from .logging import (
     _elapsed_ms,
     _log_dropped_batches,
     _log_flush_summaries,
+    _log_retained_batches,
 )
 from .models import (
     DEFAULT_FLUSH_INTERVAL_SECONDS,
@@ -22,13 +23,12 @@ from .models import (
     UsageEvent,
     UsageFlushTrigger,
     _BatchEnqueueError,
-    _DeliveryCompletion,
     _PendingBatch,
     _PendingFlush,
     _RetainBatchesResult,
 )
 from .state import _UsageBufferState
-from .summaries import _apply_retained_batch_counts, _build_flush_summaries
+from .summaries import _apply_retained_batch_counts
 
 _jitter_rng = random.SystemRandom()
 
@@ -46,21 +46,6 @@ class _TimerHandle(Protocol):
 _TimerFactory = Callable[[float, Callable[[], None]], _TimerHandle]
 _DeliveryOutcomeCallback = Callable[[WebhookDeliveryOutcome], None]
 _EnqueueWebhook = Callable[[str, str, dict, str, str, _DeliveryOutcomeCallback], bool]
-
-
-def _log_shutdown_retained_batches(
-    trigger: UsageFlushTrigger,
-    flush_sequence: int,
-    retained_batches: list[_PendingBatch],
-) -> None:
-    if not retained_batches or trigger != "shutdown":
-        return
-    _log_flush_summaries(
-        "retained",
-        trigger,
-        flush_sequence,
-        _build_flush_summaries([pending_batch.batch for pending_batch in retained_batches]),
-    )
 
 
 class _FlushOwnerLock(Protocol):
@@ -263,11 +248,8 @@ class UsageEventBuffer:
         return self._flush_owner_lock.acquire(blocking=trigger in ("runner", "shutdown"))
 
     def _defer_unowned_flush(self, trigger: UsageFlushTrigger) -> None:
-        timer_to_start: _TimerHandle | None = None
         with self._lock:
-            if trigger != "shutdown":
-                timer_to_start = self._schedule_timer_if_buffered_locked()
-            self._sync_buffered_counter_locked()
+            timer_to_start = self._prepare_flush_retry_locked(trigger)
         if timer_to_start is not None:
             self._start_timer(timer_to_start)
 
@@ -292,9 +274,7 @@ class UsageEventBuffer:
                 if live_snapshot_attempted and trigger != "shutdown":
                     snapshot_live = False
                 if pending_flush is None:
-                    if trigger != "shutdown":
-                        timer_to_start = self._schedule_timer_if_buffered_locked()
-                    self._sync_buffered_counter_locked()
+                    timer_to_start = self._prepare_flush_retry_locked(trigger)
                 else:
                     self._state.begin_delivery(pending_flush, trigger, flush_generation)
                     self._sync_buffered_counter_locked()
@@ -317,9 +297,8 @@ class UsageEventBuffer:
                     retain_result = self._state.complete_admission(
                         pending_flush, exc.admitted_batch_count
                     )
-                    timer_to_start = self._prepare_failed_flush_retention_locked(
-                        trigger,
-                        schedule_retry=bool(retain_result.retained_batches),
+                    timer_to_start = self._prepare_flush_retry_locked(
+                        trigger if retain_result.retained_batches else None
                     )
                 self._finish_failed_flush_retention(
                     trigger,
@@ -334,10 +313,7 @@ class UsageEventBuffer:
                 duration_ms = _elapsed_ms(started_at)
                 with self._lock:
                     retain_result = self._state.fail_enqueue(pending_flush, flush_generation)
-                    timer_to_start = self._prepare_failed_flush_retention_locked(
-                        trigger,
-                        schedule_retry=True,
-                    )
+                    timer_to_start = self._prepare_flush_retry_locked(trigger)
                 self._finish_failed_flush_retention(
                     trigger,
                     pending_flush,
@@ -349,12 +325,11 @@ class UsageEventBuffer:
                 raise
 
             flushed_batch_count += admitted_batch_count
-            timer_to_start = None
             with self._lock:
                 retain_result = self._state.complete_admission(pending_flush, admitted_batch_count)
-                if retain_result.retained_batches and trigger != "shutdown":
-                    timer_to_start = self._schedule_timer_if_buffered_locked()
-                self._sync_buffered_counter_locked()
+                timer_to_start = self._prepare_flush_retry_locked(
+                    trigger if retain_result.retained_batches else None
+                )
             if retain_result.dropped_batches:
                 _log_dropped_batches(
                     trigger,
@@ -366,14 +341,9 @@ class UsageEventBuffer:
             if admitted_batch_count < len(pending_flush.batches):
                 return flushed_batch_count
 
-    def _prepare_failed_flush_retention_locked(
-        self,
-        trigger: UsageFlushTrigger,
-        *,
-        schedule_retry: bool,
-    ) -> _TimerHandle | None:
+    def _prepare_flush_retry_locked(self, trigger: UsageFlushTrigger | None) -> _TimerHandle | None:
         timer_to_start = None
-        if schedule_retry and trigger != "shutdown":
+        if trigger is not None and trigger != "shutdown":
             timer_to_start = self._schedule_timer_if_buffered_locked()
         self._sync_buffered_counter_locked()
         return timer_to_start
@@ -405,11 +375,12 @@ class UsageEventBuffer:
                 pending_flush.flush_sequence,
                 retain_result.dropped_batches,
             )
-        _log_shutdown_retained_batches(
-            trigger,
-            pending_flush.flush_sequence,
-            retain_result.retained_batches,
-        )
+        if retain_result.retained_batches and trigger == "shutdown":
+            _log_retained_batches(
+                trigger,
+                pending_flush.flush_sequence,
+                retain_result.retained_batches,
+            )
         if timer_to_start is not None:
             self._start_timer(timer_to_start)
 
@@ -467,26 +438,20 @@ class UsageEventBuffer:
         pending_batch: _PendingBatch,
         outcome: WebhookDeliveryOutcome,
     ) -> None:
-        timer_to_start: _TimerHandle | None = None
-        completion: _DeliveryCompletion | None = None
         with self._lock:
             completion = self._state.record_delivery_outcome(pending_flush, pending_batch, outcome)
-            if (
-                completion is not None
-                and completion.retained_batches
-                and completion.trigger != "shutdown"
-            ):
-                timer_to_start = self._schedule_timer_if_buffered_locked()
-            self._sync_buffered_counter_locked()
+            retry_trigger = (
+                completion.trigger
+                if completion is not None and completion.retained_batches
+                else None
+            )
+            timer_to_start = self._prepare_flush_retry_locked(retry_trigger)
 
         if completion is not None and completion.retained_batches:
-            _log_flush_summaries(
-                "retained",
+            _log_retained_batches(
                 completion.trigger,
                 completion.pending_flush.flush_sequence,
-                _build_flush_summaries(
-                    [pending_batch.batch for pending_batch in completion.retained_batches]
-                ),
+                completion.retained_batches,
             )
         if completion is not None and completion.dropped_batches:
             _log_dropped_batches(
@@ -567,11 +532,12 @@ def _enqueue_batches(
     for index, pending_batch in enumerate(batches):
         batch = pending_batch.batch
         try:
+            destination = batch.destination
             admitted = enqueue_webhook(
-                batch.url,
-                batch.sandbox_token,
+                destination.url,
+                destination.sandbox_token,
                 batch.payload,
-                batch.proxy_log_path,
+                destination.proxy_log_path,
                 "usage_event",
                 delivery_outcome_callback(pending_batch),
             )

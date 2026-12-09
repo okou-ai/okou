@@ -2,10 +2,6 @@
 <resources>
     <string name="conversation_queue_count">대기열(%1$d)</string>
     <string name="conversation_queue_empty">대기 중인 항목 없음</string>
-    <string name="conversation_queue_message">메시지</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="other">메시지 · 첨부 파일 %d개</item>
-    </plurals>
     <string name="conversation_run_queued">시작 대기 중</string>
     <string name="conversation_welcome">오늘 어떤 일을 할까요?</string>
     <string name="conversation_welcome_detail">하고 싶은 일을 Okou에게 알려 주세요.</string>
@@ -34,11 +30,9 @@
     <string name="conversation_reply_actions">답변 작업</string>
     <string name="conversation_copy_reply">답변 복사</string>
     <string name="conversation_reply_copied">답변을 복사했어요</string>
-    <string name="conversation_revoke">대기 중인 메시지 철회</string>
     <string name="conversation_queue">대기열</string>
     <string name="conversation_queue_automation">워크플로 자동화</string>
     <string name="conversation_skip_automation">이번 자동화 건너뛰기</string>
-    <string name="conversation_withdraw_failed">메시지를 철회하지 못했습니다</string>
     <string name="conversation_skip_failed">자동화를 건너뛰지 못했습니다</string>
     <string name="conversation_find">메시지 찾기</string>
     <string name="conversation_find_turns">대화 차례별로 보기</string>
@@ -52,9 +46,7 @@
         <item quantity="other">일치하는 메시지 %d개</item>
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
-    <string name="conversation_link_no_browser">이 링크를 열 수 있는 브라우저가 없습니다</string>
-    <string name="chat_model_check_required">저장된 모델을 확인하지 못했습니다.</string>
-    <string name="chat_model_save_rejected">이 채팅의 모델을 저장하지 못했습니다.</string>
+    <string name="chat_model_save_failed">이 채팅의 모델을 저장하지 못했습니다.</string>
     <string name="conversation_code_generic">코드</string>
     <string name="conversation_code_copy">코드 복사</string>
     <string name="conversation_code_copied">코드가 복사됨</string>
@@ -71,4 +63,19 @@
     <string name="conversation_code_full">전체 코드</string>
     <string name="conversation_code_expand">코드 뷰어 확장</string>
     <string name="conversation_code_collapse">코드 뷰어 축소</string>
+    <string name="conversation_feedback_suggestion">제안</string>
+    <string name="conversation_feedback_email_draft">이메일 초안</string>
+    <string name="conversation_feedback_sent_email">보낸 이메일</string>
+    <string name="conversation_feedback_reply_one">답변에서 인용</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">답변에서 %1$d개 부분 인용</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">%1$s에서 인용</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">%2$s에서 %1$d개 부분 인용</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">“%1$s”에서 전달됨</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">“%2$s”에서 %1$d개 부분 전달됨</item>
+    </plurals>
 </resources>

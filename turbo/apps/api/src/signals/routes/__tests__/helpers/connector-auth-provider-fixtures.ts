@@ -66,27 +66,6 @@ export function mockNintendoStoreExternalCodeProvider(): {
   return { sessionTokenBodies, tokenBodies };
 }
 
-export async function connectNintendoStore(
-  api: ReturnType<typeof createConnectorBddApi>,
-  actor: ApiTestUser,
-) {
-  mockNintendoStoreExternalCodeProvider();
-  const session = await api.startExternalCode(actor, "nintendo-store", "api");
-  const url = new URL(session.authorizationUrl);
-  const state = url.searchParams.get("state");
-  const redirect = url.searchParams.get("redirect_uri");
-  if (!state || !redirect) {
-    throw new Error(
-      "Expected a Nintendo Store authorization state and redirect",
-    );
-  }
-  return await api.completeExternalCode(actor, "nintendo-store", {
-    sessionId: session.sessionId,
-    sessionToken: session.sessionToken,
-    code: `${redirect}#session_token_code=bdd-nintendo-session-token-code&state=${state}`,
-  });
-}
-
 export async function connectX(
   api: ReturnType<typeof createConnectorBddApi>,
   actor: ApiTestUser,

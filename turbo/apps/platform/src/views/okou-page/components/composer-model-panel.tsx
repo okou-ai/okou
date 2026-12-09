@@ -1,11 +1,16 @@
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { ScrollArea } from "@base-ui/react/scroll-area";
-import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
-import type {
-  AvailableRunModel,
-  PersonalSubscriptionProviderType,
-} from "@okouai/api-contracts/contracts/model-providers";
+import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
+import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
+import {
+  isV2ModelConfigurable,
+  v2ModelProviderToSubscriptionType,
+  v2ModelSupportsTier,
+} from "@okouai/api-contracts/contracts/v2-model-helpers";
+import {
+  isAutoSelectedModel,
+  sameSelectedModel,
+} from "@okouai/core/auto-run-model";
 import {
   Button,
   MENU_ROW_HEIGHT_CLASS,
@@ -13,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   RadioGroup,
+  ScrollArea,
   ScrollBar,
   cn,
 } from "@okouai/ui";
@@ -22,18 +28,20 @@ import {
   useLastResolved,
   useSet,
 } from "ccstate-react";
-import { ChevronDown, Loader2, Settings, Zap } from "lucide-react";
+import { ChevronDown, Settings, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { modelCatalog$ } from "../../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../../signals/external/run-models.ts";
+import {
+  findUserModel,
+  userModels$,
+} from "../../../signals/external/user-models.ts";
 import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-default-selection.ts";
 import {
   openSubscriptionLinkingSettings$,
+  PERSONAL_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
-  subscriptionPlanUsage$,
 } from "../../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../signals/utils.ts";
@@ -67,6 +75,7 @@ interface ComposerModelPanelProps {
   onChange: (selection: ModelProviderSelection | null) => void;
   placeholder: string;
   triggerClassName: string;
+  iconOnly: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -90,19 +99,16 @@ function ComposerModelPanelBody({
   const { t } = useTranslation();
   const subscriptionLinkingEnabled =
     useLastResolved(subscriptionLinkingEnabled$) ?? false;
-  const modelsLoadable = useLastLoadable(availableRunModels$);
-  const catalogLoadable = useLastLoadable(modelCatalog$);
-  const modelsResponse = useLastResolved(availableRunModels$);
-  const catalog = useLastResolved(modelCatalog$);
+  const modelsLoadable = useLastLoadable(userModels$);
+  const modelsResponse = useLastResolved(userModels$);
   const changeModel = useExplicitModelSelectionChange({ value, onChange });
   const chatModelsLabel = t(($) => {
     return $.settings.models.picker.chatModels;
   });
-  if (modelsResponse === undefined || catalog === undefined) {
+  if (modelsResponse === undefined) {
     return (
       <>
-        {modelsLoadable.state === "loading" ||
-        catalogLoadable.state === "loading" ? (
+        {modelsLoadable.state === "loading" ? (
           <LoadingSkeleton
             className="px-2 py-3"
             label={t(($) => {
@@ -122,18 +128,13 @@ function ComposerModelPanelBody({
   const state = resolveModelFirstModelPickerState({
     value,
     modelsResponse,
-    catalog,
   });
-  const selectedRunModel = state.models.find((runModel) => {
-    return runModel.model === value.selectedModel;
-  });
+  const selectedRunModel = findUserModel(modelsResponse, value.selectedModel);
   const configurable =
-    selectedRunModel !== undefined &&
-    isMemberRunModelConfigurable(selectedRunModel);
+    selectedRunModel !== undefined && isV2ModelConfigurable(selectedRunModel);
   const fastAvailable = isRunModelFastModeAvailable(selectedRunModel);
   const ultrafastAvailable =
-    configurable &&
-    selectedRunModel.subscriptionOptions?.ultrafastAvailable === true;
+    configurable && v2ModelSupportsTier(selectedRunModel, "ultrafast");
   return (
     <>
       {/*
@@ -149,9 +150,9 @@ function ComposerModelPanelBody({
        */}
       <ScrollArea.Root className="group relative -mr-1 flex min-h-11 flex-col">
         <ScrollArea.Viewport
-          data-slot="scroll-area-viewport"
+          focusable={false}
           className={cn(
-            "max-h-[284px] min-h-0 overscroll-contain pr-1 focus:outline-none",
+            "max-h-[284px] min-h-0 overscroll-contain pr-1",
             SCROLL_FADE_Y_WHEN_OVERFLOWING,
           )}
         >
@@ -213,13 +214,13 @@ function ComposerModelPanelBody({
   );
 }
 
-/** Model routes determine the groups without waiting for subscription usage. */
+/** Model routes determine the plan groups. */
 function ComposerModelRadioRows({
   models,
   selectedModel,
   showPlans,
 }: {
-  models: readonly AvailableRunModel[];
+  models: readonly V2ModelItem[];
   selectedModel: string | null | undefined;
   showPlans: boolean;
 }) {
@@ -241,10 +242,10 @@ function ComposerModelRadioRows({
         {group.models.map((runModel) => {
           return (
             <ComposerModelRow
-              key={selectedModelControlValue(runModel.model)}
+              key={selectedModelControlValue(runModel.id)}
               runModel={runModel}
-              selected={selectedModel === runModel.model}
-              detail={runModel.model === null ? autoDetail : undefined}
+              selected={sameSelectedModel(selectedModel ?? null, runModel.id)}
+              detail={isAutoSelectedModel(runModel.id) ? autoDetail : undefined}
             />
           );
         })}
@@ -258,14 +259,14 @@ function ComposerModelRow({
   selected,
   detail,
 }: {
-  runModel: AvailableRunModel;
+  runModel: V2ModelItem;
   selected: boolean;
   detail?: string;
 }) {
   return (
     <RadioPrimitive.Root
-      value={selectedModelControlValue(runModel.model)}
-      disabled={!isMemberRunModelConfigurable(runModel)}
+      value={selectedModelControlValue(runModel.id)}
+      disabled={!isV2ModelConfigurable(runModel)}
       nativeButton
       render={<button type="button" />}
       className={cn(
@@ -286,33 +287,32 @@ function ComposerModelRow({
 interface ComposerModelPlanGroupData {
   /** Null for Auto, which runs on Okou credits rather than a plan. */
   readonly providerType: PersonalSubscriptionProviderType | null;
-  readonly models: readonly AvailableRunModel[];
+  readonly models: readonly V2ModelItem[];
 }
 
 function groupModelsByProvider(
-  models: readonly AvailableRunModel[],
+  models: readonly V2ModelItem[],
 ): ComposerModelPlanGroupData[] {
   return [
     {
       providerType: null,
       models: models.filter((runModel) => {
-        return runModel.model === null;
+        return isAutoSelectedModel(runModel.id);
       }),
     },
     // Antigravity models reach only staff members with a connected account.
-    ...[...SUBSCRIPTION_PROVIDERS, "antigravity" as const].map(
-      (providerType) => {
-        return {
-          providerType,
-          models: models.filter((runModel) => {
-            return (
-              runModel.model !== null &&
-              runModel.memberEffective.providerType === providerType
-            );
-          }),
-        };
-      },
-    ),
+    ...PERSONAL_SUBSCRIPTION_PROVIDERS.map((providerType) => {
+      return {
+        providerType,
+        models: models.filter((runModel) => {
+          return (
+            !isAutoSelectedModel(runModel.id) &&
+            v2ModelProviderToSubscriptionType(runModel.provider) ===
+              providerType
+          );
+        }),
+      };
+    }),
   ].filter((group) => {
     return group.models.length > 0;
   });
@@ -341,67 +341,15 @@ function usePlanGroupTitle() {
   };
 }
 
-function ComposerPlanRemainingUsage({
-  providerType,
-}: {
-  providerType: PersonalSubscriptionProviderType;
-}) {
-  const { t } = useTranslation();
-  const usageLoadable = useLastLoadable(subscriptionPlanUsage$);
-  const usages = useLastResolved(subscriptionPlanUsage$);
-  const usage = usages?.find((entry) => {
-    return entry.type === providerType;
-  });
-  return (
-    <span className="flex h-4 w-28 shrink-0 items-center justify-end whitespace-nowrap tabular-nums">
-      {usages === undefined && usageLoadable.state === "loading" ? (
-        <Loader2
-          size={12}
-          className="animate-spin motion-reduce:animate-none"
-          aria-label={t(($) => {
-            return $.settings.shared.loading;
-          })}
-        />
-      ) : usage !== undefined && usage.remainingPercent !== null ? (
-        <span>
-          {usage.limitingWindow !== null &&
-            `${
-              usage.limitingWindow === "week"
-                ? t(($) => {
-                    return $.settings.models.personal.status.week;
-                  })
-                : t(($) => {
-                    return $.settings.models.personal.status.fiveHour;
-                  })
-            } · `}
-          <span className="text-foreground">
-            {t(
-              ($) => {
-                return $.settings.models.personal.status.left;
-              },
-              {
-                percent: `${String(Math.round(usage.remainingPercent))}%`,
-              },
-            )}
-          </span>
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
 function ComposerModelPlanCaption({
   providerType,
-  showUsage = false,
 }: {
   providerType: PersonalSubscriptionProviderType;
-  showUsage?: boolean;
 }) {
   const groupTitle = usePlanGroupTitle();
   return (
-    <p className="flex items-center justify-between gap-2 px-2 pb-1 pt-2 text-xs text-muted-foreground">
-      <span className="truncate">{groupTitle(providerType)}</span>
-      {showUsage && <ComposerPlanRemainingUsage providerType={providerType} />}
+    <p className="truncate px-2 pb-1 pt-2 text-xs text-muted-foreground">
+      {groupTitle(providerType)}
     </p>
   );
 }
@@ -416,7 +364,7 @@ function ComposerModelPlanGroup({
   return (
     <>
       {providerType !== null && (
-        <ComposerModelPlanCaption providerType={providerType} showUsage />
+        <ComposerModelPlanCaption providerType={providerType} />
       )}
       {children}
     </>
@@ -437,7 +385,7 @@ function ComposerModelPlanActions({
   models,
   onClose,
 }: {
-  models: readonly AvailableRunModel[];
+  models: readonly V2ModelItem[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -448,7 +396,10 @@ function ComposerModelPlanActions({
     <div className="flex flex-col gap-0.5 pb-1">
       {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
         return !models.some((runModel) => {
-          return runModel.memberEffective.providerType === providerType;
+          return (
+            v2ModelProviderToSubscriptionType(runModel.provider) ===
+            providerType
+          );
         });
       }).map((providerType) => {
         const detailId = `composer-model-panel-${providerType}-plans`;
@@ -554,9 +505,20 @@ function ComposerModelPanelOptions({
 function ComposerModelPanelTriggerLabel({
   value,
   placeholder,
-}: Pick<ComposerModelPanelProps, "value" | "placeholder">) {
+  iconOnly,
+}: Pick<ComposerModelPanelProps, "value" | "placeholder" | "iconOnly">) {
   const { t } = useTranslation();
   const { effort } = useChatEffort(value);
+  if (iconOnly) {
+    return (
+      <ModelFirstTriggerLabel
+        selection={value}
+        placeholder={placeholder}
+        mobileIcon
+        iconOnly
+      />
+    );
+  }
   const fast = value.codexServiceTier === "fast";
   return (
     <span className="flex min-w-0 items-center gap-1">
@@ -595,17 +557,18 @@ export function ComposerModelPanel({
   onChange,
   placeholder,
   triggerClassName,
+  iconOnly,
   open,
   onOpenChange,
 }: ComposerModelPanelProps) {
   const { t } = useTranslation();
   const { effort } = useChatEffort(value);
-  const catalog = useLastResolved(modelCatalog$);
+  const models = useLastResolved(userModels$);
   const fastLabel = t(($) => {
     return $.settings.models.picker.fast;
   });
   const triggerAriaLabel = [
-    selectedModelDisplayName(catalog, value.selectedModel),
+    selectedModelDisplayName(models, value.selectedModel),
     effort === undefined ? undefined : formatChatEffort(effort),
     value.codexServiceTier === "fast"
       ? fastLabel
@@ -636,6 +599,7 @@ export function ComposerModelPanel({
           <ComposerModelPanelTriggerLabel
             value={value}
             placeholder={placeholder}
+            iconOnly={iconOnly}
           />
         </span>
         <span data-slot="select-icon">

@@ -69,14 +69,6 @@ pub const CANONICAL_INTEGRATION_HEARTBEAT_ENV: &str = "OKOU_INTEGRATION_HEARTBEA
 /// local user-tuning key.
 pub const CANONICAL_AGENT_EXECUTION_TIMEOUT_SECS_ENV: &str = "OKOU_AGENT_EXECUTION_TIMEOUT_SECS";
 
-/// Logical run-payload field name for sensitive values used by the guest-agent
-/// masker.
-///
-/// The payload is a comma-separated list of base64-encoded secret values, not
-/// secret names. The runner includes the sandbox token so event payloads and
-/// CLI diagnostics can redact it.
-pub const SECRET_VALUES_RUN_PAYLOAD_FIELD: &str = "OKOU_SECRET_VALUES";
-
 /// Logical run-payload field name for comma-separated Claude Code tool names
 /// that should be disallowed.
 ///
@@ -372,9 +364,6 @@ pub struct RunPayload {
     /// Serialized native continuation intent; empty for captured legacy work.
     #[serde(default)]
     pub native_continuation: String,
-    /// Sensitive values used by the guest-agent masker.
-    #[serde(default)]
-    pub secret_values: String,
     /// Comma-separated Claude Code tool names that should be disallowed.
     #[serde(default)]
     pub disallowed_tools: String,
@@ -409,12 +398,11 @@ pub struct RunPayloadField<'a> {
 
 impl RunPayload {
     /// Return all logical string fields carried by this run payload.
-    pub fn fields(&self) -> [RunPayloadField<'_>; 11] {
+    pub fn fields(&self) -> [RunPayloadField<'_>; 10] {
         let Self {
             prompt,
             append_system_prompt,
             native_continuation,
-            secret_values,
             disallowed_tools,
             artifacts,
             feature_flags,
@@ -436,10 +424,6 @@ impl RunPayload {
             RunPayloadField {
                 name: APPEND_SYSTEM_PROMPT_RUN_PAYLOAD_FIELD,
                 value: append_system_prompt,
-            },
-            RunPayloadField {
-                name: SECRET_VALUES_RUN_PAYLOAD_FIELD,
-                value: secret_values,
             },
             RunPayloadField {
                 name: DISALLOWED_TOOLS_RUN_PAYLOAD_FIELD,

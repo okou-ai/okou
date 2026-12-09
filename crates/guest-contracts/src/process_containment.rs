@@ -37,6 +37,19 @@ pub const TOOL_CGROUP_NAME_PREFIX: &str = "tool-";
 /// Cgroup v2 controllers required for workload resource isolation.
 pub const REQUIRED_CGROUP_CONTROLLERS: [&str; 3] = ["cpu", "memory", "pids"];
 
+/// Return required controller names absent from the supplied tokens, in contract order.
+pub fn missing_required_cgroup_controllers<'a>(
+    controllers: impl Iterator<Item = &'a str> + Clone,
+) -> impl Iterator<Item = &'static str> {
+    REQUIRED_CGROUP_CONTROLLERS
+        .into_iter()
+        .filter(move |required| {
+            !controllers
+                .clone()
+                .any(|controller| controller == *required)
+        })
+}
+
 /// Value written to `cgroup.subtree_control` to enable required controllers.
 pub const REQUIRED_CGROUP_SUBTREE_CONTROL: &str = "+cpu +memory +pids";
 

@@ -31,7 +31,7 @@ def _inline_delivery(sync_usage_executor):
 
 
 @pytest.mark.shard_cost(2)
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 async def test_gzip_callback_and_heartbeat_bound_usage_across_decoder_deliveries(
     real_flow, tmp_path, protocol
 ):
@@ -65,7 +65,7 @@ async def test_gzip_callback_and_heartbeat_bound_usage_across_decoder_deliveries
     assert flow.response.stream is False
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 @pytest.mark.parametrize("encoding", ["", "gzip", "deflate", "br"])
 @pytest.mark.parametrize("chunk_size", [1, 7, None], ids=["bytewise", "split", "whole"])
 async def test_partitions_preserve_final_usage_and_trailing_event(
@@ -142,7 +142,7 @@ async def test_large_fragments_checkpoint_before_reaching_later_usage(real_flow,
     assert mitm_addon.response(flow) is None
 
 
-@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat"])
+@pytest.mark.parametrize("protocol", ["anthropic", "responses", "chat", "google"])
 @pytest.mark.parametrize("interrupted", [False, True])
 @pytest.mark.parametrize("corrupt", [False, True])
 async def test_terminal_hooks_join_pending_usage_and_preserve_decode_error_policy(
@@ -222,11 +222,13 @@ async def test_abandonment_keeps_only_accepted_prefix_and_reports_incomplete_ins
     await mitm_addon.responseinspection(flow)
     assert quantities == ({"tokens.output": 7} if accepted_prefix else {})
     entries = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
-    failures = [
+    (failure,) = [
         entry for entry in entries if entry.get("reason") == "response_inspection_interrupted"
     ]
-    assert len(failures) == 1
-    assert failures[0]["parse_error"] == "response inspection interrupted"
+    assert failure["parse_error"] == "response inspection interrupted"
+    assert failure["type"] == "usage_event"
+    assert failure["level"] == "warn"
+    assert failure["firewall_billable"] is False
     assert not response_streaming.has_pending_response_inspection(flow)
     assert flow.response is not None
     assert flow.response.stream is False

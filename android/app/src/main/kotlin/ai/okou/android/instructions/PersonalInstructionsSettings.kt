@@ -1,18 +1,24 @@
 package ai.okou.android.instructions
 
+import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.ContentReadFailure
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMotion
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.ReadFailureIllustration
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.canAdoptConfirmedForm
+import ai.okou.android.collectFocusedSelection
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.replaceTextPreservingSelection
-import ai.okou.android.showFeedbackFailure
+import ai.okou.android.restoreFormSelection
 import ai.okou.android.state.rememberJournalTextField
 import ai.okou.android.state.rememberSettingsFlag
 import androidx.activity.compose.BackHandler
@@ -27,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -34,7 +41,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,8 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,9 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -117,6 +121,14 @@ private class InstructionsInput(val field: TextFieldState) {
     }
 }
 
+private data class InstructionsDiscard(
+    val revision: Long,
+    val selection: TextRange?,
+    val editorScroll: Int,
+    val panelScroll: Int,
+    val keyboardVisible: Boolean,
+)
+
 @Composable
 internal fun PersonalInstructionsSettings(
     model: PersonalInstructionsModel?,
@@ -131,7 +143,7 @@ internal fun PersonalInstructionsSettings(
     if (model != null)
         DisposableEffect(model, lifecycle) {
             val read = model.uiState.value.read
-            val restoring = opened && read == InstructionsRead.Ready
+            val restoring = opened && read != InstructionsRead.Idle
             model.open(restoring)
             opened = true
             var firstResume = true
@@ -148,24 +160,30 @@ internal fun PersonalInstructionsSettings(
             }
         }
     var closeAfterSave by rememberSettingsFlag()
-    var discardRevision by remember(model) { mutableStateOf<Long?>(null) }
+    var discard by remember(model) { mutableStateOf<InstructionsDiscard?>(null) }
+    var restoreDiscard by remember(model) { mutableStateOf<InstructionsDiscard?>(null) }
+    val editorScroll = rememberScrollState()
+    val panelScroll = rememberScrollState()
     var editorFocused by rememberSettingsFlag()
     var editorKeyboardVisible by rememberSettingsFlag()
+    fun closeSheet() {
+        model?.closePanel(clearFeedback = true)
+        dismiss()
+    }
     LaunchedEffect(closeAfterSave, state.phase, state.saveConfirmed) {
         if (closeAfterSave && state.phase == InstructionsPhase.Ready && state.saveConfirmed) {
             closeAfterSave = false
-            dismiss()
+            closeSheet()
         }
     }
     val title = stringResource(R.string.instructions_title)
-    val snackbar = remember { SnackbarHostState() }
-    val refreshFailure =
-        if (state.read == InstructionsRead.RefreshFailed)
-            stringResource(R.string.instructions_refresh_failed)
-        else null
-    LaunchedEffect(refreshFailure) {
-        if (refreshFailure != null) snackbar.showFeedbackFailure(refreshFailure)
-    }
+    val announcements = model?.refreshFailureAnnouncement ?: remember { PaneReadAnnouncements() }
+    val snackbar =
+        rememberPaneReadFeedback(
+            announcements,
+            state.refreshFailure,
+            R.string.instructions_refresh_failed,
+        )
     val editing =
         if (
             model != null &&
@@ -177,6 +195,7 @@ internal fun PersonalInstructionsSettings(
             LaunchedEffect(input) { input.observe(model) { closeAfterSave = false } }
             input
         } else null
+    var retainedSelection by remember(editing) { mutableStateOf<TextRange?>(null) }
     val fieldError =
         if (state.content.contains('\u0000')) stringResource(R.string.instructions_invalid)
         else null
@@ -213,16 +232,29 @@ internal fun PersonalInstructionsSettings(
         val current = model?.uiState?.value ?: return true
         if (current.saveInProgress) return false
         if (current.draft != null) {
-            if (discardRevision == null) discardRevision = current.draftRevision
+            if (discard == null) {
+                discard =
+                    InstructionsDiscard(
+                        current.draftRevision,
+                        if (editorFocused) editing?.field?.selection else retainedSelection,
+                        editorScroll.value,
+                        panelScroll.value,
+                        editorKeyboardVisible,
+                    )
+            }
             return false
         }
         return true
     }
     fun requestDismiss() {
-        if (confirmDismiss()) dismiss()
+        if (confirmDismiss()) closeSheet()
+    }
+    fun cancelDiscard() {
+        restoreDiscard = discard.takeIf { editing != null }
+        discard = null
     }
     BackHandler {
-        if (discardRevision != null) discardRevision = null else requestDismiss()
+        if (discard != null) cancelDiscard() else requestDismiss()
     }
     fun save() {
         acceptNativeInput()
@@ -239,7 +271,8 @@ internal fun PersonalInstructionsSettings(
             if (state.saveInProgress || state.draft != null) ::confirmDismiss else null,
         fullScreenInShortWindow = true,
         actionSpacing = OkouFormLayout.GroupGap,
-        snackbar = snackbar,
+        retainedScroll = panelScroll,
+        feedback = SettingsSheetFeedback(snackbar, manageTimeout = false),
         actions = { InstructionsActions(state, ::requestDismiss, ::save, actionsEnabled) },
     ) {
         Column(
@@ -250,14 +283,37 @@ internal fun PersonalInstructionsSettings(
                 val focus = remember { FocusRequester() }
                 val restoreFocus = remember { editorFocused }
                 val restoreKeyboard = remember { editorKeyboardVisible }
+                val keyboard = LocalSoftwareKeyboardController.current
                 val keyboardVisible = WindowInsets.isImeVisible
                 SideEffect {
-                    if (editorFocused && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    if (
+                        discard == null &&
+                            restoreDiscard == null &&
+                            lifecycle.currentState == Lifecycle.State.RESUMED
+                    ) {
                         editorKeyboardVisible = keyboardVisible
                     }
                 }
                 LaunchedEffect(focus) {
                     if (restoreFocus) focus.requestFocus()
+                }
+                LaunchedEffect(editing) {
+                    editing.field.collectFocusedSelection({ editorFocused && discard == null }) {
+                        retainedSelection = it
+                    }
+                }
+                LaunchedEffect(editing, restoreDiscard) {
+                    val previous = restoreDiscard ?: return@LaunchedEffect
+                    try {
+                        if (focus.requestFocus()) {
+                            previous.selection?.let(editing.field::restoreFormSelection)
+                            if (previous.keyboardVisible) keyboard?.show() else keyboard?.hide()
+                        }
+                        editorScroll.scrollTo(previous.editorScroll)
+                        panelScroll.scrollTo(previous.panelScroll)
+                    } finally {
+                        if (restoreDiscard === previous) restoreDiscard = null
+                    }
                 }
                 val colors = MaterialTheme.colorScheme
                 val message = fieldError ?: requestFeedback
@@ -293,14 +349,20 @@ internal fun PersonalInstructionsSettings(
                         OkouFormFieldSupport(
                             message,
                             if (hasError) colors.error else colors.onSurfaceVariant,
-                            Modifier.animateContentSize().heightIn(min = supportLineHeight),
+                            Modifier.animateContentSize(OkouMotion.ContentSize)
+                                .heightIn(min = supportLineHeight),
                         )
                     },
                     isError = hasError,
                     lineLimits =
                         TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 8),
                     keyboardOptions =
-                        KeyboardOptions(showKeyboardOnFocus = !restoreFocus || restoreKeyboard),
+                        KeyboardOptions(
+                            showKeyboardOnFocus =
+                                restoreDiscard?.keyboardVisible
+                                    ?: (!restoreFocus || restoreKeyboard),
+                        ),
+                    scrollState = editorScroll,
                     shape = editorShape,
                     contentPadding = editorPadding,
                     readOnly = !state.canEdit,
@@ -309,6 +371,9 @@ internal fun PersonalInstructionsSettings(
             val loading =
                 editing == null &&
                     state.phase in setOf(InstructionsPhase.Idle, InstructionsPhase.Loading)
+            if (editing == null && restoreDiscard != null) {
+                SideEffect { restoreDiscard = null }
+            }
             if (loading && !startupReadFailed) {
                 val showSkeleton =
                     rememberContentPresentationSkeleton(
@@ -337,8 +402,10 @@ internal fun PersonalInstructionsSettings(
                 editing == null &&
                     (state.phase == InstructionsPhase.Failed || loading && startupReadFailed)
             ) {
-                InstructionsReadFailure(
+                ContentReadFailure(
+                    R.string.instructions_load_failed,
                     Modifier.fillMaxWidth().height(editorMinHeight + supportHeight),
+                    failureLayout = ContentIllustrationLayout.Panel,
                 )
             }
             if (state.phase == InstructionsPhase.Unavailable) {
@@ -351,59 +418,21 @@ internal fun PersonalInstructionsSettings(
             }
         }
     }
-    discardRevision?.let { revision ->
+    discard?.let { pending ->
         OkouConfirmationDialog(
-            onDismiss = { discardRevision = null },
+            onDismiss = ::cancelDiscard,
             title = stringResource(R.string.instructions_discard),
             confirm = stringResource(R.string.instructions_discard),
+            dismissLabel = stringResource(R.string.workflow_keep_editing),
             onConfirm = {
-                discardRevision = null
-                if (model?.discardEdits(revision) == true) {
+                discard = null
+                if (model?.discardEdits(pending.revision) == true) {
                     closeAfterSave = false
-                    dismiss()
+                    closeSheet()
                 }
             },
         ) {
             Text(stringResource(R.string.instructions_unsaved))
-        }
-    }
-}
-
-@Composable
-private fun InstructionsReadFailure(modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Layout(
-        modifier = modifier,
-        content = {
-            ReadFailureIllustration()
-            Text(
-                stringResource(R.string.instructions_load_failed),
-                Modifier.testTag("instructions_read_failure").semantics {
-                    liveRegion = LiveRegionMode.Polite
-                },
-                color = colors.onSurface,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-            )
-        },
-    ) { (illustration, label), constraints ->
-        val width = constraints.maxWidth
-        val height = constraints.maxHeight
-        val text = label.measure(Constraints(maxWidth = width, maxHeight = height))
-        val available = height - text.height
-        val gap = 12.dp.roundToPx().coerceAtMost(available)
-        val image =
-            illustration.measure(
-                Constraints(
-                    maxWidth = 112.dp.roundToPx().coerceAtMost(width),
-                    maxHeight = available - gap,
-                ),
-            )
-        val top = (available - gap - image.height) * 2 / 5
-        layout(width, height) {
-            image.placeRelative((width - image.width) / 2, top)
-            text.placeRelative((width - text.width) / 2, top + image.height + gap)
         }
     }
 }
@@ -426,5 +455,6 @@ private fun InstructionsActions(
         cancelEnabled = !state.saveInProgress,
         confirmEnabled = actionsEnabled && state.canSave,
         confirmLayoutLabels = listOf(saveLabel, savingLabel),
+        keepConfirmFocusWhilePending = saving,
     )
 }

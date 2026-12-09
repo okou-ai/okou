@@ -10,13 +10,15 @@ import unittest
 
 import guest_preparation_report_fixture as fixture
 import running_restore_report as running
+import report_test
 
 
 class RunningRestoreReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare(self)
-        raw = self.collector["metadata"].pop("native_fixed_restore_policy_json")
-        self.collector["metadata"]["native_running_restore_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_fixed_restore_policy_json", "native_running_restore_policy_json"
+        )
         self.choose("RunningRestore-allow-drop-fresh")
 
     def choose(self, case):
@@ -56,11 +58,9 @@ class RunningRestoreReportTests(unittest.TestCase):
             value["running_control"]=dict(nonce=nonce,guest_pid=431,process_terminal=terminal if count==4 else None,
                 frames={key:raw for key,raw in frames.items() if int(key.split("-")[1])<=count})
         if not allow:
-            import hashlib
             stderr=b"guest timezone sync failed: permission denied (os error 1)"
             data=b"\0"+struct.pack(">iI",1,3)+b"\x01\0"+bytes(4)+b"\x01\0"+struct.pack(">I",len(stderr))+stderr+bytes(2)
-            raw=struct.pack(">IBI",5+len(data),0x1b,2)+data
-            self.values[6]["response"]=dict(message_type=0x1b,sequence=2,raw_hex=raw.hex(),sha256=hashlib.sha256(raw).hexdigest())
+            self.values[6]["response"] = fixture.frame(0x1b, data)
         else:
             self.values[6]["response"]=copy.deepcopy(self.response)
 

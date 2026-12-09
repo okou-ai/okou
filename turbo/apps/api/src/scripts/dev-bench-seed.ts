@@ -5,13 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 import { and, count, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
-import {
-  serializeChatFollowupsContent,
-  type ChatRecommendedFollowup,
-} from "@okouai/api-contracts/contracts/chat-threads";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
   chatEvents,
@@ -38,12 +34,14 @@ type AgentRunInsert = typeof agentRuns.$inferInsert;
 type ChatEventInsert = typeof chatEvents.$inferInsert;
 type SeedChatEventRow = Omit<
   ChatEventInsert,
-  "role" | "runLifecycleEvent" | "seqId"
+  "role" | "runLifecycleEvent" | "seqId" | "userId" | "orgId"
 > & {
   id: string;
   createdAt: Date;
   sequenceNumber?: number | null;
   seqId?: number;
+  userId?: string;
+  orgId?: string;
 };
 
 export interface BuiltProfileRows {
@@ -85,7 +83,6 @@ export interface ThreadProfile {
   readonly nullRunControlRows: number;
   readonly buckets: readonly BucketSpec[];
   readonly fixedRunCounts: readonly FixedRunCount[];
-  readonly followupCount: number;
   readonly usageCount: number;
   readonly workflowAutomations: readonly WorkflowAutomationSpec[];
   readonly revokeCount: number;
@@ -125,7 +122,6 @@ export const DEV_BENCH_THREAD_PROFILES: readonly ThreadProfile[] = [
       { bucketName: "11-25", count: 23 },
       { bucketName: "11-25", count: 19 },
     ],
-    followupCount: 72,
     usageCount: 32,
     workflowAutomations: [
       { triggerBrief: "pr-auto-16384", count: 5 },
@@ -169,7 +165,6 @@ export const DEV_BENCH_THREAD_PROFILES: readonly ThreadProfile[] = [
       { bucketName: "51-100", count: 56 },
       { bucketName: "51-100", count: 52 },
     ],
-    followupCount: 142,
     usageCount: 0,
     workflowAutomations: [
       { triggerBrief: "release-pr-auto-merge", count: 134 },
@@ -449,26 +444,6 @@ function sequenceNumberFor(
   return Math.max(1, Math.round(2 + ratio * (baseMax - 2)));
 }
 
-function followups(
-  profile: ThreadProfile,
-  runIndex: number,
-): ChatRecommendedFollowup[] {
-  return [
-    {
-      kind: "talk",
-      prompt: `Summarize the benchmark thread ${profile.slug} at run ${String(runIndex)}.`,
-    },
-    {
-      kind: "talk",
-      prompt: "List the latest run status changes in markdown bullets.",
-    },
-    {
-      kind: "talk",
-      prompt: "Compare this run with the previous synthetic run.",
-    },
-  ];
-}
-
 function usagePayload(
   profile: ThreadProfile,
   runIndex: number,
@@ -598,11 +573,7 @@ function appendRunEvents(
 ): void {
   const runId = randomUUID();
   const hasUsage = args.runIndex < args.profile.usageCount;
-  const hasFollowups = args.runIndex < args.profile.followupCount;
-  const eventCount = Math.max(
-    1,
-    args.runRowCount - 2 - (hasUsage ? 1 : 0) - (hasFollowups ? 1 : 0),
-  );
+  const eventCount = Math.max(1, args.runRowCount - 2 - (hasUsage ? 1 : 0));
   const baseCreatedAt = interpolateDate(
     args.startAt,
     args.endAt,
@@ -631,8 +602,6 @@ function appendRunEvents(
     triggerSource: args.workflowAutomationBrief ? "automation-schedule" : "web",
     selectedModel: args.profile.selectedModel,
     chatThreadId: args.threadId,
-    summary: `Synthetic ${args.profile.slug} run ${String(args.runIndex)}`,
-    triggerBrief: args.workflowAutomationBrief,
   });
   args.rows.runRows.push({
     id: runId,
@@ -680,16 +649,6 @@ function appendRunEvents(
     eventCount,
     baseCreatedAt,
     failed,
-    eventRows: args.rows.eventRows,
-  });
-  appendFollowupsEvent({
-    profile: args.profile,
-    threadId: args.threadId,
-    runId,
-    runIndex: args.runIndex,
-    eventCount,
-    baseCreatedAt,
-    hasFollowups,
     eventRows: args.rows.eventRows,
   });
 }
@@ -767,33 +726,6 @@ function appendLifecycleEvent(args: {
     eventType: args.failed ? "run.failed" : "run.completed",
     payload: args.failed ? { error: "Synthetic benchmark failure" } : null,
     createdAt: addMs(args.baseCreatedAt, 45_000 + args.eventCount * 100),
-  });
-}
-
-function appendFollowupsEvent(args: {
-  readonly profile: ThreadProfile;
-  readonly threadId: string;
-  readonly runId: string;
-  readonly runIndex: number;
-  readonly eventCount: number;
-  readonly baseCreatedAt: Date;
-  readonly hasFollowups: boolean;
-  readonly eventRows: SeedChatEventRow[];
-}): void {
-  if (!args.hasFollowups) {
-    return;
-  }
-  args.eventRows.push({
-    id: randomUUID(),
-    chatThreadId: args.threadId,
-    runId: args.runId,
-    eventType: "output.followups",
-    payload: {
-      content: serializeChatFollowupsContent(
-        followups(args.profile, args.runIndex),
-      ),
-    },
-    createdAt: addMs(args.baseCreatedAt, 45_001 + args.eventCount * 100),
   });
 }
 
@@ -914,6 +846,10 @@ export function buildProfileRows(args: BuildProfileRowsArgs): BuiltProfileRows {
   });
   applyRevokeMarkers(args.profile, runUserMessageRows);
   sortEventRows(rows.eventRows);
+  for (const row of rows.eventRows) {
+    row.userId = args.userId;
+    row.orgId = args.orgId;
+  }
   return rows;
 }
 
@@ -925,11 +861,13 @@ async function insertProfileRows(
     return store.set(insertBenchmarkRunBatch$, chunk);
   });
   const eventRows = rows.eventRows.map((row) => {
-    const seqId = row.seqId;
-    if (seqId === undefined) {
-      throw new Error(`benchmark message ${row.id} has no seq_id`);
+    const { seqId, userId, orgId } = row;
+    if (seqId === undefined || userId === undefined || orgId === undefined) {
+      throw new Error(
+        `benchmark message ${row.id} is missing seq_id or owner columns`,
+      );
     }
-    return { ...row, seqId };
+    return { ...row, seqId, userId, orgId };
   });
   await chunkedInsert(eventRows, (chunk) => {
     return database.insert(chatEvents).values(chunk);

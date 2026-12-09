@@ -8,11 +8,13 @@ import java.net.ConnectException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -77,12 +79,24 @@ internal class ConnectorApiFixture(
     @Volatile var failPermissionReads = false
     @Volatile var denyPermissionReads = false
     @Volatile var denyPolicyReads = false
+    @Volatile var rejectPolicyReadStatus: Int? = null
+    @Volatile var rejectOverviewStatus: Int? = null
+    @Volatile var unauthenticated = false
     @Volatile var policyReadReplyGate: CountDownLatch? = null
     val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
+    @Volatile var onPolicyWriteReply: ((String) -> Unit)? = null
     @Volatile var rejectPolicyWrite: Int? = null
+    @Volatile var policyWriteRetryAfterSeconds: Long? = null
+    @Volatile var policyWriteHandler: ((String, String) -> MockResponse?)? = null
+    @Volatile var losePolicyReply = false
     val policyWriteReplyStarted = CountDownLatch(1)
+    val policyWriteChoices = CopyOnWriteArrayList<Pair<String, String>>()
+    val memberApprovals = CopyOnWriteArrayList<String>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
+    @Volatile var overviewReplyStarted: CountDownLatch? = null
+    @Volatile var accountsReplyGate: CountDownLatch? = null
+    @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -109,6 +123,7 @@ internal class ConnectorApiFixture(
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     @Volatile var failOauthCompletion = false
+    val nextOauthCompletionRetryAfter = AtomicReference<Long?>()
     @Volatile var oauthCompletion: String? = null
     @Volatile var oauthCompletionReplyGate: CountDownLatch? = null
     val calendarReadbackStarted = CountDownLatch(1)
@@ -195,7 +210,14 @@ internal class ConnectorApiFixture(
     private val accounts =
         linkedMapOf(
             CONNECTOR_CALENDAR_PRIMARY to
-                FixtureAccount(CONNECTOR_CALENDAR, "工作日历", "calendar@example.com", enabled = true),
+                FixtureAccount(
+                    CONNECTOR_CALENDAR,
+                    "工作日历",
+                    "calendar@example.com",
+                    enabled = true,
+                    isDefault = true,
+                    username = "schedule-owner",
+                ),
             CONNECTOR_CALENDAR_SECONDARY to
                 FixtureAccount(
                     CONNECTOR_CALENDAR,
@@ -204,7 +226,13 @@ internal class ConnectorApiFixture(
                     scopeMismatch = true,
                 ),
             CONNECTOR_SLACK_ACCOUNT to
-                FixtureAccount("slack", "示例团队", "Example workspace", expired = true),
+                FixtureAccount(
+                    "slack",
+                    "示例团队",
+                    "Example workspace",
+                    expired = true,
+                    isDefault = true,
+                ),
         )
 
     init {
@@ -226,8 +254,8 @@ internal class ConnectorApiFixture(
                                 url.encodedPath to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/connector-account-access")
-                        overviewReplyGate?.await()
+                    if (url.encodedPath == "/api/connector-accounts/connections")
+                        accountsReplyGate?.await()
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
                         discoveryRequested.countDown()
@@ -290,6 +318,13 @@ internal class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.encodedPath == "/api/connector-accounts/connections")
+                        onAccountListReply?.invoke()
+                    if (url.encodedPath == "/api/connector-account-access") {
+                        val gate = overviewReplyGate
+                        overviewReplyStarted?.countDown()
+                        gate?.await()
+                    }
                     if (url.pathSegments.getOrNull(2) == "oauth-completions")
                         oauthCompletionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-accounts/inspect")
@@ -326,8 +361,10 @@ internal class ConnectorApiFixture(
                             url.pathSegments.getOrNull(1) == "connector-account-access" &&
                             url.pathSegments.last() == "policy"
                     ) {
+                        val id = url.pathSegments[2]
                         policyWriteReplyStarted.countDown()
                         policyWriteReplyGate?.await()
+                        onPolicyWriteReply?.invoke(id)
                     }
                     return response
                 }
@@ -338,7 +375,7 @@ internal class ConnectorApiFixture(
                 {
                     if (rejectConnection)
                         throw ApiFailure.Network(ConnectException("Fixture connection refused"))
-                    "connector-test"
+                    if (unauthenticated) null else "connector-test"
                 },
             )
         service = ConnectorService(api)
@@ -364,6 +401,24 @@ internal class ConnectorApiFixture(
             accounts[CONNECTOR_CALENDAR_SECONDARY] =
                 FixtureAccount(CONNECTOR_CALENDAR, "协作日历", "team@example.com")
         }
+    }
+
+    fun selectDefaultAccount(id: String) {
+        synchronized(accounts) {
+            val slug = accounts.getValue(id).slug
+            accounts.replaceAll { candidate, account ->
+                if (account.slug == slug) account.copy(isDefault = candidate == id) else account
+            }
+        }
+    }
+
+    fun addAccount(
+        slug: String,
+        id: String,
+        name: String = slug,
+        email: String = "$slug@example.com",
+    ) {
+        synchronized(accounts) { accounts[id] = FixtureAccount(slug, name, email, enabled = true) }
     }
 
     fun removeAccount(id: String) {
@@ -407,8 +462,11 @@ internal class ConnectorApiFixture(
         val parts = url.pathSegments
         val querySlug = url.queryParameter("connectorSlug")
         return when {
-            path == "/api/feature-switches" -> jsonResponse("""{"effectiveSwitches":{}}""")
+            path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/connector-account-access" -> {
+                rejectOverviewStatus?.let {
+                    return rejected(it)
+                }
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
                 json(
                     JsonArray(
@@ -432,10 +490,7 @@ internal class ConnectorApiFixture(
                                                         "externalId",
                                                         Json.parseToJsonElement("null"),
                                                     )
-                                                    put(
-                                                        "externalUsername",
-                                                        Json.parseToJsonElement("null"),
-                                                    )
+                                                    put("externalUsername", account.username)
                                                     put("externalEmail", account.email)
                                                     put(
                                                         "enabled",
@@ -532,29 +587,35 @@ internal class ConnectorApiFixture(
                     accountRetryAfterSeconds?.let { response.setHeader("Retry-After", it) }
                     return response
                 }
+                val limit = url.queryParameter("limit")?.toIntOrNull()
                 if (
                     querySlug == null ||
                         url.queryParameter("kind") != "builtin" ||
                         url.queryParameter("includeScopeMismatch") != "true" ||
-                        url.queryParameter("limit") != "100"
+                        limit == null ||
+                        limit !in 1..100
                 )
                     return rejected(400)
+                val matching =
+                    accounts
+                        .filterValues { it.slug == querySlug }
+                        .map { (id, account) -> account.row(id) }
                 json(
                     buildJsonObject {
-                        put(
-                            "connections",
-                            JsonArray(
-                                accounts
-                                    .filterValues { it.slug == querySlug }
-                                    .map { (id, account) -> account.row(id) },
-                            ),
-                        )
+                        put("connections", JsonArray(matching.take(limit)))
                         put("nextCursor", Json.parseToJsonElement("null"))
-                        put("defaultConnection", Json.parseToJsonElement("null"))
+                        put(
+                            "defaultConnection",
+                            matching.firstOrNull { it["isDefault"] == JsonPrimitive(true) }
+                                ?: Json.parseToJsonElement("null"),
+                        )
                     },
                 )
             }
-            path == "/api/connector-account-access/policies" ->
+            path == "/api/connector-account-access/policies" -> {
+                rejectPolicyReadStatus?.let {
+                    return rejected(it)
+                }
                 if (denyPolicyReads || url.queryParameter("kind") != "builtin") rejected(403)
                 else
                     json(
@@ -562,16 +623,34 @@ internal class ConnectorApiFixture(
                             accounts.filterValues { it.slug == querySlug }.keys.map(::policy),
                         ),
                     )
+            }
+            parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "approve" -> {
+                val id = parts[2]
+                val account = accounts[id] ?: return rejected(404)
+                if (request.method != "POST" || body(request)["target"] != target(account.slug))
+                    return rejected(403)
+                memberApprovals += id
+                memberPolicies[id] = true to (Clock.System.now() + 1.hours).toString()
+                json(policy(id))
+            }
             parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "policy" -> {
                 val id = parts[2]
                 val account = accounts[id] ?: return rejected(404)
                 val requestBody = body(request)
                 if (request.method != "PUT" || requestBody["target"] != target(account.slug))
                     return rejected(403)
-                rejectPolicyWrite?.let {
-                    return rejected(it)
-                }
                 val choice = requestBody["policy"]?.jsonPrimitive?.contentOrNull
+                if (choice != null) policyWriteChoices.add(id to choice)
+                policyWriteHandler?.invoke(id, choice.orEmpty())?.let {
+                    return it
+                }
+                rejectPolicyWrite?.let {
+                    val response = rejected(it)
+                    policyWriteRetryAfterSeconds?.let { sec ->
+                        response.setHeader("Retry-After", sec)
+                    }
+                    return response
+                }
                 val hours =
                     when (choice) {
                         "deny",
@@ -583,10 +662,13 @@ internal class ConnectorApiFixture(
                     }
                 val expiresAt = hours?.let { (Clock.System.now() + it.hours).toString() }
                 memberPolicies[id] = (choice != "deny") to expiresAt
-                json(policy(id))
+                if (losePolicyReply) rejected(503) else json(policy(id))
             }
             parts.getOrNull(1) == "connector-accounts" &&
                 parts.getOrNull(2) == "oauth-completions" -> {
+                nextOauthCompletionRetryAfter.getAndSet(null)?.let {
+                    return rejected(429).setHeader("Retry-After", it)
+                }
                 if (failOauthCompletion) return rejected(503)
                 val id = oauthCompletion ?: return rejected(404)
                 if (parts.last() != CONNECTOR_OAUTH_ATTEMPT || accounts[id]?.slug != querySlug)
@@ -712,6 +794,10 @@ internal class ConnectorApiFixture(
                         "Example workspace",
                         "example@sample.test",
                         authMethod = "manual",
+                        isDefault =
+                            accounts.values.none {
+                                it.slug == CONNECTOR_MANUAL_EXAMPLE && it.isDefault
+                            },
                     )
                 if (loseManualReply) rejected(503) else jsonResponse("""{"connectionId":"$id"}""")
             }
@@ -764,6 +850,7 @@ internal class ConnectorApiFixture(
         discoveryGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()
+        accountsReplyGate?.countDown()
         inspectionReplyGate?.countDown()
         policyReadReplyGate?.countDown()
         policyWriteReplyGate?.countDown()
@@ -825,15 +912,17 @@ internal class ConnectorApiFixture(
         val scopeMismatch: Boolean = false,
         val expired: Boolean = false,
         val authMethod: String = "oauth",
+        val isDefault: Boolean = false,
+        val username: String? = null,
     ) {
         fun row(id: String) = buildJsonObject {
             put("id", id)
             put("target", target(slug))
             put("authMethod", authMethod)
             put("displayName", name)
-            put("isDefault", id == CONNECTOR_CALENDAR_PRIMARY)
+            put("isDefault", isDefault)
             put("externalId", Json.parseToJsonElement("null"))
-            put("externalUsername", Json.parseToJsonElement("null"))
+            put("externalUsername", username)
             put("externalEmail", email)
             put("scopeMismatch", scopeMismatch)
             put("oauthScopes", Json.parseToJsonElement("null"))

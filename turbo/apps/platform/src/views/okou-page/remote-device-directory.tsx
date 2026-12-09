@@ -6,6 +6,7 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
+  Badge,
   IconButton,
   Button,
   Dialog,
@@ -29,12 +30,14 @@ import {
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
+  CheckCircle2,
+  Info,
   MoreHorizontal,
-  Shield,
   ChevronRight,
   Laptop,
   Monitor,
   Pencil,
+  Plus,
   Smartphone,
   Terminal,
   Trash2,
@@ -42,21 +45,22 @@ import {
 import type { FormEvent } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { useTranslation } from "react-i18next";
-import { formatRelativeTimestamp } from "../../i18n/format.ts";
 import {
-  durationUnitFormats$,
+  formatLocalDateTime,
+  formatRelativeTimestamp,
+} from "../../i18n/format.ts";
+import {
   monthDayTimeFormat$,
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
-import { enterRemoteSetup$ } from "../../signals/remote-control-setup.ts";
+import { openDeviceConnectionSetup$ } from "../../signals/remote-control-setup.ts";
 import {
   closeDeviceDetails$,
   deviceAccessAllowed,
-  composerRemoteDeviceClock$,
-  mountComposerRemoteDeviceExpiry$,
+  inlineDeviceRenameDraft$,
+  lastAddedDeviceConnection$,
   closeRemoteDeviceRename$,
   createRemoteDevice$,
   deleteRemoteDevice$,
@@ -69,8 +73,10 @@ import {
   remoteDeviceRenameDraft$,
   remoteDeviceRenameRequest$,
   renameRemoteDevice$,
+  renameRemoteDeviceInline$,
   selectedRemoteDeviceId$,
   setRemoteDeviceCreationOpen$,
+  updateInlineDeviceRename$,
   updateRemoteDeviceAccess$,
   remoteDeviceAccessPending$,
   updateRemoteDeviceName$,
@@ -84,11 +90,9 @@ import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
 import { AccessPolicyDropdown } from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { DirectoryAddButton } from "./connector-directory-controls.tsx";
 import { RemoteDeviceConnectionActions } from "./remote-device-connection-actions.tsx";
 import { RemoteDirectoryCard } from "./remote-directory-card.tsx";
 import {
-  RemoteBackButton,
   RemoteCancelButton,
   RemoteDialogFooter,
 } from "./remote-form-footer.tsx";
@@ -171,12 +175,23 @@ const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
     deny: { mode: "denied" },
   });
 
+function remoteDeviceAccessUntilText(expiresAt: string): string {
+  return i18n.t(
+    ($) => {
+      return $.remoteDevices.accessUntil;
+    },
+    { time: formatLocalDateTime(expiresAt) },
+  );
+}
+
 export function RemoteDevicePolicyControl({
   device,
   enabled,
+  fullWidth = false,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly enabled: boolean;
+  readonly fullWidth?: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -192,6 +207,8 @@ export function RemoteDevicePolicyControl({
         { account: device.displayName },
       )}
       pending={pending}
+      fullWidth={fullWidth}
+      formatExpiry={remoteDeviceAccessUntilText}
       error={
         saving.state === "hasError"
           ? t(($) => {
@@ -308,7 +325,7 @@ export function CreateRemoteDeviceDialog() {
           await save(signal);
         })}
       >
-        <DialogBody className="grid content-start gap-4">
+        <DialogBody className="-m-1 grid content-start gap-4 p-1">
           <RemoteDeviceNameField
             name={draft?.name ?? ""}
             onChange={setName}
@@ -345,13 +362,11 @@ export function CreateRemoteDeviceDialog() {
 }
 
 function RemoteDeviceConnectionRow({
-  device,
   connection,
-  destinations,
+  highlighted = false,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
   readonly connection: RemoteDeviceConnection;
-  readonly destinations: readonly RemoteDeviceDirectoryItem[];
+  readonly highlighted?: boolean;
 }) {
   const { t } = useTranslation();
   const params = useGet(searchParams$);
@@ -367,7 +382,7 @@ function RemoteDeviceConnectionRow({
   const kind = connectionKindLabel(connection.kind);
   const content = (
     <>
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-nested-fill">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
         <Icon size={16} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
@@ -396,6 +411,14 @@ function RemoteDeviceConnectionRow({
           )}
         </span>
       </span>
+      {highlighted && (
+        <Badge className="shrink-0 text-xs font-medium text-muted-foreground">
+          <CheckCircle2 aria-hidden />
+          {t(($) => {
+            return $.remoteDevices.connectionAddedBadge;
+          })}
+        </Badge>
+      )}
       <ChevronRight
         size={14}
         aria-hidden
@@ -404,9 +427,9 @@ function RemoteDeviceConnectionRow({
     </>
   );
   const rowClass =
-    "flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left hover:bg-state-hover";
+    "flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-state-hover";
   return (
-    <li className="flex items-center gap-1 px-2 py-1">
+    <li className="flex items-center gap-1 px-1.5 py-1">
       <Link
         pathname="/connectors"
         options={{ searchParams: details }}
@@ -421,21 +444,15 @@ function RemoteDeviceConnectionRow({
       >
         {content}
       </Link>
-      <RemoteDeviceConnectionActions
-        device={device}
-        connection={connection}
-        destinations={destinations}
-      />
+      <RemoteDeviceConnectionActions connection={connection} />
     </li>
   );
 }
 
 function RenameRemoteDevice({
   device,
-  inDetails,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly inDetails: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -507,16 +524,7 @@ function RenameRemoteDevice({
             </p>
           )}
           <RemoteDialogFooter>
-            {inDetails ? (
-              <RemoteBackButton
-                disabled={pending}
-                onClick={() => {
-                  return closeRename(true);
-                }}
-              />
-            ) : (
-              <DialogClose render={<RemoteCancelButton disabled={pending} />} />
-            )}
+            <DialogClose render={<RemoteCancelButton disabled={pending} />} />
             <Button type="submit" disabled={!canSave} pending={pending}>
               {t(($) => {
                 return $.remoteDevices.save;
@@ -531,10 +539,8 @@ function RenameRemoteDevice({
 
 function DeviceOptions({
   device,
-  inDetails = false,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly inDetails?: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
@@ -592,7 +598,7 @@ function DeviceOptions({
             }
           >
             <Trash2 size={14} aria-hidden />
-            {label}…
+            {label}
           </DialogTrigger>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -633,29 +639,212 @@ function DeviceOptions({
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
-      <RenameRemoteDevice device={device} inDetails={inDetails} />
+      <RenameRemoteDevice device={device} />
+    </Dialog>
+  );
+}
+
+function InlineDeviceNameForm({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const draft = useGet(inlineDeviceRenameDraft$);
+  const setDraft = useSet(updateInlineDeviceRename$);
+  const [saving, save] = useLoadableSet(renameRemoteDeviceInline$);
+  const pending = saving.state === "loading";
+  const name = draft?.deviceId === device.id ? draft.name : device.displayName;
+  const trimmed = name.trim();
+  const dirty =
+    trimmed.length > 0 &&
+    trimmed.length <= deviceNameLimit &&
+    trimmed !== device.displayName;
+  return (
+    <form
+      className="grid gap-1.5"
+      aria-busy={pending}
+      onSubmit={onDomEventFn(async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (dirty && !pending) {
+          await save(device.id, name, signal);
+        }
+      })}
+    >
+      <label
+        htmlFor={`device-name-${device.id}`}
+        className="text-sm font-medium text-foreground"
+      >
+        {t(($) => {
+          return $.remoteDevices.name;
+        })}
+      </label>
+      <div className="flex items-center gap-2">
+        <Input
+          id={`device-name-${device.id}`}
+          value={name}
+          onChange={(event) => {
+            setDraft(device.id, event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229)
+            ) {
+              event.preventDefault();
+            }
+          }}
+          readOnly={pending}
+          required
+          maxLength={deviceNameLimit}
+          className="min-w-0 flex-1"
+        />
+        {(dirty || pending) && (
+          <Button type="submit" size="sm" disabled={!dirty} pending={pending}>
+            {t(($) => {
+              return $.remoteDevices.save;
+            })}
+          </Button>
+        )}
+      </div>
+      {saving.state === "hasError" && (
+        <p role="alert" className="text-xs text-destructive">
+          {t(($) => {
+            return $.remoteDevices.saveFailed;
+          })}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function AddDeviceConnectionActions() {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const [opening, openSetup] = useLoadableSet(openDeviceConnectionSetup$);
+  const pending = opening.state === "loading";
+  const items = [
+    {
+      kind: "ssh" as const,
+      label: t(($) => {
+        return $.ssh.label;
+      }),
+    },
+    {
+      kind: "vnc" as const,
+      label: t(($) => {
+        return $.vnc.label;
+      }),
+    },
+  ];
+  return (
+    <div className="flex items-center gap-1.5">
+      {items.map((item) => {
+        return (
+          <Button
+            key={item.kind}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              detach(openSetup(item.kind, signal), Reason.DomCallback);
+            }}
+          >
+            <Plus size={14} aria-hidden />
+            {item.label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DeleteDeviceButton({
+  device,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
+  const pending = deleting.state === "loading";
+  const label = t(($) => {
+    return $.remoteDevices.deleteDevice;
+  });
+  return (
+    <Dialog
+      onOpenChange={(open, details) => {
+        if (!open && pending) {
+          details.cancel();
+        }
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            className="mr-auto -ml-2 px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          />
+        }
+      >
+        <Trash2 size={14} aria-hidden />
+        {label}
+      </DialogTrigger>
+      <DialogContent maxWidth="md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>
+            {t(
+              ($) => {
+                return $.remoteDevices.deleteTitle;
+              },
+              {
+                device: device.displayName,
+              },
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {t(($) => {
+              return $.remoteDevices.deleteDescription;
+            })}
+          </DialogDescription>
+        </DialogHeader>
+        <RemoteDialogFooter>
+          <DialogClose render={<RemoteCancelButton disabled={pending} />} />
+          <Button
+            variant="destructive"
+            pending={pending}
+            onClick={() => {
+              detach(remove(device.id, signal), Reason.DomCallback);
+            }}
+          >
+            {label}
+          </Button>
+        </RemoteDialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }
 
 function RemoteDeviceDetails({
   device,
-  devices,
   time,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly devices: readonly RemoteDeviceDirectoryItem[];
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const start = useSet(enterRemoteSetup$);
   const close = useSet(closeDeviceDetails$);
-  const destinations = devices.filter((d) => {
-    return d.id !== device.id;
-  });
+  const lastAdded = useGet(lastAddedDeviceConnection$);
+  const allowed = deviceAccessAllowed(device, time);
+  const addedHere = lastAdded?.deviceId === device.id ? lastAdded : null;
   return (
     <DialogStep
-      maxWidth="xl"
+      maxWidth="lg"
       scrollable={false}
       contentClassName="flex flex-col"
       onOpenChange={(open) => {
@@ -664,73 +853,93 @@ function RemoteDeviceDetails({
         }
       }}
     >
-      <DialogHeader className="pr-7">
-        <div className="flex items-center justify-between gap-3">
-          <DialogTitle className="min-w-0 break-words">
-            {device.displayName}
-          </DialogTitle>
-          <DeviceOptions device={device} inDetails />
-        </div>
+      <DialogHeader className="pr-8">
+        <DialogTitle className="min-w-0 break-words">
+          {device.displayName}
+        </DialogTitle>
       </DialogHeader>
-      <DialogBody className="grid content-start gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-nested-fill px-3 py-2">
-          <span className="inline-flex items-center gap-2 text-sm">
-            <Shield size={15} aria-hidden />
-            {t(($) => {
-              return $.activity.context.access;
-            })}
-          </span>
-          <div className="ml-auto max-w-full shrink-0">
-            {" "}
+      <DialogBody className="-m-1 grid content-start gap-5 p-1">
+        <div className="grid gap-4">
+          <InlineDeviceNameForm key={device.displayName} device={device} />
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium text-foreground">
+              {t(($) => {
+                return $.activity.context.access;
+              })}
+            </span>
             <RemoteDevicePolicyControl
               device={device}
-              enabled={deviceAccessAllowed(device, time)}
+              enabled={allowed}
+              fullWidth
             />
+            <p className="text-xs text-muted-foreground">
+              {t(($) => {
+                return $.remoteDevices.accessImmediateHelp;
+              })}
+            </p>
           </div>
+          {addedHere && !allowed && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground"
+            >
+              <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
+              <span>
+                {t(
+                  ($) => {
+                    return $.remoteDevices.connectionAddedAccessNudge;
+                  },
+                  { connection: addedHere.displayName },
+                )}
+              </span>
+            </div>
+          )}
         </div>
-        <section className="grid gap-2">
+        <section className="grid gap-3 border-t border-divider pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">
+            <h3 className="text-sm font-medium">
               {t(($) => {
                 return $.remoteDevices.connections;
-              })}{" "}
-              <span className="font-normal tabular-nums text-muted-foreground">
-                {device.connections.length}
-              </span>
-            </h3>
-            <DirectoryAddButton
-              label={t(($) => {
-                return $.remoteDevices.addConnection;
               })}
-              onClick={() => {
-                start();
-              }}
-            />
+            </h3>
+            <AddDeviceConnectionActions />
           </div>
           {device.connections.length ? (
-            <ul className="divide-y divide-divider rounded-xl border border-divider">
+            <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">
               {device.connections.map((connection) => {
                 return (
                   <RemoteDeviceConnectionRow
                     key={`${connection.kind}:${connection.id}`}
-                    device={device}
                     connection={connection}
-                    destinations={destinations}
+                    highlighted={
+                      addedHere?.kind === connection.kind &&
+                      addedHere.id === connection.id
+                    }
                   />
                 );
               })}
             </ul>
           ) : (
-            <p role="status" className="py-3 text-sm text-muted-foreground">
-              {t(($) => {
-                return $.remoteDevices.noConnections;
-              })}
-            </p>
+            <div
+              role="status"
+              className="grid justify-items-center gap-1 rounded-xl border border-dashed border-divider bg-gray-50 px-4 py-6 text-center"
+            >
+              <p className="text-sm font-medium text-foreground">
+                {t(($) => {
+                  return $.remoteDevices.noConnections;
+                })}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(($) => {
+                  return $.remoteDevices.noConnectionsHelp;
+                })}
+              </p>
+            </div>
           )}
         </section>
       </DialogBody>
       <RemoteDialogFooter>
-        <RemoteBackButton onClick={close} />
+        <DeleteDeviceButton device={device} />
       </RemoteDialogFooter>
     </DialogStep>
   );
@@ -748,7 +957,6 @@ function DeviceCard({
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const durationUnits = useGet(durationUnitFormats$);
   const paired = device.connections.find(({ kind }) => {
     return kind === "desktop" || kind === "ios";
   });
@@ -763,10 +971,11 @@ function DeviceCard({
     ),
   ];
   const summary = allowed
-    ? (permissionGrantExpiryText(device.accessExpiresAt, time, durationUnits) ??
-      t(($) => {
-        return $.connectors.permissions.always;
-      }))
+    ? device.accessExpiresAt
+      ? remoteDeviceAccessUntilText(device.accessExpiresAt)
+      : t(($) => {
+          return $.connectors.permissions.always;
+        })
     : t(($) => {
         return $.remoteDevices.off;
       });
@@ -778,25 +987,15 @@ function DeviceCard({
       params={deviceLink(device.id, search).searchParams}
       icon={<Icon size={18} aria-hidden />}
       description={
-        kinds.length ? (
-          <>
-            {t(
-              ($) => {
-                return $.remoteDevices.connectionCount;
-              },
-              { count: device.connections.length },
-            )}{" "}
-            · {kinds.join(" · ")}
-          </>
-        ) : (
-          t(($) => {
-            return $.remoteDevices.noConnections;
-          })
-        )
+        kinds.length
+          ? kinds.join(" · ")
+          : t(($) => {
+              return $.remoteDevices.noConnections;
+            })
       }
       summary={
         <span
-          className="flex min-w-0 items-center gap-1.5"
+          className="flex min-w-0 items-center gap-1.5 tabular-nums"
           aria-label={t(
             ($) => {
               return $.remoteDevices.policy;
@@ -832,16 +1031,7 @@ export function RemoteDeviceDirectory() {
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
-  useGet(composerRemoteDeviceClock$);
   const time = now();
-  const nextExpiry = devices
-    ?.flatMap((d) => {
-      return d.accessExpiresAt && deviceAccessAllowed(d, time)
-        ? [d.accessExpiresAt]
-        : [];
-    })
-    .sort()[0];
   const loading = load.state === "loading" && !devices;
   return (
     <section
@@ -850,9 +1040,6 @@ export function RemoteDeviceDirectory() {
         return $.remoteDevices.title;
       })}
     >
-      {nextExpiry && (
-        <time key={nextExpiry} dateTime={nextExpiry} ref={mountExpiry} hidden />
-      )}
       {loading ? (
         <Skeleton className="h-28 w-full" />
       ) : load.state === "hasError" ? (
@@ -894,11 +1081,9 @@ type PairedConnection = {
 
 function PairedConnectionDetails({
   device,
-  devices,
   selected,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly devices: readonly RemoteDeviceDirectoryItem[];
   readonly selected: PairedConnection;
 }) {
   const { t } = useTranslation();
@@ -913,17 +1098,6 @@ function PairedConnectionDetails({
       formLayout
       title={connection?.displayName ?? connectionKindLabel(selected.kind)}
       description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
-      actions={
-        connection && (
-          <RemoteDeviceConnectionActions
-            device={device}
-            connection={connection}
-            destinations={devices.filter((item) => {
-              return item.id !== device.id;
-            })}
-          />
-        )
-      }
       onClose={close}
     >
       <DialogBody>
@@ -952,9 +1126,6 @@ function PairedConnectionDetails({
           )
         )}
       </DialogBody>
-      <RemoteDialogFooter>
-        <RemoteBackButton onClick={close} />
-      </RemoteDialogFooter>
     </RemoteEditorFrame>
   );
 }
@@ -973,25 +1144,11 @@ export function SelectedRemoteDevice({
   const device = devices?.find((item) => {
     return item.id === id;
   });
-  useGet(composerRemoteDeviceClock$);
   if (device && devices && load.state !== "hasError") {
     if (connection) {
-      return (
-        <PairedConnectionDetails
-          device={device}
-          devices={devices}
-          selected={connection}
-        />
-      );
+      return <PairedConnectionDetails device={device} selected={connection} />;
     }
-    return (
-      <RemoteDeviceDetails
-        key={device.id}
-        device={device}
-        devices={devices}
-        time={now()}
-      />
-    );
+    return <RemoteDeviceDetails key={device.id} device={device} time={now()} />;
   }
   return (
     <RemoteEditorFrame
@@ -1014,9 +1171,6 @@ export function SelectedRemoteDevice({
           </p>
         )}
       </DialogBody>
-      <RemoteDialogFooter>
-        <RemoteBackButton onClick={connection ? back : closeDevice} />
-      </RemoteDialogFooter>
     </RemoteEditorFrame>
   );
 }

@@ -36,10 +36,6 @@ import {
 } from "./crypto.utils";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import {
-  subscriptionSwitchRecoveries,
-  type SubscriptionRecovery,
-} from "./subscription-switch-recovery.service";
-import {
   upsertPersonalModelProviderAccount$,
   type PersonalProviderAccountErrorResponse,
   type PersonalProviderAccountMutation,
@@ -132,7 +128,6 @@ type CodexDeviceAuthCompleteResult =
     }
   | {
       readonly status: "complete";
-      readonly recoveries: readonly SubscriptionRecovery[];
       readonly body: {
         readonly provider: ModelProviderResponse;
         readonly created: boolean;
@@ -1021,7 +1016,7 @@ function authJsonFromTokens(tokens: CodexOAuthTokens): string {
 
 const completeLoadedCodexDeviceAuth$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly session: ModelProviderAuthSession;
       readonly orgId: string;
@@ -1082,16 +1077,6 @@ const completeLoadedCodexDeviceAuth$ = command(
       };
     }
 
-    // Capture the old active account while the approved session is still retryable.
-    const recoveries = await get(
-      subscriptionSwitchRecoveries({
-        orgId: args.orgId,
-        userId: args.userId,
-        type: "codex-oauth-token",
-      }),
-    );
-    signal.throwIfAborted();
-
     const claimed = await set(claimCompleting$, { session });
     signal.throwIfAborted();
     if (!claimed) {
@@ -1108,7 +1093,6 @@ const completeLoadedCodexDeviceAuth$ = command(
         userId: args.userId,
         authorizationCode: deviceToken.authorizationCode,
         codeVerifier: deviceToken.codeVerifier,
-        recoveries,
       },
       signal,
     );
@@ -1126,7 +1110,6 @@ const importClaimedCodexDeviceAuth$ = command(
       readonly userId: string;
       readonly authorizationCode: string;
       readonly codeVerifier: string;
-      readonly recoveries: readonly SubscriptionRecovery[];
     },
     signal: AbortSignal,
   ): Promise<CodexDeviceAuthCompleteResult> => {
@@ -1209,7 +1192,6 @@ const importClaimedCodexDeviceAuth$ = command(
 
     return {
       status: "complete",
-      recoveries: args.recoveries,
       body: {
         provider: result.body.provider,
         created: result.body.created,

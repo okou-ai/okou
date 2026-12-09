@@ -72,7 +72,7 @@ const pending = alias(chatEvents, "recovery_pending_input");
 const revoker = alias(chatEvents, "recovery_input_revoker");
 
 /** A recovery must not revive a conversation the user already continued or stopped. */
-export function unchangedFailedIntegrationConversation(): SQL {
+function unchangedFailedIntegrationConversation(): SQL {
   const query = new QueryBuilder();
   return sql`${notExists(
     query

@@ -127,7 +127,7 @@ describe("okou chat create command", () => {
     ]);
 
     expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-      "Model:  Auto\n",
+      "Model:  Okou\n",
     );
   });
 

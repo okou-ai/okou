@@ -50,6 +50,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
+import { authenticatedWebFile } from "../../lib/message-url.ts";
 import type { PlatformConnectorAccountMutationIntent } from "../../signals/connector-domain.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { downloadMarkdownArtifact$ } from "../../signals/chat-page/markdown-artifact-export.ts";
@@ -949,7 +950,9 @@ export function ArtifactDownloadMenu({
     surface === "dialog" ? (lightbox?.ownerSignal ?? pageSignal) : pageSignal;
   const pdfExportPending = pdfExportLoadable.state === "loading";
   const docxExportPending = docxExportLoadable.state === "loading";
-  const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
+  const paywallLocked =
+    useLastResolved(artifactPaywallLocked$) === true &&
+    !authenticatedWebFile(url);
   const downloadPending = downloadLoadable.state === "loading";
   const menuBusy = downloadPending || pdfExportPending || docxExportPending;
   const downloadName = artifactDownloadFilename(artifactKind, filename, url);

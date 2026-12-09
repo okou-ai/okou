@@ -64,7 +64,7 @@ test("Keep the general plans action for an existing paid workspace", async () =>
 });
 
 test("A live free-plan presentation refusal opens plans automatically", async () => {
-  const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+  const orgId = "org_presentation";
   const runId = "d0000000-0000-4000-a000-000000000c82";
   const prompt = "Create a 13-slide presentation.";
   const refusal = "Free workspaces can create up to 12 slides.";
@@ -98,7 +98,7 @@ test("A live free-plan presentation refusal opens plans automatically", async ()
     auth: {
       user: { id: "test-user-123", fullName: "Test User" },
       organization: {
-        activeOrg: { id: orgId, name: "Lab workspace" },
+        activeOrg: { id: orgId, name: "Presentation workspace" },
         memberships: [{ id: orgId }],
       },
     },

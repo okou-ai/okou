@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
-import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  getModelProviderPresentationLabel,
+  type ModelProviderResponse,
+} from "@okouai/api-contracts/contracts/model-providers";
 
 import {
   getSubscription,
@@ -10,10 +13,16 @@ import {
 } from "../../lib/api/domains/subscriptions";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
-import { antigravitySubscriptionCommand } from "./antigravity";
 
 const SWITCH_EFFECT =
   "This changes the default subscription for this provider in the current organization. It applies to subsequent runs that do not explicitly pin an account; running runs keep their captured subscription. The model and other providers are unchanged.";
+
+const SUBSCRIPTION_LABEL_OVERRIDES: Partial<
+  Record<ModelProviderResponse["type"], string>
+> = {
+  "codex-oauth-token": "Codex",
+  "claude-code-oauth-token": "Claude Code",
+};
 
 function subscriptionId(value: string): string {
   const result = uuid().safeParse(value);
@@ -64,7 +73,8 @@ function printWindow(
 
 function printSubscription(account: ModelProviderResponse) {
   const provider =
-    account.type === "codex-oauth-token" ? "Codex" : "Claude Code";
+    SUBSCRIPTION_LABEL_OVERRIDES[account.type] ??
+    getModelProviderPresentationLabel(account.type);
   console.log(
     `${account.id} — ${provider}${account.isActive ? " (active)" : ""}`,
   );
@@ -92,7 +102,7 @@ function printSubscription(account: ModelProviderResponse) {
 const listCommand = new Command("list")
   .alias("ls")
   .description(
-    "List your connected Claude Code and Codex subscriptions and live usage",
+    "List your connected Claude Code, Codex, and Google AI subscriptions and live usage",
   )
   .option("--json", "Output structured JSON")
   .action(
@@ -106,6 +116,9 @@ const listCommand = new Command("list")
         codex: subscriptions.filter((account) => {
           return account.type === "codex-oauth-token";
         }).length,
+        antigravity: subscriptions.filter((account) => {
+          return account.type === "antigravity";
+        }).length,
       };
       if (options.json) {
         console.log(
@@ -118,7 +131,7 @@ const listCommand = new Command("list")
         return;
       }
       console.log(
-        `Subscriptions: ${counts.total} (${counts.claudeCode} Claude Code, ${counts.codex} Codex)`,
+        `Subscriptions: ${counts.total} (${counts.claudeCode} Claude Code, ${counts.codex} Codex, ${counts.antigravity} Google AI)`,
       );
       for (const account of subscriptions) {
         printSubscription(account);
@@ -222,5 +235,4 @@ export const subscriptionCommand = new Command("subscription")
   .addCommand(listCommand)
   .addCommand(showCommand)
   .addCommand(resetLinkCommand)
-  .addCommand(antigravitySubscriptionCommand, { hidden: true })
   .addCommand(switchCommand);

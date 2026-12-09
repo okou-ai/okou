@@ -4236,6 +4236,251 @@
       "when": 1796306285561,
       "tag": "1683_add_ios_live_activities",
       "breakpoints": true
+    },
+    {
+      "idx": 1684,
+      "version": "7",
+      "when": 1796350567275,
+      "tag": "1684_member_invitation_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 1685,
+      "version": "7",
+      "when": 1796356418982,
+      "tag": "1685_get_started_task_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1686,
+      "version": "7",
+      "when": 1796367969063,
+      "tag": "1686_free_workspace_member_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 1687,
+      "version": "7",
+      "when": 1796377504406,
+      "tag": "1687_add_subscription_usage_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 1688,
+      "version": "7",
+      "when": 1796438293236,
+      "tag": "1688_add_memory_version_retiring_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 1689,
+      "version": "7",
+      "when": 1796441424403,
+      "tag": "1689_delete_revoked_desktop_hosts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1690,
+      "version": "7",
+      "when": 1796446125907,
+      "tag": "1690_drop_dead_run_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1691,
+      "version": "7",
+      "when": 1796551644925,
+      "tag": "1691_add_android_push_registrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 1692,
+      "version": "7",
+      "when": 1796563313006,
+      "tag": "1692_drop_retired_run_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1693,
+      "version": "7",
+      "when": 1796563367592,
+      "tag": "1693_validate_run_metadata_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 1694,
+      "version": "7",
+      "when": 1796592616429,
+      "tag": "1694_drop_retired_compatibility_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1695,
+      "version": "7",
+      "when": 1796616631723,
+      "tag": "1695_expanded_fal_image_usage_pricing",
+      "breakpoints": true
+    },
+    {
+      "idx": 1696,
+      "version": "7",
+      "when": 1796620112084,
+      "tag": "1696_drop_run_model_catalog_pi_route_class",
+      "breakpoints": true
+    },
+    {
+      "idx": 1697,
+      "version": "7",
+      "when": 1796621837305,
+      "tag": "1697_drop_agent_run_automation_account_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 1698,
+      "version": "7",
+      "when": 1796621864332,
+      "tag": "1698_validate_agent_run_capture_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 1699,
+      "version": "7",
+      "when": 1796624246778,
+      "tag": "1699_retire_invitation_attempt_writers",
+      "breakpoints": true
+    },
+    {
+      "idx": 1700,
+      "version": "7",
+      "when": 1796626181288,
+      "tag": "1700_antigravity_agent_runs_capture_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 1701,
+      "version": "7",
+      "when": 1796626204054,
+      "tag": "1701_validate_antigravity_agent_runs_capture_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 1702,
+      "version": "7",
+      "when": 1796631937682,
+      "tag": "1702_add_chat_thread_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 1703,
+      "version": "7",
+      "when": 1796639664307,
+      "tag": "1703_drop_antigravity_member_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 1704,
+      "version": "7",
+      "when": 1796642155625,
+      "tag": "1704_retire_run_cascade_fks_and_add_active_built_in_counter",
+      "breakpoints": true
+    },
+    {
+      "idx": 1705,
+      "version": "7",
+      "when": 1796642176848,
+      "tag": "1705_admit_run_built_in_image_generation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1706,
+      "version": "7",
+      "when": 1796655757965,
+      "tag": "1706_persist_mcp_elicitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 1707,
+      "version": "7",
+      "when": 1796677730510,
+      "tag": "1707_drop_retired_compatibility_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1708,
+      "version": "7",
+      "when": 1796677765393,
+      "tag": "1708_validate_agent_run_retired_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 1709,
+      "version": "7",
+      "when": 1796687707340,
+      "tag": "1709_drop_retired_callback_and_billing_attribution_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 1710,
+      "version": "7",
+      "when": 1796690110236,
+      "tag": "1710_chat_event_v9_expand",
+      "breakpoints": true
+    },
+    {
+      "idx": 1711,
+      "version": "7",
+      "when": 1796696140805,
+      "tag": "1711_add_last_thread_run_meta",
+      "breakpoints": true
+    },
+    {
+      "idx": 1712,
+      "version": "7",
+      "when": 1796711948290,
+      "tag": "1712_invoice_grant_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1713,
+      "version": "7",
+      "when": 1796735255136,
+      "tag": "1713_chat_event_v9_contract",
+      "breakpoints": true
+    },
+    {
+      "idx": 1714,
+      "version": "7",
+      "when": 1796764127372,
+      "tag": "1714_drop_ios_live_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 1715,
+      "version": "7",
+      "when": 1796771715896,
+      "tag": "1715_add_gateway_credential_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 1716,
+      "version": "7",
+      "when": 1796777243902,
+      "tag": "1716_add_chat_thread_workspace_jsonb",
+      "breakpoints": true
+    },
+    {
+      "idx": 1717,
+      "version": "7",
+      "when": 1796783945434,
+      "tag": "1717_rename_auto_model_display_name_to_okou",
+      "breakpoints": true
+    },
+    {
+      "idx": 1718,
+      "version": "7",
+      "when": 1796790393357,
+      "tag": "1718_add_mail_draft_batches",
+      "breakpoints": true
     }
   ]
 }

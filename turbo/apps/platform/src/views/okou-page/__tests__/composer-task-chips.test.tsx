@@ -55,7 +55,7 @@ test("composer-task-chips-001 removing Presentation preserves the user's origina
   expect(editor.textContent).toBe(draft);
   expect(queryFastControl("button", "Remove Presentation")).toBeNull();
 });
-test("composer-task-chips-002 a launch deck keeps its 16–20 slide setting on the destination conversation", async () => {
+test("composer-task-chips-002 a launch deck sends its 16–20 slide setting and opens a clean composer", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "html" });
   const { editor, sent } = await home();
   await press("Presentation");
@@ -74,10 +74,9 @@ test("composer-task-chips-002 a launch deck keeps its 16–20 slide setting on t
     expect(sent.runPrompts[0]).toContain(draft);
     expect(location.pathname).toMatch(/^.chats./);
   });
-  await findFastControl("button", "Remove Presentation");
-  await expect(
-    screen.findByRole("combobox", { name: "Slide count" }),
-  ).resolves.toHaveTextContent(/16.20/);
+  await findComposerEditor();
+  expect(queryFastControl("button", "Remove Presentation")).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Slide count" })).toBeNull();
 });
 test("composer-task-chips-007 choosing an image recommendation replaces Presentation and sends the image template", async () => {
   const { editor, sent } = await home();

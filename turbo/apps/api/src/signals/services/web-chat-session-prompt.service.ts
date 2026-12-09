@@ -84,7 +84,7 @@ function buildChatRunSourceContext(
     "Reading the source, each through OKOU_TOKEN:",
     `- \`okou chat messages --thread-id ${source.threadId} --output-dir /tmp/okou-chat-history\` synchronizes the source thread's raw snapshot and hot events into \`/tmp/okou-chat-history/${source.threadId}/\`; use \`rg -n '"seqId":<SEQ_ID>' /tmp/okou-chat-history/${source.threadId}/\` to inspect an event (chat-event:read)`,
     `- \`okou chat get --thread-id ${source.threadId}\` prints its title and model (chat-thread:read)`,
-    `- \`okou search "${source.runId}" --source agent-session\` prints both the Claude Code and Codex session-file locations so you can analyze those files directly`,
+    `- \`okou search "${source.runId}" --source agent-session\` prints the local Claude Code, Codex, and Antigravity session-file locations in this sandbox (without searching files automatically or fetching remote history) so you can inspect any locally available files directly`,
     "",
     `This run's output is appended to this thread, where the user reads it. Nothing carries it back to the source run. \`okou chat send --thread-id ${source.threadId}\` posts a new message into the source thread, which starts a run there.`,
   ].join("\n");
@@ -94,7 +94,7 @@ function buildComputerUseSystemPrompt(displayName: string): string {
   return [
     "# Computer Use",
     `Computer Use is enabled for this run on ${displayName}.`,
-    "Use Okou CLI computer-use commands to inspect apps, read app state, and perform desktop actions.",
+    "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH in Desktop Shell) through `okou computer-use shell cmd` and follow the `computer-use` skill.",
     "The computer may go offline while this run is active. If a command reports that the computer is unavailable or offline, ask the user to reconnect Okou Computer Use on that computer, then retry.",
   ].join("\n");
 }

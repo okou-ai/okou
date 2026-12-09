@@ -1,16 +1,10 @@
 import { ComposerPresentationOptions } from "./composer-presentation-options.tsx";
+import { ComposerImageModelOptions } from "./composer-image-model-options.tsx";
 import { ComposerVisualizationPreferences } from "./composer-visualization-preferences.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import {
-  ChartNoAxesCombined,
-  Globe,
-  Route,
-  Telescope,
-  UserRoundSearch,
-  X,
-} from "lucide-react";
+import { Route, Telescope, UserRoundSearch, X } from "lucide-react";
 import { Button } from "@okouai/ui";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { HomeExploreKind } from "../../signals/okou-page/composer-home.ts";
@@ -41,8 +35,6 @@ const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
 const TASK_ICONS = {
   ...COMPOSER_CREATE_ICONS,
   workflow: Route,
-  website: Globe,
-  visualization: ChartNoAxesCombined,
   search: UserRoundSearch,
   research: Telescope,
 } as const;
@@ -130,7 +122,7 @@ function ComposerSelectedTask({
     <ComposerChoiceChip
       icon={<Icon size={16} />}
       label={label}
-      labelClassName={TASK_CONTROL_LABEL}
+      labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
       removeLabel={t(
         ($) => {
           return $.chat.taskChips.removeTask;
@@ -147,13 +139,15 @@ function ComposerSelectedTask({
 /**
  * What the run will make, at the end of the footer's icon row.
  *
- * The selected task stays after a send. Its parameters follow it on the same
+ * The selected task applies to the next send. Its parameters follow it on the same
  * line, so a value sits beside the task it belongs to.
  */
 export function ComposerTaskControls({
   signals,
+  showImageModel,
 }: {
   readonly signals: ComposerSignals;
+  readonly showImageModel: boolean;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
@@ -168,6 +162,9 @@ export function ComposerTaskControls({
       <ComposerSelectedTask signals={signals} task={task} />
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
+      )}
+      {task === "image" && showImageModel && (
+        <ComposerImageModelOptions upgrade={signals.imageModelPicker.upgrade} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

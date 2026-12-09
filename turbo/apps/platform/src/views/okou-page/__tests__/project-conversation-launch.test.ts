@@ -148,7 +148,7 @@ test("projects-029 Messages composed on the optimistic project home can be sent 
   await confirmSent(ws, id, text);
 });
 
-test("An empty Project composer stays blank in creation mode with the follow-up switch on", async () => {
+test("An empty Project composer keeps the default prompt in creation mode", async () => {
   const launch = project("Launch");
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
@@ -159,8 +159,8 @@ test("An empty Project composer stays blank in creation mode with the follow-up 
   });
   await setupPage({
     context,
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: true },
     path: `/projects/${launch.id}`,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: true },
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   const cards = await screen.findByRole("group", {
@@ -171,7 +171,10 @@ test("An empty Project composer stays blank in creation mode with the follow-up 
   await expect(
     screen.findByRole("radiogroup", { name: "Create" }),
   ).resolves.toBeInTheDocument();
-  expect(editor).toHaveAttribute("placeholder", "");
+  expect(editor).toHaveAttribute(
+    "placeholder",
+    "Give Okou a task. Use / for actions and @ for context.",
+  );
   expect(screen.queryByText("What is your presentation about?")).toBeNull();
 });
 

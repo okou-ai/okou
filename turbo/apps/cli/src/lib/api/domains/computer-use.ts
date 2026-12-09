@@ -1,6 +1,6 @@
-import { fetchFileUrl, resolveFileDownloadUrl } from "../download-file-url";
 import {
   desktopShellContract,
+  type DesktopShellPipeGrant,
   type DesktopShellRequest,
 } from "@okouai/api-contracts/contracts/desktop-shell";
 import {
@@ -12,13 +12,10 @@ import type {
   ComputerUseAuthorizationRequestCreateResponse,
   ComputerUseCommandCreateResponse,
   ComputerUseCommandResponse,
-  ComputerUseReadCommandKind,
-  ComputerUseWriteCommandKind,
 } from "@okouai/api-contracts/contracts/computer-use";
 import {
   computerUseAuthorizationRequestsContract,
   computerUseCommandContract,
-  computerUseWriteCommandContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import {
   ApiRequestError,
@@ -48,90 +45,6 @@ async function getComputerUseClientConfig() {
     jsonQuery: false as const,
     api: cliClientHeaderApi,
   };
-}
-
-interface ComputerUseCommandParams<
-  Kind extends ComputerUseReadCommandKind | ComputerUseWriteCommandKind,
-> {
-  readonly kind: Kind;
-  readonly hostId?: string;
-  readonly app?: string;
-  readonly appStateRunner?: {
-    readonly runnerId: string;
-    readonly heartbeatGeneration: number;
-  };
-  readonly snapshotId?: string;
-  readonly elementId?: string;
-  readonly elementIndex?: number;
-  readonly x?: number;
-  readonly y?: number;
-  readonly button?: "left" | "right" | "middle";
-  readonly clickCount?: number;
-  readonly direction?: "up" | "down" | "left" | "right";
-  readonly pages?: number;
-  readonly value?: string;
-  readonly text?: string;
-  readonly key?: string;
-  readonly action?: string;
-  readonly timeoutMs?: number;
-}
-
-function commandBody<
-  Kind extends ComputerUseReadCommandKind | ComputerUseWriteCommandKind,
->(params: ComputerUseCommandParams<Kind>) {
-  return {
-    kind: params.kind,
-    timeoutMs: params.timeoutMs ?? 15_000,
-    realtime: true as const,
-    ...(params.hostId === undefined ? {} : { hostId: params.hostId }),
-    ...(params.appStateRunner ? { appStateRunner: params.appStateRunner } : {}),
-    ...(params.app ? { app: params.app } : {}),
-    ...(params.snapshotId ? { snapshotId: params.snapshotId } : {}),
-    ...(params.elementId ? { elementId: params.elementId } : {}),
-    ...(params.elementIndex !== undefined
-      ? { elementIndex: params.elementIndex }
-      : {}),
-    ...(params.x !== undefined ? { x: params.x } : {}),
-    ...(params.y !== undefined ? { y: params.y } : {}),
-    ...(params.button ? { button: params.button } : {}),
-    ...(params.clickCount !== undefined
-      ? { clickCount: params.clickCount }
-      : {}),
-    ...(params.direction ? { direction: params.direction } : {}),
-    ...(params.pages !== undefined ? { pages: params.pages } : {}),
-    ...(params.value !== undefined ? { value: params.value } : {}),
-    ...(params.text !== undefined ? { text: params.text } : {}),
-    ...(params.key ? { key: params.key } : {}),
-    ...(params.action ? { action: params.action } : {}),
-  };
-}
-
-export async function createComputerUseReadCommand(
-  params: ComputerUseCommandParams<ComputerUseReadCommandKind>,
-): Promise<ComputerUseCommandCreateResponse> {
-  const config = await getComputerUseClientConfig();
-  const client = initClient(computerUseCommandContract, config);
-  const result = await client.create({ body: commandBody(params) });
-
-  if (result.status === 200) {
-    return result.body;
-  }
-
-  handleError(result, "Failed to create computer-use command");
-}
-
-export async function createComputerUseWriteCommand(
-  params: ComputerUseCommandParams<ComputerUseWriteCommandKind>,
-): Promise<ComputerUseCommandCreateResponse> {
-  const config = await getComputerUseClientConfig();
-  const client = initClient(computerUseWriteCommandContract, config);
-  const result = await client.create({ body: commandBody(params) });
-
-  if (result.status === 200) {
-    return result.body;
-  }
-
-  handleError(result, "Failed to create computer-use write command");
 }
 
 export async function getComputerUseCommand(
@@ -164,23 +77,6 @@ export async function createComputerUseAuthorizationRequest(): Promise<ComputerU
   handleError(result, "Failed to create computer-use authorization request");
 }
 
-/** Resolve an owned screenshot, then fetch its signed URL without CLI credentials. */
-export async function fetchComputerUseScreenshot(
-  commandId: string,
-  signal?: AbortSignal,
-): Promise<{ readonly buffer: Buffer; readonly mimeType: string }> {
-  const endpoint = new URL(
-    `/api/computer-use/commands/${encodeURIComponent(commandId)}/screenshot/url`,
-    await getBaseUrl(),
-  );
-  const metadata = await resolveFileDownloadUrl(endpoint, signal);
-  const response = await fetchFileUrl(metadata.downloadUrl, signal);
-  return {
-    buffer: Buffer.from(await response.arrayBuffer()),
-    mimeType: response.headers.get("content-type") ?? metadata.contentType,
-  };
-}
-
 export async function createDesktopShellCommand(
   body: DesktopShellRequest,
 ): Promise<ComputerUseCommandCreateResponse> {
@@ -191,6 +87,19 @@ export async function createDesktopShellCommand(
   const result = await client.create({ body });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to submit Shell operation");
+}
+
+export async function createDesktopShellPipeGrant(body: {
+  readonly hostId?: string;
+  readonly port: number;
+}): Promise<DesktopShellPipeGrant> {
+  const client = initClient(
+    desktopShellContract,
+    await getComputerUseClientConfig(),
+  );
+  const result = await client.createPipe({ body });
+  if (result.status === 200) return result.body;
+  handleError(result, "Failed to authorize pipe relay connection");
 }
 
 export async function requestDesktopShellAccess(

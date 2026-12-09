@@ -1,17 +1,12 @@
 import { command, computed } from "ccstate";
-import {
-  featureGuideEditionSchema,
-  featureGuidesContract,
-} from "@okouai/api-contracts/contracts/feature-guides";
+import { featureGuidesContract } from "@okouai/api-contracts/contracts/feature-guides";
 import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import { isStaffOrg } from "@okouai/core/staff-org";
-import { optionalEnv } from "../../lib/env";
-import singleAgentGuide from "../../feature-guides/single-agent-2026-11-16.json";
 import { resourceUnavailable, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
@@ -56,36 +51,13 @@ const receipt$ = featureGuideReceipt(
     return edition ? { userId, editionId: edition.id } : null;
   }),
 );
-const currentQuery$ = queryOf(featureGuidesContract.current);
 const current$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   signal.throwIfAborted();
-  const preview = get(currentQuery$)?.preview === "1";
-  if (preview && optionalEnv("ENV") !== "preview") {
-    return resourceUnavailable(
-      "Guide previews are available only in preview deployments",
-    );
-  }
-  const previewEdition = get(currentQuery$)?.edition;
-  if (preview && previewEdition) {
-    if (previewEdition !== singleAgentGuide.id) {
-      return notFound("Feature guide preview not found");
-    }
-    return {
-      status: 200 as const,
-      body: {
-        edition: featureGuideEditionSchema.parse(singleAgentGuide),
-        preview: true,
-      },
-    };
-  }
   const edition = await get(deliverableEdition$);
   signal.throwIfAborted();
   if (!edition) {
     return { status: 200 as const, body: { edition: null } };
-  }
-  if (preview) {
-    return { status: 200 as const, body: { edition, preview: true } };
   }
   const receipt = await get(receipt$);
   signal.throwIfAborted();

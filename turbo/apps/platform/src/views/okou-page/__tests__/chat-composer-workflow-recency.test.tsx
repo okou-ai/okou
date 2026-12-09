@@ -157,7 +157,7 @@ test("chat-composer-recent-workflows-009 a send preserves synced history from a 
   expect(order()).toStrictEqual(["delta", "echo", "zulu", "alpha"]);
 });
 
-test("chat-composer-recent-workflows-012 prefix, recency and fuzzy matches rank independently before keyboard selection", async () => {
+test("chat-composer-recent-workflows-012 search keeps the three best workflows, prefix matches first and recent ones first within a rank", async () => {
   const storage = installBrowserStorage();
   createChatRunFixtures(context).installRunChat();
   const names = [
@@ -183,14 +183,15 @@ test("chat-composer-recent-workflows-012 prefix, recency and fuzzy matches rank 
   const editor = await message();
   await fill(editor, "/Pr-A");
   await slashChoice("pr-auto");
-  expect(order()).toStrictEqual([
-    "pr-auto",
-    "pr-auto-deploy",
-    "pr-audit",
-    "team-pr-auto",
-    "report",
-    "presentation-restart-auto",
-  ]);
+  expect(order()).toStrictEqual(["pr-auto", "pr-auto-deploy", "pr-audit"]);
+  await fill(editor, "/pr-auto");
+  await waitFor(() => {
+    return expect(order()).toStrictEqual([
+      "pr-auto",
+      "pr-auto-deploy",
+      "team-pr-auto",
+    ]);
+  });
   await fill(editor, "/pr-auto-deploy");
   await waitFor(() => {
     return expect(order()).toStrictEqual(["pr-auto-deploy"]);
@@ -278,7 +279,7 @@ test("chat-composer-recent-workflows-015 keyboard selection survives completion 
     });
     await fill(editor, "/qz");
     await slashChoice("qz-alpha");
-    expect(order()).toStrictEqual(names);
+    expect(order()).toStrictEqual(names.slice(0, 3));
     await userEvent.keyboard("{ArrowDown}");
     const beta = await slashChoice("qz-beta");
     expect(beta).toHaveAttribute("data-active", "true");
@@ -286,7 +287,7 @@ test("chat-composer-recent-workflows-015 keyboard selection survives completion 
     await waitFor(() => {
       return expect(storage.getItem(key)).toContain(entries[3].id);
     });
-    expect(order()).toStrictEqual(names);
+    expect(order()).toStrictEqual(names.slice(0, 3));
     expect(beta).toHaveAttribute("data-active", "true");
     await userEvent.keyboard("{Enter}");
     expect(editor).toHaveTextContent("/qz-beta");
@@ -410,8 +411,9 @@ function workflowNames(): string[] {
   );
 }
 
+// A slash search shows the three best workflows.
 function ordered(...first: string[]): string[] {
-  return [...new Set([...first, ...alphabet])].map((name) => {
+  return [...new Set([...first, ...alphabet])].slice(0, 3).map((name) => {
     return `/qz-${name}`;
   });
 }
@@ -419,7 +421,7 @@ function ordered(...first: string[]): string[] {
 async function openMenu(editor: HTMLElement) {
   await fill(editor, "Draft /qz");
   await waitFor(() => {
-    expect(workflowNames()).toHaveLength(alphabet.length);
+    expect(workflowNames()).toHaveLength(3);
   });
 }
 

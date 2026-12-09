@@ -6,9 +6,10 @@ import { preparePdfAssets } from "../../lib/message-pdf/assets.ts";
 import { parseMessagePdfTree } from "../../lib/message-pdf/document.ts";
 import { generateMarkdownDocxBlob } from "../../lib/markdown-docx.ts";
 import { generateMessagePdfBlob } from "../../lib/message-pdf/index.ts";
+import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { fetchResource } from "../../lib/resource-fetch.ts";
 import { triggerBlobDownload } from "../../views/okou-page/attachment-url.ts";
-import { attachmentDownloadSource$ } from "../attachment-download-source.ts";
+import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { passArtifactPaywall$ } from "../okou-page/artifact-paywall.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 
@@ -148,15 +149,13 @@ export const downloadMarkdownArtifact$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    if (!(await set(passArtifactPaywall$, "artifact_export", signal))) {
+    if (
+      !authenticatedWebFile(input.url) &&
+      !(await set(passArtifactPaywall$, "artifact_export", signal))
+    ) {
       return;
     }
-    const resource = await set(
-      attachmentDownloadSource$,
-      input.url,
-      "app",
-      signal,
-    );
+    const resource = await set(requiredAttachmentSource$, input.url, signal);
     if (resource.kind === "paywalled") {
       await set(openSettingsBillingPlansDialog$, "artifact_export", signal);
       return;
@@ -166,7 +165,7 @@ export const downloadMarkdownArtifact$ = command(
       signal,
     );
     const resolveResource: ResourceResolver = (url, resourceSignal) => {
-      return set(attachmentDownloadSource$, url, "app", resourceSignal);
+      return set(requiredAttachmentSource$, url, resourceSignal);
     };
     const tree = parseMessagePdfTree(source);
     const imageUrls = await resolveImageUrls(

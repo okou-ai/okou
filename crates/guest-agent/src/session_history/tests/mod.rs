@@ -59,6 +59,7 @@ fn resolve_test_payload(payload: &str) -> Result<ResolvedSessionHistory, AgentEr
             path: path.to_path_buf(),
             file,
             is_zstd,
+            is_sqlite: false,
         })
     }
     #[cfg(not(target_os = "linux"))]
@@ -445,4 +446,197 @@ fn bounded_read_rejects_zstd_history_over_decoded_limit() {
         .expect_err("bounded zstd read must reject over-limit decoded history");
 
     assert_over_limit(err, max_bytes);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn test_sqlite_db_bytes(page_size: u32, total_len: usize) -> Vec<u8> {
+    assert!(total_len >= SQLITE_MIN_DATABASE_BYTES as usize);
+    let mut db = vec![0u8; total_len];
+    db[..SQLITE_HEADER_MAGIC.len()].copy_from_slice(SQLITE_HEADER_MAGIC);
+    let raw_page_size: u16 = if page_size == 65_536 {
+        1
+    } else {
+        u16::try_from(page_size).unwrap()
+    };
+    db[16..18].copy_from_slice(&raw_page_size.to_be_bytes());
+    db[18] = 2;
+    db[19] = 2;
+    db
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn test_sqlite_wal_bytes(
+    page_size: u32,
+    little_endian: bool,
+    payload: &[u8],
+) -> Vec<u8> {
+    let magic = if little_endian {
+        SQLITE_WAL_MAGIC_LE
+    } else {
+        SQLITE_WAL_MAGIC_BE
+    };
+    let mut header = [0u8; SQLITE_WAL_HEADER_BYTES];
+    header[0..4].copy_from_slice(&magic.to_be_bytes());
+    header[4..8].copy_from_slice(&SQLITE_WAL_FORMAT_VERSION.to_be_bytes());
+    header[8..12].copy_from_slice(&page_size.to_be_bytes());
+    header[12..16].copy_from_slice(&1u32.to_be_bytes());
+    header[16..20].copy_from_slice(&0x1122_3344u32.to_be_bytes());
+    header[20..24].copy_from_slice(&0x5566_7788u32.to_be_bytes());
+    let (mut s0, mut s1) = (0u32, 0u32);
+    for chunk in header[..24].as_chunks::<8>().0 {
+        let (x0, x1) = if little_endian {
+            (
+                u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
+                u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]),
+            )
+        } else {
+            (
+                u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
+                u32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]),
+            )
+        };
+        s0 = s0.wrapping_add(x0).wrapping_add(s1);
+        s1 = s1.wrapping_add(x1).wrapping_add(s0);
+    }
+    header[24..28].copy_from_slice(&s0.to_be_bytes());
+    header[28..32].copy_from_slice(&s1.to_be_bytes());
+    let mut wal = header.to_vec();
+    wal.extend_from_slice(payload);
+    wal
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn antigravity_sqlite_digest_keeps_clean_db_compatible_and_covers_wal_and_journal() {
+    use std::os::unix::fs::symlink;
+
+    std::fs::create_dir_all("/home/user").unwrap();
+    let home = tempfile::tempdir_in("/home/user").unwrap();
+    let conversations = home.path().join("conversations");
+    std::fs::create_dir_all(&conversations).unwrap();
+    let session_id = "ec30d0a7-1690-4e41-9da9-34dbca47bb8a";
+    let db_path = conversations.join(format!("{session_id}.db"));
+    let wal_path = conversations.join(format!("{session_id}.db-wal"));
+    let journal_path = conversations.join(format!("{session_id}.db-journal"));
+    let shm_path = conversations.join(format!("{session_id}.db-shm"));
+    let source = SessionHistorySourceRef::Antigravity {
+        conversations_dir: conversations.to_string_lossy().into_owned(),
+        session_id: session_id.into(),
+    };
+
+    // Clean .db keeps exact plain SHA-256 and length compatibility.
+    let db_bytes = test_sqlite_db_bytes(32_768, 512);
+    std::fs::write(&db_path, &db_bytes).unwrap();
+    let clean = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024)
+        .unwrap();
+    assert_eq!(clean.size_bytes, db_bytes.len() as u64);
+    assert_eq!(clean.sha256_hex, hex::encode(Sha256::digest(&db_bytes)));
+
+    // Empty 0-byte -wal and a regular -shm do not alter the clean digest.
+    std::fs::write(&wal_path, b"").unwrap();
+    std::fs::write(&shm_path, vec![0u8; 4096]).unwrap();
+    let with_empty_wal = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024)
+        .unwrap();
+    assert_eq!(with_empty_wal.size_bytes, clean.size_bytes);
+    assert_eq!(with_empty_wal.sha256_hex, clean.sha256_hex);
+
+    // Non-empty valid -wal produces a composite digest covering .db + -wal.
+    let wal_bytes = test_sqlite_wal_bytes(32_768, true, b"turn-2-wal-frame");
+    std::fs::write(&wal_path, &wal_bytes).unwrap();
+    let with_wal = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024)
+        .unwrap();
+    assert_eq!(
+        with_wal.size_bytes,
+        (db_bytes.len() + wal_bytes.len()) as u64
+    );
+    assert_ne!(with_wal.sha256_hex, clean.sha256_hex);
+
+    // Removing or recreating volatile -shm preserves the composite digest.
+    std::fs::remove_file(&shm_path).unwrap();
+    let without_shm = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024)
+        .unwrap();
+    assert_eq!(without_shm.size_bytes, with_wal.size_bytes);
+    assert_eq!(without_shm.sha256_hex, with_wal.sha256_hex);
+
+    // Combined db + wal size exceeding max_bytes fails with ExceedsMaxBytes.
+    let over_limit = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(with_wal.size_bytes - 1);
+    assert!(matches!(
+        over_limit,
+        Err(SessionHistoryDigestError::ExceedsMaxBytes)
+    ));
+
+    // Mutating WAL bytes changes the composite digest.
+    let wal_mutated = test_sqlite_wal_bytes(32_768, true, b"turn-2-wal-MODIF");
+    std::fs::write(&wal_path, &wal_mutated).unwrap();
+    let mutated = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024)
+        .unwrap();
+    assert_eq!(mutated.size_bytes, with_wal.size_bytes);
+    assert_ne!(mutated.sha256_hex, with_wal.sha256_hex);
+
+    // Non-empty -journal is also included in size and digest.
+    std::fs::write(&wal_path, &wal_bytes).unwrap();
+    std::fs::write(&journal_path, b"journal-bytes").unwrap();
+    let with_journal = resolve_session_history_from_source(&source)
+        .unwrap()
+        .digest_retained_home(64 * 1024)
+        .unwrap();
+    assert_eq!(
+        with_journal.size_bytes,
+        (db_bytes.len() + wal_bytes.len() + b"journal-bytes".len()) as u64
+    );
+    assert_ne!(with_journal.sha256_hex, with_wal.sha256_hex);
+    std::fs::remove_file(&journal_path).unwrap();
+
+    // Corrupt WAL header fails closed.
+    let mut bad_wal = wal_bytes.clone();
+    bad_wal[24] ^= 0xff;
+    std::fs::write(&wal_path, &bad_wal).unwrap();
+    assert!(matches!(
+        resolve_session_history_from_source(&source)
+            .unwrap()
+            .digest_retained_home(64 * 1024),
+        Err(SessionHistoryDigestError::Read(_))
+    ));
+
+    // Symlinked -wal, -shm, and -journal fail closed.
+    let outside = home.path().join("outside-sidecar");
+    std::fs::write(&outside, &wal_bytes).unwrap();
+    std::fs::remove_file(&wal_path).unwrap();
+    symlink(&outside, &wal_path).unwrap();
+    assert!(matches!(
+        resolve_session_history_from_source(&source)
+            .unwrap()
+            .digest_retained_home(64 * 1024),
+        Err(SessionHistoryDigestError::Read(_))
+    ));
+    std::fs::remove_file(&wal_path).unwrap();
+
+    symlink(&outside, &shm_path).unwrap();
+    assert!(matches!(
+        resolve_session_history_from_source(&source)
+            .unwrap()
+            .digest_retained_home(64 * 1024),
+        Err(SessionHistoryDigestError::Read(_))
+    ));
+    std::fs::remove_file(&shm_path).unwrap();
+
+    symlink(&outside, &journal_path).unwrap();
+    assert!(matches!(
+        resolve_session_history_from_source(&source)
+            .unwrap()
+            .digest_retained_home(64 * 1024),
+        Err(SessionHistoryDigestError::Read(_))
+    ));
 }

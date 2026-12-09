@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">For you</string>
+    <string name="for_you">For You</string>
     <string name="for_you_source">View source</string>
     <string name="for_you_directions">What would you like to do?</string>
     <string name="for_you_write">Write your own direction</string>
@@ -24,10 +24,10 @@
     <string name="for_you_position_description">Card %1$d of %2$d</string>
     <string name="for_you_loading">Loading suggestions</string>
     <string name="for_you_empty">Nothing new for now</string>
-    <string name="for_you_read_failed">Couldn’t load For you</string>
-    <string name="for_you_chat_failed">Couldn’t open this chat</string>
-    <string name="for_you_action_failed">Couldn’t complete this action</string>
-    <string name="for_you_pending_action">Retry the previous action to confirm its result</string>
+    <string name="for_you_read_failed">Couldn’t load For You</string>
+    <string name="for_you_chat_failed">Couldn’t open this chat.</string>
+    <string name="for_you_action_failed">Couldn’t complete this action.</string>
+    <string name="for_you_pending_action">Retry the previous action to confirm its result.</string>
     <string name="for_you_automation_enabled">Automation enabled</string>
     <plurals name="for_you_unread"><item quantity="one">%s unread card</item><item quantity="other">%s unread cards</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Paused after %d consecutive failure.</item><item quantity="other">Paused after %d consecutive failures.</item></plurals>
@@ -38,6 +38,6 @@
     <string name="for_you_credit_expiry_week">Purchased credits expire within 7 days</string>
     <string name="for_you_credit_expiry_last_day">Purchased credits expire within 24 hours</string>
     <string name="for_you_credit_expiry_acknowledge">Got it</string>
-    <string name="for_you_credit_expiry_acknowledge_failed">Couldn’t acknowledge the credit expiry reminder</string>
+    <string name="for_you_credit_expiry_acknowledge_failed">Couldn’t acknowledge the credit expiry reminder.</string>
     <string name="for_you_credit_expiry_balance">Your expiring balance is %1$s. Use it by %2$s.</string>
 </resources>

@@ -10,6 +10,7 @@ import XCTest
 final class WorkspaceNewChatTests: XCTestCase {
   func testStartingANewChatClearsTheSelectedThread() async {
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         return ChatHTTPResponse(
@@ -24,7 +25,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
 
@@ -40,11 +41,17 @@ final class WorkspaceNewChatTests: XCTestCase {
   func testNewChatDoesNotCreateUntilSendAndKeepsDraftIfCreationFails() async {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      requests.withLock { $0.append(request.url?.path ?? "") }
+      if request.httpMethod == "GET", request.url?.path == "/api/v2/models" {
+        return userModelsResponse()
+      }
+      guard request.httpMethod == "POST", request.url?.path == "/api/chat-threads" else {
+        throw URLError(.unsupportedURL)
+      }
+      requests.withLock { $0.append("/api/chat-threads") }
       return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     store.selectedThreadID = storeThreadID
     store.newChatDraft = "Old draft"
 
@@ -59,23 +66,16 @@ final class WorkspaceNewChatTests: XCTestCase {
     await store.sendNewChat()
     XCTAssertNil(store.selectedThreadID)
     XCTAssertEqual(store.newChatDraft, "First message")
-    XCTAssertFalse(requests.withLock { $0.isEmpty })
+    XCTAssertEqual(requests.withLock { $0 }, ["/api/chat-threads"])
     XCTAssertNotNil(store.error)
   }
 
   func testDelayedCreateResponsePreservesOneLatestThreadFromList() async throws {
     let createStarted = expectation(description: "Create has committed but its response is delayed")
     let releaseCreateResponse = HTTPResponseGate()
-    defer { releaseCreateResponse.open() }
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/user-model-preference":
-        return ChatHTTPResponse(
-          body: """
-            {"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null}
-            """)
-      case "/api/run-models": return runModelsResponse()
-      case "/api/model-catalog": return modelCatalogResponse()
+      case "/api/v2/models" where request.httpMethod == "GET": return userModelsResponse()
       case "/api/chat-threads":
         guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
         createStarted.fulfill()
@@ -85,16 +85,21 @@ final class WorkspaceNewChatTests: XCTestCase {
           body: """
             {"id":"\(storeThreadID)","title":null,"createdAt":"\(storeDate)","selectedModel":null,"serviceTier":null}
             """)
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Latest title")
-      case "/api/chat-threads/events":
+      case "/api/chat-threads/snapshot" where request.httpMethod == "GET":
+        return threadSnapshot(title: "Latest title")
+      case "/api/chat-threads/events" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-      case "/api/indicators":
+      case "/api/indicators" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       default: throw URLError(.unsupportedURL)
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseCreateResponse.open()
+      await closing.value
+    }
     let creation = Task { await store.createChat() }
     await fulfillment(of: [createStarted], timeout: 2)
 

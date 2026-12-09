@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.29.25](https://github.com/okou-ai/okou/compare/sandbox-v0.29.24...sandbox-v0.29.25) (2026-12-09)
+
+## [0.29.24](https://github.com/okou-ai/okou/compare/sandbox-v0.29.23...sandbox-v0.29.24) (2026-12-09)
+
+## [0.29.23](https://github.com/okou-ai/okou/compare/sandbox-v0.29.22...sandbox-v0.29.23) (2026-12-08)
+
+## [0.29.22](https://github.com/okou-ai/okou/compare/sandbox-v0.29.21...sandbox-v0.29.22) (2026-12-07)
+
+## [0.29.21](https://github.com/okou-ai/okou/compare/sandbox-v0.29.20...sandbox-v0.29.21) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
+## [0.29.20](https://github.com/okou-ai/okou/compare/sandbox-v0.29.19...sandbox-v0.29.20) (2026-12-07)
+
+## [0.29.19](https://github.com/okou-ai/okou/compare/sandbox-v0.29.18...sandbox-v0.29.19) (2026-12-07)
+
+## [0.29.18](https://github.com/okou-ai/okou/compare/sandbox-v0.29.17...sandbox-v0.29.18) (2026-12-07)
+
+## [0.29.17](https://github.com/okou-ai/okou/compare/sandbox-v0.29.16...sandbox-v0.29.17) (2026-12-06)
+
+## [0.29.16](https://github.com/okou-ai/okou/compare/sandbox-v0.29.15...sandbox-v0.29.16) (2026-12-06)
+
+## [0.29.15](https://github.com/okou-ai/okou/compare/sandbox-v0.29.14...sandbox-v0.29.15) (2026-12-06)
+
+## [0.29.14](https://github.com/okou-ai/okou/compare/sandbox-v0.29.13...sandbox-v0.29.14) (2026-12-05)
+
+## [0.29.13](https://github.com/okou-ai/okou/compare/sandbox-v0.29.12...sandbox-v0.29.13) (2026-12-04)
+
+
+### Refactoring
+
+* **sandbox:** share the final exec parked outcome check ([#54352](https://github.com/okou-ai/okou/issues/54352)) ([40599eb](https://github.com/okou-ai/okou/commit/40599ebf291d2bf3dbdbcb0cf66af26df75c2403))
+
+## [0.29.12](https://github.com/okou-ai/okou/compare/sandbox-v0.29.11...sandbox-v0.29.12) (2026-12-04)
+
+## [0.29.11](https://github.com/okou-ai/okou/compare/sandbox-v0.29.10...sandbox-v0.29.11) (2026-12-04)
+
 ## [0.29.10](https://github.com/okou-ai/okou/compare/sandbox-v0.29.9...sandbox-v0.29.10) (2026-12-03)
 
 ## [0.29.9](https://github.com/okou-ai/okou/compare/sandbox-v0.29.8...sandbox-v0.29.9) (2026-12-03)

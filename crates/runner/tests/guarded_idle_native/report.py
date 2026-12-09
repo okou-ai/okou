@@ -223,6 +223,15 @@ def validate_witness_phases(events, phases, message):
         raise ValueError(message)
 
 
+def validate_original_witnesses(events, phases, original, *, phase_error, identity_error):
+    """Validate witness phases and bind all witnesses to the original case."""
+    validate_witness_phases(events, phases, phase_error)
+    identity = witness_identity(original)
+    if witness_identity_changed(events, identity):
+        raise ValueError(identity_error)
+    return identity
+
+
 def validate_monotonic_tail_witnesses(terminal, witnesses, identity, message):
     """Check original-identity witnesses from required tail start to case completion."""
     clocks = [

@@ -1,16 +1,8 @@
 import {
-  CANONICAL_CLAUDE_CONFIG_DIR,
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  CANONICAL_CODEX_HOME_DIR,
-  CANONICAL_CODEX_MEMORY_MOUNT_PATH,
-  CANONICAL_PI_MEMORY_MOUNT_PATH,
-  PI_SKILLS_ROOT,
-  type PreparedExecutionContext,
-} from "@okouai/api-contracts/contracts/runners";
-import {
   contentBundleSchema,
   type ContentBundle,
 } from "@okouai/api-contracts/contracts/content-bundle";
+import type { StoredTemplateGuidanceBundle } from "@okouai/api-contracts/contracts/template-guidance-bundle";
 import { logger } from "../../lib/log";
 import type {
   ExecutionPackageScope,
@@ -26,14 +18,9 @@ export interface CapturedExecutionPackages {
   readonly instructionsBundle: ContentBundle;
 }
 
-type SelectedSkillBundle = {
-  readonly name: string;
-  readonly mount: PreparedExecutionContext["seedSkillBundles"][number];
-};
-
 export interface ExecutionPackageMounts {
-  readonly seedSkillBundles: readonly SelectedSkillBundle[];
-  readonly templateGuidanceBundles: PreparedExecutionContext["templateGuidanceBundles"];
+  readonly seedSkillBundles: readonly NamedSkillBundle[];
+  readonly templateGuidanceBundles: readonly StoredTemplateGuidanceBundle[];
 }
 
 export function resolveOrdinaryAutomationWorkflowName(
@@ -103,39 +90,12 @@ export function selectExecutionPackages(
   };
 }
 
-// Workflow, Skill and Memory paths are recorded for Run diagnostics.
-const frameworkMountPaths = {
-  "claude-code": {
-    skillRoot: `${CANONICAL_CLAUDE_CONFIG_DIR}/skills`,
-    memoryMountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  },
-  codex: {
-    skillRoot: `${CANONICAL_CODEX_HOME_DIR}/skills`,
-    memoryMountPath: CANONICAL_CODEX_MEMORY_MOUNT_PATH,
-  },
-  pi: {
-    skillRoot: PI_SKILLS_ROOT,
-    memoryMountPath: CANONICAL_PI_MEMORY_MOUNT_PATH,
-  },
-  // agy has no skill loader; packages and Memory keep the Claude locations
-  // that the Claude-compatible run prompt describes.
-  antigravity: {
-    skillRoot: `${CANONICAL_CLAUDE_CONFIG_DIR}/skills`,
-    memoryMountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-  },
-} as const;
-
-export function prepareRunPackageMounts(args: {
-  readonly framework: keyof typeof frameworkMountPaths;
-  readonly sources: {
-    readonly customConnectorSkills: readonly NamedSkillBundle[];
-    readonly systemSkills: readonly NamedSkillBundle[];
-    readonly builtinConnectorSkills: readonly NamedSkillBundle[];
-    readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
-  };
-}) {
-  const { skillRoot, memoryMountPath } = frameworkMountPaths[args.framework];
-  const { sources } = args;
+export function prepareRunPackageMounts(sources: {
+  readonly customConnectorSkills: readonly NamedSkillBundle[];
+  readonly systemSkills: readonly NamedSkillBundle[];
+  readonly builtinConnectorSkills: readonly NamedSkillBundle[];
+  readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
+}): ExecutionPackageMounts {
   const seedSkills = new Map<string, NamedSkillBundle>();
   // Built-in connector Skills win over system Skills, then custom connector
   // Skills. Reinsert a winner to keep its position in the source order.
@@ -149,17 +109,8 @@ export function prepareRunPackageMounts(args: {
       seedSkills.set(bundle.name, bundle);
     }
   }
-  const describeMount = ({ name, contentBundle }: NamedSkillBundle) => {
-    return {
-      name,
-      mount: { ...contentBundle, mountPath: `${skillRoot}/${name}` },
-    };
-  };
   return {
-    memoryMountPath,
-    mounts: {
-      seedSkillBundles: [...seedSkills.values()].map(describeMount),
-      templateGuidanceBundles: sources.templateGuidanceBundles,
-    } satisfies ExecutionPackageMounts,
+    seedSkillBundles: [...seedSkills.values()],
+    templateGuidanceBundles: sources.templateGuidanceBundles,
   };
 }

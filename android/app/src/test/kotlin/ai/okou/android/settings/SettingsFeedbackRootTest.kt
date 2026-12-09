@@ -1,29 +1,51 @@
 package ai.okou.android.settings
 
+import ai.okou.android.BuildConfig
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.R
+import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
+import android.content.Intent
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class SettingsFeedbackApplication : TestOkouApplication() {
@@ -65,9 +87,106 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
+    fun failedCreditRefreshShowsTheLastLoadedBalance() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        val creditEntry = compose.onNodeWithText("Credit balance")
+        creditEntry.performScrollTo().performClick()
+        val balance = hasText("860")
+        compose.waitUntilExactlyOneExists(balance, 10_000)
+        compose.onNode(balance).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        app.settings.usagePackStatus = 400
+        creditEntry.performScrollTo().performClick()
+
+        val failure = hasText("Couldn’t refresh the balance. Showing the last loaded balance.")
+        compose.waitUntilExactlyOneExists(failure, 10_000)
+        compose.onNode(failure).assertIsDisplayed()
+        compose.onNode(balance).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsWebActionsUseCustomTabsAndShowFailureInTheirChildPages() {
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        val pages =
+            listOf(
+                Triple("Model accounts", "Manage model accounts on Web", "model"),
+                Triple("Credit balance", "View credit details on Web", "usage"),
+                Triple("Account and security", "Manage account on Web", "preference"),
+            )
+        val activity = shadowOf(compose.activity)
+        val application = shadowOf(compose.activity.application)
+        val error = compose.onNodeWithText("Couldn’t open a browser.")
+        for ((page, action, section) in pages) {
+            compose.onNodeWithText(page).performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasText(action), 10_000)
+            val open = compose.onNodeWithText(action).performScrollTo()
+            open.performClick()
+            val intent = checkNotNull(activity.nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(
+                BuildConfig.WEB_ORIGIN.toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("settings", section)
+                    .build()
+                    .toString(),
+                intent.dataString,
+            )
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+            error.assertDoesNotExist()
+
+            compose.runOnIdle { application.checkActivities(true) }
+            try {
+                open.performClick()
+                error.assertIsDisplayed()
+                open.assertIsEnabled()
+            } finally {
+                compose.runOnIdle { application.checkActivities(false) }
+            }
+            compose.onNodeWithContentDescription("Back").performClick()
+            error.assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun claudeTermsActionOpensClaudeAndReportsBrowserFailureInTheConversation() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("terms_acceptance_required"),
+            ),
+        )
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Open Claude"), 10_000)
+        val open = compose.onNodeWithText("Open Claude")
+        open.performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://claude.ai", intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+
+        val application = shadowOf(app)
+        compose.runOnIdle { application.checkActivities(true) }
+        try {
+            open.performClick()
+            compose.onNodeWithText("Couldn’t open a browser.").assertIsDisplayed()
+            open.assertIsEnabled()
+        } finally {
+            compose.runOnIdle { application.checkActivities(false) }
+        }
+    }
+
+    @Test
     fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
         val app = compose.activity.application as SettingsFeedbackApplication
-        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         val account = hasText("work@example.com")
@@ -113,5 +232,154 @@ class SettingsFeedbackRootTest {
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         compose.onNode(account).assertIsDisplayed()
         refresh.assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.settings.onlyGoogleAi = true
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("reconnect_required"),
+            ),
+        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+            compose.onNodeWithText("Personal chat").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Open Model accounts"), 10_000)
+            compose.onNodeWithTag("message_input").performTextInput("Draft to preserve")
+
+            compose.onNodeWithText("Open Model accounts").performClick()
+            compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+            compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
+            compose.onNodeWithText("Google AI").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            val openAction =
+                compose
+                    .onNodeWithText("Open Model accounts")
+                    .assertIsDisplayed()
+                    .assertIsNotFocused()
+            compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
+            compose.onNodeWithText("Default model").assertDoesNotExist()
+            assertEquals(0, app.settings.featureSwitchReads.get())
+
+            openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            openAction.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntilExactlyOneExists(
+                hasText("Open Model accounts") and isFocused(),
+                10_000,
+            )
+            compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+            compose.openChatListSettings()
+            compose.onNodeWithText("Model accounts").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Default model").assertIsDisplayed()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp")
+    fun switchingModelAccountInSettingsRefreshesUsageLimitCardOnBack() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.settings.onlyGoogleAi = true
+        app.settings.resetRemainingWeekByAccount[SettingsApiFixture.primaryGoogleAiAccount] = 0
+        app.settings.resetRemainingWeekByAccount[SettingsApiFixture.alternateGoogleAiAccount] = 0
+        val selectedPersonal =
+            chatEventWire()
+                .replace(
+                    """"selectedModel":null""",
+                    """"selectedModel":"gemini-4-neon"""",
+                )
+        val modelSelectedEvent =
+            chatEventWire(
+                    id = "88888888-8888-4888-8888-888888888888",
+                    seq = 24,
+                    kind = "model_selection_updated",
+                )
+                .replace(
+                    """"selectedModel":null""",
+                    """"selectedModel":"gemini-4-neon"""",
+                )
+        app.transport.events = { request ->
+            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong()
+            when {
+                since == null -> jsonResponse("""{"events":[$selectedPersonal],"hasMore":false}""")
+                since < 24L -> jsonResponse("""{"events":[$modelSelectedEvent],"hasMore":false}""")
+                else -> jsonResponse("""{"events":[],"hasMore":false}""")
+            }
+        }
+        val previousCommand = app.transport.commandResponse
+        app.transport.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/v2/models") {
+                jsonResponse(
+                    """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"gemini-4-neon","name":"Gemini 4 Neon","provider":"antigravity"}]}""",
+                )
+            } else previousCommand(request)
+        }
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("usage_limit"),
+            ),
+        )
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.runOnIdle {
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+                .uiState
+                .value
+                .ready
+                ?.chats
+                ?.refresh()
+        }
+        compose.waitUntil("Selected model synced on Personal chat", 10_000) {
+            compose.runOnIdle {
+                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.chats
+                    ?.uiState
+                    ?.value
+                    ?.threads
+                    ?.firstOrNull { it.id == CHAT_PERSONAL }
+                    ?.selectedModel == "gemini-4-neon"
+            }
+        }
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+        compose.onNodeWithText("google-work@example.com").assertDoesNotExist()
+
+        compose.openChatListSettings()
+        compose.onNodeWithText("Model accounts").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-work@example.com"), 10_000)
+        compose.onNodeWithText("google-work@example.com").assertIsEnabled().performClick()
+        compose.waitUntil("Google AI account switch confirmed", 10_000) {
+            compose.runOnIdle {
+                app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
+            }
+        }
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-work@example.com"), 10_000)
+        compose.onNodeWithText("google-personal@example.com").assertDoesNotExist()
     }
 }

@@ -119,11 +119,6 @@ export interface CliAuth {
   readonly tokenId: string;
 }
 
-export interface ComposeJobAuth {
-  readonly userId: string;
-  readonly jobId: string;
-}
-
 /**
  * A skill import session. Deliberately absent from `AuthContext`: only the
  * skill import upload handler verifies this credential, so it cannot

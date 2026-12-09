@@ -15,7 +15,7 @@ import {
   type SharingQuotaRequest,
 } from "./hosted-site-sharing-quota.service";
 import { settle } from "../utils";
-import { sendEmailOutboxItem$ } from "./email-common.service";
+import { sendEmail$, type OutboundEmail } from "./email-common.service";
 import { logger } from "../../lib/log";
 import { ArtifactStorageAuthorizationError } from "../external/s3";
 
@@ -49,7 +49,7 @@ export const shareArtifactWithAudience$ = command(
           ? "This artifact is now public. Anyone with the link can view it."
           : "This artifact is now visible to its Okou workspace. People outside that workspace may still need invitations."
         : "Visibility could not be changed. Check the current settings and share the link again.",
-      outboxIds: [],
+      invitations: [],
       refresh: success,
     };
   },
@@ -146,7 +146,7 @@ export const grantArtifactChannelMembers$ = command(
         processed: 0,
         unresolved,
         remaining,
-        outboxIds: [],
+        invitations: [],
       };
     }
 
@@ -188,23 +188,27 @@ export const grantArtifactChannelMembers$ = command(
           }),
         ],
         remaining,
-        outboxIds: [],
+        invitations: [],
       };
     }
     return {
       status: "ok" as const,
-      processed: shared.value.outboxIds.length,
+      processed: shared.value.grantedCount,
       unresolved,
       remaining,
-      outboxIds: shared.value.outboxIds,
+      invitations: shared.value.invitations,
     };
   },
 );
 
 export const deliverChannelSharingInvitations$ = command(
-  async ({ set }, outboxIds: readonly string[], signal: AbortSignal) => {
-    for (const id of outboxIds) {
-      await set(sendEmailOutboxItem$, id, signal);
+  async (
+    { set },
+    invitations: readonly OutboundEmail[],
+    signal: AbortSignal,
+  ) => {
+    for (const invitation of invitations) {
+      await set(sendEmail$, invitation, signal);
     }
   },
 );

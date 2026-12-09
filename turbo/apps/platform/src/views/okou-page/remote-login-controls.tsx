@@ -28,7 +28,10 @@ import {
   type RemoteLoginProtocol,
 } from "../../signals/remote-login.ts";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 
 interface SavedLoginChoice {
   readonly value: string;
@@ -48,12 +51,14 @@ function SavedCredentialChoice({
     <Button
       type="button"
       variant="outline"
-      className="h-auto min-h-14 justify-start whitespace-normal px-3 py-2 text-left"
+      className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
       onClick={choose}
     >
-      <KeyRound size={17} aria-hidden />
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
+        <KeyRound size={16} aria-hidden />
+      </span>
       <span className="grid min-w-0 flex-1 gap-0.5 break-words">
-        <span>{item.name}</span>
+        <span className="text-sm font-medium">{item.name}</span>
         <span className="text-xs font-normal text-muted-foreground">
           {item.description}
           {item.hosts && (
@@ -64,7 +69,11 @@ function SavedCredentialChoice({
           )}
         </span>
       </span>
-      <ChevronRight size={15} aria-hidden />
+      <ChevronRight
+        size={14}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden
+      />
     </Button>
   );
 }
@@ -111,8 +120,8 @@ export function RemoteLoginPicker({
           <Button
             type="button"
             variant="quiet"
-            size="sm"
-            className="h-auto min-h-9 whitespace-normal text-left text-sm"
+            size="xs"
+            className="text-brand-text hover:text-brand-text"
             disabled={disabled}
           />
         }
@@ -120,6 +129,7 @@ export function RemoteLoginPicker({
         {t(($) => {
           return $.remoteControlSetup.useSavedLogin;
         })}
+        <ChevronRight size={14} aria-hidden />
       </DialogTrigger>
       <DialogContent
         maxWidth="lg"
@@ -147,7 +157,7 @@ export function RemoteLoginPicker({
             onChange={setSearch}
           />
         </div>
-        <DialogBody className="grid content-start gap-2">
+        <DialogBody className="-m-1 grid content-start gap-2 p-1">
           {rows.length === 0 && (
             <p
               role="status"
@@ -174,7 +184,7 @@ export function RemoteLoginPicker({
           })}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton
+          <RemoteCancelButton
             onClick={() => {
               setOpen(null);
             }}
@@ -220,7 +230,7 @@ export function RemoteLoginConfirmation({
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <ul className="grid gap-2 rounded-lg bg-gray-50 p-4">
+          <ul className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4">
             {sortRemoteHosts(impact?.hosts ?? [], collator).map((host) => {
               return (
                 <li key={host.id} className="text-sm">
@@ -231,7 +241,7 @@ export function RemoteLoginConfirmation({
           </ul>
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={cancel} />
+          <RemoteCancelButton onClick={cancel} />
           <Button
             type="submit"
             form={`remote-${protocol}-edit-form`}
@@ -262,17 +272,17 @@ export function RemoteSelectedLogin({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-divider bg-gray-50 p-4">
-      <Check size={20} className="shrink-0" aria-hidden />
-      <div className="grid min-w-0 flex-1 gap-1 break-words">
-        <span className="font-medium">{label}</span>
-        <span className="text-sm text-muted-foreground">{description}</span>
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5">
+      <Check size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+      <div className="grid min-w-0 flex-1 gap-0.5 break-words">
+        <span className="text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground">{description}</span>
       </div>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
-        className="h-auto min-h-9 whitespace-normal text-left"
+        variant="quiet"
+        size="xs"
+        className="text-brand-text hover:text-brand-text"
         disabled={disabled}
         onClick={chooseNew}
       >

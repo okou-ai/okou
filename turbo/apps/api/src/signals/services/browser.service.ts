@@ -1,15 +1,17 @@
 import { command, computed, type Computed } from "ccstate";
 import { and, eq, getTableColumns, gt, isNotNull } from "drizzle-orm";
+import type {
+  BrowserSession,
+  BrowserConnection,
+  BrowserViewerConnection,
+  BrowserViewerAcquisition,
+} from "@okouai/api-contracts/contracts/browser";
 import {
   BROWSER_MAX_SCREEN_HEIGHT,
   BROWSER_MIN_SCREEN_HEIGHT,
   BROWSER_PROVIDER_TIMEOUT_MINUTES,
   BROWSER_SCREEN_WIDTH,
-  type BrowserSession,
-  type BrowserConnection,
-  type BrowserViewerConnection,
-  type BrowserViewerAcquisition,
-} from "@okouai/api-contracts/contracts/browser";
+} from "../../lib/browser-constants";
 import type { BrowserDisplaySize } from "@okouai/core/browser-display";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -523,7 +525,6 @@ function browserContext(input$: BrowserInputNode) {
     const [row] = await get(db$)
       .select({
         chatThreadId: chatThreads.id,
-        enabled: chatThreads.cloudBrowserEnabled,
       })
       .from(chatThreads)
       .where(
@@ -536,14 +537,6 @@ function browserContext(input$: BrowserInputNode) {
       .limit(1);
     if (!row) {
       return missing();
-    }
-    if (!row.enabled) {
-      return {
-        kind: "error",
-        status: 403,
-        code: "BROWSER_AUTHORIZATION_REQUIRED",
-        message: "Cloud browser is not enabled for this chat thread",
-      } as const;
     }
     if (run && !["pending", "running"].includes(run.status)) {
       return {

@@ -1,9 +1,9 @@
 import { onRef } from "../utils.ts";
 import { command, computed, state } from "ccstate";
-import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
+import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 
 export function createDocumentTemplateSignals() {
-  const previewId$ = state<string | null>(null);
+  const previewItem$ = state<BuiltinDocumentTemplateItem | null>(null);
   const previewPage$ = state(0);
   const imageFailures$ = state<ReadonlySet<string>>(new Set());
   const documentImageFailures$ = computed((get) => {
@@ -13,8 +13,7 @@ export function createDocumentTemplateSignals() {
     set(imageFailures$, new Set([...get(imageFailures$), url]));
   });
   const documentPreview$ = computed((get) => {
-    const id = get(previewId$);
-    return id === null ? undefined : findDocumentTemplateItem(id);
+    return get(previewItem$) ?? undefined;
   });
   const documentPreviewPage$ = computed((get) => {
     return get(previewPage$);
@@ -25,12 +24,14 @@ export function createDocumentTemplateSignals() {
       set(previewPage$, page);
     }
   });
-  const openDocumentPreview$ = command(({ set }, id: string) => {
-    set(previewId$, id);
-    set(previewPage$, 0);
-  });
+  const openDocumentPreview$ = command(
+    ({ set }, item: BuiltinDocumentTemplateItem) => {
+      set(previewItem$, item);
+      set(previewPage$, 0);
+    },
+  );
   const closeDocumentPreview$ = command(({ set }) => {
-    set(previewId$, null);
+    set(previewItem$, null);
   });
   const focusDocumentPreviewRef$ = onRef<HTMLButtonElement>(
     command((_, element: HTMLButtonElement) => {

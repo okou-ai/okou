@@ -3,19 +3,22 @@ package ai.okou.android.auth
 import ai.okou.android.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.platform.LocalDensity
@@ -35,21 +38,46 @@ internal fun WorkspaceLogo(
     size: Dp,
 ) {
     val modifier = Modifier.size(size).clip(CircleShape)
+    val initial = remember(name) { name?.let(::workspaceInitial) }
+    val ratio = if (initial != null && wideScript.containsMatchIn(initial)) 0.44f else 0.5f
     if (uploadedImageUrl != null) {
-        val neutralTile = ColorPainter(MaterialTheme.colorScheme.surfaceContainerHighest)
-        AsyncImage(
-            model = uploadedImageUrl,
-            contentDescription = null,
-            modifier = modifier,
-            placeholder = neutralTile,
-            error = neutralTile,
-            contentScale = ContentScale.Crop,
-        )
+        val colors = MaterialTheme.colorScheme
+        var loadFailed by remember(uploadedImageUrl) { mutableStateOf(false) }
+        val maxFontSize = with(LocalDensity.current) { (size * ratio).toSp() }
+        // The containing row or button supplies the complete workspace name.
+        Box(
+            modifier.background(colors.surfaceContainerHighest).clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = uploadedImageUrl,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                onLoading = { loadFailed = false },
+                onSuccess = { loadFailed = false },
+                onError = { loadFailed = true },
+            )
+            if (loadFailed && initial != null) {
+                Text(
+                    initial,
+                    color = colors.onSurface,
+                    fontSize = minOf(16f, maxFontSize.value).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.sp,
+                    style =
+                        MaterialTheme.typography.titleMedium.copy(
+                            lineHeight = TextUnit.Unspecified,
+                        ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
         return
     }
 
     val colorway = remember(id) { workspaceColorway(id) }
-    val initial = remember(name) { name?.let(::workspaceInitial) }
     // The containing row or button supplies the complete workspace name.
     Box(modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Image(
@@ -59,7 +87,6 @@ internal fun WorkspaceLogo(
             contentScale = workspaceTextureCrop,
         )
         if (initial != null) {
-            val ratio = if (wideScript.containsMatchIn(initial)) 0.44f else 0.5f
             Text(
                 initial,
                 color = colorway.letter,

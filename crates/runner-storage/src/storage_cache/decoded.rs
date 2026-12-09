@@ -250,7 +250,7 @@ impl DecodedCache {
         Ok(result.unwrap_or_else(|| vec![None; count]))
     }
 
-    /// Called only by the existing post-spawn background-fill owner.
+    /// Called by the background-fill owner.
     pub async fn warm_from_archive(&self, name: &str, version: &str) -> io::Result<()> {
         if name.len() > 4096 || version.len() > 4096 {
             return Ok(());
@@ -264,17 +264,17 @@ impl DecodedCache {
             {
                 return Ok(());
             }
-            let source_lock = match runner_host::lock::try_acquire_existing_or_missing_blocking(
-                &inner.home.storage_lock(&name, &version),
-            )
-            .map_err(io::Error::other)?
-            {
-                runner_host::lock::ExistingTryLock::Acquired(lock) => lock,
-                runner_host::lock::ExistingTryLock::Busy
-                | runner_host::lock::ExistingTryLock::Missing => {
-                    return Ok(());
-                }
-            };
+            // Pin the archive against writers and GC while allowing foreground readers.
+            let source_lock =
+                match runner_host::lock::try_acquire_existing_shared_or_missing_blocking(
+                    &inner.home.storage_lock(&name, &version),
+                )
+                .map_err(io::Error::other)?
+                {
+                    runner_host::lock::ExistingTryLock::Acquired(lock) => lock,
+                    runner_host::lock::ExistingTryLock::Busy
+                    | runner_host::lock::ExistingTryLock::Missing => return Ok(()),
+                };
             let path = inner
                 .home
                 .storage_cache_dir(&name, &version)
@@ -335,6 +335,35 @@ impl DecodedCache {
             })
             .await?
             .unwrap_or(false))
+    }
+
+    /// Seed ready entries from one fixture archive in an isolated test home.
+    #[cfg(feature = "test-support")]
+    pub fn seed_decoded_archive_fixture<'a>(
+        &self,
+        archive: &[u8],
+        entries: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> io::Result<()> {
+        if archive.len() > MAX_ADMITTED_COMPRESSED_BYTES {
+            return Err(io::Error::other(
+                "fixture archive exceeds decoded admission",
+            ));
+        }
+        let cancel = CancellationToken::new();
+        let files = decode(archive, &cancel)?.ok_or_else(|| {
+            io::Error::other("fixture archive is not eligible for decoded delivery")
+        })?;
+        for (name, version) in entries {
+            disk::publish(
+                &self.0.home,
+                name,
+                version,
+                archive.len(),
+                Some(&files),
+                &cancel,
+            )?;
+        }
+        Ok(())
     }
 
     #[cfg(test)]

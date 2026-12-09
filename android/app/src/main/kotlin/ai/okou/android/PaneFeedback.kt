@@ -5,8 +5,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.res.stringResource
 import java.util.concurrent.atomic.AtomicLong
@@ -55,6 +57,26 @@ internal fun paneReadError(
     }
 }
 
+@Composable
+internal fun rememberPaneReadFeedback(
+    announcements: PaneReadAnnouncements,
+    order: Long?,
+    @StringRes message: Int,
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
+): SnackbarHostState {
+    val snackbar = remember(announcements) { SnackbarHostState() }
+    if (!LocalWorkspacePaneInteractive.current) return snackbar
+    val active = listOfNotNull(order)
+    SideEffect { announcements.retain(active) }
+    announcements.RetireOnExit(active)
+    PaneFeedback(
+        listOf(order?.let { paneReadError(it, message, announcements, snackbar) }) +
+            extraErrors(snackbar),
+    )
+    WorkspaceFeedbackTimeout(snackbar)
+    return snackbar
+}
+
 /** The caller owns pending feedback and decides when it belongs to the visible pane. */
 @Composable
 internal fun PaneFeedback(
@@ -62,6 +84,7 @@ internal fun PaneFeedback(
     undo: (@Composable () -> Unit)? = null,
     result: (@Composable () -> Unit)? = null,
 ) {
+    if (!LocalWorkspacePaneInteractive.current) return
     val firstError = errors.filterNotNull().minByOrNull { it.order }
     when {
         firstError != null -> key(firstError.order) { firstError.present() }

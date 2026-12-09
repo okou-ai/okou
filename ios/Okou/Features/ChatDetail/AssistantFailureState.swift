@@ -39,11 +39,15 @@ struct AssistantFailureState: Equatable {
   ) -> Self {
     let models = models ?? selection?.presentation
     let chosen = models?.selection ?? ChatModelSelection()
-    let route = models?.configuration?.row(for: chosen)?.memberEffective.providerType
+    let route = models?.configuration?.row(for: chosen)?.providerType
     let framework: ChatFailure.Framework? =
-      route == PersonalSubscriptionType.codex.rawValue
-      ? .codex
-      : (route == PersonalSubscriptionType.claude.rawValue ? .claude : nil)
+      switch route.flatMap(PersonalSubscriptionType.init(rawValue:)) {
+      case .codex: .codex
+      case .claude: .claude
+      case .antigravity where failure.reason == KnownRunFailureReason.usageLimit.rawValue:
+        .antigravity
+      default: nil
+      }
     let recovery = failure.recovery(personalFramework: current ? framework : nil)
     let subscriptions = selection?.models.subscriptions
     let readsAccount =

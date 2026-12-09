@@ -3,7 +3,13 @@ import SwiftUI
 /// Native status semantics have no matching Web semantic token yet.
 /// Keep them centralized rather than inventing a second brand palette.
 enum OkouStatusColor {
-  static let success = Color(uiColor: .systemGreen)
+  /// The system green as Increase Contrast draws it: a deep green (#248A3D) in light mode,
+  /// where the standard one reads as fluorescent and fails as text, and the usual green on dark.
+  static let success = Color(
+    uiColor: UIColor { traits in
+      UIColor.systemGreen.resolvedColor(
+        with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    })
   static let warning = Color(uiColor: .systemOrange)
   /// Tailwind `sky-600` (#0084D1), which Web's `RunningIndicator` uses in both appearances.
   /// It is a palette stop, not an exported role, so it lives here until Web publishes one.

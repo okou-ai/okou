@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -10,6 +11,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
+import type { ModelProviderSubscriptionUsageCache } from "../jsonb-contracts/model-provider-account";
 import { modelProviders } from "./model-provider";
 
 /**
@@ -47,6 +49,10 @@ export const modelProviderAccounts = pgTable(
       length: 64,
     }),
     subscriptionNextResetAt: timestamp("subscription_next_reset_at"),
+    subscriptionUsageCache: jsonb(
+      "subscription_usage_cache",
+    ).$type<ModelProviderSubscriptionUsageCache>(),
+    subscriptionUsageCachedAt: timestamp("subscription_usage_cached_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

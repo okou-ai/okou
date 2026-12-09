@@ -78,10 +78,8 @@ class _FlushEvent:
 
 @dataclass(frozen=True)
 class _FlushBatch:
-    url: str
-    sandbox_token: str
+    destination: _DestinationKey
     payload: dict
-    proxy_log_path: str
     source_event_count: int
 
 

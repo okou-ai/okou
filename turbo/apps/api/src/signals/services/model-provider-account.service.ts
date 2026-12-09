@@ -1,10 +1,12 @@
 import {
   getFrameworkForType,
-  getSecretNameForType,
-  getSecretNamesForAuthMethod,
   type ModelProviderListResponse,
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  getAllowedSecretNamesForType,
+  getSecretNamesForAuthMethod,
+} from "../../lib/model-provider-config";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
@@ -133,7 +135,7 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-function accountResponse(args: {
+export function accountResponse(args: {
   readonly account: AccountRow;
   readonly provider: ProviderRow;
 }): ModelProviderResponse {
@@ -180,41 +182,102 @@ async function encryptAccountSecrets(
   return encrypted;
 }
 
+export interface StoredSubscriptionUsageCache {
+  readonly snapshot: unknown;
+  readonly cachedAt: Date;
+}
+
+export interface PersonalModelProviderAccountsWithUsageCache {
+  readonly result: ModelProviderListResponse;
+  readonly usageCacheByAccountId: ReadonlyMap<
+    string,
+    StoredSubscriptionUsageCache
+  >;
+}
+
+export function personalModelProviderAccountsWithUsageCache(
+  scope$: Computed<{
+    readonly orgId: string;
+    readonly userId: string;
+  }>,
+) {
+  return computed(
+    async (get): Promise<PersonalModelProviderAccountsWithUsageCache> => {
+      const scope = get(scope$);
+      const db = get(db$);
+      const rows = await db
+        .select({ account: modelProviderAccounts, provider: providerColumns })
+        .from(modelProviderAccounts)
+        .innerJoin(
+          modelProviders,
+          eq(modelProviderAccounts.modelProviderId, modelProviders.id),
+        )
+        .where(
+          and(
+            eq(modelProviderAccounts.orgId, scope.orgId),
+            eq(modelProviderAccounts.userId, scope.userId),
+            isNull(modelProviderAccounts.disconnectedAt),
+          ),
+        )
+        .orderBy(
+          modelProviderAccounts.type,
+          desc(modelProviderAccounts.isActive),
+          asc(modelProviderAccounts.createdAt),
+          asc(modelProviderAccounts.id),
+        );
+      const usageCacheByAccountId = new Map<
+        string,
+        StoredSubscriptionUsageCache
+      >();
+      const modelProvidersList = rows.map((row) => {
+        if (
+          row.account.subscriptionUsageCache !== null &&
+          row.account.subscriptionUsageCachedAt !== null
+        ) {
+          usageCacheByAccountId.set(row.account.id, {
+            snapshot: row.account.subscriptionUsageCache,
+            cachedAt: row.account.subscriptionUsageCachedAt,
+          });
+        }
+        return accountResponse(row);
+      });
+      return {
+        result: { modelProviders: modelProvidersList },
+        usageCacheByAccountId,
+      };
+    },
+  );
+}
+
 export function personalModelProviderAccounts(
   scope$: Computed<{
     readonly orgId: string;
     readonly userId: string;
   }>,
 ) {
+  const accountsWithCache$ =
+    personalModelProviderAccountsWithUsageCache(scope$);
   return computed(async (get): Promise<ModelProviderListResponse> => {
-    const scope = get(scope$);
-    const db = get(db$);
-    const rows = await db
-      .select({ account: modelProviderAccounts, provider: providerColumns })
-      .from(modelProviderAccounts)
-      .innerJoin(
-        modelProviders,
-        eq(modelProviderAccounts.modelProviderId, modelProviders.id),
-      )
-      .where(
-        and(
-          eq(modelProviderAccounts.orgId, scope.orgId),
-          eq(modelProviderAccounts.userId, scope.userId),
-          isNull(modelProviderAccounts.disconnectedAt),
-        ),
-      )
-      .orderBy(
-        modelProviderAccounts.type,
-        desc(modelProviderAccounts.isActive),
-        asc(modelProviderAccounts.createdAt),
-        asc(modelProviderAccounts.id),
-      );
-    return {
-      modelProviders: rows.map((row) => {
-        return accountResponse(row);
-      }),
-    };
+    return (await get(accountsWithCache$)).result;
   });
+}
+
+function subscriptionMetadataValues(
+  type: PersonalSubscriptionProviderType,
+  metadata: PersonalProviderAccountMetadata | undefined,
+) {
+  // Unread Google metadata must survive a same-identity update. On insert,
+  // omitting these nullable columns starts the new identity without a plan.
+  const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
+  const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
+  return {
+    planType: normalizedText(metadata?.planType) ?? missing,
+    subscriptionResetPeriod:
+      normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
+    subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
+    subscriptionUsageCache,
+    subscriptionUsageCachedAt: subscriptionUsageCache ? nowDate() : null,
+  };
 }
 
 function accountMetadataValues(args: {
@@ -233,14 +296,10 @@ function accountMetadataValues(args: {
     externalAccountId,
     accountEmail: normalizedEmail(args.metadata?.accountEmail),
     workspaceName: normalizedText(args.metadata?.workspaceName),
-    planType: normalizedText(args.metadata?.planType),
     tokenExpiresAt: args.metadata?.tokenExpiresAt ?? null,
     needsReconnect: false,
     lastRefreshErrorCode: null,
-    subscriptionResetPeriod: normalizedText(
-      args.metadata?.subscriptionResetPeriod,
-    ),
-    subscriptionNextResetAt: args.metadata?.subscriptionNextResetAt ?? null,
+    ...subscriptionMetadataValues(args.type, args.metadata),
     updatedAt: nowDate(),
   };
 }
@@ -932,7 +991,7 @@ export const upsertPersonalModelProviderAccount$ = command(
   ): Promise<UpsertPersonalAccountResult> => {
     const allowedNames = args.authMethod
       ? (getSecretNamesForAuthMethod(args.type, args.authMethod) ?? [])
-      : [getSecretNameForType(args.type)];
+      : getAllowedSecretNamesForType(args.type);
     if (
       Object.keys(args.secretValues).some((name) => {
         return !allowedNames.includes(name);
@@ -1084,6 +1143,14 @@ export const activatePersonalModelProviderAccount$ = command(
     | ReturnType<typeof conflict>
   > => {
     const db = set(writeDb$);
+    const eligibleAccount = and(
+      exactConnectedPersonalAccountCondition(args),
+      inArray(modelProviderAccounts.type, [
+        CODEX_TYPE,
+        CLAUDE_CODE_TYPE,
+        ANTIGRAVITY_TYPE,
+      ]),
+    );
     const target = db.$with("activation_target").as(
       db
         .select({
@@ -1095,12 +1162,7 @@ export const activatePersonalModelProviderAccount$ = command(
           modelProviders,
           eq(modelProviderAccounts.modelProviderId, modelProviders.id),
         )
-        .where(
-          and(
-            exactConnectedPersonalAccountCondition(args),
-            inArray(modelProviderAccounts.type, [CODEX_TYPE, CLAUDE_CODE_TYPE]),
-          ),
-        ),
+        .where(eligibleAccount),
     );
     const siblings = and(
       inArray(
@@ -1126,8 +1188,7 @@ export const activatePersonalModelProviderAccount$ = command(
         .set({ isActive: true, updatedAt: changedAt })
         .where(
           and(
-            exactConnectedPersonalAccountCondition(args),
-            inArray(modelProviderAccounts.type, [CODEX_TYPE, CLAUDE_CODE_TYPE]),
+            eligibleAccount,
             inArray(
               modelProviderAccounts.modelProviderId,
               db.select({ id: target.modelProviderId }).from(target),
@@ -1684,6 +1745,15 @@ export function personalSubscriptionAccountCiphertextsFromRows(
         }),
       }
     : null;
+}
+
+export class SubscriptionCredentialDecryptionError extends Error {
+  constructor(
+    readonly providerType: PersonalSubscriptionProviderType,
+    cause: unknown,
+  ) {
+    super("Failed to decrypt personal subscription credentials", { cause });
+  }
 }
 
 export async function personalSubscriptionCredentialValues(

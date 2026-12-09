@@ -1105,6 +1105,16 @@ export const webhookUsageEventContract = c.router({
 
 export type WebhookUsageEventContract = typeof webhookUsageEventContract;
 
+const committedMemoryArchiveSchema = object({
+  versionId: string(),
+  archiveSize: number().int().positive(),
+  archiveUrl: string(),
+});
+
+export type CommittedMemoryArchive = zInfer<
+  typeof committedMemoryArchiveSchema
+>;
+
 export const webhookMemoryArchiveContract = c.router({
   read: {
     method: "GET",
@@ -1112,11 +1122,7 @@ export const webhookMemoryArchiveContract = c.router({
     headers: authHeadersSchema,
     responses: {
       200: object({
-        archive: object({
-          versionId: string(),
-          archiveSize: number().int().positive(),
-          archiveUrl: string(),
-        }).optional(),
+        archive: committedMemoryArchiveSchema.optional(),
       }),
       401: apiErrorSchema,
     },

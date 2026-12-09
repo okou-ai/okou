@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button } from "@okouai/ui";
+import { Button, Skeleton } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   TEMPLATE_TILE_CAPTION,
@@ -109,4 +109,49 @@ export function TemplateCard({
       </TemplateCardFace>
     </Button>
   );
+}
+
+/** Placeholder matching `TemplateCardFace` geometry while a catalog loads. */
+export function TemplateCardSkeleton({
+  ratio,
+}: {
+  /** The frame's aspect ratio utility, such as `aspect-video`. */
+  readonly ratio: string;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      data-slot="template-card-skeleton"
+      className="min-w-0 w-full"
+    >
+      <Skeleton className={cn("w-full rounded-xl", ratio)} />
+      <div className={TEMPLATE_TILE_CAPTION}>
+        <div className="flex h-5 w-full items-center">
+          <Skeleton className="h-3.5 w-3/5" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Builds enough skeleton placeholders to fill two desktop rows while the
+ * built-in catalog is loading, falling back to one full row when leading items
+ * already occupy most of the first two rows.
+ */
+export function templateCardSkeletons({
+  columns,
+  leadingCount,
+  ratio,
+}: {
+  readonly columns: number;
+  readonly leadingCount: number;
+  readonly ratio: string;
+}): readonly ReactNode[] {
+  const count = Math.max(columns, columns * 2 - leadingCount);
+  return Array.from({ length: count }, (_, index) => {
+    return (
+      <TemplateCardSkeleton key={`skeleton-${String(index)}`} ratio={ratio} />
+    );
+  });
 }

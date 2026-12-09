@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.R
@@ -20,10 +21,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsToggleable
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -61,6 +66,7 @@ class ProactiveSettingsTestApplication : TestOkouApplication() {
 
     override fun onCreate() {
         transport = ChatListApiFixture()
+        DefaultModelApiFixture(transport).apply { selectAutoElsewhere() }
         proactive = ProactiveSettingsApiFixture(transport)
         chatService = transport.service
         proactivePreferencesService = transport.service.proactivePreferences
@@ -121,10 +127,68 @@ class ProactiveSettingsPageTest {
             entry.assertIsFocused().assertIsDisplayed()
             assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         } finally {
             release.countDown()
             instrumentation.setInTouchMode(true)
+        }
+    }
+
+    @Test
+    fun sourceSwitchesLoadInOrderAndKeepKeyboardFocusThroughRollbackAndBack() {
+        val read = CountDownLatch(1)
+        val write = CountDownLatch(1)
+        val fixture = app.proactive
+        fixture.beforeSourcesReadResponse = { check(read.await(10, TimeUnit.SECONDS)) }
+        fixture.beforeSourceWriteResponse = { check(write.await(10, TimeUnit.SECONDS)) }
+        fixture.sourceWriteStatus = 400
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            openOverview()
+            val entry = compose.onNodeWithText(title).performScrollTo()
+            entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
+            entry.performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntilExactlyOneExists(hasText("Morning Brief") and nativeSwitch, 10_000)
+            compose.waitUntil(10_000) { "feed-sources" in fixture.reads }
+            val sourceTitles = listOf("What’s new", "Offers", "System updates")
+            sourceTitles.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+            read.countDown()
+
+            val switches = sourceTitles.map { hasText(it) and nativeSwitch and isEnabled() }
+            switches.forEach { compose.waitUntilExactlyOneExists(it, 10_000) }
+            val rows = switches.map { compose.onNode(it).assertIsToggleable().assertIsOn() }
+            val positions = rows.map { it.getUnclippedBoundsInRoot().top }
+            assertTrue(positions.zipWithNext().all { (earlier, later) -> earlier < later })
+            compose
+                .onNodeWithText(app.getString(R.string.settings_for_you_sources_hint))
+                .performScrollTo()
+                .assertIsDisplayed()
+
+            val offers = rows[1].performScrollTo()
+            val detail = app.getString(R.string.settings_offers_detail)
+            offers.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            offers.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            offers.assertIsOff().assertIsFocused().assertTextContains(detail)
+            rows[0].assertIsOn().assertIsEnabled()
+            rows[2].assertIsOn().assertIsEnabled()
+            write.countDown()
+
+            val failure = hasText("Couldn’t save Offers. Restored the previous setting.")
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+            compose.onNode(failure).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+            offers.assertIsOn().assertIsFocused().assertTextContains(detail)
+            assertEquals(listOf(ProactiveSetting.Offers to false), fixture.writes)
+            compose.onNodeWithContentDescription("Back").performClick()
+            entry.assertIsFocused().assertIsDisplayed()
+            assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
+        } finally {
+            read.countDown()
+            write.countDown()
+            instrumentation.resetInTouchMode()
         }
     }
 
@@ -217,6 +281,8 @@ class ProactiveSettingsPageTest {
             openOverview()
             compose.onNodeWithText(title).performScrollTo().performClick()
             val trigger = compose.onNodeWithText("Time zone")
+            val morning = hasText("Morning Brief") and nativeSwitch
+            compose.waitUntilExactlyOneExists(morning, 10_000)
             compose.waitUntilExactlyOneExists(hasText("Time zone"), 10_000)
             trigger.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             trigger.performKeyInput { pressKey(Key.Enter) }
@@ -227,8 +293,44 @@ class ProactiveSettingsPageTest {
                 .performKeyInput { pressKey(Key.Enter) }
             compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
             compose.onNode(hasText("Suggestions") and nativeSwitch).assertDoesNotExist()
-            compose.onNode(hasText("Morning Brief") and nativeSwitch).assertIsFocused()
+            compose.onNode(morning).assertIsFocused()
         } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    @Test
+    fun confirmingTimezoneRestoresFocusWhenMorningBriefFinishesLoadingAfterSuggestionsDisappears() {
+        val fixture = app.proactive
+        val release = CountDownLatch(1)
+        fixture.suggestionsNeedsTimezone = true
+        fixture.beforeMorningRead = { check(release.await(10, TimeUnit.SECONDS)) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val trigger = compose.onNodeWithText("Time zone")
+            val morning = hasText("Morning Brief") and nativeSwitch
+            compose.waitUntilExactlyOneExists(hasText("Time zone"), 10_000)
+            compose.onNode(morning).assertDoesNotExist()
+            trigger.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            trigger.performKeyInput { pressKey(Key.Enter) }
+            fixture.suggestionsEligible = false
+            compose
+                .onNode(hasText("Shanghai (UTC+8)") and isSelectable())
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
+            compose.onNode(hasText("Suggestions") and nativeSwitch).assertDoesNotExist()
+            compose.onNode(morning).assertDoesNotExist()
+
+            release.countDown()
+            compose.waitUntilExactlyOneExists(morning, 10_000)
+            compose.onNode(morning).assertIsFocused()
+        } finally {
+            release.countDown()
             instrumentation.setInTouchMode(true)
         }
     }
@@ -357,6 +459,85 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
+    fun optimisticTogglesKeepTheirDescriptionsAndReportRejectionWithSnackbar() {
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.proactive.morningWriteStatus = 400
+        app.transport.commandResponse = { request ->
+            if (
+                request.method == "PUT" &&
+                    request.requestUrl?.encodedPath in
+                        setOf(
+                            "/api/preferences/morning-brief",
+                            "/api/preferences/proactive-suggestions/with-feed",
+                        )
+            ) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+            }
+            previous(request)
+        }
+        try {
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val morningSwitch = hasText("Morning Brief") and nativeSwitch and isEnabled()
+            val suggestionsSwitch = hasText("Suggestions") and nativeSwitch and isEnabled()
+            compose.waitUntilExactlyOneExists(morningSwitch, 10_000)
+            compose.waitUntilExactlyOneExists(suggestionsSwitch, 10_000)
+            val morning = compose.onNode(morningSwitch)
+            val suggestions = compose.onNode(suggestionsSwitch)
+            val morningDetail = app.getString(R.string.settings_morning_brief_detail)
+            val suggestionsDetail = app.getString(R.string.settings_suggestions_detail)
+            val morningBounds = morning.assertIsOff().getUnclippedBoundsInRoot()
+            val suggestionsBounds = suggestions.assertIsOff().getUnclippedBoundsInRoot()
+
+            morning.performClick().assertIsOn().assertTextContains(morningDetail)
+            suggestions.performClick().assertIsOn().assertTextContains(suggestionsDetail)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText("Saving…").assertDoesNotExist()
+            assertEquals(morningBounds, morning.getUnclippedBoundsInRoot())
+            assertEquals(suggestionsBounds, suggestions.getUnclippedBoundsInRoot())
+
+            release.countDown()
+            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+            morning.assertIsOff().assertTextContains(morningDetail)
+            suggestions.assertIsOn().assertTextContains(suggestionsDetail)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun returningToSettingsOverviewDisplaysInFlightToggleFailureSnackbar() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.proactive.morningWriteStatus = 400
+        app.proactive.beforeMorningWrite = {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        try {
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val morningSwitch = hasText("Morning Brief") and nativeSwitch and isEnabled()
+            compose.waitUntilExactlyOneExists(morningSwitch, 10_000)
+            compose.onNode(morningSwitch).performClick().assertIsOn()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
+
+            release.countDown()
+            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun partialSuggestionsUseTheLinkedChoice() {
         val fixture = app.proactive
         fixture.cardsEnabled = true
@@ -365,17 +546,36 @@ class ProactiveSettingsPageTest {
         compose.waitUntilExactlyOneExists(hasText("Partially enabled"), 10_000)
         compose.onNodeWithText("Partially enabled").performClick()
         compose.onNodeWithText("Currently only delivers suggestion cards.").assertIsDisplayed()
-        compose.onNodeWithText("Turn both on").performClick()
+        compose.onNodeWithText("Turn both on").assertIsNotFocused().performClick()
         compose.waitUntilExactlyOneExists(hasText("Suggestions") and nativeSwitch, 10_000)
         compose.onNode(hasText("Suggestions") and nativeSwitch).assertIsOn()
         compose.waitUntil(10_000) { fixture.cardsEnabled && fixture.suggestionsEnabled }
         assertEquals(listOf(ProactiveSetting.Suggestions to true), fixture.writes)
     }
 
+    @Test
+    fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            app.proactive.cardsEnabled = true
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasText("Partially enabled"), 10_000)
+            compose.onNodeWithText("Partially enabled").performClick()
+            compose.onNodeWithText("Turn both on").assertIsDisplayed().assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     private fun openOverview() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText(title), 10_000)
+        // Wait for Default model above Proactive services so its async catalog load settles first.
+        compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
     }
 
     private fun openProactiveWithMissingTimezone() {

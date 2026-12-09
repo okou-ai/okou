@@ -90,9 +90,7 @@
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       let graph = CCState.Store()
       self.graph = graph
-      let featureSwitches = try JSONDecoder().decode(
-        SidebarFeatureSwitches.self,
-        from: Data("{\"effectiveSwitches\":{\"remoteDevices\":true,\"mailBatchSend\":true}}".utf8))
+      let featureSwitches = SidebarFeatureSwitches(enabled: ["remoteDevices", "mailBatchSend"])
       let confirmedSwitches = CCState.State(
         WorkspaceFeatureSwitches.Confirmed(switches: featureSwitches, revision: 1))
       let switchesComputed = Computed { try $0(confirmedSwitches) }

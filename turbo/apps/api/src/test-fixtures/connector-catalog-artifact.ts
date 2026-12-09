@@ -2325,16 +2325,40 @@ const connectors = [
     connectorSlug: "vercel",
     label: "Vercel",
     authMethods: [
-      providerMethod({
-        connectorSlug: "vercel",
-        authMethodId: "oauth",
-        values: {
-          accessToken: secret("VERCEL_ACCESS_TOKEN"),
+      {
+        id: "oauth",
+        label: "Connect",
+        description: "Test connector authorization.",
+        visible: true,
+        client: {
+          clientRegistration: "static",
+          clientType: "confidential",
+          clientIdEnv: "VERCEL_OAUTH_CLIENT_ID",
+          clientSecretEnv: "VERCEL_OAUTH_CLIENT_SECRET",
         },
-        envBindings: {
-          VERCEL_TOKEN: secret("VERCEL_ACCESS_TOKEN"),
+        storage: {
+          version: 2,
+          secrets: ["VERCEL_ACCESS_TOKEN"],
+          variables: ["VERCEL_INSTALLATION_ID"],
         },
-      }),
+        grant: {
+          kind: "auth-code",
+          scopes: [],
+          callbackOrigin: "web",
+          outputs: {
+            accessToken: secret("VERCEL_ACCESS_TOKEN"),
+            installationId: "$vars.VERCEL_INSTALLATION_ID",
+          },
+        },
+        access: {
+          kind: "refresh-token",
+          envBindings: { VERCEL_TOKEN: secret("VERCEL_ACCESS_TOKEN") },
+          inputs: { installationId: "$vars.VERCEL_INSTALLATION_ID" },
+          outputs: { accessToken: secret("VERCEL_ACCESS_TOKEN") },
+          refreshableSecrets: ["VERCEL_ACCESS_TOKEN"],
+        },
+        revoke: { kind: "none" },
+      },
     ],
   }),
   connector({

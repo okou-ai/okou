@@ -2,9 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
-import android.content.ActivityNotFoundException
-import android.content.Context
-import androidx.browser.customtabs.CustomTabsIntent
+import ai.okou.android.artifacts.messageArtifactLink
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.InlineTextContent
@@ -44,7 +42,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -71,11 +68,18 @@ internal class ConversationLinkPosition(
 private val chatLinkPath =
     Regex("/chats/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?")
 private val appWebOrigin = BuildConfig.WEB_ORIGIN.toHttpUrl()
-private val productionWebOrigin = "https://app.okou.ai".toHttpUrl()
 
-internal fun conversationLink(value: String): ConversationLink? {
-    if (value.any { it.isWhitespace() || it == '\\' }) return null
-    val relative = value.startsWith("/chats/")
+internal fun conversationLink(value: String): ConversationLink? =
+    conversationLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+
+internal fun conversationLink(
+    value: String,
+    webOrigin: String,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): ConversationLink? {
+    if (value.isBlank() || value.any { it.isWhitespace() || it == '\\' } || value.startsWith("//"))
+        return null
+    val relative = TrustedPlatformUrls.isTrustedPlatformRelativePath(value)
     if (
         !relative &&
             (!value.startsWith("https://", ignoreCase = true) &&
@@ -83,18 +87,16 @@ internal fun conversationLink(value: String): ConversationLink? {
                 value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@'))
     )
         return null
-    val url = if (relative) appWebOrigin.resolve(value) else value.toHttpUrlOrNull()
+    val webBase = webOrigin.toHttpUrlOrNull() ?: appWebOrigin
+    val url = if (relative) webBase.resolve(value) else value.toHttpUrlOrNull()
     if (url == null || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
-    val trusted =
-        listOf(appWebOrigin, productionWebOrigin).any {
-            it.scheme == url.scheme && it.host == url.host && it.port == url.port
-        }
+    val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
     val beforeQuery = value.substringBefore('#').substringBefore('?')
     val path =
         if (relative) beforeQuery
         else beforeQuery.substringAfter("://").substringAfter('/', "").let { "/$it" }
     val threadId = chatLinkPath.matchEntire(path)?.groupValues?.get(1)
-    if (trusted && threadId != null) {
+    if (trusted && threadId != null && !isRemoteDeviceApprovalUrl(url)) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")
         val anchor =
@@ -105,18 +107,8 @@ internal fun conversationLink(value: String): ConversationLink? {
                 ?.let { MessageLinkAnchor(it, isRun) }
         return ConversationLink.Chat(threadId, anchor)
     }
-    return ConversationLink.Web(url).takeUnless { relative }
+    return ConversationLink.Web(url)
 }
-
-internal fun openConversationWebLink(context: Context, link: ConversationLink.Web): Boolean =
-    try {
-        CustomTabsIntent.Builder().build().launchUrl(context, link.url.toString().toUri())
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: SecurityException) {
-        false
-    }
 
 internal data class ConversationLinkActions(
     val open: (ConversationLink, String) -> Unit,
@@ -150,6 +142,7 @@ internal fun ChatResourceOrigin.External.displayName(): String? =
 
 internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
     val target = href ?: return null
+    if (!target.startsWith("https://", ignoreCase = true)) return null
     if (kind == "mcp" || kind == "discord" && !target.matches(discordMessage)) return null
     val link = conversationLink(target) as? ConversationLink.Web
     return link?.takeIf { it.url.isHttps }
@@ -190,6 +183,7 @@ internal fun ConversationLinkText(
                 for ((range, link) in links) {
                     append(text.subSequence(start, range.start))
                     val chat = link is ConversationLink.Chat
+                    val opensInApp = chat || messageArtifactLink(range.item) != null
                     withLink(
                         LinkAnnotation.Clickable(
                             if (chat) "chat" else "web",
@@ -203,7 +197,7 @@ internal fun ConversationLinkText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            if (chat) focus.saveFocusedChild()
+                            if (opensInApp) focus.saveFocusedChild()
                             latestActions.value.open(link, key)
                         },
                     ) {

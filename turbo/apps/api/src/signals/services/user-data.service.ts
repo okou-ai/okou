@@ -26,7 +26,10 @@ import type {
   UserModelPreferenceResponse,
 } from "@okouai/api-contracts/contracts/user-model-preference";
 import { isCatalogModelRunnable, modelCatalog$ } from "./model-catalog.service";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import {
+  imageModelPreferenceFieldsFor,
+  isImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import {
   modelSettingsSchema,
   withModelReasoningEffort,
@@ -109,8 +112,6 @@ export function userPreferences({
           timezone: orgMembersMetadata.timezone,
           locale: orgMembersMetadata.locale,
           sendMode: orgMembersMetadata.sendMode,
-          cloudBrowserEnabledByDefault:
-            orgMembersMetadata.cloudBrowserEnabledByDefault,
           theme: orgMembersMetadata.theme,
           colorTheme: orgMembersMetadata.colorTheme,
           forYouCoverId: orgMembersMetadata.forYouCoverId,
@@ -164,7 +165,7 @@ export function userPreferences({
       locale: parseUserLocale(row.locale),
       supportedLocales: [...SUPPORTED_USER_LOCALES],
       sendMode: parseSendMode(row.sendMode),
-      cloudBrowserEnabledByDefault: row.cloudBrowserEnabledByDefault,
+      cloudBrowserEnabledByDefault: true,
       chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
       theme: parseThemePreference(row.theme),
       colorTheme: parseColorTheme(row.colorTheme),
@@ -209,18 +210,19 @@ export function userModelPreference({
       selectedModel && row?.serviceTier === "priority" ? row.serviceTier : null;
     // A model retired from the catalog reads as unset rather than throwing:
     // the column is not re-validated when the catalog changes.
-    const selectedImageModel = isImageModelId(row?.selectedImageModel)
-      ? row.selectedImageModel
-      : null;
+    const imagePreference = imageModelPreferenceFieldsFor(
+      row?.selectedImageModel,
+    );
     const modelSettings = modelSettingsSchema.parse(row?.modelSettings ?? {});
     return {
       selectedModel,
       modelSettings,
       serviceTier,
-      selectedImageModel,
+      ...imagePreference,
       updatedAt:
         selectedModel ||
-        selectedImageModel ||
+        imagePreference.selectedImageModel ||
+        imagePreference.selectedExpandedImageModel ||
         Object.keys(modelSettings).length > 0
           ? (row?.updatedAt.toISOString() ?? null)
           : null,
@@ -250,9 +252,7 @@ function mergeUserPreferences(
     locale: preferences.locale ?? existing.locale,
     supportedLocales: [...SUPPORTED_USER_LOCALES],
     sendMode: preferences.sendMode ?? existing.sendMode,
-    cloudBrowserEnabledByDefault:
-      preferences.cloudBrowserEnabledByDefault ??
-      existing.cloudBrowserEnabledByDefault,
+    cloudBrowserEnabledByDefault: true,
     chatResourcesEnabledByDefault: RETIRED_CHAT_RESOURCES_PREFERENCE,
     theme: preferences.theme ?? existing.theme ?? null,
     colorTheme: preferences.colorTheme ?? existing.colorTheme ?? null,
@@ -279,9 +279,6 @@ function userPreferenceUpdateColumns(
     ...(preferences.locale !== undefined && { locale: preferences.locale }),
     ...(preferences.sendMode !== undefined && {
       sendMode: preferences.sendMode,
-    }),
-    ...(preferences.cloudBrowserEnabledByDefault !== undefined && {
-      cloudBrowserEnabledByDefault: preferences.cloudBrowserEnabledByDefault,
     }),
     ...(preferences.theme !== undefined && { theme: preferences.theme }),
     ...(preferences.colorTheme !== undefined && {
@@ -340,7 +337,6 @@ export const updateUserPreferences$ = command(
         timezone: merged.timezone,
         locale: merged.locale,
         sendMode: merged.sendMode,
-        cloudBrowserEnabledByDefault: merged.cloudBrowserEnabledByDefault,
         theme: merged.theme,
         colorTheme: merged.colorTheme,
         forYouCoverId: merged.forYouCoverId,
@@ -372,8 +368,10 @@ export const updateUserPreferences$ = command(
 function userModelPreferenceColumns(
   preference: ModelPreferenceWrite,
 ): Partial<typeof orgMembersMetadata.$inferInsert> {
+  const imageModel = preference.selectedImageModel;
+  const selectedImageModel = isImageModelId(imageModel) ? imageModel : null;
   if (!("selectedModel" in preference)) {
-    return { selectedImageModel: preference.selectedImageModel };
+    return { selectedImageModel };
   }
   return {
     // Nullable PR1 intents and canonical Auto both write the explicit selection.
@@ -393,9 +391,7 @@ function userModelPreferenceColumns(
           ),
         }),
     // Absent means "leave it alone"; null clears the image default.
-    ...("selectedImageModel" in preference
-      ? { selectedImageModel: preference.selectedImageModel ?? null }
-      : {}),
+    ...("selectedImageModel" in preference ? { selectedImageModel } : {}),
   };
 }
 

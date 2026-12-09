@@ -15,7 +15,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
       ChatHTTPResponse(body: workflowResponse)
     })
     let workspace = try await fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     let host = UIHostingController(rootView: WorkflowNewChatHost(workspace: workspace))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
@@ -51,6 +51,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
       workflows.matches.contains { $0.id == "release" }
         && input.keyCommands?.contains { $0.input == UIKeyCommand.inputDownArrow } == true
     }
+    let releaseWorkflow = try XCTUnwrap(workflows.matches.first { $0.id == "release" })
     let down = try XCTUnwrap(input.keyCommands?.first { $0.input == UIKeyCommand.inputDownArrow })
     _ = input.perform(down.action, with: down)
     let confirm = try XCTUnwrap(input.keyCommands?.first { $0.input == "\r" })
@@ -90,7 +91,14 @@ final class ChatComposerWorkflowTests: XCTestCase {
         $0["type"]?.string
       }, ["chat_thread", "chat_thread"])
     XCTAssertTrue(input.text.contains("/release after"))
-    XCTAssertNil(workflowTable(in: host.view))
+    let documentAfterMention = workspace.newComposer.document
+    let selectionAfterMention = input.selectedRange
+    XCTAssertFalse(workflows.handleKey(UIKeyCommand.inputDownArrow, in: input))
+    XCTAssertFalse(workflows.handleKey("\r", in: input))
+    // A late tap on the previously displayed workflow must also leave the draft and caret intact.
+    workflows.insert(releaseWorkflow)
+    XCTAssertEqual(workspace.newComposer.document, documentAfterMention)
+    XCTAssertEqual(input.selectedRange, selectionAfterMention)
     XCTAssertTrue(input.isFirstResponder)
   }
 
@@ -286,7 +294,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
         )
     })
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     let source = workspace.composerWorkflows
     let old = Task { try await source.load() }
@@ -304,8 +312,9 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     }
     let current = try await source.load()
     XCTAssertEqual(current.map(\.name), ["fresh"])
-    workspace.close()
+    let closing = workspace.close()
     gate.open()
+    defer { await closing.value }
     do {
       _ = try await old.value
       XCTFail("A closed workspace must not accept a late Workflow response")
@@ -352,24 +361,27 @@ final class ComposerWorkflowResourceTests: XCTestCase {
   func testNewChatWorkflowSurvivesReopenAndUsesTextProtocol() async throws {
     let fixture = workflowFixture()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    addTeardownBlock {
+      if FileManager.default.fileExists(atPath: directory.path) {
+        try FileManager.default.removeItem(at: directory)
+      }
+    }
     let storage = ChatDraftStorage(
       scope: ChatCacheScope(
         apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "workspace"),
       directory: directory)
     let workspace = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer { workspace.close() }
     workspace.setPhase(.active)
     await workspace.prepareWorkspaceComposer()
     workspace.newChatDraft = "Summarize /morning-brief "
     XCTAssertEqual(workspace.newChatDraft, "Summarize /morning-brief ")
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
     await workspace.newComposer.synchronize()
-    workspace.close()
+    await workspace.close().value
     let reopened = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer { reopened.close() }
+    addTeardownBlock { @MainActor in await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, "Summarize /morning-brief ")
     XCTAssertTrue(reopened.composerWorkflows.recentIDs().isEmpty)
@@ -509,7 +521,8 @@ extension XCTestCase {
   {
     AttachmentFlowFixture(
       failSend: failSend,
-      workflows: { _ in
+      workflows: { request in
+        guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(body: workflowResponse)
       })
   }

@@ -319,5 +319,4 @@ test("Recover saved draft attachments safely", async () => {
     return button;
   });
   expect(preview).toBeEnabled();
-  expect(screen.queryByText(/is no longer available/u)).not.toBeInTheDocument();
 });

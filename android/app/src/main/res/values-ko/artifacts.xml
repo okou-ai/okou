@@ -5,7 +5,7 @@
     <string name="chat_resources_back">대화 자료로 돌아가기</string>
     <string name="artifact_title">결과물</string>
     <string name="artifact_search">결과물 검색</string>
-    <string name="artifact_return_workspace">워크스페이스로 돌아가기</string>
+    <string name="artifact_type_filter">결과물 유형으로 필터링</string>
     <string name="artifact_return_list">결과물 목록으로 돌아가기</string>
     <string name="artifact_return_preview">결과물 미리보기로 돌아가기</string>
     <string name="artifact_all">전체</string>
@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">다운로드할 수 없습니다</string>
     <string name="artifact_save_failed">파일을 저장하지 못했습니다</string>
     <string name="artifact_open_website">브라우저에서 열기</string>
-    <string name="artifact_browser_unavailable">브라우저를 열지 못했습니다</string>
     <string name="artifact_play_media">미디어 재생</string>
     <string name="artifact_play">재생</string>
     <string name="artifact_catalog_access_denied">이 결과물 카탈로그에 액세스할 권한이 없습니다</string>
@@ -101,9 +100,7 @@
     <string name="artifact_link_loading">액세스 확인 중…</string>
     <string name="artifact_link_unavailable">링크 액세스를 사용할 수 없습니다</string>
     <string name="artifact_link_load_failed">링크 액세스를 확인할 수 없습니다</string>
-    <string name="artifact_link_save_failed">액세스를 저장할 수 없습니다. 다시 시도하세요.</string>
-    <string name="artifact_link_verifying">현재 액세스 확인 중…</string>
-    <string name="artifact_link_verify_failed">저장 결과를 확인할 수 없습니다. 다시 저장하기 전에 결과를 확인하세요.</string>
+    <string name="artifact_link_save_failed">액세스를 저장하지 못했습니다. 변경사항은 유지됩니다.</string>
     <string name="artifact_link_handoff_failed">Android 공유 패널을 열 수 없습니다</string>
     <string name="artifact_link_who_can_view">볼 수 있는 사용자</string>
     <string name="artifact_workspace_link_hint">%1$s 구성원은 이 링크를 열 수 있습니다.</string>

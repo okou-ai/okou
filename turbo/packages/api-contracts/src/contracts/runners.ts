@@ -1,8 +1,4 @@
-import { storedTemplateGuidanceBundleSchema } from "./template-guidance-bundle";
-import {
-  contentBundleSchema,
-  executionContentBundlesSchema,
-} from "./content-bundle";
+import { executionContentBundlesSchema } from "./content-bundle";
 import {
   array,
   boolean,
@@ -73,7 +69,10 @@ const c = initContract();
 const apiStartTimeSchema = number().int().min(MIN_EPOCH_MS_TIMESTAMP);
 
 export const CANONICAL_CLAUDE_CONFIG_DIR = `${CANONICAL_GUEST_HOME_DIR}/.claude`;
+export const CANONICAL_CLAUDE_SKILLS_DIR = `${CANONICAL_CLAUDE_CONFIG_DIR}/skills`;
+export const CANONICAL_ANTIGRAVITY_SKILLS_DIR = `${CANONICAL_GUEST_HOME_DIR}/.gemini/skills`;
 export const CANONICAL_CODEX_HOME_DIR = `${CANONICAL_GUEST_HOME_DIR}/.codex`;
+export const CANONICAL_CODEX_SKILLS_DIR = `${CANONICAL_CODEX_HOME_DIR}/skills`;
 export const CANONICAL_CODEX_SESSIONS_DIR = `${CANONICAL_CODEX_HOME_DIR}/sessions`;
 const CANONICAL_CLAUDE_PROJECT_NAME = CANONICAL_WORKING_DIR.replace(
   /^\//,
@@ -81,6 +80,7 @@ const CANONICAL_CLAUDE_PROJECT_NAME = CANONICAL_WORKING_DIR.replace(
 ).replace(/\//g, "-");
 export const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH = `${CANONICAL_CLAUDE_CONFIG_DIR}/projects/-${CANONICAL_CLAUDE_PROJECT_NAME}/memory`;
 export const CANONICAL_CODEX_MEMORY_MOUNT_PATH = `${CANONICAL_CODEX_HOME_DIR}/memories`;
+export const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH = `${CANONICAL_GUEST_HOME_DIR}/.gemini/memory`;
 export const PI_AGENT_DIR = `${CANONICAL_GUEST_HOME_DIR}/.pi/agent`;
 export const CANONICAL_PI_MEMORY_MOUNT_PATH = `${PI_AGENT_DIR}/memory`;
 export const CANONICAL_PI_SESSION_DIR = `${PI_AGENT_DIR}/sessions/--home-user-workspace--`;
@@ -421,88 +421,24 @@ export const artifactMissingRootPolicySchema = zEnum([
   "preserveParentVersion",
 ]);
 
-/**
- * Canonical resolved Storage mount emitted to runners.
- */
-export const storageMountEntrySchema = object({
-  name: string(),
+export const startupMemoryInputSchema = object({
   storageId: string(),
   versionId: string(),
-  mountPath: string(),
   archiveUrl: string().optional(),
   archiveSize: archiveSizeSchema.optional(),
   empty: boolean().optional(),
   missingRootPolicy: artifactMissingRootPolicySchema.optional(),
-  writeback: boolean().optional(),
-}).superRefine((mount, ctx) => {
-  const writeback = mount.writeback ?? false;
-  if (mount.archiveUrl === undefined && !(writeback && mount.empty === true)) {
-    ctx.addIssue({
-      code: ZodIssueCode.custom,
-      path: ["archiveUrl"],
-      message:
-        "archiveUrl is required unless an empty writeback mount is requested",
-    });
-  }
-  if (!writeback && mount.empty === true) {
-    ctx.addIssue({
-      code: ZodIssueCode.custom,
-      path: ["empty"],
-      message: "empty is only valid for writeback mounts",
-    });
-  }
-  if (!writeback && mount.missingRootPolicy !== undefined) {
-    ctx.addIssue({
-      code: ZodIssueCode.custom,
-      path: ["missingRootPolicy"],
-      message: "missingRootPolicy is only valid for writeback mounts",
-    });
-  }
-});
-
-/**
- * Canonical resolved Storage mount prepared by the API before direct dispatch.
- * Ownership is API-only metadata and is intentionally
- * omitted from the Runner wire representation.
- */
-export const storedStorageMountEntrySchema = storageMountEntrySchema.extend({
-  orgId: string(),
-  userId: string(),
-});
-
-function uniqueStorageMountPaths<T extends { readonly mountPath: string }>(
-  mounts: readonly T[],
-  ctx: RefinementCtx,
-): void {
-  const mountPaths = new Set<string>();
-  for (const [index, mount] of mounts.entries()) {
-    if (mountPaths.has(mount.mountPath)) {
-      ctx.addIssue({
-        code: ZodIssueCode.custom,
-        path: [index, "mountPath"],
-        message: `Duplicate Storage mount path "${mount.mountPath}"`,
-      });
-    }
-    mountPaths.add(mount.mountPath);
-  }
-}
+})
+  .refine((memory) => {
+    return (
+      memory.empty === true ||
+      (memory.archiveUrl !== undefined && memory.archiveSize !== undefined)
+    );
+  })
+  .nullable();
 
 const startupInputsSchema = object({
-  memory: object({
-    storageId: string(),
-    versionId: string(),
-    archiveUrl: string().optional(),
-    archiveSize: archiveSizeSchema.optional(),
-    empty: boolean().optional(),
-    missingRootPolicy: artifactMissingRootPolicySchema.optional(),
-  })
-    .refine((memory) => {
-      return (
-        memory.empty === true ||
-        (memory.archiveUrl !== undefined && memory.archiveSize !== undefined)
-      );
-    })
-    .nullable(),
+  memory: startupMemoryInputSchema,
   contentBundles: executionContentBundlesSchema,
 });
 
@@ -586,20 +522,6 @@ const piModelCredentialBindingSchema = discriminatedUnion("kind", [
   })
     .strict()
     .readonly(),
-  object({
-    kind: literal("access-token"),
-    environment: zEnum(["CHATGPT_ACCESS_TOKEN"]),
-    secretName: zEnum(["CHATGPT_ACCESS_TOKEN"]),
-  })
-    .strict()
-    .readonly(),
-  object({
-    kind: literal("account-id"),
-    environment: zEnum(["CHATGPT_ACCOUNT_ID"]),
-    secretName: zEnum(["CHATGPT_ACCOUNT_ID"]),
-  })
-    .strict()
-    .readonly(),
 ]);
 
 /**
@@ -611,9 +533,9 @@ const piModelConfigVersionedSchema = object({
     literal(PI_MODEL_CONFIG_CURRENT_GENERATION),
     literal(PI_MODEL_CONFIG_DIALECT_TIER_GENERATION),
   ]),
-  dialect: zEnum(["openai-responses", "openai-codex-responses"]),
+  dialect: zEnum(["openai-responses"]),
   transport: literal("sse"),
-  provider: zEnum(["openrouter", "openai-codex"]),
+  provider: zEnum(["openrouter"]),
   baseUrl: url(),
   model: string().min(1).max(512),
   catalogModel: string().min(1).max(512).optional(),
@@ -626,77 +548,9 @@ const piModelConfigVersionedSchema = object({
     "xhigh",
     "max",
   ]).optional(),
-  serviceTier: zEnum(["priority", "fast", "ultrafast"]).optional(),
-  credentialBindings: array(piModelCredentialBindingSchema).min(1).max(2),
-})
-  .strict()
-  .superRefine((config, refinement) => {
-    const bindingKinds = config.credentialBindings.map((binding) => {
-      return binding.kind;
-    });
-    if (new Set(bindingKinds).size !== bindingKinds.length) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["credentialBindings"],
-        message: "Pi credential binding kinds must be unique",
-      });
-    }
-
-    if (config.dialect === "openai-responses") {
-      if (config.provider === "openai-codex") {
-        refinement.addIssue({
-          code: "custom",
-          path: ["provider"],
-          message: "Public Responses cannot use the OpenAI Codex catalog",
-        });
-      }
-      if (bindingKinds.length !== 1 || bindingKinds[0] !== "api-key") {
-        refinement.addIssue({
-          code: "custom",
-          path: ["credentialBindings"],
-          message: "Public Responses requires exactly one API-key binding",
-        });
-      }
-      return;
-    }
-
-    if (config.provider !== "openai-codex") {
-      refinement.addIssue({
-        code: "custom",
-        path: ["provider"],
-        message: "Codex Responses requires the OpenAI Codex catalog",
-      });
-    }
-    if (
-      bindingKinds.length !== 2 ||
-      !bindingKinds.includes("access-token") ||
-      !bindingKinds.includes("account-id")
-    ) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["credentialBindings"],
-        message:
-          "Codex Responses requires one access-token and one account-ID binding",
-      });
-    }
-    if (config.catalogModel !== undefined) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["catalogModel"],
-        message: "Codex Responses uses its provider model as the catalog model",
-      });
-    }
-    if (
-      config.schemaVersion === PI_MODEL_CONFIG_CURRENT_GENERATION &&
-      config.serviceTier !== undefined
-    ) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["serviceTier"],
-        message: "Codex Responses does not accept a public API service tier",
-      });
-    }
-  });
+  serviceTier: zEnum(["priority"]).optional(),
+  credentialBindings: array(piModelCredentialBindingSchema).length(1),
+}).strict();
 
 export const piModelConfigV2Schema = piModelConfigVersionedSchema
   .safeExtend({
@@ -713,13 +567,6 @@ export const piModelConfigV3Schema = discriminatedUnion("dialect", [
     transport: zEnum(["sse"]),
     provider: zEnum(["openrouter"]),
     serviceTier: zEnum(["priority"]).optional(),
-  }),
-  piModelConfigVersionedSchema.safeExtend({
-    schemaVersion: literal(PI_MODEL_CONFIG_DIALECT_TIER_GENERATION),
-    dialect: literal("openai-codex-responses"),
-    transport: zEnum(["sse"]),
-    provider: zEnum(["openai-codex"]),
-    serviceTier: zEnum(["fast", "ultrafast"]).optional(),
   }),
 ]).readonly();
 
@@ -819,14 +666,6 @@ function requireCompletePiFields(
   }
 }
 
-const storedSkillBundleSchema = contentBundleSchema
-  .extend({
-    mountPath: string().regex(
-      /^\/home\/user\/\.(?:claude|codex|pi\/agent)\/skills\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u,
-    ),
-  })
-  .strict();
-
 export const integrationHeartbeatTypeSchema = zEnum([
   "telegram",
   "agentphone",
@@ -843,13 +682,7 @@ export const integrationHeartbeatConfigSchema = object({
  * Complete API-owned runtime preparation, assembled before direct dispatch.
  */
 const preparedExecutionContextObjectSchema = object({
-  // Current authorized Seed references selected during execution preparation.
-  seedSkillBundles: array(storedSkillBundleSchema),
-  // Current explicitly selected template guidance.
-  templateGuidanceBundles: array(storedTemplateGuidanceBundleSchema),
-  storageMounts: array(storedStorageMountEntrySchema).superRefine(
-    uniqueStorageMountPaths,
-  ),
+  memory: startupMemoryInputSchema,
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
   // Connector-owned runtime vars used by proxy/firewall template resolution.
@@ -929,6 +762,15 @@ const executionContextObjectSchema = object({
   startupInputs: startupInputsSchema,
   // Chat execution telemetry context.
   isFirstRun: boolean().optional(),
+  // Rollout fallback (surface: new Runner -> old API): optional while older
+  // API builds predating subscriptionUsageIdentity remain serving or retained
+  // for rollback. Make required once those API builds have drained.
+  subscriptionUsageIdentity: object({
+    userId: string(),
+    orgId: string(),
+    providerType: string().optional(),
+    accountId: string().optional(),
+  }).optional(),
   runId: uuid(),
   reuseKey: string().nullable().optional(),
   prompt: string(),
@@ -940,9 +782,6 @@ const executionContextObjectSchema = object({
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
   nativeContinuation: nativeContinuationSchema,
-  // Plain secret values used by the runner for redaction. These are values, not
-  // names, and are base64-encoded only when exported through OKOU_SECRET_VALUES.
-  secretValues: array(string()).nullable(),
   // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
   // their connector or provider owner. Keys are env aliases, not storage secret names.
   secretConnectorMap: record(string(), string()).nullable().optional(),
@@ -1307,10 +1146,7 @@ export type RunnerBuiltinFirewallCatalogResponse = zInfer<
 export type SecretConnectorMetadata = zInfer<
   typeof secretConnectorMetadataSchema
 >;
-export type StorageMountEntry = zInfer<typeof storageMountEntrySchema>;
-export type StoredStorageMountEntry = zInfer<
-  typeof storedStorageMountEntrySchema
->;
+export type StartupMemoryInput = zInfer<typeof startupMemoryInputSchema>;
 export type IntegrationHeartbeatType = zInfer<
   typeof integrationHeartbeatTypeSchema
 >;

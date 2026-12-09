@@ -31,7 +31,7 @@
 //! the resolved plan is finally converted to the guest manifest for execution.
 
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootPolicy;
@@ -62,9 +62,34 @@ pub struct StoragePlan {
     )>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlannedMountAction {
+    Download,
+    ReuseExisting,
+    PrepareEmpty { cached: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedMountEntry {
+    pub name: String,
+    pub vas_storage_name: String,
+    pub mount_path: String,
+    pub version: String,
+    pub writeback: bool,
+    pub archive_bytes: Option<u64>,
+    pub action: PlannedMountAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedMountInventory {
+    pub entries: Vec<PlannedMountEntry>,
+    pub cleanup_paths: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 struct StoragePlanEntry {
     template_guidance: Option<wire::TemplateGuidanceReference>,
+    name: String,
     mount_path: String,
     vas_storage_name: String,
     vas_version_id: String,
@@ -267,6 +292,7 @@ pub fn build_storage_plan(
 
             StoragePlanEntry {
                 template_guidance: storage.template_guidance.clone(),
+                name: storage.name.clone(),
                 mount_path: storage.mount_path.clone(),
                 vas_storage_name: storage.vas_storage_name.clone(),
                 vas_version_id: storage.vas_version_id.clone(),
@@ -358,22 +384,38 @@ pub fn build_storage_plan(
 }
 
 impl StoragePlan {
-    /// A reused Home may keep one replacement archive off the staging
-    /// filesystem if the Guest will clean its complete destination first.
-    pub fn can_inline_home_artifact_replacement(&self) -> bool {
-        let [artifact] = self.artifacts.as_slice() else {
-            return false;
-        };
-        matches!(artifact.action, ArtifactAction::Download { .. })
-            && self
-                .storages
+    /// Retain warm archive batches when an isolated reused Home or Sandbox
+    /// layout can verify all replacement and cleanup paths under `/home/user`
+    /// before cleaning stale targets.
+    pub fn can_retain_home_archives(&self) -> bool {
+        let has_archive_download = self
+            .storages
+            .iter()
+            .any(|entry| matches!(entry.action, StorageAction::Download { .. }))
+            || self
+                .artifacts
                 .iter()
-                .all(|entry| matches!(entry.action, StorageAction::ReuseExisting))
-            && is_isolated_home_artifact_cleanup(
-                &artifact.mount_path,
-                &self.cleanup_paths,
-                self.storages.iter().map(|entry| entry.mount_path.as_str()),
-            )
+                .any(|entry| matches!(entry.action, ArtifactAction::Download { .. }));
+        is_isolated_reused_home_layout(
+            self.storages.iter().map(|entry| {
+                (
+                    entry.mount_path.as_str(),
+                    matches!(entry.action, StorageAction::ReuseExisting),
+                )
+            }),
+            self.artifacts.iter().map(|entry| {
+                (
+                    entry.mount_path.as_str(),
+                    matches!(
+                        entry.action,
+                        ArtifactAction::ReuseOrRepair { .. }
+                            | ArtifactAction::PrepareEmpty { cached: true }
+                    ),
+                )
+            }),
+            &self.cleanup_paths,
+            has_archive_download,
+        )
     }
 
     fn preserved_mounts(&self) -> impl Iterator<Item = PathBuf> + '_ {
@@ -675,6 +717,63 @@ impl StoragePlan {
         self.cleanup_paths.len()
     }
 
+    /// Snapshot lightweight mount metadata and planned actions before the plan is consumed.
+    pub fn planned_mount_inventory(&self) -> PlannedMountInventory {
+        let mut entries = Vec::with_capacity(self.artifacts.len() + self.storages.len());
+        for artifact in &self.artifacts {
+            let action = match &artifact.action {
+                ArtifactAction::Download { .. } => PlannedMountAction::Download,
+                ArtifactAction::ReuseOrRepair { .. } => PlannedMountAction::ReuseExisting,
+                ArtifactAction::PrepareEmpty { cached } => {
+                    PlannedMountAction::PrepareEmpty { cached: *cached }
+                }
+            };
+            entries.push(PlannedMountEntry {
+                name: artifact.vas_storage_name.clone(),
+                vas_storage_name: artifact.vas_storage_name.clone(),
+                mount_path: artifact.mount_path.clone(),
+                version: artifact.vas_version_id.clone(),
+                writeback: true,
+                archive_bytes: artifact.archive_size,
+                action,
+            });
+        }
+        for storage in &self.storages {
+            let action = match &storage.action {
+                StorageAction::Download { .. } => PlannedMountAction::Download,
+                StorageAction::ReuseExisting => PlannedMountAction::ReuseExisting,
+            };
+            entries.push(PlannedMountEntry {
+                name: storage.name.clone(),
+                vas_storage_name: storage.vas_storage_name.clone(),
+                mount_path: storage.mount_path.clone(),
+                version: storage.vas_version_id.clone(),
+                writeback: false,
+                archive_bytes: storage.archive_size,
+                action,
+            });
+        }
+        let current_mounts: HashSet<&str> = self
+            .storages
+            .iter()
+            .map(|entry| entry.mount_path.as_str())
+            .chain(self.artifacts.iter().map(|entry| entry.mount_path.as_str()))
+            .collect();
+        let mut seen_cleanup = HashSet::new();
+        let cleanup_paths = self
+            .cleanup_paths
+            .iter()
+            .filter(|path| {
+                !current_mounts.contains(path.as_str()) && seen_cleanup.insert(path.as_str())
+            })
+            .cloned()
+            .collect();
+        PlannedMountInventory {
+            entries,
+            cleanup_paths,
+        }
+    }
+
     /// Return remote archives eligible for runner-side delivery.
     ///
     /// Candidates are limited to storage `Download` actions and
@@ -815,28 +914,52 @@ impl StoragePlan {
     }
 }
 
-pub(crate) fn is_isolated_home_artifact_cleanup<'a>(
-    target: &str,
-    cleanup_paths: &[String],
-    mut retained: impl Iterator<Item = &'a str>,
+fn is_strict_home_subpath(path: &str) -> bool {
+    let home = Path::new("/home/user");
+    let path_ref = Path::new(path);
+    path_ref.starts_with(home)
+        && path_ref != home
+        && !path.as_bytes().contains(&0)
+        && normalize_path(path_ref).as_os_str() == path_ref.as_os_str()
+}
+
+pub(crate) fn is_isolated_reused_home_layout<'a>(
+    storages: impl Iterator<Item = (&'a str, bool)>,
+    artifacts: impl Iterator<Item = (&'a str, bool)>,
+    cleanup_paths: &'a [String],
+    has_archive_download: bool,
 ) -> bool {
-    if !matches!(cleanup_paths, [path] if path == target) {
+    if !has_archive_download || cleanup_paths.is_empty() {
         return false;
     }
-    let target = Path::new(target);
-    let home = Path::new("/home/user");
-    target.starts_with(home)
-        && target != home
-        && !target.as_os_str().as_encoded_bytes().contains(&0)
-        && normalize_path(target).as_os_str() == target.as_os_str()
-        && retained.all(|mount| {
-            let path = Path::new(mount);
-            path.starts_with(home)
-                && !path.as_os_str().as_encoded_bytes().contains(&0)
-                && !path.components().any(|part| part == Component::ParentDir)
-                && !target.starts_with(path)
-                && !path.starts_with(target)
-        })
+    let mut all_mounts = Vec::new();
+    let mut current_mounts = HashSet::new();
+    let mut non_cached = HashSet::new();
+    for (mount, cached) in storages.chain(artifacts) {
+        if !is_strict_home_subpath(mount) {
+            return false;
+        }
+        all_mounts.push(mount);
+        current_mounts.insert(mount);
+        if !cached {
+            non_cached.insert(mount);
+        }
+    }
+    let mut cleanup_set = HashSet::with_capacity(cleanup_paths.len());
+    for cleanup in cleanup_paths {
+        let cleanup = cleanup.as_str();
+        if !is_strict_home_subpath(cleanup) {
+            return false;
+        }
+        if cleanup_set.insert(cleanup) && !current_mounts.contains(cleanup) {
+            all_mounts.push(cleanup);
+        }
+    }
+    if !non_cached.iter().all(|mount| cleanup_set.contains(mount)) {
+        return false;
+    }
+    let conflicts = guest_contracts::storage_files::conflicting_mounts(all_mounts);
+    !cleanup_set.iter().any(|path| conflicts.contains(path))
 }
 
 fn record_removed_mounts<'a>(

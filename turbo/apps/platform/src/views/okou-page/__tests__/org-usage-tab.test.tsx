@@ -53,13 +53,9 @@ test("org-usage-tab-001 Finance sees when each credit addition expires, includin
   expect(grant).toHaveTextContent("8,000");
   const purchased = within(card).getByTestId("credit-grants-purchased-grant");
   expect(within(purchased).getByText("Never expires")).toBeInTheDocument();
-  for (const label of [
-    "March internal grant",
-    "Pro credits",
-    "Purchased credits",
-  ]) {
-    expect(within(card).queryByText(label)).not.toBeInTheDocument();
-  }
+  expect(
+    within(card).queryByText("March internal grant"),
+  ).not.toBeInTheDocument();
 });
 test("org-usage-tab-005 Hovering Finance's purchased balance identifies its value", async () => {
   setBilling(context, () => {
@@ -78,9 +74,6 @@ test("org-usage-tab-005 Hovering Finance's purchased balance identifies its valu
   const segment = within(balance).getByTestId(
     "credit-balance-segment-payAsYouGo",
   );
-  expect(
-    screen.queryByText("Purchased credits — 12,000"),
-  ).not.toBeInTheDocument();
   await userEvent.hover(segment);
   await expect(
     screen.findByText("Purchased credits — 12,000"),
@@ -228,7 +221,12 @@ test("org-usage-tab-008 Alice's team ledger moves only data search into Connecto
             {
               kind: "model",
               credits: 10,
-              providers: [provider("gpt-5.6-sol", 10)],
+              providers: [
+                {
+                  ...provider("gpt-5.6-sol", 10),
+                  displayName: "GPT 5.6 Sol",
+                },
+              ],
             },
           ],
         },

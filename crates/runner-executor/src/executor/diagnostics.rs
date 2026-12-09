@@ -50,7 +50,7 @@ pub(super) use guest_files::{
 pub(super) use guest_logs::copy_guest_logs;
 #[cfg(test)]
 pub(super) use guest_logs::{GuestLogCopyFailureKind, guest_log_copy_failure_kind};
-pub(super) use network_auth::enrich_codex_workspace_reconnect;
+pub(super) use network_auth::enrich_provider_oauth_reconnect;
 #[cfg(test)]
 pub(super) use oom::host_dmesg_indicates_oom;
 pub(super) use oom::{HostOomEvidenceSince, check_host_oom, host_oom_evidence_since_now};

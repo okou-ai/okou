@@ -9,7 +9,7 @@ export interface ProjectReferenceRow {
 
 export const pickedThreadColumns = Object.freeze({
   // Drizzle uses the first column to detect an absent left-joined Chat.
-  cloudBrowserEnabled: chatThreads.cloudBrowserEnabled,
+  id: chatThreads.id,
   projectId: chatThreads.projectId,
   framework: chatThreads.framework,
   frameworkSessionId: chatThreads.frameworkSessionId,
@@ -20,18 +20,25 @@ export type PickedChatThread = Readonly<
   Pick<
     typeof chatThreads.$inferSelect,
     keyof typeof pickedThreadColumns | "id" | "userId"
-  > & { titled: boolean }
+  > & {
+    titled: boolean;
+    predecessorImageModel: { selectedImageModel: string | null } | null;
+  }
 >;
+
+export interface ThreadWorkspaceFacts {
+  readonly connectionId: string;
+  readonly deviceId: string;
+  readonly computerName: string;
+  readonly path: string;
+}
 
 /** Preparation facts only: neither a connector grant nor commit-time authority. */
 export interface ChatRunPreparationFacts {
   readonly isPlatformTaskThread: boolean;
   readonly promptHistory: "completed_predecessor" | "no_run_events" | "read";
   readonly captureNetworkBodies: boolean;
-  readonly computerUseHostGrant: {
-    readonly hostId: string;
-    readonly displayName: string;
-  } | null;
+  readonly threadWorkspace: ThreadWorkspaceFacts | null;
   readonly phoneUseGrant: {
     readonly deviceId: string;
     readonly grantId: string;

@@ -2,59 +2,8 @@ import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { schema } from "../index";
-import { chatAgentRunContext } from "../schema/chat-agent-run-context";
 import { chatEvents } from "../schema/chat-event";
 import { chatEventSnapshots } from "../schema/chat-event-snapshot";
-
-describe("chatAgentRunContext schema", () => {
-  it("exports durable source-run provenance without live-entity references", () => {
-    const config = getTableConfig(chatAgentRunContext);
-    const columns = new Map(
-      config.columns.map((column) => {
-        return [column.name, column.notNull] as const;
-      }),
-    );
-
-    expect(schema.chatAgentRunContext).toBe(chatAgentRunContext);
-    expect(columns).toEqual(
-      new Map([
-        ["id", true],
-        ["source_chat_thread_id", true],
-        ["source_user_id", true],
-        ["source_org_id", true],
-        ["created_at", true],
-      ]),
-    );
-    expect(config.foreignKeys).toHaveLength(0);
-  });
-
-  it("indexes copied ownership for cleanup", () => {
-    const config = getTableConfig(chatAgentRunContext);
-
-    expect(chatAgentRunContext.sourceUserId.hasDefault).toBe(false);
-    expect(chatAgentRunContext.sourceOrgId.hasDefault).toBe(false);
-    expect(
-      config.indexes.map((index) => {
-        return {
-          name: index.config.name,
-          unique: index.config.unique,
-          columns: index.config.columns,
-        };
-      }),
-    ).toEqual([
-      {
-        name: "chat_agent_run_context_source_user_idx",
-        unique: false,
-        columns: [expect.objectContaining({ name: "source_user_id" })],
-      },
-      {
-        name: "chat_agent_run_context_source_org_idx",
-        unique: false,
-        columns: [expect.objectContaining({ name: "source_org_id" })],
-      },
-    ]);
-  });
-});
 
 describe("chatEvents schema", () => {
   it("exposes only canonical physical storage", () => {
@@ -68,6 +17,9 @@ describe("chatEvents schema", () => {
     ).toStrictEqual([
       "id",
       "chat_thread_id",
+      "user_id",
+      "org_id",
+      "autonomy_budget",
       "run_id",
       "revokes_event_id",
       "event_type",
@@ -82,6 +34,8 @@ describe("chatEvents schema", () => {
       "seq_id",
       "created_at",
     ]);
+    expect(chatEvents.userId.notNull).toBe(true);
+    expect(chatEvents.orgId.notNull).toBe(true);
     expect(chatEvents.payload.notNull).toBeFalsy();
     expect(chatEvents.payload.hasDefault).toBeFalsy();
     expect(chatEvents.failureReason.notNull).toBeFalsy();
@@ -97,6 +51,7 @@ describe("chatEvents schema", () => {
     ).toStrictEqual([
       "chat_events_control_interrupt_run_id_unique",
       "chat_events_input_automation_context_idx",
+      "chat_events_manual_input_owner_created_idx",
       "chat_events_revokes_event_id_not_null_unique",
       "chat_events_run_event_seq_unique",
       "chat_events_run_terminal_unique",
@@ -110,6 +65,7 @@ describe("chatEvents schema", () => {
       return check.name;
     });
     expect([...checkNames].sort()).toStrictEqual([
+      "chat_events_autonomy_budget_check",
       "chat_events_canonical_annotation_check",
       "chat_events_canonical_selection_check",
       "chat_events_context_pair_check",
@@ -210,7 +166,7 @@ describe("chatEventSnapshots schema", () => {
 
     expect(chatEventSnapshots.terminalEventId.notNull).toBe(false);
     expect(chatEventSnapshots.terminalSeqId.notNull).toBe(false);
-    expect(chatEventSnapshots.archiveSchemaVersion.default).toBe(8);
+    expect(chatEventSnapshots.archiveSchemaVersion.default).toBe(9);
     expect(
       config.indexes.map((index) => {
         return { name: index.config.name, unique: index.config.unique };

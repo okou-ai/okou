@@ -15,11 +15,10 @@ import type { BuiltInModelRuntimeRoute } from "./built-in-model-runtime-route.se
 
 export interface ResolvedModelProviderEnvironment {
   readonly credentialOwner: "builtin" | "member";
-  /** Canonical account identity from the same source snapshot as the environment. */
-  readonly accountIdentity: string | null;
   readonly authMethod?: string | null;
   readonly piModelConfig?: PiModelConfig;
   readonly id: string | null;
+  readonly subscriptionAccountId?: string;
   readonly type: ModelProviderType;
   readonly concreteType?: ModelProviderType;
   readonly environment: Record<string, string>;

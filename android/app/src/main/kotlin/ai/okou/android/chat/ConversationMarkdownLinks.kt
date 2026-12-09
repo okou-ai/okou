@@ -1,0 +1,291 @@
+package ai.okou.android.chat
+
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.CustomNode
+import org.commonmark.node.Emphasis
+import org.commonmark.node.Node
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.parser.SourceLine
+import org.commonmark.parser.SourceLines
+import org.commonmark.parser.beta.InlineContentParser
+import org.commonmark.parser.beta.InlineContentParserFactory
+import org.commonmark.parser.beta.ParsedInline
+import org.commonmark.parser.beta.Position
+import org.commonmark.parser.beta.Scanner
+
+internal class BareConversationLink(val destination: String, val terminated: Boolean) : CustomNode()
+
+private val inlineStart = Scanner.of(SourceLines.of(SourceLine.of("", null))).position()
+
+internal class ConversationMarkdownLinks(
+    private val source: String,
+    readMarkdown: () -> Node,
+) : InlineContentParserFactory {
+    // Only consult CommonMark's delimiter pairs for candidates ending in a Markdown mark.
+    private val emphasisClosings by
+        lazy(LazyThreadSafetyMode.NONE) {
+            buildMap {
+                readMarkdown()
+                    .accept(
+                        object : AbstractVisitor() {
+                            override fun visit(node: Emphasis) {
+                                recordClosing(node, node.closingDelimiter)
+                                visitChildren(node)
+                            }
+
+                            override fun visit(node: StrongEmphasis) {
+                                recordClosing(node, node.closingDelimiter)
+                                visitChildren(node)
+                            }
+
+                            private fun recordClosing(node: Node, delimiter: String) {
+                                val first = node.sourceSpans.firstOrNull() ?: return
+                                val last = node.sourceSpans.last()
+                                put(
+                                    last.inputIndex + last.length,
+                                    EmphasisClosing(first.inputIndex, delimiter),
+                                )
+                            }
+                        },
+                    )
+            }
+        }
+
+    override fun getTriggerCharacters(): Set<Char> = setOf('h', 'H', '/', '<')
+
+    override fun create(): InlineContentParser {
+        var htmlTag: InlineHtmlTag? = null
+        return InlineContentParser { state ->
+            val scanner = state.scanner()
+            val start = scanner.position()
+            val tag = htmlTag
+            if (tag != null) {
+                if (tag.isQuotedAt(scanner, start)) return@InlineContentParser ParsedInline.none()
+                if (tag.isClosed) htmlTag = null
+            }
+            if (scanner.peek() == '<') {
+                // The built-in parsers still own complete HTML and explicit autolinks.
+                htmlTag = readInlineHtmlTag(scanner)
+                scanner.setPosition(start)
+                return@InlineContentParser ParsedInline.none()
+            }
+            scan(scanner, start)
+        }
+    }
+
+    private fun scan(scanner: Scanner, start: Position): ParsedInline? {
+        val prefix = readUrlPrefix(scanner) ?: return ParsedInline.none()
+        val prefixEnd = scanner.position()
+        scanner.setPosition(start)
+        val openingEmphasis = readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
+        scanner.setPosition(prefixEnd)
+
+        if (prefix == UrlPrefix.WithBody) {
+            val brackets = BareUrlBrackets()
+            while (isBareUrlCharacter(scanner.peek()) && brackets.accept(scanner.peek())) {
+                scanner.next()
+            }
+            if (scanner.position() == prefixEnd) return ParsedInline.none()
+        }
+        val scanned = scanner.getSource(start, scanner.position())
+        val raw = scanned.content
+        val destination = destination(raw, scanned, openingEmphasis)
+        if (destination.isEmpty()) return ParsedInline.none()
+        val terminated = hasTrailingBoundary(scanner, start, scanned, raw)
+        scanner.setPosition(start)
+        if (!scanner.next(destination)) return ParsedInline.none()
+        return ParsedInline.of(BareConversationLink(destination, terminated), scanner.position())
+    }
+
+    private fun destination(raw: String, scanned: SourceLines, openingEmphasis: String): String {
+        if (raw.last() !in TrailingSentencePunctuation && raw.last() !in "*_") return raw
+        val bracketEnd = raw.indexOfLast { it in ")]}" } + 1
+        val withoutPunctuation = sentenceEnd(raw, raw.length, bracketEnd)
+        val unwrappedEnd =
+            directlyEnclosedUrlEnd(raw, withoutPunctuation, openingEmphasis)
+                ?: enclosingEmphasisEnd(raw, scanned, withoutPunctuation, bracketEnd)
+        val literalEnd = if (unwrappedEnd == withoutPunctuation) raw.length else unwrappedEnd
+        val trimmedEnd = sentenceEnd(raw, literalEnd, bracketEnd)
+        if (trimmedEnd == literalEnd) return raw.substring(0, literalEnd)
+        val literal = raw.substring(0, literalEnd)
+        return if (isMailDraftBatchUrl(literal)) literal else raw.substring(0, trimmedEnd)
+    }
+
+    private fun enclosingEmphasisEnd(
+        raw: String,
+        scanned: SourceLines,
+        end: Int,
+        minimum: Int,
+    ): Int {
+        if (end <= minimum || raw[end - 1] !in "*_") return end
+        val start = scanned.sourceSpans.firstOrNull()?.inputIndex ?: return end
+        var cursor = end
+        while (cursor > minimum && raw[cursor - 1] in "*_") {
+            val closing = emphasisClosings[start + cursor] ?: break
+            val beforeClosing = cursor - closing.delimiter.length
+            if (closing.opensAt >= start || !raw.startsWith(closing.delimiter, beforeClosing)) break
+            cursor = beforeClosing
+        }
+        return cursor
+    }
+
+    private fun sentenceEnd(raw: String, end: Int, minimum: Int): Int {
+        var cursor = end
+        while (cursor > minimum && raw[cursor - 1] in TrailingSentencePunctuation) cursor--
+        return cursor
+    }
+
+    private fun hasTrailingBoundary(
+        scanner: Scanner,
+        start: Position,
+        scanned: SourceLines,
+        raw: String,
+    ): Boolean {
+        if (isImmediateStreamingUrlBoundary(scanner.peek())) return true
+        while (isStreamingUrlPunctuation(scanner.peek())) scanner.next()
+        // CommonMark can consume the trailing whitespace or table separator.
+        return scanner.peek().isWhitespace() ||
+            (scanner.peek() == Scanner.END && hasOriginalBoundary(scanner, start, scanned, raw))
+    }
+
+    private fun hasOriginalBoundary(
+        scanner: Scanner,
+        start: Position,
+        scanned: SourceLines,
+        raw: String,
+    ): Boolean {
+        val offset = scanned.sourceSpans.firstOrNull()?.inputIndex ?: return false
+        if (source.startsWith(raw, offset)) {
+            return hasStreamingUrlBoundary(source, offset + raw.length, allowTableSeparator = true)
+        }
+        // GFM removes escaped pipe backslashes before parsing table cells.
+        val prefix = scanner.getSource(inlineStart, start).lines.lastOrNull() ?: return false
+        var original = prefix.sourceSpan?.inputIndex ?: return false
+        for (character in prefix.content.toString() + raw) {
+            if (character == '|' && source.startsWith("\\|", original)) original++
+            if (source.getOrNull(original) != character) return false
+            original++
+        }
+        return hasStreamingUrlBoundary(source, original, allowTableSeparator = true)
+    }
+}
+
+private data class EmphasisClosing(val opensAt: Int, val delimiter: String)
+
+private enum class UrlPrefix {
+    WithBody,
+    Complete,
+}
+
+private fun readUrlPrefix(scanner: Scanner): UrlPrefix? {
+    if (scanner.peek() != '/') {
+        for (letter in "http") {
+            if (scanner.peek().lowercaseChar() != letter) return null
+            scanner.next()
+        }
+        if (scanner.peek().lowercaseChar() == 's') scanner.next()
+        return if (scanner.next("://")) UrlPrefix.WithBody else null
+    }
+    if (TrustedPlatformUrls.relativePrefixes.any { scanner.next(it) }) return UrlPrefix.WithBody
+    if (!scanner.next(BankingAccessPath)) return null
+
+    // Banking access can be a complete path or include a query.
+    val pathEnd = scanner.position()
+    if (scanner.next('?') && isBareUrlCharacter(scanner.peek()) && scanner.peek() !in ")]}") {
+        return UrlPrefix.WithBody
+    }
+    scanner.setPosition(pathEnd)
+    val following = scanner.peek()
+    return if (following.isAsciiLetter() || following in '0'..'9' || following in "_/-") null
+    else UrlPrefix.Complete
+}
+
+/** The emphasis immediately before the URL, if the URL can start at this position. */
+private fun readLeadingEmphasis(scanner: Scanner, start: Position): String? {
+    val previous = scanner.peekPreviousCodePoint()
+    if (!needsUrlBoundaryContext(previous)) return if (isBareUrlBoundary(previous)) "" else null
+
+    // findPrev also tests the current character, so skip the first character of the URL.
+    var atStart = true
+    scanner.findPrev(
+        { character ->
+            if (atStart) {
+                atStart = false
+                false
+            } else {
+                !character.isLowSurrogate() && !needsUrlBoundaryContext(scanner.peekCodePoint())
+            }
+        },
+        inlineStart,
+    )
+    val prefix = scanner.getSource(scanner.position(), start).content
+    scanner.setPosition(start)
+    val boundary = prefix.trimEnd('*', '_')
+    return if (hasBareUrlBoundary(boundary)) prefix.substring(boundary.length) else null
+}
+
+private fun directlyEnclosedUrlEnd(raw: String, end: Int, opening: String): Int? {
+    val marker = opening.firstOrNull() ?: return null
+    val closingStart = end - opening.length
+    if (closingStart <= 0 || raw[end - 1] != marker || opening.any { it != marker }) return null
+    // Matching runs around the whole token can be left for CommonMark immediately.
+    return closingStart.takeIf {
+        raw.startsWith(opening, it) && raw.indexOf(marker) == it && raw[it - 1] != '\\'
+    }
+}
+
+private fun readInlineHtmlTag(scanner: Scanner): InlineHtmlTag? {
+    scanner.next()
+    if (!scanner.peek().isAsciiLetter()) return null
+    do {
+        scanner.next()
+    } while (scanner.peek().isAsciiLetter() || scanner.peek() in '0'..'9' || scanner.peek() == '-')
+    return if (scanner.peek() in " \t\r\n") InlineHtmlTag(scanner.position()) else null
+}
+
+/** Tracks a possible unfinished tag as CommonMark advances through the surrounding prose. */
+private class InlineHtmlTag(private var scannedTo: Position) {
+    private enum class State {
+        Attributes,
+        AfterEquals,
+        SingleQuoted,
+        DoubleQuoted,
+        Closed,
+    }
+
+    private var state = State.Attributes
+
+    val isClosed: Boolean
+        get() = state == State.Closed
+
+    fun isQuotedAt(scanner: Scanner, end: Position): Boolean {
+        if (end < scannedTo) return false
+        val region = scanner.getSource(scannedTo, end)
+        scannedTo = end
+        for (line in region.lines) {
+            for (character in line.content) {
+                advance(character)
+                if (isClosed) return false
+            }
+        }
+        return state == State.SingleQuoted || state == State.DoubleQuoted
+    }
+
+    private fun advance(character: Char) {
+        state =
+            when {
+                state == State.SingleQuoted ->
+                    if (character == '\'') State.Attributes else State.SingleQuoted
+                state == State.DoubleQuoted ->
+                    if (character == '"') State.Attributes else State.DoubleQuoted
+                character == '<' || character == '>' -> State.Closed
+                character == '=' -> State.AfterEquals
+                character == '\'' && state == State.AfterEquals -> State.SingleQuoted
+                character == '"' && state == State.AfterEquals -> State.DoubleQuoted
+                character.isWhitespace() -> state
+                else -> State.Attributes
+            }
+    }
+}
+
+private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'

@@ -1,5 +1,177 @@
 # Changelog
 
+## [0.92.0](https://github.com/okou-ai/okou/compare/ios-v0.91.1...ios-v0.92.0) (2026-12-09)
+
+
+### Features
+
+* **app:** add contextual composer placeholders ([#55250](https://github.com/okou-ai/okou/issues/55250)) ([21996d8](https://github.com/okou-ai/okou/commit/21996d8bbbba6ce59f533db5dfdc081b1e77327a))
+
+## [0.91.1](https://github.com/okou-ai/okou/compare/ios-v0.91.0...ios-v0.91.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ios:** stop batch mail sends when a draft reports rejection ([#55192](https://github.com/okou-ai/okou/issues/55192)) ([be9108b](https://github.com/okou-ai/okou/commit/be9108b93efabcd637447872358ffdfb4037bce6))
+
+## [0.91.0](https://github.com/okou-ai/okou/compare/ios-v0.90.1...ios-v0.91.0) (2026-12-09)
+
+
+### Features
+
+* rename built-in auto model display name to okou ([#55180](https://github.com/okou-ai/okou/issues/55180)) ([097c6b3](https://github.com/okou-ai/okou/commit/097c6b3e21c8e5ea6f7f77778c21dcd83f0463a4))
+
+## [0.90.1](https://github.com/okou-ai/okou/compare/ios-v0.90.0...ios-v0.90.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove remote device connection moves and simplify device cards ([#55120](https://github.com/okou-ai/okou/issues/55120)) ([6c6d55c](https://github.com/okou-ai/okou/commit/6c6d55c8e9655772f948a669e24af35d18390621))
+
+## [0.90.0](https://github.com/okou-ai/okou/compare/ios-v0.89.1...ios-v0.90.0) (2026-12-08)
+
+
+### Features
+
+* **chat-events:** upgrade chat event schema to v9 and decouple agent_runs ([#54984](https://github.com/okou-ai/okou/issues/54984)) ([a52967c](https://github.com/okou-ai/okou/commit/a52967c5e2a8d78ad91002cb3c66f067361dbea8))
+
+
+### Bug Fixes
+
+* **ios:** recover realtime silently instead of showing a live-updates banner ([#55117](https://github.com/okou-ai/okou/issues/55117)) ([e845065](https://github.com/okou-ai/okou/commit/e8450657863a2279bd2dca99ea8b383296b5e742))
+* **ios:** show timed remote device access instead of off ([#55109](https://github.com/okou-ai/okou/issues/55109)) ([88c2fd9](https://github.com/okou-ai/okou/commit/88c2fd90c44d31d1252800823cf20de9617e8a1f))
+
+## [0.89.1](https://github.com/okou-ai/okou/compare/ios-v0.89.0...ios-v0.89.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
+## [0.89.0](https://github.com/okou-ai/okou/compare/ios-v0.88.3...ios-v0.89.0) (2026-12-08)
+
+
+### Features
+
+* **mail:** send confirmed mail batches with rolling concurrency of 3 ([#55050](https://github.com/okou-ai/okou/issues/55050)) ([309bc0d](https://github.com/okou-ai/okou/commit/309bc0dccf185110bf69ff0a991ef4d09145cc70))
+
+## [0.88.3](https://github.com/okou-ai/okou/compare/ios-v0.88.2...ios-v0.88.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep ios sends working in chats bound to a direct host ([#54997](https://github.com/okou-ai/okou/issues/54997)) ([6266ace](https://github.com/okou-ai/okou/commit/6266ace96d311f23311d587740d6f95e56f43b04))
+
+## [0.88.2](https://github.com/okou-ai/okou/compare/ios-v0.88.1...ios-v0.88.2) (2026-12-08)
+
+
+### Documentation
+
+* **ios:** refresh production release marker ([#54974](https://github.com/okou-ai/okou/issues/54974)) ([9262750](https://github.com/okou-ai/okou/commit/9262750debd69090b9823c619f00aee72420c677))
+
+## [0.88.1](https://github.com/okou-ai/okou/compare/ios-v0.88.0...ios-v0.88.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ios:** expand inline code chips when quoting or forking messages ([#54963](https://github.com/okou-ai/okou/issues/54963)) ([c5a8b03](https://github.com/okou-ai/okou/commit/c5a8b033c8394780b893d0736983ebe8793471ab))
+
+## [0.88.0](https://github.com/okou-ai/okou/compare/ios-v0.87.10...ios-v0.88.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+## [0.87.10](https://github.com/okou-ai/okou/compare/ios-v0.87.9...ios-v0.87.10) (2026-12-07)
+
+
+### Refactoring
+
+* **chat:** retire the cancellation recovery pending thread state ([#54814](https://github.com/okou-ai/okou/issues/54814)) ([c33142b](https://github.com/okou-ai/okou/commit/c33142b1603a2ba04986ebb4a92b5b37a5741eba))
+
+## [0.87.9](https://github.com/okou-ai/okou/compare/ios-v0.87.8...ios-v0.87.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ios:** copy a selection inside one list item without its marker ([#54488](https://github.com/okou-ai/okou/issues/54488)) ([6b67411](https://github.com/okou-ai/okou/commit/6b674110347145b7c762da57ceb49c0163304892))
+* **ios:** let the code block copy button receive taps ([#54554](https://github.com/okou-ai/okou/issues/54554)) ([8a4b93c](https://github.com/okou-ai/okou/commit/8a4b93cbd3723044cc70cf07da42fca19fc0c090))
+* **ios:** stop squeezing inline code chips in chat tables ([#54485](https://github.com/okou-ai/okou/issues/54485)) ([a62a2a4](https://github.com/okou-ai/okou/commit/a62a2a42d4d46184f21c84b30e2a63b30c7a8dbe))
+
+
+### CI
+
+* **ios:** run installer regression tests when the swiftlint builder changes ([#54542](https://github.com/okou-ai/okou/issues/54542)) ([2fba715](https://github.com/okou-ai/okou/commit/2fba71569d42b51a2eb6484cc8ea606907492923))
+
+
+### Performance Improvements
+
+* **ios:** keep drawn answers when collapsed work adds no deliverable ([#54500](https://github.com/okou-ai/okou/issues/54500)) ([3c5d10d](https://github.com/okou-ai/okou/commit/3c5d10d60fecdef1a369155a042b3d36c3698bdc))
+
+## [0.87.8](https://github.com/okou-ai/okou/compare/ios-v0.87.7...ios-v0.87.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** retry transient ios package source fetches ([#54239](https://github.com/okou-ai/okou/issues/54239)) ([bca284f](https://github.com/okou-ai/okou/commit/bca284f00c3f70cfda0908a2665425c08b3bb061))
+
+
+### Performance Improvements
+
+* **ios:** open conversations with four render groups ([#54417](https://github.com/okou-ai/okou/issues/54417)) ([9307d1b](https://github.com/okou-ai/okou/commit/9307d1bd441f28ead0bd5c680ad5940503c1c561))
+* **ios:** pipeline row measurement and keep it across late row changes ([#54385](https://github.com/okou-ai/okou/issues/54385)) ([51663bc](https://github.com/okou-ai/okou/commit/51663bccf0ba9a2a31965e873aad660007158607))
+
+## [0.87.7](https://github.com/okou-ai/okou/compare/ios-v0.87.6...ios-v0.87.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ios:** show remote device connections and allow rename and delete ([#54388](https://github.com/okou-ai/okou/issues/54388)) ([6555bb2](https://github.com/okou-ai/okou/commit/6555bb2241e585ef302663268898707fc6b4e82d))
+
+## [0.87.6](https://github.com/okou-ai/okou/compare/ios-v0.87.5...ios-v0.87.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **chat:** keep the member default model when chats send ([#54376](https://github.com/okou-ai/okou/issues/54376)) ([f30d351](https://github.com/okou-ai/okou/commit/f30d3512f7ac35473a295cfdc4ab7482acd524d9)) [#54375](https://github.com/okou-ai/okou/issues/54375)
+
+## [0.87.5](https://github.com/okou-ai/okou/compare/ios-v0.87.4...ios-v0.87.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ios:** correct google ai model and usage recovery ([#54324](https://github.com/okou-ai/okou/issues/54324)) ([a9f621c](https://github.com/okou-ai/okou/commit/a9f621c4b92d6ae2c003f0510456a151ab31429d))
+
+## [0.87.4](https://github.com/okou-ai/okou/compare/ios-v0.87.3...ios-v0.87.4) (2026-12-04)
+
+
+### Performance Improvements
+
+* **ios:** draw chat table cells as plain text with character selection ([#54298](https://github.com/okou-ai/okou/issues/54298)) ([726afda](https://github.com/okou-ai/okou/commit/726afdad9995aa0ff29a47735e5561e26d14de66))
+* **models:** unify startup model endpoints into get /api/v2/models ([#54280](https://github.com/okou-ai/okou/issues/54280)) ([ceaa263](https://github.com/okou-ai/okou/commit/ceaa263c5acec9ce1d5f8b8c675e1db0c04bfc10))
+
+## [0.87.3](https://github.com/okou-ai/okou/compare/ios-v0.87.2...ios-v0.87.3) (2026-12-04)
+
+
+### Performance Improvements
+
+* **feature-switches:** add lightweight enabled and lab endpoints ([#54220](https://github.com/okou-ai/okou/issues/54220)) ([3e59279](https://github.com/okou-ai/okou/commit/3e5927993ef855b3f721b1c3822b115ba6faaa5f))
+
+## [0.87.2](https://github.com/okou-ai/okou/compare/ios-v0.87.1...ios-v0.87.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ios:** keep chat image previews visible while paging ([#54149](https://github.com/okou-ai/okou/issues/54149)) ([a724af8](https://github.com/okou-ai/okou/commit/a724af84aa3ed50be0e35474ebcedeaf23379591))
+
+## [0.87.1](https://github.com/okou-ai/okou/compare/ios-v0.87.0...ios-v0.87.1) (2026-12-04)
+
+
+### Refactoring
+
+* **app:** remove IntersectionObserver usages and ban DOM observers ([#54167](https://github.com/okou-ai/okou/issues/54167)) ([d8c538a](https://github.com/okou-ai/okou/commit/d8c538ade3ada7f21bad15e86ffaa4c35cf6e2c5))
+
 ## [0.87.0](https://github.com/okou-ai/okou/compare/ios-v0.86.0...ios-v0.87.0) (2026-12-04)
 
 

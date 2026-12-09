@@ -6,7 +6,6 @@
 use crate::common;
 
 use guest_agent::active_input::ActiveInputControlOutcome;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::active_input::ACTIVE_INPUT_CLOSED_DIAGNOSTIC;
 use rustix::fs::{CWD, Mode, mkfifoat};
 use serde_json::Value;
@@ -204,10 +203,8 @@ async fn codex_app_server_backend_closes_input_before_ingesting_queued_terminal_
     // available to drive socket I/O while execution is blocked printing stdout.
     let execution_runtime = Arc::clone(&runtime);
     let execution = tokio::spawn(async move {
-        let masker = SecretMasker::from_raw("");
         common::execute_cli_with_active_input_for_runtime(
             &execution_runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         )

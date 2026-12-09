@@ -1,8 +1,6 @@
 <resources>
     <string name="chat_syncing">Chats werden synchronisiert…</string>
     <string name="workspace_workflows">Workflows</string>
-    <string name="workspace_connectors">Integrationen</string>
-    <string name="workspace_artifacts">Artefakte</string>
     <string name="chat_undo_archived">Chat archiviert</string>
     <string name="chat_undo_unarchived">Chat aus dem Archiv geholt</string>
     <string name="chat_undo_marked_read">Chat als gelesen markiert</string>
@@ -12,7 +10,6 @@
     <string name="chat_feedback_dismiss">Schließen</string>
     <string name="chat_list_first_load_failed">Vorübergehend nicht verfügbar</string>
     <string name="chat_list_title">Chats</string>
-    <string name="chat_refresh">Chats aktualisieren</string>
     <string name="chat_loading">Chats werden geladen…</string>
     <string name="chat_refresh_failed">Der Ungelesen-Status konnte nicht aktualisiert werden.</string>
     <string name="chat_cache_unavailable">Der Offline-Speicher ist nicht verfügbar. Nach einem Neustart sind diese Chats möglicherweise nicht verfügbar.</string>
@@ -49,7 +46,6 @@
     <string name="chat_swipe_archive">Archivieren</string>
     <string name="chat_swipe_restore">Zurückholen</string>
     <string name="chat_row_action_pending">Chat wird aktualisiert…</string>
-    <string name="chat_row_action_failed">Die Chatänderung konnte nicht bestätigt werden.</string>
     <string name="chat_row_action_rejected">Die Chatänderung konnte nicht abgeschlossen werden.</string>
     <string name="chat_rename">Chat umbenennen</string>
     <string name="chat_pin">Chat anheften</string>
@@ -67,6 +63,7 @@
     <string name="chat_project_name">Projektname</string>
     <string name="chat_project_create">Neues Projekt</string>
     <string name="chat_project_create_confirm">Erstellen</string>
+    <string name="chat_project_create_and_move">Erstellen und verschieben</string>
     <string name="chat_project_creating">Wird erstellt…</string>
     <string name="chat_project_checking">Wird geprüft…</string>
     <string name="chat_project_create_checking_status">Es wird geprüft, ob das Projekt erstellt wurde</string>
@@ -76,8 +73,6 @@
     <string name="chat_project_rename_save">Speichern</string>
     <string name="chat_project_rename_pending">Projekt wird umbenannt…</string>
     <string name="chat_move_project">Chat verschieben</string>
-    <string name="chat_move_project_outside">Aus Projekten verschieben</string>
-    <string name="chat_move_project_named">Nach %1$s verschieben</string>
     <string name="chat_project_outside">Außerhalb von Projekten</string>
     <string name="chat_project_archive">Projekt archivieren</string>
     <string name="chat_project_restore">Projekt wiederherstellen</string>
@@ -87,17 +82,16 @@
     <string name="chat_project_delete">Projekt löschen</string>
     <string name="chat_project_delete_title">Projekt löschen?</string>
     <string name="chat_project_delete_description">Chats in „%1$s“ werden aus den Projekten verschoben. Laufende Aufgaben werden fortgesetzt.</string>
-    <string name="chat_project_delete_pending">Projekt wird gelöscht…</string>
-    <string name="chat_delete_pending">Wird gelöscht…</string>
     <string name="chat_project_delete_rejected">Das Projekt konnte nicht gelöscht werden.</string>
     <string name="chat_row_action_rejected_named">„%1$s“ konnte nicht abgeschlossen werden.</string>
     <string name="chat_row_action_offline_named">„%1$s“ konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="chat_rename_save_failed">Speichern fehlgeschlagen. Deine Änderungen sind noch da.</string>
-    <string name="chat_rename_check_result">Ergebnis prüfen</string>
     <string name="chat_rename_required">Gib einen Namen ein.</string>
     <string name="inline_image_loading">Bild wird geladen…</string>
     <string name="inline_image_no_thumbnail">Miniaturansicht nicht verfügbar</string>
     <string name="inline_image_unavailable">Bild nicht verfügbar</string>
+    <string name="inline_video_loading">Video wird geladen…</string>
+    <string name="inline_video_unavailable">Video nicht verfügbar</string>
     <string name="inline_image_view_original">Original ansehen</string>
     <string name="inline_image_open_link">Link öffnen</string>
     <string name="chat_list_sync_failed">Chats konnten nicht synchronisiert werden.</string>

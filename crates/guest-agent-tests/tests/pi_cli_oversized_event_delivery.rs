@@ -2,19 +2,17 @@
 use common::delivery_image;
 use guest_agent_tests as common;
 
-use base64::Engine as _;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
+use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 const LIMIT: usize = 4 * 1024 * 1024;
-const SECRET: &str = "delivery-secret-value";
 const NOTICE: &str = "[event content truncated for delivery]";
 
 fn message_end(message: serde_json::Map<String, Value>) -> Value {
@@ -159,11 +157,8 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
     let large_image = delivery_image::png_base64(1024, 1024)?;
     assert!(large_image.len() > LIMIT);
     assert!(half_image.len() < LIMIT && half_image.len() * 2 > LIMIT);
-    let text = format!(
-        "text-head-{SECRET}-{}-text-tail",
-        "你好\"\\\n".repeat(450_000)
-    );
-    let input = format!("input-head-{SECRET}-{}-input-tail", "x".repeat(LIMIT));
+    let text = format!("text-head-{}-text-tail", "你好\"\\\n".repeat(450_000));
+    let input = format!("input-head-{}-input-tail", "x".repeat(LIMIT));
     // Numeric values reach the traversal bound without becoming reduction
     // candidates. The final string makes the event oversized after that bound.
     let mut structure_values = vec![json!(0); 4_100];
@@ -250,7 +245,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
             debug_events,
             webhook_sequences,
             log,
-        } = deliver_pi_rpc(messages, &[SECRET], &[]).await?;
+        } = deliver_pi_rpc(messages, &[]).await?;
         assert!(result.control_error.is_none(), "{:?}", result.control_error);
         assert_eq!(result.exit_code, if failed { 1 } else { 0 });
         let expected_webhook_sequences: &[u32] = if failed {
@@ -262,11 +257,6 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         let terminal = debug_events.last().ok_or("missing terminal")?;
         assert_eq!(terminal["type"], "result");
         assert_eq!(terminal["is_error"], failed);
-        assert!(
-            !debug_events
-                .iter()
-                .any(|event| common::contains_json_text(event, SECRET))
-        );
         let reductions = log
             .lines()
             .filter(|line| line.contains("Pi event reduced for delivery"))
@@ -281,7 +271,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         assert!(reductions.iter().all(|line| line.contains("[INFO]")
             && !line.contains("[WARN]")
             && !line.contains("[ERROR]")));
-        for sentinel in [SECRET, "text-head", "input-head", "base64", "image/png"] {
+        for sentinel in ["text-head", "input-head", "base64", "image/png"] {
             assert!(reductions.iter().all(|line| !line.contains(sentinel)));
         }
         if failed {
@@ -321,7 +311,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
             .as_str()
             .ok_or("missing text")?;
         assert!(
-            large_text.starts_with("text-head-***-")
+            large_text.starts_with("text-head-")
                 && large_text.ends_with("-text-tail")
                 && large_text.contains("bytes truncated for delivery")
         );
@@ -376,10 +366,11 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
 #[tokio::test]
 async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
 -> Result<(), Box<dyn std::error::Error>> {
+    // Delivery reduction keeps tool identities, so an oversized id cannot be reduced.
     let messages = vec![
         assistant(
             "large",
-            json!([{"type":"text","text":"x".repeat(LIMIT)}]),
+            tool_call_content(&"x".repeat(LIMIT), json!({})),
             false,
         ),
         assistant(
@@ -388,14 +379,14 @@ async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
             false,
         ),
     ];
-    let delivery = deliver_pi_rpc(messages, &["message"], &[2]).await?;
+    let delivery = deliver_pi_rpc(messages, &[2]).await?;
     assert_eq!(delivery.result.exit_code, common::CLEAN_EXIT);
     assert!(delivery.result.control_error.is_none());
     assert_eq!(
-        delivery.debug_events[1]["***"]["content"][0]["text"],
+        delivery.debug_events[1]["message"]["content"][0]["text"],
         "later output"
     );
-    assert_eq!(delivery.webhook_sequences, [1, 4]);
+    assert_eq!(delivery.webhook_sequences, [1, 3, 4]);
     assert_eq!(delivery.result.last_event_sequence, Some(4));
     assert!(
         delivery
@@ -458,26 +449,10 @@ fn write_session_record(
     )
 }
 
-#[test]
-fn borrowed_session_record_preserves_canonical_bytes() -> Result<(), serde_json::Error> {
-    let message = json!({"role":"assistant", "content":[{"text":"你好\"\\\n"}]});
-    for index in [0, 1] {
-        let original = json!({"type":"message","id":format!("message-{index}"),"parentId":if index == 0 {None} else {Some(format!("message-{}",index-1))},"timestamp":"2026-09-11T00:00:00Z","message":message});
-        let mut actual = Vec::new();
-        write_session_record(
-            &mut actual,
-            index,
-            &serde_json::value::to_raw_value(&message)?,
-        )?;
-        assert_eq!(actual, original.to_string().as_bytes());
-    }
-    Ok(())
-}
-
 // Reuse the complete canonical message in both independent source streams.
 // RawValue is produced by serde_json, never by hand-built JSON fragments.
 fn write_delivery_records(
-    rpc: &mut impl Write,
+    rpc: &mut Vec<u8>,
     session: &mut impl Write,
     messages: Vec<Value>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -485,6 +460,7 @@ fn write_delivery_records(
         let fields = event.as_object().ok_or("RPC fixture must be an object")?;
         let message =
             serde_json::value::to_raw_value(fields.get("message").unwrap_or(&Value::Null))?;
+        let line_start = rpc.len();
         serde_json::to_writer(
             &mut *rpc,
             &MessageRecord {
@@ -492,7 +468,11 @@ fn write_delivery_records(
                 message: &message,
             },
         )?;
-        rpc.write_all(b"\n")?;
+        assert!(
+            rpc.len() - line_start < ORDINARY_CLI_STDOUT_MAX_LINE_BYTES,
+            "RPC fixture record {index} exceeds the stdout line limit"
+        );
+        rpc.push(b'\n');
         write_session_record(&mut *session, index, &message)?;
         session.write_all(b"\n")?;
     }
@@ -540,7 +520,6 @@ static DELIVERY_FIXTURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 
 async fn deliver_pi_rpc(
     messages: Vec<Value>,
-    secrets: &[&str],
     skipped: &[u32],
 ) -> Result<PiDelivery, Box<dyn std::error::Error>> {
     let _fixture_lock = DELIVERY_FIXTURE_LOCK.lock().await;
@@ -557,7 +536,7 @@ async fn deliver_pi_rpc(
         .suffix(&format!("_{session_id}.jsonl"))
         .tempfile_in(session_dir)?;
     let session_path = session_file.path();
-    let mut original = BufWriter::new(Vec::new());
+    let mut original = Vec::new();
     let mut session = BufWriter::new(serde_json::to_vec(
         &json!({"type":"session","version":3,"id":session_id,"timestamp":"2026-09-11T00:00:00Z","cwd":"/home/user/workspace"}),
     )?);
@@ -578,12 +557,8 @@ async fn deliver_pi_rpc(
     let terminal_sequence = u32::try_from(projected_count)? + 2;
     // Both canonical streams own these bytes after each event is written.
     write_delivery_records(&mut original, &mut session, messages)?;
-    let original = String::from_utf8(original.into_inner()?)?;
-    assert!(original.lines().all(
-        |line| line.len() < guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES
-    ));
     std::fs::write(&events_path, &original)?;
-    let session = String::from_utf8(session.into_inner()?)?;
+    let session = session.into_inner()?;
     std::fs::write(session_path, &session)?;
     let commands_path = tmp.path().join("commands.jsonl");
     let okou = bin.join("okou");
@@ -598,11 +573,6 @@ async fn deliver_pi_rpc(
             pi_launch_config: r#"{"schemaVersion":2}"#.into(),
             pi_model_config: "{}".into(),
             pi_session_id: session_id.clone(),
-            secret_values: secrets
-                .iter()
-                .map(|secret| base64::engine::general_purpose::STANDARD.encode(secret))
-                .collect::<Vec<_>>()
-                .join(","),
             ..Default::default()
         },
     )?;
@@ -648,10 +618,9 @@ async fn deliver_pi_rpc(
     };
     let _system_log = common::SystemLogOverrideGuard::set(runtime.paths.system_log_file());
     common::ensure_canonical_workspace_for_test()?;
-    let masker = SecretMasker::from_config(&runtime.config);
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(30),
-        common::execute_cli_for_runtime(&runtime, &masker, None),
+        common::execute_cli_for_runtime(&runtime, None),
     ))
     .await;
     let result = result??;
@@ -683,8 +652,8 @@ async fn deliver_pi_rpc(
     // Compare each complete canonical file without allocating an observed copy.
     let mut buffer = vec![0; 64 * 1024];
     for (path, expected) in [
-        (events_path.as_path(), original.as_bytes()),
-        (session_path, session.as_bytes()),
+        (events_path.as_path(), original.as_slice()),
+        (session_path, session.as_slice()),
     ] {
         let mut file = std::fs::File::open(path)?;
         for expected in expected.chunks(buffer.len()) {
@@ -695,36 +664,6 @@ async fn deliver_pi_rpc(
             assert!(actual == expected, "{} changed", path.display());
         }
         assert_eq!(file.read(&mut [0])?, 0, "{}: extra bytes", path.display());
-    }
-    {
-        let mut original_lines = original
-            .lines()
-            .map(|line| (line, false))
-            .collect::<Vec<_>>();
-        let capacity = original_lines
-            .iter()
-            .map(|(line, _)| line.len())
-            .max()
-            .unwrap_or(0);
-        let mut line = String::with_capacity(capacity + 1);
-        let mut local = BufReader::new(std::fs::File::open(runtime.paths.agent_log_file())?);
-        while local.read_line(&mut line)? != 0 {
-            let actual = line.lines().next().ok_or("missing Pi log line")?;
-            assert!(
-                !actual.contains("for delivery"),
-                "delivery marker in local Pi log"
-            );
-            for (expected, found) in &mut original_lines {
-                if actual == *expected {
-                    *found = true;
-                }
-            }
-            line.clear();
-        }
-        assert!(
-            original_lines.iter().all(|(_, found)| *found),
-            "original Pi message was not recorded"
-        );
     }
     let commands = std::fs::read_to_string(commands_path)?;
     assert_eq!(commands.lines().count(), 2);

@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   okouMessageAvatarStill,
+  okouMessageAvatarAnimatedAvif,
   okouMessageAvatarAnimated,
   platformOkouWordmarkLightImg,
 } from "../../../lib/static-assets.ts";
@@ -160,11 +161,16 @@ test.each([false, true])(
       '[data-role="assistant"]',
     );
     await waitFor(() => {
-      expect(
-        latest?.querySelector(
-          'source[media="(prefers-reduced-motion: no-preference)"]',
-        ),
-      ).toHaveAttribute("srcset", okouMessageAvatarAnimated);
+      const sources = latest?.querySelectorAll(
+        'source[media="(prefers-reduced-motion: no-preference)"]',
+      );
+      expect(sources).toHaveLength(2);
+      expect(sources?.[0]).toHaveAttribute("type", "image/avif");
+      expect(sources?.[0]).toHaveAttribute(
+        "srcset",
+        okouMessageAvatarAnimatedAvif,
+      );
+      expect(sources?.[1]).toHaveAttribute("srcset", okouMessageAvatarAnimated);
     });
     expect(first?.querySelector("img")).toHaveAttribute(
       "src",

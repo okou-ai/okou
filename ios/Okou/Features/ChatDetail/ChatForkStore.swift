@@ -195,7 +195,6 @@ final class ChatForkStore: Identifiable {
           thread: target, text: pending.text, attachments: pending.attachments,
           document: pending.document, clientEventID: pending.messageID,
           chatThreadSortEventID: pending.sortEventID,
-          modelSelection: pending.model, reasoningEffort: pending.effort,
           computerAccess: pending.computerAccess,
           sourceRunID: pending.sourceRunID)
         try Task.checkCancellation()

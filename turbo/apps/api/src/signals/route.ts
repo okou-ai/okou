@@ -32,8 +32,6 @@ import { billingCreditCheckoutRoutes } from "./routes/billing-credit-checkout";
 import { billingDowngradeRoutes } from "./routes/billing-downgrade";
 import { billingInvoicesRoutes } from "./routes/billing-invoices";
 import { billingPortalRoutes } from "./routes/billing-portal";
-import { billingRedeemRoutes } from "./routes/billing-redeem";
-import { billingRedeemCodeRoutes } from "./routes/billing-redeem-code";
 import { billingFeedbackRoutes } from "./routes/billing-feedback";
 import { billingRestoreRoutes } from "./routes/billing-restore";
 import { billingStatusRoutes } from "./routes/billing-status";
@@ -50,7 +48,6 @@ import { projectChatRoutes } from "./routes/project-chat";
 import { projectRoutes } from "./routes/projects";
 import { chatThreadRoutes } from "./routes/chat-threads";
 import { antigravityDeviceAuthRoutes } from "./routes/antigravity-device-auth";
-import { antigravityPersonalSubscriptionRoutes } from "./routes/antigravity-personal-subscription";
 import { claudeCodeDeviceAuthRoutes } from "./routes/claude-code-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { cloudflareAccessRoutes } from "./routes/cloudflare-access";
@@ -84,7 +81,6 @@ import { cronComputerUseScreenshotCleanupRoutes } from "./routes/cron-computer-u
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
-import { cronDrainEmailOutboxRoutes } from "./routes/cron-drain-email-outbox";
 import { cronProactiveRoutes } from "./routes/cron-proactive";
 import { cronExecuteWorkflowAutomationsRoutes } from "./routes/cron-execute-workflow-automations";
 import { cronMonitorChatEventQueueRoutes } from "./routes/cron-monitor-chat-event-queue";
@@ -95,8 +91,10 @@ import { cronProcessUserExportsRoutes } from "./routes/cron-process-user-exports
 import { cronReconcileImageGenerationsRoutes } from "./routes/cron-reconcile-image-generations";
 import { cronProcessUsageEventsRoutes } from "./routes/cron-process-usage-events";
 import { cronProjectChatEventSearchRoutes } from "./routes/cron-project-chat-event-search";
+import { cronPruneMemoryVersionsRoutes } from "./routes/cron-prune-memory-versions";
 import { cronPruneStoragePresignedUrlsRoutes } from "./routes/cron-prune-storage-presigned-urls";
 import { cronReconcileBillingEntitlementsRoutes } from "./routes/cron-reconcile-billing-entitlements";
+import { cronRefreshCodexTokensRoutes } from "./routes/cron-refresh-codex-tokens";
 import { cronRenewGmailWatchesRoutes } from "./routes/cron-renew-gmail-watches";
 import { cronRenewGoogleCalendarWatchesRoutes } from "./routes/cron-renew-google-calendar-watches";
 import { cronRenewGoogleFormsWatchesRoutes } from "./routes/cron-renew-google-forms-watches";
@@ -164,7 +162,6 @@ import { integrationsTelegramRoutes } from "./routes/integrations-telegram";
 import { integrationsTelegramMessageRoutes } from "./routes/integrations-telegram-message";
 import { integrationsTelegramUploadCompleteRoutes } from "./routes/integrations-telegram-upload-complete";
 import { integrationsTelegramUploadInitRoutes } from "./routes/integrations-telegram-upload-init";
-import { logsRoutes } from "./routes/logs";
 import { mailRoutes } from "./routes/mail";
 import { mcpConnectorsRoutes } from "./routes/mcp-connectors";
 import { mcpOAuthClientMetadataRoutes } from "./routes/mcp-oauth-client-metadata";
@@ -178,6 +175,8 @@ import {
 import { meModelProvidersResetSubscriptionRoutes } from "./routes/me-model-providers-reset-subscription";
 import { meModelProvidersUpsertRoutes } from "./routes/me-model-providers-upsert";
 import { modelCatalogRoutes } from "./routes/model-catalog";
+import { builtinTemplatesRoutes } from "./routes/builtin-templates";
+import { modelsV2Routes } from "./routes/models";
 import { morningBriefPreferenceRoutes } from "./routes/morning-brief-preference";
 import { proactiveSuggestionsRoutes } from "./routes/proactive-preferences";
 import { onboardingCompleteRoutes } from "./routes/onboarding-complete";
@@ -194,18 +193,18 @@ import { orgReadRoutes } from "./routes/org-read";
 import { orgOpenrouterPresetRoutes } from "./routes/org-openrouter-preset";
 import { paidToolsRoutes } from "./routes/paid-tools";
 import { presentationTemplatesRoutes } from "./routes/presentation-templates";
+import { androidPushRegistrationsRoutes } from "./routes/android-push-registrations";
+import { androidNotificationsRoutes } from "./routes/android-notifications";
 import { iosLiveActivitiesRoutes } from "./routes/ios-live-activities";
 import { iosPushRegistrationsRoutes } from "./routes/ios-push-registrations";
 import { iosNotificationsRoutes } from "./routes/ios-notifications";
 import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
 import { realtimeTokenRoutes } from "./routes/realtime-token";
 import { registryResourceDownloadRoutes } from "./routes/registry-resources-download";
-import { runDetailRoutes } from "./routes/run-detail";
 import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
 import { runnerSshRoutes } from "./routes/runner-ssh";
-import { runnerAppStateRoutes } from "./routes/runner-app-state";
 import { runnerVncRoutes } from "./routes/runner-vnc";
 import { runnersRoutes } from "./routes/runners";
 import { runsRoutes } from "./routes/runs";
@@ -322,7 +321,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronConnectorCatalogRoutes,
   ...cronConnectorOauthStateCleanupRoutes,
   ...cronCleanupSuggestionsRoutes,
-  ...cronDrainEmailOutboxRoutes,
   ...cronExecuteWorkflowAutomationsRoutes,
   ...cronProactiveRoutes,
   ...cronMonitorChatEventQueueRoutes,
@@ -332,7 +330,9 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronRenewGoogleWorkspaceEventSubscriptionsRoutes,
   ...cronProcessUsageEventsRoutes,
   ...cronReconcileBillingEntitlementsRoutes,
+  ...cronRefreshCodexTokensRoutes,
   ...cronPruneStoragePresignedUrlsRoutes,
+  ...cronPruneMemoryVersionsRoutes,
   ...cronComputerUseScreenshotCleanupRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
@@ -353,9 +353,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...billingDowngradeRoutes,
   ...billingInvoicesRoutes,
   ...billingPortalRoutes,
-  ...billingRedeemCodeRoutes,
   ...billingFeedbackRoutes,
-  ...billingRedeemRoutes,
   ...billingRestoreRoutes,
   ...billingStatusRoutes,
   ...billingUsagePackCreditsRoutes,
@@ -368,7 +366,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...sharedThreadRoutes,
   ...chatThreadPdfFilenameRoutes,
   ...antigravityDeviceAuthRoutes,
-  ...antigravityPersonalSubscriptionRoutes,
   ...claudeCodeDeviceAuthRoutes,
   ...computerUseAuthorizationRoutes,
   ...desktopShellAuthorizationRoutes,
@@ -404,7 +401,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...artifactDownloadRoutes,
   ...builtInGenerationRoutes,
   ...imageIoGenerateRoutes,
-  ...logsRoutes,
   ...mailRoutes,
   ...mcpConnectorsRoutes,
   ...mcpOAuthClientMetadataRoutes,
@@ -413,7 +409,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...vncConnectionsRoutes,
   ...chatRemoteAccessRoutes,
   ...vncAccessRoutes,
-  ...runnerAppStateRoutes,
   ...runnerVncRoutes,
   ...cloudflareAccessRoutes,
   ...tailscaleRoutes,
@@ -423,6 +418,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ...browserAuthorizationRoutes,
   ...browserUserActionRoutes,
   ...modelCatalogRoutes,
+  ...modelsV2Routes,
+  ...builtinTemplatesRoutes,
   ...runModelsRoutes,
   ...runPhaseTimingRoutes,
   ...meModelProvidersDeleteRoutes,
@@ -437,7 +434,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...voiceIoTranscribeRoutes,
   ...webFileUrlRoutes,
   ...realtimeTokenRoutes,
-  ...runDetailRoutes,
   ...runsRoutes,
   ...runsCancelRoutes,
   ...onboardingCompleteRoutes,
@@ -454,6 +450,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ...orgOpenrouterPresetRoutes,
   ...googleDrivePickerRoutes,
   ...pushSubscriptionsRoutes,
+  ...androidPushRegistrationsRoutes,
+  ...androidNotificationsRoutes,
   ...iosLiveActivitiesRoutes,
   ...iosPushRegistrationsRoutes,
   ...iosNotificationsRoutes,

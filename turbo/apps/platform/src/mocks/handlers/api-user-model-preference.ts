@@ -2,6 +2,7 @@ import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
+import { imageModelPreferenceFieldsFor } from "@okouai/api-contracts/contracts/image-models";
 import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { nowDate } from "../../lib/time.ts";
 import { mockApi } from "../msw-contract.ts";
@@ -30,12 +31,17 @@ export function setMockUserModelPreference(
   mockUserModelPreference = preference;
 }
 
+export function getMockUserModelPreference(): UserModelPreferenceResponse {
+  return mockUserModelPreference;
+}
+
 export const apiUserModelPreferenceHandlers = [
   mockApi(userModelPreferenceContract.get, ({ respond }) => {
     return respond(200, mockUserModelPreference);
   }),
   mockApi(userModelPreferenceContract.update, ({ body, respond }) => {
     mockUserModelPreference = {
+      ...mockUserModelPreference,
       selectedModel: body.selectedModel,
       serviceTier: body.serviceTier,
       modelSettings:
@@ -45,10 +51,17 @@ export const apiUserModelPreferenceHandlers = [
               mockUserModelPreference.modelSettings,
               body.modelSettingsPatch,
             ),
-      selectedImageModel:
-        "selectedImageModel" in body
-          ? (body.selectedImageModel ?? null)
-          : mockUserModelPreference.selectedImageModel,
+      ...("selectedImageModel" in body
+        ? imageModelPreferenceFieldsFor(body.selectedImageModel)
+        : {}),
+      updatedAt: nowDate().toISOString(),
+    };
+    return respond(200, mockUserModelPreference);
+  }),
+  mockApi(userModelPreferenceContract.updateImageModel, ({ body, respond }) => {
+    mockUserModelPreference = {
+      ...mockUserModelPreference,
+      ...imageModelPreferenceFieldsFor(body.selectedImageModel),
       updatedAt: nowDate().toISOString(),
     };
     return respond(200, mockUserModelPreference);

@@ -2,7 +2,7 @@ import { object, string, enum as zEnum, type infer as zInfer } from "zod";
 
 import { initContract, authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
-import { imageModelIdSchema } from "./image-models";
+import { imageModelIdSchema, imageModelPreferenceFields } from "./image-models";
 import { runModelIdSchema } from "./run-model-id";
 import {
   modelSettingsPatchSchema,
@@ -11,12 +11,19 @@ import {
 
 const c = initContract();
 const defaultServiceTierSchema = zEnum(["priority"]).nullable();
+// Installed clients may still send the retired ID. The API clears it on write.
+// Remove after replacement clients are live and enforced floors exclude the
+// old Web, iOS and Android request shapes (okou-ai/okou#44294).
+const imageModelPreferenceInputSchema = zEnum([
+  "gpt-image-1",
+  ...imageModelIdSchema.options,
+]);
 
 export const userModelPreferenceResponseSchema = object({
   selectedModel: runModelIdSchema.nullable(),
   serviceTier: defaultServiceTierSchema,
   modelSettings: modelSettingsSchema.default({}),
-  selectedImageModel: imageModelIdSchema.nullable(),
+  ...imageModelPreferenceFields,
   updatedAt: string().nullable(),
 });
 
@@ -34,7 +41,7 @@ export const updateUserModelPreferenceRequestSchema = object({
    * alone" and null clears it, so a caller that only changes the run model
    * never blanks the image default.
    */
-  selectedImageModel: imageModelIdSchema.nullable().optional(),
+  selectedImageModel: imageModelPreferenceInputSchema.nullable().optional(),
 });
 
 export type UpdateUserModelPreferenceRequest = zInfer<
@@ -42,12 +49,13 @@ export type UpdateUserModelPreferenceRequest = zInfer<
 >;
 
 export const imageModelPreferenceSchema = object({
-  selectedImageModel: imageModelIdSchema.nullable(),
+  selectedImageModel: imageModelPreferenceInputSchema.nullable(),
 }).strict();
 
 export type ImageModelPreference = zInfer<typeof imageModelPreferenceSchema>;
 
 export const userModelPreferenceContract = c.router({
+  /** @deprecated Read preferences from `modelsV2Contract.list` (`GET /api/v2/models`). Retained for legacy installed native apps. */
   get: {
     method: "GET",
     path: "/api/user-model-preference",

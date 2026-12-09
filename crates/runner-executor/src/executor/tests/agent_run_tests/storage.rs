@@ -196,17 +196,62 @@ async fn run_in_sandbox_inlines_warm_archives_with_artifact_for_fresh_home() {
 }
 
 #[tokio::test]
-async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
+async fn reused_home_and_sandbox_inline_isolated_warm_archives_including_sub_mib() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;
     let version = "next";
     let url = "https://r2.example/archive";
     let cases = [
-        ("isolated", "/home/user/artifact", 1024 * 1024, true),
-        ("custom", "/mnt/custom", 1024 * 1024, false),
-        ("small", "/home/user/artifact", 1024 * 1024 - 1, false),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "isolated-home",
+            "/home/user/artifact",
+            1024 * 1024,
+            true,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "isolated-sandbox",
+            "/home/user/artifact",
+            1024 * 1024,
+            true,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "small-home",
+            "/home/user/artifact",
+            4096,
+            true,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "small-sandbox",
+            "/home/user/artifact",
+            1024 * 1024 - 1,
+            true,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            "custom-home",
+            "/mnt/custom",
+            1024 * 1024,
+            false,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            "custom-sandbox",
+            "/mnt/custom",
+            1024 * 1024,
+            false,
+        ),
     ];
-    for (name, mount, size, inline) in cases {
+    for (startup_path, home_reuse_result, name, mount, size, inline) in cases {
         let mut archive = extracted_archive();
         archive.resize(size, 0);
         let cache = config.home.storage_cache_dir(name, version);
@@ -214,15 +259,30 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
         std::fs::write(cache.join("archive.tar.gz"), &archive).unwrap();
         drop(runner_host::lock::open_lock_file(&config.home.storage_lock(name, version)).unwrap());
 
+        let unchanged_artifacts = (0..12)
+            .map(|i| {
+                api_artifact(
+                    &format!("kept-skill-{i}"),
+                    &format!("/home/user/skills/kept-{i}"),
+                    &format!("kept-id-{i}"),
+                    "v1",
+                    url,
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut old_artifacts = unchanged_artifacts.clone();
+        old_artifacts.push(api_artifact(name, mount, "artifact-id", "old", url));
         let old = StorageManifest {
             storages: vec![],
-            artifacts: vec![api_artifact(name, mount, "artifact-id", "old", url)],
+            artifacts: old_artifacts,
         };
         let previous = StorageFingerprints::from_manifest(&old);
+        let mut next_artifacts = unchanged_artifacts;
+        next_artifacts.push(api_artifact(name, mount, "artifact-id", version, url));
         let mut ctx = minimal_context();
         ctx.storage_manifest = Some(StorageManifest {
             storages: vec![],
-            artifacts: vec![api_artifact(name, mount, "artifact-id", version, url)],
+            artifacts: next_artifacts,
         });
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
         let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
@@ -243,10 +303,10 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
             &ctx,
             &config,
             RunStart {
-                sandbox_startup_path: SandboxStartupPath::Home,
+                sandbox_startup_path: startup_path,
                 restore_guest_state: false,
                 reuse_result: SandboxReuseResult::PoolMiss,
-                home_reuse_result: HomeReuseResult::Reused,
+                home_reuse_result,
                 prev_storage: Some(&previous),
             },
             &mut telemetry,
@@ -270,9 +330,12 @@ async fn reused_home_inlines_only_an_isolated_cached_artifact_replacement() {
         };
         let manifest: Manifest = serde_json::from_slice(json).unwrap();
         assert_eq!(manifest.cleanup_paths, [mount]);
-        let [artifact] = manifest.artifacts.as_slice() else {
-            panic!("expected one replacement Artifact");
-        };
+        assert_eq!(manifest.artifacts.len(), 13);
+        let artifact = manifest
+            .artifacts
+            .iter()
+            .find(|entry| entry.mount_path == mount)
+            .expect("replacement artifact present");
         assert_eq!(artifact.vas_version_id.as_deref(), Some(version));
         let source = artifact
             .archive_url
@@ -1021,4 +1084,441 @@ async fn run_in_sandbox_rejects_non_empty_artifact_without_archive_url() {
     );
     assert_no_action(&ops, "runner_storage_manifest_has_work");
     assert_no_action(&ops, "runner_storage_manifest_guest_storage_apply");
+}
+
+#[tokio::test]
+async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_executor_config(dir.path()).await;
+    let axiom = httpmock::MockServer::start_async().await;
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let captured_ref = Arc::clone(&captured);
+    let ingest = axiom
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/v1/datasets/vm0-run-context-test/ingest")
+                .header("authorization", "Bearer test-token");
+            then.respond_with(move |req: &httpmock::HttpMockRequest| {
+                let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                captured_ref.lock().unwrap().push(batch);
+                httpmock::HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ingested":1,"failed":0,"failures":[]}"#)
+                    .build()
+            });
+        })
+        .await;
+    let (sink, guard) = crate::run_context_mounts::Sink::start(
+        format!(
+            "{}/v1/datasets/vm0-run-context-test/ingest",
+            axiom.base_url()
+        ),
+        "test-token".into(),
+    )
+    .unwrap();
+    config.run_context_mounts = Some(sink);
+
+    let (mut slack_entry, _slack_server) =
+        storage_archive_fixture("workflow", "/home/user/.gemini/skills/slack").await;
+    slack_entry.name = "slack".into();
+    let (mut instruction_entry, _instruction_server) = storage_archive_fixture(
+        "instruction",
+        "/home/user/.vm0/agent-instructions/antigravity",
+    )
+    .await;
+    instruction_entry.name = "instructions".into();
+    let (mut template_entry, _template_server) = storage_archive_fixture(
+        "template-guidance",
+        "/home/user/workspace/generated/presentation-template/tpl-1",
+    )
+    .await;
+    template_entry.name = "presentation-template/tpl-1".into();
+    let mut reused_skill = api_storage(
+        "workflow",
+        "/home/user/.gemini/skills/github",
+        "skill-v1",
+        "https://storage.example/github.tar.gz",
+    );
+    reused_skill.name = "github".into();
+    let mut memory = api_artifact(
+        "memory",
+        "/home/user/.gemini/memory",
+        "member-memory",
+        "mem-v1",
+        "https://storage.example/unused.tar.gz",
+    );
+    memory.archive_url = None;
+    memory.empty = Some(true);
+
+    let mut stale_skill = api_storage(
+        "workflow",
+        "/home/user/.gemini/skills/old-skill",
+        "old-v0",
+        "https://storage.example/old-skill.tar.gz",
+    );
+    stale_skill.name = "old-skill".into();
+    let prev = StorageFingerprints::from_manifest(&StorageManifest {
+        storages: vec![reused_skill.clone(), stale_skill],
+        artifacts: vec![],
+    });
+
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+    let mut ctx = minimal_context();
+    ctx.cli_agent_type = "antigravity".into();
+    ctx.instruction_file = Some(runner_types::storage_manifest::InstructionFile {
+        storage_mount: "/home/user/.vm0/agent-instructions/antigravity".into(),
+    });
+    ctx.storage_manifest = Some(StorageManifest {
+        storages: vec![reused_skill, slack_entry, instruction_entry, template_entry],
+        artifacts: vec![memory],
+    });
+    let mut telemetry = test_telemetry(&config, &ctx);
+
+    run_in_sandbox(
+        sandbox.as_ref(),
+        &ctx,
+        &config,
+        RunStart {
+            sandbox_startup_path: SandboxStartupPath::Home,
+            restore_guest_state: false,
+            reuse_result: SandboxReuseResult::PoolMiss,
+            home_reuse_result: HomeReuseResult::Reused,
+            prev_storage: Some(&prev),
+        },
+        &mut telemetry,
+        RunControls::new(tokio_util::sync::CancellationToken::new(), None),
+    )
+    .await
+    .unwrap();
+
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
+    guard.shutdown().await;
+
+    ingest.assert_calls_async(1).await;
+    let batches = captured.lock().unwrap();
+    let record = &batches[0].as_array().unwrap()[0];
+    assert_eq!(record["runId"], ctx.run_id.to_string());
+    assert_eq!(
+        record["recordType"],
+        crate::run_context_mounts::RUNNER_STORAGE_MOUNTS_RECORD_TYPE
+    );
+    assert_eq!(
+        record["cleanupPaths"],
+        serde_json::json!(["/home/user/.gemini/skills/old-skill"])
+    );
+    let mounts = record["storageMounts"].as_array().unwrap();
+    assert_eq!(mounts.len(), 5);
+    let find = |kind: &str, name: &str| {
+        mounts
+            .iter()
+            .find(|entry| entry["kind"] == kind && entry["name"] == name)
+            .unwrap_or_else(|| panic!("missing mount kind={kind} name={name} in {mounts:?}"))
+    };
+    let mem = find("memory", "memory");
+    assert_eq!(mem["mountPath"], "/home/user/.gemini/memory");
+    assert_eq!(mem["writeback"], true);
+    assert_eq!(mem["outcome"], "empty");
+
+    let instr = find("instructions", "instructions");
+    assert_eq!(instr["mountPath"], "/home/user/.gemini/GEMINI.md");
+    assert_eq!(instr["writeback"], false);
+    assert_eq!(instr["outcome"], "applied");
+
+    let github = find("skill", "github");
+    assert_eq!(github["mountPath"], "/home/user/.gemini/skills/github");
+    assert_eq!(github["outcome"], "reused");
+
+    let slack = find("skill", "slack");
+    assert_eq!(slack["mountPath"], "/home/user/.gemini/skills/slack");
+    assert_eq!(slack["outcome"], "applied");
+
+    let template = find("template", "presentation-template/tpl-1");
+    assert_eq!(
+        template["mountPath"],
+        "/home/user/workspace/generated/presentation-template/tpl-1"
+    );
+    assert_eq!(template["outcome"], "applied");
+}
+
+#[tokio::test]
+async fn run_in_sandbox_emits_failed_storage_mounts_on_manifest_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_executor_config(dir.path()).await;
+    let axiom = httpmock::MockServer::start_async().await;
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let captured_ref = Arc::clone(&captured);
+    let ingest = axiom
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/v1/datasets/vm0-run-context-test/ingest");
+            then.respond_with(move |req: &httpmock::HttpMockRequest| {
+                let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                captured_ref.lock().unwrap().push(batch);
+                httpmock::HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ingested":1,"failed":0,"failures":[]}"#)
+                    .build()
+            });
+        })
+        .await;
+    let (sink, guard) = crate::run_context_mounts::Sink::start(
+        format!(
+            "{}/v1/datasets/vm0-run-context-test/ingest",
+            axiom.base_url()
+        ),
+        "test-token".into(),
+    )
+    .unwrap();
+    config.run_context_mounts = Some(sink);
+
+    let sandbox = sandbox_mock::MockSandbox::new("test");
+    let mut ctx = minimal_context();
+    ctx.cli_agent_type = "antigravity".into();
+    let mut artifact = api_artifact(
+        "memory",
+        "/home/user/.gemini/memory",
+        "storage-id-1",
+        "version-2",
+        "https://storage.example/artifact.tar.gz",
+    );
+    artifact.archive_url = None;
+    ctx.storage_manifest = Some(StorageManifest {
+        storages: vec![],
+        artifacts: vec![artifact],
+    });
+    let mut telemetry = test_telemetry(&config, &ctx);
+
+    let result = run_in_sandbox(
+        &sandbox,
+        &ctx,
+        &config,
+        RunStart {
+            sandbox_startup_path: SandboxStartupPath::Cold,
+            restore_guest_state: false,
+            reuse_result: SandboxReuseResult::PoolMiss,
+            home_reuse_result: HomeReuseResult::NotConfigured,
+            prev_storage: None,
+        },
+        &mut telemetry,
+        RunControls::new(tokio_util::sync::CancellationToken::new(), None),
+    )
+    .await;
+    assert!(result.is_err());
+
+    guard.shutdown().await;
+    ingest.assert_calls_async(1).await;
+    let batches = captured.lock().unwrap();
+    let record = &batches[0].as_array().unwrap()[0];
+    assert_eq!(record["runId"], ctx.run_id.to_string());
+    let mounts = record["storageMounts"].as_array().unwrap();
+    assert_eq!(mounts.len(), 1);
+    assert_eq!(mounts[0]["kind"], "memory");
+    assert_eq!(mounts[0]["mountPath"], "/home/user/.gemini/memory");
+    assert_eq!(mounts[0]["outcome"], "failed");
+}
+
+#[tokio::test]
+async fn fresh_archives_inline_across_home_sandbox_and_cold_starts_and_decline_cleanly() {
+    use guest_contracts::storage_files::inline_archives;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let mut medium = extracted_archive();
+    medium.resize(96 * 1024, 0x2A);
+
+    let cases = [
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            true,
+            "fresh-home",
+            "/home/user/artifact",
+            0,
+            true,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            true,
+            "fresh-sandbox",
+            "/home/user/artifact",
+            0,
+            true,
+        ),
+        (
+            SandboxStartupPath::Cold,
+            HomeReuseResult::NotConfigured,
+            false,
+            "fresh-cold",
+            "/home/user/artifact",
+            0,
+            true,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            true,
+            "fresh-home-custom",
+            "/mnt/custom",
+            0,
+            false,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            true,
+            "fresh-home-decline",
+            "/home/user/artifact",
+            inline_archives::STAGING_REQUIRED_EXIT_CODE,
+            true,
+        ),
+    ];
+
+    for (
+        startup_path,
+        home_reuse_result,
+        reused,
+        name,
+        mount,
+        first_exit,
+        expected_inline_attempt,
+    ) in cases
+    {
+        let server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response(
+            "200 OK", &medium,
+        ))])
+        .await;
+        let previous = reused.then(|| {
+            let old = StorageManifest {
+                storages: vec![],
+                artifacts: vec![
+                    api_artifact(
+                        "kept-skill",
+                        "/home/user/skills/kept",
+                        "kept-id",
+                        "v1",
+                        "https://r2.example/kept",
+                    ),
+                    api_artifact(name, mount, "fresh-id", "old", "https://r2.example/old"),
+                ],
+            };
+            StorageFingerprints::from_manifest(&old)
+        });
+        let mut fresh_artifact = api_artifact(name, mount, "fresh-id", "next", &server.url());
+        fresh_artifact.archive_size = Some(medium.len() as u64);
+        let mut artifacts = Vec::new();
+        if reused {
+            artifacts.push(api_artifact(
+                "kept-skill",
+                "/home/user/skills/kept",
+                "kept-id",
+                "v1",
+                "https://r2.example/kept",
+            ));
+        }
+        artifacts.push(fresh_artifact);
+
+        let mut ctx = minimal_context();
+        ctx.storage_manifest = Some(StorageManifest {
+            storages: vec![],
+            artifacts,
+        });
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+        if first_exit != 0 {
+            overrides.push_storage_manifest_result(Ok(ExecResult::new(
+                first_exit,
+                Vec::new(),
+                Vec::new(),
+            )));
+        }
+        let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+        let mut telemetry = test_telemetry(&config, &ctx);
+        let mut controls = RunControls::new(tokio_util::sync::CancellationToken::new(), None);
+        controls.prepared_storage = crate::executor::sandbox_run::prepare_storage(
+            &ctx,
+            previous.as_ref(),
+            &config,
+            &controls.cancel,
+            &mut telemetry,
+        )
+        .await
+        .unwrap();
+        assert!(controls.prepared_storage.is_some());
+
+        run_in_sandbox(
+            sandbox.as_ref(),
+            &ctx,
+            &config,
+            RunStart {
+                sandbox_startup_path: startup_path,
+                restore_guest_state: false,
+                reuse_result: SandboxReuseResult::PoolMiss,
+                home_reuse_result,
+                prev_storage: previous.as_ref(),
+            },
+            &mut telemetry,
+            controls,
+        )
+        .await
+        .unwrap();
+        server.assert_finished().await;
+
+        let declined = first_exit == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        let calls = overrides.storage_manifest_calls();
+        assert_eq!(calls.len(), if declined { 2 } else { 1 });
+
+        let ops = telemetry.pending_ops_snapshot();
+        if expected_inline_attempt {
+            let (json, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+            let manifest: Manifest = serde_json::from_slice(json).unwrap();
+            let artifact = manifest
+                .artifacts
+                .iter()
+                .find(|entry| entry.mount_path == mount)
+                .expect("fresh artifact present");
+            let source = artifact
+                .archive_url
+                .as_deref()
+                .unwrap()
+                .strip_prefix("file://")
+                .unwrap();
+            let sources = inline_archives::decode(payload).unwrap();
+            assert_eq!(sources.get(source), Some(&medium.as_slice()));
+            if declined {
+                assert_eq!(overrides.write_files_calls().len(), 1);
+                assert_eq!(overrides.write_files_calls()[0].files[0].path, source);
+                assert_eq!(overrides.write_files_calls()[0].files[0].content, medium);
+                assert!(
+                    !calls[1]
+                        .manifest_json
+                        .starts_with(storage_files::INPUT_MAGIC)
+                );
+                assert_successful_action_once(&ops, "storage_cache_fresh_delivery_staged");
+                assert_no_action(&ops, "storage_cache_fresh_delivery_inlined");
+            } else {
+                assert!(overrides.write_files_calls().is_empty());
+                assert_successful_action_once(&ops, "storage_cache_fresh_delivery_inlined");
+                assert_no_action(&ops, "storage_cache_fresh_delivery_staged");
+            }
+        } else {
+            assert!(
+                !calls[0]
+                    .manifest_json
+                    .starts_with(storage_files::INPUT_MAGIC)
+            );
+            assert_eq!(overrides.write_files_calls().len(), 1);
+            assert_eq!(overrides.write_files_calls()[0].files[0].content, medium);
+            assert_successful_action_once(&ops, "storage_cache_fresh_delivery_staged");
+            assert_no_action(&ops, "storage_cache_fresh_delivery_inlined");
+        }
+        assert_eq!(overrides.start_agent_process_calls().len(), 1);
+    }
+
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
+    config.fresh_archive_delivery.shutdown().await;
 }

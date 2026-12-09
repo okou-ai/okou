@@ -57,7 +57,7 @@ fn empty_capture() -> BoundedDrainResult {
     }
 }
 
-fn elapsed_ms(started: Instant) -> u32 {
+pub(crate) fn elapsed_ms(started: Instant) -> u32 {
     u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX)
 }
 

@@ -57,13 +57,6 @@ export const runModelCatalog = pgTable(
     builtInOnRestrictedPlans: boolean("built_in_on_restricted_plans")
       .notNull()
       .default(false),
-    /**
-     * The family of Pi route rules that admits the model (only
-     * `gpt-codex` remains). NULL means the model is
-     * not Pi-eligible and runs on its vendor harness; a new model stays off
-     * Pi until an operator sets it.
-     */
-    piRouteClass: varchar("pi_route_class", { length: 32 }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -89,10 +82,6 @@ export const runModelCatalog = pgTable(
       check(
         "chk_run_model_catalog_replacement_rank",
         sql`${table.replacedByLineageRank} > ${table.lineageRank}`,
-      ),
-      check(
-        "chk_run_model_catalog_pi_route_class",
-        sql`${table.piRouteClass} IS NULL OR ${table.piRouteClass} = 'gpt-codex'`,
       ),
     ];
   },

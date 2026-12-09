@@ -24,7 +24,7 @@ export function PrivateNetworkAffectedMembers({
   }
   return (
     <>
-      <p role="alert">
+      <p role="alert" className="text-sm text-destructive">
         {t(
           ($) => {
             return $.vnc.native.impactSummary;

@@ -5,13 +5,14 @@
 
 use crate::constants;
 use crate::filesystem;
+use crate::timing::scheduled_tick_lag_ms;
 use crate::workload_containment::CgroupCpuStatPaths;
 use serde::Serialize;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Serialize)]
@@ -290,15 +291,6 @@ fn parse_meminfo_value(s: &str) -> u64 {
         .unwrap_or(0)
 }
 
-fn elapsed_ms_since(scheduled_at: Instant) -> u64 {
-    u64::try_from(
-        Instant::now()
-            .saturating_duration_since(scheduled_at)
-            .as_millis(),
-    )
-    .unwrap_or(u64::MAX)
-}
-
 /// Collect one snapshot of system metrics.
 async fn collect_metrics(
     cpu_tracker: &mut CpuTracker,
@@ -360,7 +352,7 @@ pub async fn metrics_loop_for_path(
         tokio::select! {
             _ = shutdown.cancelled() => break,
             scheduled_at = interval.tick() => {
-                let scheduled_lag_ms = elapsed_ms_since(scheduled_at);
+                let scheduled_lag_ms = scheduled_tick_lag_ms(scheduled_at);
                 tokio::select! {
                     biased;
                     _ = shutdown.cancelled() => break,

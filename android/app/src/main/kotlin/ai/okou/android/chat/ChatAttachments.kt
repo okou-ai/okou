@@ -76,6 +76,9 @@ internal val String.isAttachmentImage: Boolean
 internal val String.isAttachmentVideo: Boolean
     get() = startsWith("video/", ignoreCase = true)
 
+internal val String.isAttachmentAudio: Boolean
+    get() = startsWith("audio/", ignoreCase = true)
+
 internal class AttachmentSourceUnavailable(cause: Exception? = null) :
     IOException("The selected attachment is no longer readable", cause)
 
@@ -126,6 +129,8 @@ internal suspend fun ContentResolver.stageChatAttachment(uri: Uri, file: File): 
                 } catch (error: FileNotFoundException) {
                     throw AttachmentSourceUnavailable(error)
                 } catch (error: SecurityException) {
+                    throw AttachmentSourceUnavailable(error)
+                } catch (error: IllegalArgumentException) {
                     throw AttachmentSourceUnavailable(error)
                 }
             val size = source.use { input ->

@@ -1,13 +1,13 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
-import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -30,18 +29,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 
 @Composable
 internal fun BuiltInToolsPage(
@@ -54,9 +53,17 @@ internal fun BuiltInToolsPage(
 ) {
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { BuiltInToolsState() }
-    LifecycleResumeEffect(model) {
-        model?.show()
-        onPauseOrDispose { model?.hidePage() }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    if (LocalWorkspacePaneInteractive.current) {
+        DisposableEffect(model) {
+            model?.show(foreground = active)
+            onDispose { model?.hidePage() }
+        }
+        DisposableEffect(model, active) {
+            model?.setForeground(active)
+            onDispose { model?.setForeground(false) }
+        }
     }
     Text(
         stringResource(R.string.settings_tool_scope, workspace),
@@ -173,7 +180,6 @@ private fun ToolSwitch(
         onCheckedChange =
             if (actionsEnabled && state.enabled(id) != null) ({ model?.toggle(id, it) }) else null,
     )
-    if (id in state.savingTools) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -186,77 +192,53 @@ private fun ImageModelPicker(
     generationFocus: FocusRequester,
 ) {
     val title = stringResource(R.string.settings_tool_image_model)
-    val selectedModel = state.displayedImage
+    val imageEnabled = state.enabled(imageGenerationTool) == true
+    val selectedModel = if (imageEnabled) state.displayedImage else state.confirmedImage
     val selected = imageToolOptions.firstOrNull { it.id == selectedModel }
     val value = selected?.title ?: selectedModel
-    val imageEnabled = state.enabled(imageGenerationTool) == true
-    val enabled =
-        actionsEnabled &&
-            selectedModel != null &&
-            imageEnabled &&
-            imageGenerationTool !in state.savingTools
-    Box {
-        if (!enabled) {
-            SettingsRow(
-                title,
-                leading = { SettingsIcon(R.drawable.ic_memory) },
-                modifier = Modifier.alpha(0.38f),
-                value = value,
-                onClick = {},
-                enabled = false,
-            )
+    val enabled = actionsEnabled && selectedModel != null && imageEnabled
+    SettingsPickerRow(
+        title,
+        value = value,
+        leading = { SettingsIcon(R.drawable.ic_memory) },
+        enabled = enabled,
+        fallbackFocus = generationFocus,
+    ) { dismiss ->
+        val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
+        DisposableEffect(Unit) {
+            routeFeedback(true)
+            onDispose { routeFeedback(false) }
         }
-        SettingsPickerRow(
+        // Keep an older saved model available until its replacement is confirmed.
+        val legacy = imageToolOptions.firstOrNull {
+            (it.id == state.confirmedImage || it.id == selectedModel) &&
+                it !in publicImageToolOptions
+        }
+        val options =
+            if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
+        SettingsChoiceSheet(
             title,
-            value = value,
-            leading = { SettingsIcon(R.drawable.ic_memory) },
-            visible = enabled,
-            fallbackFocus = generationFocus,
-        ) { dismiss ->
-            val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
-            DisposableEffect(Unit) {
-                routeFeedback(true)
-                onDispose { routeFeedback(false) }
-            }
-            // Keep an older saved model available until its replacement is confirmed.
-            val legacy = imageToolOptions.firstOrNull {
-                (it.id == state.confirmedImage || it.id == selectedModel) &&
-                    it !in publicImageToolOptions
-            }
-            val options =
-                if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
-            SettingsChoiceSheet(
-                title,
-                dismiss,
-                options,
-                options.indexOf(selected),
-                { it.id },
-                snackbar = snackbar,
-            ) { option, position ->
-                SettingsChoiceRow(
-                    option.title,
-                    selected = option.id == selected?.id,
-                    enabled = true,
-                    onClick = {
-                        dismiss()
-                        model?.chooseImage(option.id)
-                    },
-                    modifier = position,
-                    trailing = { foreground ->
-                        Text(
-                            option.price,
-                            color = foreground,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                )
-            }
-        }
-        if (state.pendingImage != null) {
-            val saving = stringResource(R.string.settings_saving)
-            LinearProgressIndicator(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().semantics {
-                    contentDescription = saving
+            dismiss,
+            options,
+            options.indexOf(selected),
+            { it.id },
+            snackbar = snackbar,
+        ) { option, position ->
+            SettingsChoiceRow(
+                option.title,
+                selected = option.id == selected?.id,
+                enabled = true,
+                onClick = {
+                    dismiss()
+                    model?.chooseImage(option.id)
+                },
+                modifier = position,
+                trailing = { foreground ->
+                    Text(
+                        option.price,
+                        color = foreground,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 },
             )
         }

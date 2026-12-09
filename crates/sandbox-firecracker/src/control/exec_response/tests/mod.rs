@@ -17,19 +17,19 @@ async fn round_trip(response: ExecResult) {
     assert_eq!(decoded, expected);
 }
 
-async fn encoded_payload(response: ExecResult) -> Vec<u8> {
+async fn encoded_payload(response: ExecResult) -> (Vec<u8>, ExecResult) {
     let (mut reader, mut writer) = UnixStream::pair().unwrap();
     let write = tokio::spawn(async move {
         write_raw_exec_response(&mut writer, &response)
             .await
             .unwrap();
+        response
     });
 
     let len = reader.read_u32().await.unwrap() as usize;
     let mut payload = vec![0; len];
     reader.read_exact(&mut payload).await.unwrap();
-    write.await.unwrap();
-    payload
+    (payload, write.await.unwrap())
 }
 
 async fn decode_payload(payload: &[u8]) -> io::Result<ExecResult> {
@@ -48,7 +48,7 @@ async fn decode_payload(payload: &[u8]) -> io::Result<ExecResult> {
 fn success_payload() -> Vec<u8> {
     let mut payload = Vec::new();
     append_common_header(&mut payload, RAW_EXEC_KIND_SUCCESS);
-    append_termination(&mut payload, ExecTermination::Exited { exit_code: 7 });
+    payload.extend_from_slice(b"\x00\x00\x00\x00\x07");
     payload.push(FLAG_STDOUT_TRUNCATED);
     payload.extend_from_slice(&3u32.to_be_bytes());
     payload.extend_from_slice(&2u32.to_be_bytes());
@@ -60,23 +60,30 @@ fn success_payload() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn raw_exec_success_round_trips_all_terminal_shapes() {
-    for termination in [
-        ExecTermination::Exited { exit_code: -17 },
-        ExecTermination::TimedOut,
-        ExecTermination::Cancelled,
-        ExecTermination::StartFailed,
-        ExecTermination::WaitFailed,
+async fn raw_exec_success_preserves_terminal_wire_bytes() {
+    for (termination, expected_bytes) in [
+        (
+            ExecTermination::Exited { exit_code: -17 },
+            b"\x00\xff\xff\xff\xef".as_slice(),
+        ),
+        (ExecTermination::TimedOut, b"\x01".as_slice()),
+        (ExecTermination::Cancelled, b"\x02".as_slice()),
+        (ExecTermination::StartFailed, b"\x03".as_slice()),
+        (ExecTermination::WaitFailed, b"\x04".as_slice()),
     ] {
-        round_trip(ExecResult::Success {
+        let response = ExecResult::Success {
             termination,
             stdout: vec![0, 0xff, b'\n'],
             stderr: b"stderr".to_vec(),
             stdout_truncated: true,
             stderr_truncated: true,
             diagnostic: "diagnostic 边界".into(),
-        })
-        .await;
+        };
+        let (payload, response) = encoded_payload(response).await;
+        let flags_offset = COMMON_HEADER_LEN + expected_bytes.len();
+        assert_eq!(&payload[COMMON_HEADER_LEN..flags_offset], expected_bytes);
+        assert_eq!(payload[flags_offset], 0x03);
+        assert_eq!(decode_payload(&payload).await.unwrap(), response);
     }
 }
 
@@ -92,7 +99,7 @@ async fn raw_exec_error_round_trips() {
 async fn maximum_control_capture_avoids_base64_wire_expansion() {
     let stdout_len = EXEC_OUTPUT_LIMIT_7_MIB.stdout_limit_bytes as usize;
     let stderr_len = EXEC_OUTPUT_LIMIT_7_MIB.stderr_limit_bytes as usize;
-    let payload = encoded_payload(ExecResult::Success {
+    let (payload, _) = encoded_payload(ExecResult::Success {
         termination: ExecTermination::Exited { exit_code: 0 },
         stdout: vec![b'o'; stdout_len],
         stderr: vec![b'e'; stderr_len],
@@ -114,7 +121,7 @@ async fn raw_exec_reader_rejects_invalid_header_fields() {
         (0, b'X', "magic"),
         (4, RAW_EXEC_RESPONSE_VERSION + 1, "version"),
         (5, 0xff, "kind"),
-        (6, 0xff, "termination"),
+        (6, 0xff, "unknown raw exec termination: 255"),
         (11, 0x80, "flags"),
     ] {
         let mut malformed = valid.clone();
@@ -123,6 +130,20 @@ async fn raw_exec_reader_rejects_invalid_header_fields() {
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert!(error.to_string().contains(expected), "{error}");
     }
+}
+
+#[tokio::test]
+async fn raw_exec_reader_rejects_exit_code_past_frame_boundary() {
+    let valid = success_payload();
+    let error = decode_payload(&valid[..COMMON_HEADER_LEN + 1 + 3])
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(
+        error
+            .to_string()
+            .contains("needs 4 bytes with only 3 remaining")
+    );
 }
 
 #[tokio::test]

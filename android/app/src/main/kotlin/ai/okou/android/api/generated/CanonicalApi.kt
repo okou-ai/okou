@@ -20,6 +20,19 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 internal interface CanonicalApi {
+    @GET("/api/browser/authorization-requests/{requestToken}")
+    suspend fun `browserAuthorizationRequest`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+    ): Response<BrowserAuthorizationRequest>
+
+    @POST("/api/browser/authorization-requests/{requestToken}/apply")
+    suspend fun `applyBrowserAuthorizationRequest`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: ApplyBrowserAuthorizationRequest,
+    ): Response<BrowserAuthorizationResult>
+
     @GET("/api/connector-catalog/discovery")
     suspend fun `connectorDiscovery`(
         @Header("Authorization") token: String,
@@ -56,6 +69,25 @@ internal interface CanonicalApi {
         @Path("connectionId") `pathConnectionId`: String,
         @Body body: ConnectorAccountPolicyRequest,
     ): Response<ConnectorAccountPolicy>
+
+    @POST("/api/connector-account-access/{connectionId}/approve")
+    suspend fun `approveConnectorAccount`(
+        @Header("Authorization") token: String,
+        @Path("connectionId") `pathConnectionId`: String,
+        @Body body: ApproveConnectorAccountRequest,
+    ): Response<ConnectorAccountPolicy>
+
+    @GET("/api/connector-permissions")
+    suspend fun `connectorPermissionGrantsWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ConnectorPermissionGrants>
+
+    @PUT("/api/connector-permissions")
+    suspend fun `patchConnectorPermissionGrants`(
+        @Header("Authorization") token: String,
+        @Body body: ConnectorPermissionPatch,
+    ): Response<ConnectorPermissionGrants>
 
     @GET("/api/connector-accounts/connections")
     suspend fun `connectorAccountsWire`(
@@ -216,6 +248,26 @@ internal interface CanonicalApi {
         @Body body: ArtifactVisibilityUpdate,
     ): Response<ArtifactVisibility>
 
+    @POST("/api/chat-threads/{threadId}/shared-threads/visibility")
+    suspend fun `createConversationShare`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Body body: CreateConversationShareRequest,
+    ): Response<ConversationShareCreated>
+
+    @GET("/api/shared-threads/{id}/visibility")
+    suspend fun `conversationShareVisibility`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<ConversationShareVisibility>
+
+    @PUT("/api/shared-threads/{id}/visibility")
+    suspend fun `updateConversationShareVisibility`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: UpdateConversationShareVisibilityRequest,
+    ): Response<ConversationShareVisibility>
+
     @GET("/api/host/sites/{publicSlug}/url")
     suspend fun `artifactSiteUrl`(
         @Header("Authorization") token: String,
@@ -255,13 +307,6 @@ internal interface CanonicalApi {
         @Header("Authorization") token: String,
         @Path("workflowId") `pathWorkflowId`: String,
     ): Response<WorkflowDetail>
-
-    @GET("/api/workflows/{workflowId}/run-history")
-    suspend fun `workflowRunHistory`(
-        @Header("Authorization") token: String,
-        @Path("workflowId") `pathWorkflowId`: String,
-        @Query("cursor") `queryCursor`: String? = null,
-    ): Response<WorkflowRunHistory>
 
     @PATCH("/api/workflows/{workflowId}")
     suspend fun `updateWorkflow`(
@@ -335,16 +380,8 @@ internal interface CanonicalApi {
         @Body body: SaveThreadDraft,
     ): Response<Unit>
 
-    @GET("/api/model-catalog")
-    suspend fun `recoveryCatalog`(@Header("Authorization") token: String): Response<RecoveryCatalog>
-
-    @GET("/api/run-models")
-    suspend fun `recoveryModels`(@Header("Authorization") token: String): Response<RecoveryModels>
-
-    @GET("/api/user-model-preference")
-    suspend fun `defaultModelPreference`(
-        @Header("Authorization") token: String,
-    ): Response<DefaultModelPreference>
+    @GET("/api/v2/models")
+    suspend fun `userModels`(@Header("Authorization") token: String): Response<UserModels>
 
     @PUT("/api/user-model-preference")
     suspend fun `updateDefaultModelPreference`(
@@ -384,6 +421,27 @@ internal interface CanonicalApi {
     @GET("/api/feature-switches")
     suspend fun `featureSwitches`(@Header("Authorization") token: String): Response<FeatureSwitches>
 
+    @GET("/api/feature-switches/enabled")
+    suspend fun `enabledFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<EnabledFeatureSwitches>
+
+    @GET("/api/feature-switches/lab")
+    suspend fun `labFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<LabFeatureSwitches>
+
+    @POST("/api/feature-switches")
+    suspend fun `updateFeatureSwitches`(
+        @Header("Authorization") token: String,
+        @Body body: UpdateFeatureSwitchesRequest,
+    ): Response<FeatureSwitches>
+
+    @DELETE("/api/feature-switches")
+    suspend fun `resetFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<DeletedFeatureSwitches>
+
     @GET("/api/preferences/morning-brief")
     suspend fun `morningBriefPreference`(
         @Header("Authorization") token: String,
@@ -407,9 +465,13 @@ internal interface CanonicalApi {
     ): Response<ProactiveSuggestionsPreference>
 
     @GET("/api/feed/sources")
-    suspend fun `suggestionFeedSources`(
+    suspend fun `forYouSources`(@Header("Authorization") token: String): Response<ForYouSources>
+
+    @PATCH("/api/feed/sources")
+    suspend fun `updateForYouSources`(
         @Header("Authorization") token: String,
-    ): Response<SuggestionFeedSources>
+        @Body body: UpdateForYouSources,
+    ): Response<ForYouSources>
 
     @GET("/api/feed/summary")
     suspend fun `forYouSummaryWire`(
@@ -458,10 +520,29 @@ internal interface CanonicalApi {
     @GET("/api/me/3rd-party-subscriptions")
     suspend fun `recoverySubscriptions`(
         @Header("Authorization") token: String,
+        @Query("refresh") `queryRefresh`: String? = null,
     ): Response<RecoverySubscriptions>
+
+    @GET("/api/me/subscriptions/{id}")
+    suspend fun `personalSubscription`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<RecoverySubscriptionsSubscriptionsItem>
 
     @GET("/api/billing/status")
     suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>
+
+    @POST("/api/wallet/connect/status")
+    suspend fun `walletConnectStatus`(
+        @Header("Authorization") token: String,
+        @Body body: WalletConnectStatusRequest,
+    ): Response<WalletConnectStatus>
+
+    @POST("/api/wallet/spend/status")
+    suspend fun `walletSpendStatus`(
+        @Header("Authorization") token: String,
+        @Body body: WalletSpendStatusRequest,
+    ): Response<WalletSpendStatus>
 
     @GET("/api/billing/usage-pack-credits")
     suspend fun `usagePackCredits`(
@@ -483,6 +564,24 @@ internal interface CanonicalApi {
     ): Response<ResetSubscriptionResult>
 
     @GET("/api/android/updates") suspend fun `androidUpdates`(): Response<AndroidUpdates>
+
+    @POST("/api/android-push-registrations")
+    suspend fun `registerAndroidPush`(
+        @Header("Authorization") token: String,
+        @Body body: RegisterAndroidPushRequest,
+    ): Response<Unit>
+
+    @HTTP(method = "DELETE", path = "/api/android-push-registrations", hasBody = true)
+    suspend fun `unregisterAndroidPush`(
+        @Header("Authorization") token: String,
+        @Body body: UnregisterAndroidPushRequest,
+    ): Response<Unit>
+
+    @POST("/api/android-notifications/reconcile")
+    suspend fun `reconcileAndroidNotifications`(
+        @Header("Authorization") token: String,
+        @Body body: ReconcileAndroidNotificationsRequest,
+    ): Response<ReconcileAndroidNotificationsResponse>
 
     @POST("/api/chat-threads")
     suspend fun `createThread`(
@@ -517,6 +616,18 @@ internal interface CanonicalApi {
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
 
+    @GET("/api/remote-devices/directory")
+    suspend fun `remoteDeviceDirectory`(
+        @Header("Authorization") token: String,
+    ): Response<RemoteDeviceDirectory>
+
+    @POST("/api/chat-threads/{threadId}/remote-device-approval")
+    suspend fun `approveRemoteDevice`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Body body: ApproveRemoteDeviceRequest,
+    ): Response<RemoteDevice>
+
     @GET("/api/onboarding/status")
     suspend fun `onboardingStatus`(
         @Header("Authorization") token: String,
@@ -536,11 +647,8 @@ internal interface CanonicalApi {
     @GET("/api/org")
     suspend fun `organization`(@Header("Authorization") token: String): Response<Organization>
 
-    @POST("/api/realtime/token")
-    suspend fun `realtimeToken`(
-        @Header("Authorization") token: String,
-        @Body body: RealtimeTokenRequest,
-    ): Response<RealtimeToken>
+    @GET("/api/realtime/token")
+    suspend fun `realtimeJwt`(@Header("Authorization") token: String): Response<RealtimeJwt>
 
     @GET("/api/user-preferences")
     suspend fun `preferences`(@Header("Authorization") token: String): Response<UserPreferences>
@@ -824,6 +932,48 @@ internal fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, Stri
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
+internal suspend fun CanonicalApi.`connectorPermissionGrants`(
+    token: String,
+    query: ConnectorPermissionGrantsQuery,
+): Response<ConnectorPermissionGrants> =
+    `connectorPermissionGrantsWire`(token, query.toQueryParameters())
+
+internal fun ConnectorPermissionGrantsQuery.toQueryParameters(): Map<String, String> {
+    val value =
+        Json.encodeToJsonElement(ConnectorPermissionGrantsQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
+                    value["kind"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "builtin")
+                    } &&
+                    value["connectorSlug"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content.length >= 1 &&
+                            field.content.length <= 64 &&
+                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
+                    }),
+                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
+                    value["kind"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "custom")
+                    } &&
+                    value["customConnectorId"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            Regex(
+                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
+                                )
+                                .containsMatchIn(field.content))
+                    }),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ConnectorPermissionGrantsQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
 internal suspend fun CanonicalApi.`connectorAccounts`(
     token: String,
     query: ConnectorAccountsQuery,
@@ -1085,6 +1235,7 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                             "cursor",
                             "kind",
                             "category",
+                            "projectId",
                             "chatThreadId",
                             "keyword",
                             "direction",
@@ -1132,6 +1283,15 @@ internal fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
                                         "audio",
                                         "other",
                                     ))
+                        }) &&
+                    (!value.containsKey("projectId") ||
+                        value["projectId"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                Regex(
+                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
+                                    )
+                                    .containsMatchIn(field.content))
                         }) &&
                     (!value.containsKey("chatThreadId") ||
                         value["chatThreadId"].let { field ->

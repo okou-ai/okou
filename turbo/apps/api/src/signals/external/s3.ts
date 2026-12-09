@@ -27,7 +27,7 @@ import {
   artifactDeliveryKey,
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
-import { PRESIGNED_URL_TTL_SECONDS } from "@okouai/api-contracts/contracts/presigned-urls";
+import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import { env } from "../../lib/env";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, Mechanism, settle } from "../utils";
@@ -1624,7 +1624,7 @@ function putS3ObjectReturningEtagWithClient(
 
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
-function isS3PreconditionFailedError(error: unknown): boolean {
+export function isS3PreconditionFailedError(error: unknown): boolean {
   const candidate = error as {
     readonly name?: string;
     readonly $metadata?: { readonly httpStatusCode?: number };

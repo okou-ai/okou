@@ -10,6 +10,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.DefaultModelPreferenceServiceTier
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
+import ai.okou.android.api.generated.UserModels
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
@@ -22,22 +23,28 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -69,6 +76,66 @@ import org.robolectric.annotation.Config
 class DefaultModelSettingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun unknownAndFailedDefaultModelCatalogExposeOneDisabledEntry() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val finishCatalogRead = CompletableDeferred<Unit>()
+        try {
+            ChatListApiFixture().use { api ->
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun userModels(): UserModels {
+                            finishCatalogRead.await()
+                            throw ApiFailure.Http(400, null, null, null)
+                        }
+                    }
+                val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                val store = DefaultModelStore(PreferenceDataStoreFactory.create { file }, scope)
+                val model = DefaultModelSettings(scope, service, api.identity, store, { true }) {}
+                val displayedModel = mutableStateOf<DefaultModelSettings?>(null)
+                val snackbar = SnackbarHostState()
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        DefaultModelSetting(
+                            displayedModel.value,
+                            snackbar,
+                            onFeedbackInOverlay = {},
+                        )
+                    }
+                }
+                val row = compose.onNodeWithText("Default model")
+                row.assertIsNotEnabled().assertHasNoClickAction().assertTextEquals("Default model")
+
+                compose.runOnIdle {
+                    model.foreground(true)
+                    model.showSettings(SettingsDestination.Overview)
+                    displayedModel.value = model
+                }
+                val currentValue = compose.activity.getString(R.string.settings_auto_model)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(hasText(currentValue)).fetchSemanticsNodes().isNotEmpty()
+                }
+                row.assertIsNotEnabled().assertHasNoClickAction()
+                finishCatalogRead.complete(Unit)
+                val failure = compose.activity.getString(R.string.chat_list_first_load_failed)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(hasText(failure)).fetchSemanticsNodes().isNotEmpty()
+                }
+                row.assertIsNotEnabled()
+                    .assertHasNoClickAction()
+                    .assertTextEquals("Default model", failure, currentValue)
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.LiveRegion,
+                            LiveRegionMode.Polite,
+                        ),
+                    )
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
 
     @Test
     fun fastUsesCatalogMultiplierAndResetsWhenSelectingAnotherModelOrAuto() {
@@ -114,7 +181,7 @@ class DefaultModelSettingTest {
                 compose.onNodeWithText("Default model").performClick()
                 val gpt = compose.onNode(hasText("GPT 6.2 Sol") and isSelectable())
                 val claude = compose.onNode(hasText("Claude Sonnet 5") and isSelectable())
-                val auto = compose.onNode(hasText("Auto") and isSelectable())
+                val auto = compose.onNode(hasText("Okou") and isSelectable())
                 val fast = compose.onNodeWithText("Fast mode")
                 gpt.assertIsSelected()
                 fast.assertDoesNotExist()
@@ -436,7 +503,7 @@ class DefaultModelSettingTest {
                 entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 entry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
 
-                val auto = compose.onNode(hasText("Auto") and isSelectable())
+                val auto = compose.onNode(hasText("Okou") and isSelectable())
                 auto.assertIsNotSelected().assertIsFocused().performClick().assertIsSelected()
                 compose.waitUntil("Auto preference is confirmed", 10_000) {
                     compose.runOnIdle {
@@ -472,10 +539,10 @@ class DefaultModelSettingTest {
                 var catalogFails = false
                 val service =
                     object : WorkspaceSession by api.service {
-                        override suspend fun recoveryCatalog() =
+                        override suspend fun userModels() =
                             initialCatalog.await().let {
                                 if (catalogFails) throw ApiFailure.Http(400, null, null, null)
-                                api.service.recoveryCatalog()
+                                api.service.userModels()
                             }
 
                         override suspend fun updateDefaultModelPreference(
@@ -518,7 +585,7 @@ class DefaultModelSettingTest {
                 val row = compose.onNodeWithText("Default model")
                 row.assertIsDisplayed().assertHasNoClickAction()
                 compose.waitUntil(10_000) { model.state.value.record != null }
-                compose.onNodeWithText("Auto").assertIsDisplayed()
+                compose.onNodeWithText("Okou").assertIsDisplayed()
                 initialCatalog.complete(Unit)
                 compose.waitUntil(10_000) {
                     compose.runOnIdle { model.state.value.options != null }
@@ -547,7 +614,7 @@ class DefaultModelSettingTest {
                 )
                 gpt.assertIsFocused()
 
-                val auto = compose.onNode(hasText("Auto") and isSelectable())
+                val auto = compose.onNode(hasText("Okou") and isSelectable())
                 val listTop = auto.getUnclippedBoundsInRoot().top
                 compose.runOnIdle {
                     model.foreground(false)
@@ -559,7 +626,7 @@ class DefaultModelSettingTest {
                 }
                 compose
                     .onNodeWithText(
-                        "Could not refresh available models. Showing the last loaded list.",
+                        "Couldn’t refresh available models. Showing the last loaded list.",
                     )
                     .assertIsDisplayed()
                 assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)
@@ -567,21 +634,91 @@ class DefaultModelSettingTest {
                 compose.runOnIdle { model.foreground(false) }
                 compose
                     .onNodeWithText(
-                        "Could not refresh available models. Showing the last loaded list.",
+                        "Couldn’t refresh available models. Showing the last loaded list.",
                     )
                     .assertDoesNotExist()
                 assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)
                 claude.assertIsEnabled().performClick().assertIsSelected()
                 assertTrue(fixture.writes.isEmpty())
+                compose.onNodeWithText("Saving…").assertDoesNotExist()
+                val panel = compose.onNodeWithTag("model-picker")
+                val pendingBounds = panel.getUnclippedBoundsInRoot()
                 compose.runOnIdle { pendingSave.complete(Unit) }
                 compose.waitUntil(10_000) {
                     compose.runOnIdle { model.state.value.pending == null }
                 }
                 assertEquals(1, fixture.writes.size)
+                claude.assertIsSelected()
+                assertEquals(pendingBounds, panel.getUnclippedBoundsInRoot())
             }
         } finally {
             scope.cancel()
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun reconnectRequiredModelStaysSelectableWithReconnectSupportingText() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture =
+                    DefaultModelApiFixture(
+                            api,
+                            gptModel = "gemini-4-neon",
+                            gptLabel = "Gemini 4 Neon",
+                        )
+                        .apply { reconnectRequired = true }
+                val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                val store = DefaultModelStore(PreferenceDataStoreFactory.create { file }, scope)
+                val model =
+                    DefaultModelSettings(scope, api.service, api.identity, store, { true }) {
+                        throw it
+                    }
+                compose.runOnIdle {
+                    model.foreground(true)
+                    model.showSettings(SettingsDestination.Overview)
+                }
+                val snackbar = SnackbarHostState()
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                    }
+                }
+                compose.waitUntil("Model catalog loaded", 10_000) {
+                    compose.runOnIdle {
+                        model.state.value.options != null && model.state.value.record != null
+                    }
+                }
+                compose.onNodeWithText("Default model").performClick()
+
+                val gemini = compose.onNode(hasText("Gemini 4 Neon") and isSelectable())
+                gemini.assertIsEnabled()
+                compose
+                    .onNode(hasText("Gemini 4 Neon") and hasText("Reconnect required"))
+                    .assertIsDisplayed()
+                gemini.performClick().assertIsSelected()
+                compose.waitUntil("Reconnect-required model preference confirmed", 10_000) {
+                    compose.runOnIdle {
+                        fixture.writes.size == 1 && model.state.value.pending == null
+                    }
+                }
+                compose.onNodeWithContentDescription("Reasoning effort").assertIsDisplayed()
+
+                compose.runOnIdle {
+                    model.foreground(false)
+                    fixture.planRestricted = true
+                    model.foreground(true)
+                }
+                compose.waitUntil("Plan-restricted state reached picker", 10_000) {
+                    compose.runOnIdle { model.state.value.selected?.canSelect == false }
+                }
+                compose
+                    .onNode(hasText("Gemini 4 Neon") and hasText("Requires a different plan"))
+                    .assertIsDisplayed()
+            }
+        } finally {
+            scope.cancel()
         }
     }
 }

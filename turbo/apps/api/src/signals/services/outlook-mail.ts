@@ -13,6 +13,8 @@ import {
   unknown as zUnknown,
   type infer as zInfer,
 } from "zod";
+import { parseRetryAfterSeconds } from "../../lib/retry-after";
+import { now } from "../../lib/time";
 import { readBoundedResponseText, safeJsonParse, settle } from "../utils";
 import type { MailDraftValue } from "./mail-details";
 
@@ -96,6 +98,7 @@ export class OutlookRequestError extends Error {
     readonly status: number,
     readonly operation: GraphOperation,
     readonly graphErrorCode?: GraphErrorCode,
+    readonly retryAfterSeconds?: number,
   ) {
     const diagnostic = graphErrorCode ? `; Graph code: ${graphErrorCode}` : "";
     super(`Outlook rejected the mail operation (HTTP ${status}${diagnostic})`);
@@ -175,6 +178,15 @@ async function graphRequest(
     throw new OutlookAuthorizationError();
   }
   if (!response.ok && response.status !== 404) {
+    if (response.status === 429) {
+      // A 429 is conclusive as soon as headers arrive; do not stall on the body.
+      throw new OutlookRequestError(
+        response.status,
+        operation,
+        undefined,
+        parseRetryAfterSeconds(response.headers.get("Retry-After"), now()),
+      );
+    }
     // A mutation's definitive rejection must be handled as soon as its
     // status is known, even if the provider stalls while writing its body.
     throw new OutlookRequestError(

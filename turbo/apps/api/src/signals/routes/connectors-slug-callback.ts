@@ -1,6 +1,6 @@
 import { connectorCallbackResultUrl } from "../services/connector-native-return";
 import { waitUntil } from "../context/wait-until";
-import { deliverMarketingRewardEvents$ } from "../services/marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
 import {
   connectorCatalog,
@@ -656,11 +656,7 @@ const completeOAuthCallback$ = command(
 
     if (result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     args.diagnostics.stage = "link_github_integration";
@@ -752,11 +748,7 @@ const completeOpenIdCallback$ = command(
 
     if (result.marketingRewardEventId) {
       waitUntil(
-        set(
-          deliverMarketingRewardEvents$,
-          { jobId: result.marketingRewardEventId, handlerVersion: 1 },
-          signal,
-        ),
+        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
       );
     }
     await set(

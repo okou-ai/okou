@@ -10,7 +10,6 @@ use guest_agent::failure_diagnostics;
 use guest_agent::finalization;
 use guest_agent::heartbeat;
 use guest_agent::http::HttpClient;
-use guest_agent::masker;
 use guest_agent::metrics;
 use guest_agent::paths;
 use guest_agent::reuse_preparation;
@@ -19,8 +18,8 @@ use guest_agent::session_metadata;
 use guest_agent::telemetry::{Telemetry, UploadMode};
 
 use guest_contracts::diagnostics::{
-    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, EventDeliveryDiagnostic, FailureClass,
-    FailureDiagnostic, FailureReason, WorkloadResourceLimitDiagnostic,
+    CliTerminationReason, EventDeliveryDiagnostic, FailureClass, FailureDiagnostic, FailureReason,
+    WorkloadResourceLimitDiagnostic,
 };
 use guest_contracts::home_cache_history::{
     HOME_CACHE_HISTORY_VERIFY_COMMAND, HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST,
@@ -28,7 +27,6 @@ use guest_contracts::home_cache_history::{
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_error, log_info, log_warn};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -196,7 +194,6 @@ async fn run(runtime: GuestRuntime) -> i32 {
     log_info!(LOG_TAG, "▷ Initialization");
 
     let http = runtime.http.clone();
-    let masker = Arc::new(masker::SecretMasker::from_config(&runtime.config));
     let shutdown = CancellationToken::new();
     let cli_cancellation = CancellationToken::new();
     let active_input = guest_agent::active_input::ActiveInputRuntime::new(
@@ -231,12 +228,8 @@ async fn run(runtime: GuestRuntime) -> i32 {
     record_sandbox_op("heartbeat_start", t.elapsed(), true, None);
 
     let t = Instant::now();
-    let telemetry = Telemetry::spawn_for_paths(
-        runtime.config.run_id.clone(),
-        &runtime.paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry =
+        Telemetry::spawn_for_paths(runtime.config.run_id.clone(), &runtime.paths, http.clone());
     log_info!(LOG_TAG, "Telemetry upload started");
     record_sandbox_op("telemetry_upload_start", t.elapsed(), true, None);
 
@@ -270,7 +263,6 @@ async fn run(runtime: GuestRuntime) -> i32 {
     // after background producers stop, so `/complete` logs still upload without
     // racing metrics or heartbeat writes.
     let (exit_code, memory_published) = execute(
-        &masker,
         start,
         Some(heartbeat_status_rx),
         &telemetry,
@@ -313,12 +305,20 @@ struct ExecutionControls {
     cli_cancellation: CancellationToken,
 }
 
+fn dns_prewarm_target(framework: env::Framework) -> Option<&'static str> {
+    match framework {
+        env::Framework::ClaudeCode => Some("api.anthropic.com:443"),
+        env::Framework::Codex => Some("api.openai.com:443"),
+        env::Framework::Antigravity => Some("daily-cloudcode-pa.googleapis.com:443"),
+        env::Framework::Pi => None,
+    }
+}
+
 /// Main execution logic: working dir, CLI, finalization/recovery, and `/complete`.
 /// The success path overlaps the pre-finalization telemetry flush with
 /// output finalization. Final telemetry is owned by [`run`] after producer
 /// shutdown.
 async fn execute(
-    masker: &masker::SecretMasker,
     start: Instant,
     heartbeat_monitor: cli::HeartbeatMonitor,
     telemetry: &Telemetry,
@@ -335,12 +335,7 @@ async fn execute(
     // Pre-warm kernel DNS cache for the CLI's API endpoint.
     // Fire-and-forget: runs in background so the cache is populated by the
     // time the CLI spawns and makes its first HTTPS request.
-    let dns_target = match config.framework {
-        env::Framework::ClaudeCode => Some("api.anthropic.com:443"),
-        env::Framework::Codex => Some("api.openai.com:443"),
-        env::Framework::Pi | env::Framework::Antigravity => None,
-    };
-    if let Some(dns_target) = dns_target {
+    if let Some(dns_target) = dns_prewarm_target(config.framework) {
         tokio::spawn(async move {
             let _ = tokio::net::lookup_host(dns_target).await;
         });
@@ -373,12 +368,12 @@ async fn execute(
     // continuing after a setup failure can inherit stale auth or runtime state
     // from an earlier run.
     if matches!(config.framework, env::Framework::Codex)
-        && let Err(e) = cli::setup_codex_for_config(masker, config).await
+        && let Err(e) = cli::setup_codex_for_config(config).await
     {
         if let Some(codex_startup) = codex_startup.as_ref() {
             codex_startup.record_failure();
         }
-        let msg = format!("Codex setup failed: {}", masker.mask_string(&e.to_string()));
+        let msg = format!("Codex setup failed: {e}");
         log_error!(LOG_TAG, "{msg}");
         failure_diagnostics::write_guest_error_file(runtime_paths.finalization_error_file(), &msg);
         failure_diagnostics::write_guest_failure_diagnostic(
@@ -409,7 +404,6 @@ async fn execute(
     let mut event_delivery = None;
     let session_metadata = session_metadata::SessionMetadataStore::default();
     let cli_result = cli::execute_cli_with_controls_for_config_started_at(
-        masker,
         heartbeat_monitor,
         http.clone(),
         cli::CliExecutionControls::new(active_input, cli_cancellation, codex_startup.as_ref())
@@ -427,67 +421,32 @@ async fn execute(
     if let Some(pi_startup) = pi_startup.as_ref() {
         pi_startup.record_failure();
     }
-    let (
-        cli_exit_code,
-        exit_code,
-        mut error_message,
-        mut failure_diagnostic,
-        cli_execution_succeeded,
-    ) = match cli_result {
-        Ok(cli_result) => {
-            last_event_sequence = cli_result.last_event_sequence;
-            event_delivery = cli_result.event_delivery.clone();
-            let cli_exit_code = cli_result.exit_code;
-            if let Some(control_error) = cli_result.control_error.as_ref() {
-                let msg = control_error.to_string();
-                let diagnostic = failure_diagnostics::cli_control_failure_for_config(
-                    config,
-                    session_metadata.captured(),
-                    &cli_result,
-                );
-                let exit_code = if cli_result
-                    .cli_termination
-                    .as_ref()
-                    .is_some_and(|termination| {
-                        termination.reason == CliTerminationReason::ExecutionTimeout
-                    }) {
-                    AGENT_EXECUTION_TIMEOUT_EXIT_CODE
-                } else {
-                    1
-                };
-                (cli_exit_code, exit_code, msg, Some(diagnostic), false)
-            } else if preserves_successful_post_result_cleanup(config.framework, &cli_result) {
-                (cli_exit_code, 0, String::new(), None, true)
-            } else if cli_exit_code != 0 {
-                let failure = failure_diagnostics::cli_nonzero_failure_for_config(
-                    config,
-                    session_metadata.captured(),
-                    &cli_result,
-                );
-                (
-                    cli_exit_code,
-                    cli_exit_code,
-                    failure.message,
-                    Some(failure.diagnostic),
-                    false,
-                )
-            } else {
-                (0, 0, String::new(), None, true)
+    if let Ok(result) = &cli_result {
+        last_event_sequence = result.last_event_sequence;
+        event_delivery = result.event_delivery.clone();
+    }
+    let cli_exit_code = cli_result.as_ref().map_or(1, |result| result.exit_code);
+    let failure =
+        failure_diagnostics::select_cli_failure(config, session_metadata.captured(), &cli_result);
+    let cli_execution_succeeded = failure.is_none();
+    let (exit_code, mut error_message, mut failure_diagnostic, disk_evidence) = match failure {
+        Some(failure) => {
+            if cli_result.is_err() {
+                log_error!(LOG_TAG, "CLI execution failed: {}", failure.message);
             }
-        }
-        Err(e) => {
-            let msg = e.to_string();
-            log_error!(LOG_TAG, "CLI execution failed: {msg}");
             (
-                1,
-                1,
-                msg,
-                Some(failure_diagnostics::cli_execution_error_for_config(
-                    config, &e,
-                )),
-                false,
+                failure.exit_code,
+                failure.message,
+                Some(failure.diagnostic),
+                failure.disk_evidence,
             )
         }
+        None => (
+            0,
+            String::new(),
+            None,
+            failure_diagnostics::DiskEvidence::None,
+        ),
     };
     if let Some(workload_containment) = runtime.workload_containment.as_ref() {
         let reason = if cli_execution_succeeded {
@@ -569,13 +528,13 @@ async fn execute(
     }
 
     complete_execution(
-        masker,
         cli_exit_code,
         exit_code,
         cli_elapsed,
         CompletionState {
             last_event_sequence,
             failure_message: (exit_code != 0).then_some(error_message.as_str()),
+            disk_evidence,
             failure_diagnostic,
             session_metadata: session_metadata.captured(),
         },
@@ -664,25 +623,6 @@ fn event_delivery_failure_message(diagnostic: &EventDeliveryDiagnostic) -> Strin
     }
 }
 
-fn preserves_successful_post_result_cleanup(
-    framework: env::Framework,
-    cli_result: &cli::CliExecutionResult,
-) -> bool {
-    matches!(framework, env::Framework::ClaudeCode)
-        && cli_result.control_error.is_none()
-        && cli_result.exit_code != 0
-        && cli_result
-            .post_result_cleanup_jsonl_result
-            .is_some_and(|result| result.status == cli::JsonlResultStatus::Success)
-        && cli_result
-            .cli_termination
-            .as_ref()
-            .is_some_and(|termination| {
-                termination.reason == CliTerminationReason::PostResultReap
-                    && termination.observed_exit_code == Some(cli_result.exit_code)
-            })
-}
-
 struct PersistenceFailure<'a> {
     /// Human-facing name of the failed step, used for the guest error file the
     /// host surfaces as the run error.
@@ -738,12 +678,12 @@ fn record_persistence_failure(
 struct CompletionState<'a> {
     last_event_sequence: Option<u32>,
     failure_message: Option<&'a str>,
+    disk_evidence: failure_diagnostics::DiskEvidence,
     failure_diagnostic: Option<FailureDiagnostic>,
     session_metadata: Option<&'a session_metadata::CapturedSessionMetadata>,
 }
 
 async fn complete_execution(
-    masker: &masker::SecretMasker,
     cli_exit_code: i32,
     mut exit_code: i32,
     cli_elapsed: Duration,
@@ -754,17 +694,11 @@ async fn complete_execution(
     let config = &runtime.config;
     let runtime_paths = &runtime.paths;
     let http = &runtime.http;
-    let failure_message = state
-        .failure_message
-        .map(|message| masker.mask_string(message));
+    let failure_message = state.failure_message;
     if let Some(diagnostic) = state.failure_diagnostic.as_mut() {
-        failure_diagnostics::refine_disk_full_failure(
-            exit_code,
-            failure_message.as_deref(),
-            diagnostic,
-        );
+        failure_diagnostics::refine_disk_full_failure(exit_code, state.disk_evidence, diagnostic);
     }
-    if let Some(message) = failure_message.as_deref() {
+    if let Some(message) = failure_message {
         failure_diagnostics::write_guest_error_file(
             runtime_paths.finalization_error_file(),
             message,

@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.13.6](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.5...codex-mock-v0.13.6) (2026-12-09)
+
+## [0.13.5](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.4...codex-mock-v0.13.5) (2026-12-09)
+
+## [0.13.4](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.3...codex-mock-v0.13.4) (2026-12-08)
+
+## [0.13.3](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.2...codex-mock-v0.13.3) (2026-12-07)
+
+## [0.13.2](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.1...codex-mock-v0.13.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** refresh the image model on codex resume ([#54826](https://github.com/okou-ai/okou/issues/54826)) ([c0288ab](https://github.com/okou-ai/okou/commit/c0288abf3800f2b7aa875f9d06cc6b96e3d302a8))
+
+## [0.13.1](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.0...codex-mock-v0.13.1) (2026-12-07)
+
+## [0.13.0](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.143...codex-mock-v0.13.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
+## [0.12.143](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.142...codex-mock-v0.12.143) (2026-12-07)
+
+## [0.12.142](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.141...codex-mock-v0.12.142) (2026-12-07)
+
+## [0.12.141](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.140...codex-mock-v0.12.141) (2026-12-06)
+
+## [0.12.140](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.139...codex-mock-v0.12.140) (2026-12-06)
+
+## [0.12.139](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.138...codex-mock-v0.12.139) (2026-12-06)
+
+## [0.12.138](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.137...codex-mock-v0.12.138) (2026-12-05)
+
+## [0.12.137](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.136...codex-mock-v0.12.137) (2026-12-04)
+
+## [0.12.136](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.135...codex-mock-v0.12.136) (2026-12-04)
+
 ## [0.12.135](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.134...codex-mock-v0.12.135) (2026-12-03)
 
 ## [0.12.134](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.133...codex-mock-v0.12.134) (2026-12-03)

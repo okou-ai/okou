@@ -12,10 +12,10 @@ shell commands, environment, configuration and readable files. Keeping a value
 out of a CLI child environment does not make it host-only if it still reaches
 another process inside the sandbox.
 
-Treat every sandbox-visible value as available to sandbox code. Base64 encoding,
-placing it in a private Guest file, and supplying it to a masking/redaction
-payload do not change that boundary. A masking system is not an authorization
-boundary; do not send a host-only secret into the sandbox merely to redact it.
+Treat every sandbox-visible value as available to sandbox code. Base64 encoding
+or placing it in a private Guest file does not change that boundary. Output
+redaction is not an authorization boundary; do not send a host-only secret into
+the sandbox merely to redact it.
 
 ## Which Values May Enter a Sandbox
 
@@ -42,8 +42,8 @@ must not, by itself, authorize raw upstream-secret resolution.
 Both application credential resolution and network-only admission require the
 host-only firewall token. Every API-authored execution publication carries it.
 Standalone Runner jobs can use routes that need no API resolver. Keep the host
-token out of Guest environment/configuration, masking values and user-visible
-diagnostic responses. Signed scopes and verified claims determine authority.
+token out of Guest environment/configuration and user-visible diagnostic
+responses. Signed scopes and verified claims determine authority.
 Changing a token prefix must not upgrade it.
 
 ## Credentials Outside the Sandbox

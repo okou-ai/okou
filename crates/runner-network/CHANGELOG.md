@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.8.1](https://github.com/okou-ai/okou/compare/runner-network-v0.8.0...runner-network-v0.8.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **telemetry:** attribute Antigravity subscription LLM usage via run identity ([#55251](https://github.com/okou-ai/okou/issues/55251)) ([a3483c6](https://github.com/okou-ai/okou/commit/a3483c6adc5d6769768192040339045c7c703b3c))
+
+## [0.8.0](https://github.com/okou-ai/okou/compare/runner-network-v0.7.36...runner-network-v0.8.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+## [0.7.36](https://github.com/okou-ai/okou/compare/runner-network-v0.7.35...runner-network-v0.7.36) (2026-12-08)
+
+## [0.7.35](https://github.com/okou-ai/okou/compare/runner-network-v0.7.34...runner-network-v0.7.35) (2026-12-07)
+
+## [0.7.34](https://github.com/okou-ai/okou/compare/runner-network-v0.7.33...runner-network-v0.7.34) (2026-12-07)
+
+## [0.7.33](https://github.com/okou-ai/okou/compare/runner-network-v0.7.32...runner-network-v0.7.33) (2026-12-07)
+
+## [0.7.32](https://github.com/okou-ai/okou/compare/runner-network-v0.7.31...runner-network-v0.7.32) (2026-12-07)
+
+## [0.7.31](https://github.com/okou-ai/okou/compare/runner-network-v0.7.30...runner-network-v0.7.31) (2026-12-07)
+
+## [0.7.30](https://github.com/okou-ai/okou/compare/runner-network-v0.7.29...runner-network-v0.7.30) (2026-12-07)
+
+## [0.7.29](https://github.com/okou-ai/okou/compare/runner-network-v0.7.28...runner-network-v0.7.29) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-network:** share bounded axiom diagnostic ingestion ([#54659](https://github.com/okou-ai/okou/issues/54659)) ([1a35d76](https://github.com/okou-ai/okou/commit/1a35d76bd503bdd418c60a2cc7788cd8d65d1154)) [#54654](https://github.com/okou-ai/okou/issues/54654)
+
+## [0.7.28](https://github.com/okou-ai/okou/compare/runner-network-v0.7.27...runner-network-v0.7.28) (2026-12-06)
+
+## [0.7.27](https://github.com/okou-ai/okou/compare/runner-network-v0.7.26...runner-network-v0.7.27) (2026-12-06)
+
+## [0.7.26](https://github.com/okou-ai/okou/compare/runner-network-v0.7.25...runner-network-v0.7.26) (2026-12-05)
+
+## [0.7.25](https://github.com/okou-ai/okou/compare/runner-network-v0.7.24...runner-network-v0.7.25) (2026-12-04)
+
+## [0.7.24](https://github.com/okou-ai/okou/compare/runner-network-v0.7.23...runner-network-v0.7.24) (2026-12-04)
+
+## [0.7.23](https://github.com/okou-ai/okou/compare/runner-network-v0.7.22...runner-network-v0.7.23) (2026-12-04)
+
 ## [0.7.22](https://github.com/okou-ai/okou/compare/runner-network-v0.7.21...runner-network-v0.7.22) (2026-12-04)
 
 ## [0.7.21](https://github.com/okou-ai/okou/compare/runner-network-v0.7.20...runner-network-v0.7.21) (2026-12-03)

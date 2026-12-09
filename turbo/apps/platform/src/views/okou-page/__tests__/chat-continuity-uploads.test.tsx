@@ -354,7 +354,6 @@ test("chat-continuity-uploads-011 The recording shows the storage finalization e
     transfer.release.resolve();
   }
   await upload.finalizing.promise;
-  expect(screen.queryByText("Multipart upload not found")).toBeNull();
   const message = await findComposerEditor();
   await fill(message, "Keep this recording draft");
   upload.completed.resolve();

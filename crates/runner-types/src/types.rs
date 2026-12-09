@@ -53,6 +53,18 @@ pub fn reuse_key_kind(reuse_key: &str) -> &'static str {
 // Complete execution input
 // ---------------------------------------------------------------------------
 
+/// Host-side attribution for subscription usage telemetry.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionUsageIdentity {
+    pub user_id: String,
+    pub org_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
 /// Normalized inputs consumed by directly supplied and independent local jobs.
 ///
 /// The shared API publication normalizer constructs this type before execution.
@@ -65,6 +77,11 @@ pub fn reuse_key_kind(reuse_key: &str) -> &'static str {
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionContext {
     pub run_id: RunId,
+    /// Rollout fallback (surface: new Runner -> old API): optional while older
+    /// API builds predating `subscriptionUsageIdentity` remain serving or
+    /// retained for rollback (also `None` for local/benchmark fixtures).
+    #[serde(default)]
+    pub subscription_usage_identity: Option<SubscriptionUsageIdentity>,
     #[serde(default)]
     pub reuse_key: Option<String>,
     pub prompt: String,
@@ -90,9 +107,6 @@ pub struct ExecutionContext {
     /// Native-only continuation from the intended Thread's retained home.
     #[serde(default)]
     pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
-    // Plain secret values used only for redaction. These are values, not names.
-    #[serde(default)]
-    pub secret_values: Option<Vec<String>>,
     /// Native session requested by an independent local submission.
     #[serde(default, skip)]
     pub local_resume_session_id: Option<String>,

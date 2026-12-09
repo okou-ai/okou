@@ -6,12 +6,13 @@ import {
   suggestionReceiptSchema,
   suggestionStateSchema,
   SUGGESTION_RETENTION_MS,
-  SUGGESTION_FEEDBACK_RETENTION_MS,
 } from "@okouai/api-contracts/contracts/feed";
 import {
   zodDriverValueDecoder,
   zodEnumDriverValueDecoder,
 } from "../../lib/db-structured-result";
+
+const SUGGESTION_FEEDBACK_RETENTION_MS = 30 * SUGGESTION_RETENTION_MS;
 
 export const suggestionStatus = sql`${feedItems.state}->>'status'`.mapWith(
   zodEnumDriverValueDecoder(suggestionStateSchema.shape.status),

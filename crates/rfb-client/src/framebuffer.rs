@@ -3,7 +3,7 @@ use std::{future::Future, time::Duration};
 use crate::{
     Authenticated, AuthenticatedStream, Error, SharingMode,
     memory::{Budget, Buffer, Reservation},
-    pixels::{Frame, Rect},
+    pixels::{Frame, FrameRegion, Rect},
     wire::{Wire, validate_format},
     zrle,
 };
@@ -221,22 +221,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin + 'static> FramebufferConnection<S> {
             }
             -239 => self.read_cursor(rect, wire).await?,
             0 | 1 | 16 => {
-                self.frame.validate(rect)?;
+                let region = self.frame.begin_update(rect)?;
                 match encoding {
                     1 => {
                         let x = wire.short(&mut self.stream).await?;
                         let y = wire.short(&mut self.stream).await?;
-                        self.frame.copy(rect, x, y).await?;
+                        region.copy(x, y).await?;
                     }
                     0 => {
-                        let len = usize::from(rect.width) * usize::from(rect.height) * 4;
+                        let (width, height) = region.dimensions();
+                        let len = width * height * 4;
                         let mut rgba = wire.buffer(&mut self.stream, len, &self.budget).await?;
                         for pixel in rgba.as_chunks_mut::<4>().0 {
                             *pixel.get_mut(3).ok_or(Error::InvalidFramebuffer)? = 255;
                         }
-                        self.frame.paint(rect, &rgba).await?;
+                        region.paint(&rgba).await?;
                     }
-                    _ => self.read_zrle(rect, wire).await?,
+                    _ => {
+                        Self::read_zrle(
+                            &mut self.stream,
+                            wire,
+                            &mut self.inflater,
+                            &self.budget,
+                            region,
+                        )
+                        .await?;
+                    }
                 }
             }
             _ => return Err(Error::UnsupportedEncoding),
@@ -284,29 +294,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin + 'static> FramebufferConnection<S> {
         Ok(())
     }
 
-    async fn read_zrle(&mut self, rect: Rect, wire: &mut Wire) -> Result<(), Error> {
-        let compressed_len = wire.long(&mut self.stream).await? as usize;
+    async fn read_zrle(
+        stream: &mut AuthenticatedStream<S>,
+        wire: &mut Wire,
+        inflater: &mut Decompress,
+        budget: &Budget,
+        region: FrameRegion<'_>,
+    ) -> Result<(), Error> {
+        let compressed_len = wire.long(stream).await? as usize;
         if compressed_len == 0 || compressed_len > MAX_COMPRESSED {
             return Err(Error::ResourceLimit);
         }
-        let compressed = wire
-            .buffer(&mut self.stream, compressed_len, &self.budget)
-            .await?;
-        let width = usize::from(rect.width);
-        let height = usize::from(rect.height);
+        let compressed = wire.buffer(stream, compressed_len, budget).await?;
+        let (width, height) = region.dimensions();
         let count = width * height;
         // Worst-case plain RLE: four bytes/pixel. Allow a complete 127-color
         // palette plus header per tile, including narrow edge tiles.
         let limit = count * 4 + width.div_ceil(64) * height.div_ceil(64) * 382;
-        let (decoded, len) = inflate(&mut self.inflater, &compressed, limit, &self.budget).await?;
+        let (decoded, len) = inflate(inflater, &compressed, limit, budget).await?;
         // Retain only the decoded chunk before allocating its RGBA counterpart.
         // This permits high-entropy 6K rectangles within the same total budget.
         drop(compressed);
-        let mut rgba = self.budget.buffer(count * 4)?;
+        let mut rgba = budget.buffer(count * 4)?;
         // Keep tile storage out of nested async future layouts. A stack array
         // here propagates through update/timeout callers and can overflow an
         // ordinary thread stack even for a one-pixel update.
-        let mut tile = self.budget.buffer(64 * 64 * 4)?;
+        let mut tile = budget.buffer(64 * 64 * 4)?;
         zrle::decode(
             decoded.get(..len).ok_or(Error::InvalidCompressedData)?,
             width,
@@ -315,8 +328,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + 'static> FramebufferConnection<S> {
             &mut tile,
         )
         .await?;
-        self.frame.paint(rect, &rgba).await?;
-        Ok(())
+        region.paint(&rgba).await
     }
 }
 

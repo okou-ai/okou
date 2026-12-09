@@ -8,11 +8,6 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import {
-  MORNING_BRIEF_PREFERENCES_ROUTE,
-  MORNING_BRIEF_PREFERENCES_SECTION,
-  MORNING_BRIEF_PREFERENCES_FOCUS,
-} from "../validators/morning-brief-preference";
 
 export {
   MORNING_BRIEF_OFFICIAL_DEFINITION_NAME,
@@ -25,9 +20,6 @@ export {
 } from "../validators/morning-brief-preference";
 
 const c = initContract();
-
-export const MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY = "daily-delivery";
-export const MORNING_BRIEF_PREFERENCES_PATH = `${MORNING_BRIEF_PREFERENCES_ROUTE}?settings=${MORNING_BRIEF_PREFERENCES_SECTION}&focus=${MORNING_BRIEF_PREFERENCES_FOCUS}`;
 
 const morningBriefUnavailableReasonSchema = zEnum(["missing-timezone"]);
 

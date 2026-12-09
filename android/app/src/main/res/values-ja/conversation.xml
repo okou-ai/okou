@@ -2,10 +2,6 @@
 <resources>
     <string name="conversation_queue_count">キュー（%1$d）</string>
     <string name="conversation_queue_empty">キューに項目はありません</string>
-    <string name="conversation_queue_message">メッセージ</string>
-    <plurals name="conversation_queue_attachments">
-        <item quantity="other">メッセージ · 添付ファイル %d件</item>
-    </plurals>
     <string name="conversation_run_queued">開始待ち</string>
     <string name="conversation_welcome">今日は何を進めますか？</string>
     <string name="conversation_welcome_detail">やりたいことを Okou に伝えましょう。</string>
@@ -34,11 +30,9 @@
     <string name="conversation_reply_actions">返信の操作</string>
     <string name="conversation_copy_reply">返信をコピー</string>
     <string name="conversation_reply_copied">返信をコピーしました</string>
-    <string name="conversation_revoke">待機中のメッセージを取り消す</string>
     <string name="conversation_queue">キュー</string>
     <string name="conversation_queue_automation">ワークフローの自動化</string>
     <string name="conversation_skip_automation">今回の自動化をスキップ</string>
-    <string name="conversation_withdraw_failed">メッセージを取り消せませんでした</string>
     <string name="conversation_skip_failed">自動化をスキップできませんでした</string>
     <string name="conversation_find">メッセージを検索</string>
     <string name="conversation_find_turns">やり取りを表示</string>
@@ -52,9 +46,7 @@
         <item quantity="other">%d件のメッセージが一致</item>
     </plurals>
     <string name="conversation_link_unavailable">この会話リンクは利用できません</string>
-    <string name="conversation_link_no_browser">このリンクを開けるブラウザがありません</string>
-    <string name="chat_model_check_required">保存済みのモデルを確認できませんでした。</string>
-    <string name="chat_model_save_rejected">このチャットのモデルを保存できませんでした。</string>
+    <string name="chat_model_save_failed">このチャットのモデルを保存できませんでした。</string>
     <string name="conversation_code_generic">コード</string>
     <string name="conversation_code_copy">コードをコピー</string>
     <string name="conversation_code_copied">コードをコピーしました</string>
@@ -71,4 +63,19 @@
     <string name="conversation_code_full">コード全体</string>
     <string name="conversation_code_expand">コードビューアを拡大</string>
     <string name="conversation_code_collapse">コードビューアを縮小</string>
+    <string name="conversation_feedback_suggestion">提案</string>
+    <string name="conversation_feedback_email_draft">メールの下書き</string>
+    <string name="conversation_feedback_sent_email">送信済みメール</string>
+    <string name="conversation_feedback_reply_one">返信から引用</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">返信から %1$d 件を引用</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">%1$sから引用</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">%2$sから %1$d 件を引用</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">「%1$s」から転送</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">「%2$s」から %1$d 件を転送</item>
+    </plurals>
 </resources>

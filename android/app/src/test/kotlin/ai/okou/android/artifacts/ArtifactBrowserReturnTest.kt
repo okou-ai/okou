@@ -1,16 +1,18 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.TestOkouApplication
+import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
@@ -18,43 +20,36 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class ArtifactBrowserReturnTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val item = ArtifactItem("website", "Release site", ArtifactKind.Website, null)
+    private val url = "https://fixture.okou.app/?version=1".toHttpUrl()
+    private val ready =
+        ArtifactPreviewState(
+            item.id,
+            item,
+            ArtifactInfo(item, null, ArtifactResource.Site(url), browserUrl = url),
+            content = ArtifactContent.WebsiteCover(null),
+        )
 
     @Test
     fun browserReturnFocusWaitsForTheAuthorizedAction() {
-        val item = ArtifactItem("website", "Release site", ArtifactKind.Website, null)
-        val url = "https://fixture.okou.app/".toHttpUrl()
-        val ready =
-            ArtifactPreviewState(
-                item.id,
-                item,
-                ArtifactInfo(item, null, ArtifactResource.Site(url), browserUrl = url),
-                content = ArtifactContent.WebsiteCover(null),
-            )
         val preview = mutableStateOf(ready)
         lateinit var lifecycle: TestLifecycleOwner
-        val opened = mutableListOf<String>()
-        val browser =
-            object : UriHandler {
-                override fun openUri(uri: String) {
-                    opened.add(uri)
-                }
-            }
         compose.setContent {
             lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-            CompositionLocalProvider(
-                LocalLifecycleOwner provides lifecycle,
-                LocalUriHandler provides browser,
-            ) {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 MaterialTheme {
                     ArtifactPreview(
                         preview.value,
@@ -66,14 +61,19 @@ class ArtifactBrowserReturnTest {
                         onSource = {},
                         saveResult = null,
                         sharing = false,
-                        shareSnackbar = null,
+                        shareSnackbar = remember { SnackbarHostState() },
+                        onBrowserLaunchFailure = null,
                     )
                 }
             }
         }
         val action = compose.onNodeWithText("Open in browser")
         action.performClick().assertIsNotFocused()
-        assertEquals(listOf(url.toString()), opened)
+        val activity = shadowOf(compose.activity)
+        val intent = checkNotNull(activity.nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(url.toString(), intent.dataString)
+        assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         compose.runOnIdle {
             lifecycle.currentState = Lifecycle.State.STARTED
             preview.value = ready.copy(info = null, content = null)
@@ -84,6 +84,6 @@ class ArtifactBrowserReturnTest {
 
         compose.runOnIdle { preview.value = ready }
         action.assertIsFocused()
-        assertEquals(listOf(url.toString()), opened)
+        assertNull(activity.nextStartedActivity)
     }
 }

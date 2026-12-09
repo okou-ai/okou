@@ -1,6 +1,6 @@
 # For You
 
-Use `For you` for the Inbox entry and detail title. The feed presents a
+Use `For You` for the Inbox entry and detail title. The feed presents a
 suggestion, automation event or credit reminder for the active workspace,
 one card at a time.
 
@@ -17,7 +17,7 @@ exist in this workspace. The container is at least 16 × 16dp, pill shaped,
 with 4dp horizontal padding. Use `labelSmall` (11/16sp) and allow text
 scaling. Use the [theme override](../shared/components.md#color-exceptions)
 `Primary` / `OnPrimary`. Announce the label and count once, for example
-`For you, 3 unread cards`. At zero keep the complete row without a Badge.
+`For You, 3 unread cards`. At zero keep the complete row without a Badge.
 The chat list's Mark all read applies to chats only.
 
 Appear once the Inbox has a usable result, from matching authorized local
@@ -45,20 +45,32 @@ reachable above system insets.
   and tap result as supporting text. Use a trailing chevron for the row
   that opens the original conversation. Use `TextButton` for
   `Write your own direction`, `Later` and `Feedback`.
-- Use Compose Foundation `HorizontalPager` for the content region and
-  one card per page. Use the component defaults for tracking, fling, snap,
+- Keep horizontal swipes in the Android card body as a deliberate platform
+  difference so users can page with a native touch gesture. Web uses arrow
+  keys for manual paging. Use Compose Foundation `HorizontalPager` with one
+  card per page. Enable swiping only when the deck has more than one card and
+  paging is unlocked. Use the component defaults for tracking, fling, snap,
   thresholds, direction, and edge behavior, moving at most one page per
   gesture. In left-to-right locales a left swipe advances. A short or
   cancelled drag settles on the current page. Keep Android Back gestures
   at the system edge. Each card has independent vertical scroll.
 - Keep Previous, position and Next together at the bottom, with 56dp
   minimum height, 12dp horizontal and 4dp vertical padding, and a
-  1dp `OutlineVariant` top divider. Use a centered `labelLarge`
-  position in `OnSurfaceVariant` and native chevron `IconButton` targets,
-  with the unavailable end direction disabled.
+  1dp `OutlineVariant` top divider. Center the position and current deck
+  total in `labelLarge` and `OnSurfaceVariant`. The first card shows
+  `1 / N`, for example `1 / 3`, with `Card 1 of 3` for TalkBack. Use native
+  chevron `IconButton` targets with the unavailable end direction disabled.
   Keyboard, touch and TalkBack controls share the same page state. When
-  a new page settles, announce its title. Pause paging while editing a
-  direction, showing feedback, or submitting.
+  a new page settles, announce its title. Lock user paging while the custom
+  direction editor or feedback panel is open or a card action is in progress,
+  including submission.
+
+  The position and total show progress through a finite deck of cards to
+  act on. This is a deliberate exception to the
+  [continuous browsing rule](artifacts-and-sharing.md#continuous-browsing)
+  to omit page and total counters and applies only to the For You bottom
+  paging bar.
+
 - Mark a card read only after it is the settled visible card in the foreground.
   Update the badge at that point. Peeking at a neighbor, cancelling a drag,
   and preloading preserve its unread state. Revisiting a read card
@@ -93,11 +105,12 @@ insets to the scrolling body independently. Use the prompt
 with the [shared Send to layout](composer.md#project-target). Use a leading
 `chat_bubble` for an existing chat or `edit_square` for `New chat`, followed
 by the single-line `Send to` label with the destination name and ellipsis
-as needed. The read-only chip has no down chevron and keeps the default
-selected colors throughout editing and submission. The input announces the
-full destination. Align the chip's visible start with the input frame's
-start. A separate trailing Close icon button aligns its target with the
-frame's end and collapses the editor. Reserve the Close target's width
+as needed. The read-only chip has no down chevron and keeps the
+[enabled selected colors](../shared/components.md#color-exceptions),
+including its `SecondaryContainer` background, throughout editing and submission.
+The input announces the full destination. Align the chip's visible start
+with the input frame's start. A separate trailing Close icon button aligns
+its target with the frame's end and collapses the editor. Reserve the Close target's width
 when sizing the chip so they stay clear of each other as the overlay
 follows IME insets. Use the [low-space layout](#low-space-above-the-keyboard)
 when the keyboard leaves too little room for the editor.
@@ -114,12 +127,25 @@ below. This fallback applies to custom directions. An unavailable
 destination again.
 
 Include the card's context and current attachments. Collapsing preserves
-the card draft.
+the card draft. Use the shared Chat Options entry, editing availability and
+workflow suggestions. Chat Options offers Attachments and Workflows; model
+and connector settings remain scoped to chats. Touching the card body
+dismisses slash suggestions, while touching the composer preserves them.
+Limit suggestion height using the current app-bar height, including zero
+while the low-space layout hides the bar.
+
+Use the shared draft-attachment preview and thumbnails. Prefer a readable
+local staged file; otherwise open an uploaded attachment through the same
+authorized artifact preview as chats and load its remote thumbnail. Returning
+preserves the card draft and editor state.
 
 - While the original submission is in progress or its result is unknown,
-  keep the card, destination, text and attachments visible. Disable editing
-  and Send and continue checking the original destination and message in the
-  background. Use the [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
+  keep the card, destination, text and attachments visible. Keep `+` and the
+  input text start fixed, disable editing, Chat Options and Send, and close
+  slash suggestions and any open Chat Options. Disable attachment removal
+  and recovery while retaining previews. Continue checking the original
+  destination and message in the background. Use the
+  [shared send backoff](../shared/state-and-feedback.md#automatic-retries).
   Any safe resend uses the original identifiers and frozen content.
   Continue checking without resending when those identifiers can no longer
   safely prevent duplicates. An unavailable observation alone does not settle
@@ -166,8 +192,9 @@ hides, or the editor closes.
 
 ## Feedback
 
-Open the shared panel over the current card with `Feedback`, as a phone
-`ModalBottomSheet` or wide centered panel. Use a single-line Material 3
+Open the shared panel over the current card with `Feedback`. Use the
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs),
+including full-screen at compact height. Use a single-line Material 3
 `ListItem` with a 24dp Material Symbols Outlined leading icon for each
 reason. Use `check_circle`, `block`, `schedule`, `thumb_down`, and
 `close` for already done, unplanned, later, fewer similar suggestions,
@@ -176,8 +203,14 @@ applies at rest and when disabled. Text, icon, padding, shape and state
 layers use the standard row. Tap the whole row to submit and keep it
 disabled in flight. Close the panel and advance on success. When a
 submission fails, hold the card and panel and place the Snackbar between
-the reasons and Cancel. The original option becomes available again.
+the reasons and Cancel. Keep Cancel in place and let the reasons scroll
+clear of the Snackbar so the original option can be tapped again. If the
+overlay would leave less than a 48dp touch target in the body, let the
+notice scroll with the reasons. When Cancel cannot be pinned, scroll the
+entire panel.
 Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
+When the direction editor's `Chat Options` or its `Workflows` panel takes over
+Snackbar feedback, show the notice there until the panel closes or the notice ends.
 
 `Later` and `Dismiss this reminder` update the card list on confirmation. For an
 automation pause, name the affected rule and reason, and use a filled
@@ -201,14 +234,14 @@ padding, default theme colors and ripple. Baseline visible height is 40dp
 with at least a 48 × 48dp touch area. Apply the common card read rule.
 Keep the button in place and disabled during acknowledgement. On success
 remove the reminder and show the next card or empty. On failure show
-`Could not acknowledge the credit expiration reminder` in a shared
+`Couldn’t acknowledge the credit expiry reminder.` in a shared
 Snackbar beneath the card and restore `Got it` as the original action.
 
 ## Loading, empty, and access
 
 Use the shared first-read threshold and content-sized skeleton when the
 feed has no cache. On a terminal first-read failure keep the title and Back
-and show `Couldn’t load For you` in the body. Recovery uses the existing
+and show `Couldn’t load For You` in the body. Recovery uses the existing
 automatic read triggers under [shared read feedback](../shared/state-and-feedback.md#content-reads).
 With cards already available, preserve them and their scroll on refresh and
 show a Snackbar on final refresh failure. The confirmed empty feed shows
@@ -218,6 +251,11 @@ or the whole card when the card itself becomes inaccessible.
 
 ## Acceptance scenarios
 
+- With three cards, verify the bottom bar shows `1 / 3` and TalkBack reads
+  `Card 1 of 3`. Swipe in the card body to the second card and use Previous
+  to return. Verify the visual and spoken position follow the selected card.
+  Verify a swipe keeps the current card when the custom direction editor
+  or feedback panel is open and during a pending card submission.
 - Show unread counts 3, 2, 1 and zero by settling pages. Repeat with a
   short swipe, a cancelled swipe, and a prefetched neighbor. Rotate or
   change scale while reading and check per-card scroll and focus.
@@ -262,6 +300,10 @@ or the whole card when the card itself becomes inaccessible.
   the attachment sheet. Dismiss the IME and close the sheet. Verify the
   app bar and inline strip return with the original text and attachments.
 - Open Feedback and verify the native list row against the panel surface.
-  Try paging while the panel or editor is active. Fail and resubmit from
-  the original row. Repeat credit acknowledgement failure and recovery
-  from `Got it`.
+  Fail a submission and scroll the original row clear of the visible
+  Snackbar to resubmit it.
+  On a regular-height phone, verify Cancel stays in place. At compact
+  height and large text sizes, check the full-width header and scroll to
+  the notice and the original row. With a direction error visible, open
+  Options and close it again. Verify a single notice follows that handoff.
+  Repeat credit acknowledgement failure and recovery from `Got it`.

@@ -32,22 +32,24 @@ Give the whole SDK view a bounded window.
 
 ## Restore or select a workspace
 
-| Condition                          | Screen and behavior                                                                                                                                                                                                                                                                                                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App launch                         | Use Android SplashScreen for brief local initialization. Restore the known signed-in account and start session renewal in the background. Show Clerk when sign-in or verification is required. Explain a terminal initialization failure.                                                                                                                                             |
-| Active workspace restored          | Apply local appearance and resume the last page with available account- and access-scoped persisted data. Verify access and sync in the background. Use the destination's own loading and access recovery.                                                                                                                                                                            |
-| Signed in, no active workspace     | Show `Preparing workspace…` and read memberships for this session. Show the picker when there are authorized workspaces. Show the no-workspace page after confirmation that the result is empty.                                                                                                                                                                                      |
-| Pick and prepare                   | Show accessible workspaces and `Sign out`. The full row opens preparation and blocks duplicate submission until Clerk establishes the session. Show the shared delayed progress and then the selected workspace's cache or list loading. On failure return to the picker, place the error below actions and restore focus to the attempted row.                                       |
-| Confirmed empty membership         | Show `No workspace access yet` and filled action `Set up a workspace on the web`. Hand the configured address to the system browser. Keep `Check workspaces` and `Sign out` as secondary text actions. Return from Web triggers a read on the same page. A user can also run the existing check action. On failure or inability to open the browser, explain below the group.         |
-| Membership read failure            | Until there is an active workspace, use shared ongoing backoff. Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure while retries continue in the foreground, or immediately on terminal read failure. A successful read goes to the current membership result. Once in the workspace, list reads use the list's own feedback. |
-| Confirmed loss of workspace access | Remove the affected content on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`. Keep other authorized workspaces available and use their normal reads when selected.                                                                                                                                                                               |
+| Condition                          | Screen and behavior                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App launch                         | Use Android SplashScreen for brief local initialization. Restore the known signed-in account and start session renewal in the background. Show Clerk when sign-in or verification is required. Explain a terminal initialization failure.                                                                                                                                                                                                     |
+| Active workspace restored          | Apply local appearance and resume the last page with available account- and access-scoped persisted data. Verify access and sync in the background. Use the destination's own loading and access recovery.                                                                                                                                                                                                                                    |
+| Signed in, no active workspace     | Show `Preparing workspace…` and read memberships for this session. Show the picker when there are authorized workspaces. Show the no-workspace page after confirmation that the result is empty.                                                                                                                                                                                                                                              |
+| Pick and prepare                   | Show accessible workspaces and `Sign out`. The full row opens preparation and blocks duplicate submission until Clerk establishes the session. Show the shared delayed progress and then the selected workspace's cache or list loading. On failure return to the picker, place the error below actions and restore focus to the attempted row.                                                                                               |
+| Confirmed empty membership         | Show `No workspace access yet` and filled action `Set up a workspace on the web` using the [external link rule](../shared/layout-and-navigation.md#external-links). Keep `Check workspaces` and `Sign out` as secondary text actions. Return from Web triggers a read on the same page. A user can also run the existing check action. Show failures below the action group. |
+| Membership read failure            | Until there is an active workspace, use shared ongoing backoff. Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure while retries continue in the foreground, or immediately on terminal read failure. A successful read goes to the current membership result. Once in the workspace, list reads use the list's own feedback.                                                         |
+| Confirmed loss of workspace access | Remove the affected content on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`. Keep other authorized workspaces available and use their normal reads when selected.                                                                                                                                                                                                                                       |
 
-The full-screen picker uses a 16dp outer radius, 1dp theme outline and
-row separators, scrollable contents, and selected name left aligned.
-Whole-row targets are at least 64dp high, with 8dp vertical and 16dp
-horizontal insets. Use a 36dp avatar, 12dp text gap, and 16/24sp wrapping
-names. Keep the initiating control and focus while an access or membership
-check runs. Place failure and recovery copy in the same feedback slot.
+The full-screen picker uses the default Settings group container
+(`SurfaceContainerLow`, 16dp outer radius, 1dp `OutlineVariant` border and
+row separators), scrollable contents, and left-aligned workspace names.
+Whole-row targets share the workspace list-row specification: at least 56dp
+high, [ListItem padding](../shared/components.md#list-rows), a 40dp circular avatar,
+12dp spacing, `bodyLarge` (16/24sp) wrapping names, and a default 24dp
+trailing chevron. Keep the initiating control and focus while an access or
+membership check runs. Place failure and recovery copy in the same feedback slot.
 
 ## Cold-start entry and readiness
 
@@ -57,15 +59,18 @@ and initialization run. Use [shared read rules](../shared/state-and-feedback.md#
 inside each destination. Render matching authorized cached content immediately.
 If the cache is absent use its existing skeleton timing. Wait for an actual
 empty result before showing empty. On confirmed revocation apply access recovery.
+For an interrupted active session or terminal workspace preparation failure,
+keep Sign out available. Returning to the foreground can reopen preparation
+for the same session and workspace.
 
-| Entry                                   | During preparation                                                                                                                                                                                                                                    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workflows, Connectors, Artifacts        | All three are actionable from the first workspace frame. Open the catalog with cache or a skeleton and allow browseable cached detail. Create, enable, connect, authorize and artifact operations remain in their slots and are disabled until ready. |
-| Search, Settings, and Settings subpages | Open immediately. Allow query entry and use local matches and scoped loaders. Apply the account, balance and Instructions read rules. Save and remote account switching wait for prerequisites.                                                       |
-| Switch workspace and New Project        | Open their panel or form, show available information and allow name entry. Submission waits for readiness.                                                                                                                                            |
-| New chat                                | Open a normal new chat on tap. The composer is visible, focusable and editable on its first frame.                                                                                                                                                    |
-| Existing chat                           | A matching cached row can be opened as soon as it appears. Show matching local history immediately or the normal history loader. Show the editable composer on the first frame in both cases.                                                         |
-| For You                                 | Appears with the [confirmed Inbox result](for-you.md#inbox-entry), including a usable empty result. Once available, the row opens immediately and its content uses its own read state.                                                                |
+| Entry                                                        | During preparation                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace search hub (All, Artifacts, Workflows, Connectors) | Actionable from the first workspace frame via the Home search pill. Open immediately on `All` with query entry and local matches, and allow switching to `Artifacts`, `Workflows`, or `Connectors` with cache or a skeleton and browseable cached detail. Create (`New`), enable, connect, authorize and artifact operations remain in their slots and are disabled until ready. |
+| Settings and Settings subpages                               | Open immediately. Apply the account, balance and Instructions read rules. Save and remote account switching wait for prerequisites.                                                                                                                                                                                                                                              |
+| Switch workspace and New Project                             | Open their panel or form, show available information and allow name entry. Submission waits for readiness.                                                                                                                                                                                                                                                                       |
+| New chat                                                     | Open a normal new chat on tap. The composer is visible, focusable and editable on its first frame. A system share during cold start opens New Chat on the first workspace frame, populates shared text and locally staged attachment cards during workspace preparation, and begins remote uploads once workspace access is verified.                                            |
+| Existing chat                                                | A matching cached row can be opened as soon as it appears. Show matching local history immediately or the normal history loader. Show the editable composer on the first frame in both cases.                                                                                                                                                                                    |
+| For You                                                      | Appears with the [confirmed Inbox result](for-you.md#inbox-entry), including a usable empty result. Once available, the row opens immediately and its content uses its own read state.                                                                                                                                                                                           |
 
 The composer keeps Send in place, disabled during preparation. New and
 existing chats use the same `+` rule: open the panel as soon as at least
@@ -77,7 +82,10 @@ locally. When startup settles, enable each action under its normal condition
 in the same slot. Retain route, scroll, draft, focus, cursor or selection,
 keyboard, and layout. Send only on the user's action. Opening a new chat in
 a ready workspace follows the usual rules, with `+` available on an
-empty draft and Send disabled.
+empty draft and Send disabled. A system share received while signed out or
+choosing a workspace stays pending in memory until the user enters an active
+workspace in the same session, and is discarded on sign-out, access loss, or
+process exit.
 
 ## Workspace identity and switching
 
@@ -87,16 +95,22 @@ uploaded art to the circular frame. With no upload, select from Web's eight
 brand textures by the workspace palette. Keep the chosen texture across
 light and dark. Overlay the first letter, number, or written character,
 skipping leading emoji and symbols. A generated name or no usable
-character uses the texture alone. On artwork load failure, use the themed
-light surface with the initial at weight 600, 16sp on Home and 12sp in the
-switcher. Announce the switch action and the full current workspace name.
+character uses the texture alone. Size the initial at 44% of the avatar
+diameter for wide glyphs and 50% otherwise, converted to sp at the current
+font scale. On uploaded artwork load failure, use the themed neutral surface
+and cap the proportional size at 16sp. Use `SemiBold` (600) and `0sp` tracking
+in both variants. Announce the switch action and the full current workspace name.
 
 The toolbar Logo is circular and has the same visible and touch diameter as
 the [search bar](../shared/components.md#search-bars-and-filters). Use a 2dp
-focus outline offset 2dp outwards. The switcher uses 28dp avatars in the
-shared `ModalBottomSheet` on phone or centered panel on wide windows. It
-opens on release with the default ripple clipped to the circle. Use the same
-panel from Settings. Current workspace uses the shared selected-row treatment.
+focus outline offset 2dp outwards. The switcher uses the shared workspace
+list-row presentation (40dp circular avatars, 56dp minimum height, shared
+[ListItem padding](../shared/components.md#list-rows), 12dp spacing, `bodyLarge` wrapping
+names, and a 24dp trailing selection mark or centered 20dp switching
+progress slot) in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+It opens on release with the default ripple clipped to the
+circle. Use the same panel from Settings. Current workspace uses the shared
+selected-row treatment.
 
 Selecting a different authorized workspace switches the session scope.
 On confirmation, update Logo, list, search and appearance together, show
@@ -118,10 +132,15 @@ the initiating page and explain the result.
 
 ## Acceptance scenarios
 
-- Hold startup after the account and active workspace are restored. Open each
-  tool, Search, Settings, the workspace picker and the New Project form.
-  Repeat a tool open with and without cache, then release startup in the
-  destination. Check the original route, stable controls and readiness.
+- With confirmed empty membership, open workspace setup in a Custom Tab.
+  If Android cannot launch the link, verify the existing error area below
+  the action group and keep the setup and membership-check actions available.
+- Hold startup after the account and active workspace are restored. Open the
+  workspace search hub and switch across `All`, `Artifacts`, `Workflows`, and
+  `Connectors`, plus Settings, the workspace picker and the New Project form.
+  Repeat a hub tab open with and without cache, then release startup in the
+  destination. Check the original route, stable controls (including disabled
+  `New` in `Workflows`), and readiness.
 - Open New Chat before initialization completes. Focus and enter a draft.
   Open a cached chat that has history and one that lacks it. Verify the
   editable composer and appropriate history for each. Release attachment

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type StripeSDK from "stripe";
+import { vi } from "vitest";
 
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
@@ -15,6 +16,9 @@ const TEST_PRICE_TEAM = "price_test_team";
 export const TEST_PRICE_CONCURRENCY = "price_test_concurrency";
 
 const STRIPE_WEBHOOK_SECRET = "whsec_billing_state_test";
+const { default: ActualStripeSDK } = await vi.importActual<{
+  default: typeof StripeSDK;
+}>("stripe");
 const DEFAULT_CREDIT_EXPIRES_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface BillingWebhookFixture {
@@ -55,24 +59,11 @@ export function generatedStripeSubscriptionId(): string {
   return `sub_${randomUUID().slice(0, 8)}`;
 }
 
-export function subscriptionCredits(tier: "pro" | "team"): number {
-  return tier === "team" ? 120_000 : 20_000;
-}
-
 function configureBillingWebhookEnv(): void {
   mockStripeClient(getApiTestMocks().stripe as unknown as StripeSDK);
   mockEnv("OKOU_PRICE_PRO", TEST_PRICE_PRO);
   mockEnv("OKOU_PRICE_TEAM", TEST_PRICE_TEAM);
   mockEnv("OKOU_PRICE_CONCURRENCY", TEST_PRICE_CONCURRENCY);
-  mockEnv(
-    "OKOU_ONE_TIME_CAMPAIGN",
-    JSON.stringify({
-      ZERO100: {
-        priceId: "price_test_zero100",
-        couponId: "coupon_test_zero100",
-      },
-    }),
-  );
   mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
 }
 
@@ -82,6 +73,7 @@ function mockClerkOrganization(fixture: BillingWebhookFixture): void {
     slug: `billing-${fixture.orgId.slice(-8)}`,
     name: "Billing Test Org",
     createdBy: fixture.userId,
+    maxAllowedMemberships: 3,
   });
 }
 
@@ -112,13 +104,26 @@ async function postStripeEvent(
     created: Math.floor(now() / 1000),
     ...event,
   };
-  getApiTestMocks().stripe.webhooks.constructEventAsync.mockReturnValueOnce(
-    stripeEvent,
+  const stripe = new ActualStripeSDK("sk_test_billing_state");
+  const payload = JSON.stringify(stripeEvent);
+  getApiTestMocks().stripe.webhooks.constructEventAsync.mockImplementationOnce(
+    (body, signature, secret) => {
+      return stripe.webhooks.constructEventAsync(
+        String(body),
+        String(signature),
+        String(secret),
+      );
+    },
   );
   const response = await app.request("/api/webhooks/stripe", {
     method: "POST",
-    headers: { "stripe-signature": "t=1,v1=billing-state-test" },
-    body: JSON.stringify(stripeEvent),
+    headers: {
+      "stripe-signature": stripe.webhooks.generateTestHeaderString({
+        payload,
+        secret: STRIPE_WEBHOOK_SECRET,
+      }),
+    },
+    body: payload,
   });
   signal.throwIfAborted();
   if (response.ok) {
@@ -228,6 +233,78 @@ export async function postSubscriptionInvoicePaid(
   });
 }
 
+/** Deliver a provider-paid task invoice via the same Stripe webhook as Atom. */
+export async function postTaskInvoicePaid(
+  signal: AbortSignal,
+  args: BillingWebhookFixture & {
+    readonly rewardKey?: string;
+    readonly target?: "org" | "user";
+    readonly credits?: number;
+    readonly customerId?: string;
+    readonly invoiceId?: string;
+    readonly operationId?: string;
+    readonly sourceEventId?: string;
+  },
+) {
+  configureBillingWebhookEnv();
+  const orgReward = args.target === "org";
+  const start = Math.floor(now() / 1000),
+    end = start + 7 * 86_400;
+  const customer = args.customerId ?? `cus_task_${args.orgId}`;
+  mockClerkOrganization(args);
+  getApiTestMocks().stripe.customers.retrieve.mockResolvedValue(
+    stripeCustomer(customer, args.orgId),
+  );
+  mockEnv("ATOM_GRANT_PRICE", "price_task_grant");
+  const operationId = args.operationId ?? randomUUID();
+  const metadata = {
+    type: "atom_grant",
+    purpose: "atom_grant",
+    issuedBy: "marketing",
+    operationId,
+    grantType: orgReward ? "credits" : "usage_pack_credits",
+    source: orgReward ? "atom_workspace_reward" : "atom_usage_pack_credits",
+    orgId: args.orgId,
+    userId: args.userId,
+    creditsAmount: String(args.credits ?? 100),
+    creditsExpiresAt: new Date(end * 1000).toISOString(),
+    taskRewardKey:
+      args.rewardKey ??
+      `checkin:${args.userId}:${new Date(start * 1000).toISOString().slice(0, 10)}`,
+    ...(args.sourceEventId ? { taskSourceEventId: args.sourceEventId } : {}),
+  };
+  await postStripeEvent(signal, {
+    type: "invoice.paid",
+    data: {
+      object: {
+        id: args.invoiceId ?? "in_task_" + operationId,
+        customer,
+        status: "paid",
+        subtotal: 0,
+        amount_paid: 0,
+        metadata,
+        parent: null,
+        lines: {
+          has_more: false,
+          data: [
+            {
+              id: "il_task_" + operationId,
+              price: {
+                id: "price_task_grant",
+                product: { id: "prod_task_grant", metadata: {} },
+              },
+              quantity: 1,
+              amount: 0,
+              metadata,
+              period: { start, end },
+              parent: { type: "invoice_item_details" },
+            },
+          ],
+        },
+      },
+    },
+  });
+}
 export async function postCreditPurchaseInvoicePaid(
   signal: AbortSignal,
   args: {
@@ -264,77 +341,6 @@ export async function postCreditPurchaseInvoicePaid(
       },
     },
   });
-}
-
-export async function postAutoRechargeInvoicePaid(
-  signal: AbortSignal,
-  args: {
-    readonly orgId: string;
-    readonly credits: number;
-    readonly invoiceId?: string;
-  },
-): Promise<void> {
-  if (args.credits <= 0) {
-    return;
-  }
-
-  configureBillingWebhookEnv();
-  await postStripeEvent(signal, {
-    type: "invoice.paid",
-    data: {
-      object: {
-        id: args.invoiceId ?? `in_auto_${randomUUID().slice(0, 8)}`,
-        customer: null,
-        subtotal: 0,
-        metadata: {
-          type: "auto_recharge",
-          orgId: args.orgId,
-          creditsAmount: String(args.credits),
-        },
-        parent: null,
-        lines: {
-          has_more: false,
-          data: [],
-        },
-      },
-    },
-  });
-}
-
-export async function postOneTimePurchaseCompleted(
-  signal: AbortSignal,
-  args: {
-    readonly orgId: string;
-    readonly credits: number;
-    readonly sessionId?: string;
-  },
-): Promise<boolean> {
-  if (args.credits !== 100_000) {
-    return false;
-  }
-
-  configureBillingWebhookEnv();
-  await postStripeEvent(signal, {
-    type: "checkout.session.completed",
-    data: {
-      object: {
-        id: args.sessionId ?? `cs_zero100_${randomUUID().slice(0, 8)}`,
-        invoice: null,
-        subscription: null,
-        customer: null,
-        mode: "payment",
-        payment_status: "paid",
-        amount_subtotal: 0,
-        amount_total: 0,
-        metadata: {
-          purpose: "one_time_purchase",
-          orgId: args.orgId,
-          campaignKey: "ZERO100",
-        },
-      },
-    },
-  });
-  return true;
 }
 
 /** Reevaluate queued inputs through the production entitlement-change entry. */

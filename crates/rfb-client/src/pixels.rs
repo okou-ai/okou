@@ -59,7 +59,12 @@ impl Frame {
         self.missing = usize::from(self.width) * usize::from(self.height);
     }
 
-    pub(crate) fn validate(&self, rect: Rect) -> Result<(), Error> {
+    pub(crate) fn begin_update(&mut self, rect: Rect) -> Result<FrameRegion<'_>, Error> {
+        self.validate(rect)?;
+        Ok(FrameRegion { frame: self, rect })
+    }
+
+    fn validate(&self, rect: Rect) -> Result<(), Error> {
         if rect.width == 0
             || rect.height == 0
             || u32::from(rect.x) + u32::from(rect.width) > u32::from(self.width)
@@ -92,13 +97,27 @@ impl Frame {
         }
         Ok(())
     }
+}
 
-    pub(crate) async fn paint(&mut self, rect: Rect, rgba: &[u8]) -> Result<(), Error> {
-        self.validate(rect)?;
+/// A checked destination borrowed from the frame that will receive the pixels.
+pub(crate) struct FrameRegion<'a> {
+    frame: &'a mut Frame,
+    rect: Rect,
+}
+
+impl FrameRegion<'_> {
+    pub(crate) fn dimensions(&self) -> (usize, usize) {
+        (usize::from(self.rect.width), usize::from(self.rect.height))
+    }
+
+    pub(crate) async fn paint(self, rgba: &[u8]) -> Result<(), Error> {
+        let Self { frame, rect } = self;
         let row_len = usize::from(rect.width) * 4;
         for row in 0..usize::from(rect.height) {
-            let index = (usize::from(rect.y) + row) * usize::from(self.width) + usize::from(rect.x);
-            self.pixels
+            let index =
+                (usize::from(rect.y) + row) * usize::from(frame.width) + usize::from(rect.x);
+            frame
+                .pixels
                 .get_mut(index * 4..index * 4 + row_len)
                 .ok_or(Error::InvalidFramebuffer)?
                 .copy_from_slice(
@@ -106,21 +125,16 @@ impl Frame {
                         .ok_or(Error::InvalidFramebuffer)?,
                 );
             for pixel in index..index + usize::from(rect.width) {
-                self.mark(pixel, true)?;
+                frame.mark(pixel, true)?;
             }
             tokio::task::yield_now().await;
         }
         Ok(())
     }
 
-    pub(crate) async fn copy(
-        &mut self,
-        rect: Rect,
-        source_x: u16,
-        source_y: u16,
-    ) -> Result<(), Error> {
-        self.validate(rect)?;
-        self.validate(Rect {
+    pub(crate) async fn copy(self, source_x: u16, source_y: u16) -> Result<(), Error> {
+        let Self { frame, rect } = self;
+        frame.validate(Rect {
             x: source_x,
             y: source_y,
             ..rect
@@ -137,24 +151,26 @@ impl Frame {
                 } else {
                     col
                 };
-                let source = (usize::from(source_y) + row) * usize::from(self.width)
+                let source = (usize::from(source_y) + row) * usize::from(frame.width)
                     + usize::from(source_x)
                     + col;
-                let target = (usize::from(rect.y) + row) * usize::from(self.width)
+                let target = (usize::from(rect.y) + row) * usize::from(frame.width)
                     + usize::from(rect.x)
                     + col;
                 let mut pixel = [0; 4];
                 pixel.copy_from_slice(
-                    self.pixels
+                    frame
+                        .pixels
                         .get(source * 4..source * 4 + 4)
                         .ok_or(Error::InvalidFramebuffer)?,
                 );
-                let valid = self.valid(source)?;
-                self.pixels
+                let valid = frame.valid(source)?;
+                frame
+                    .pixels
                     .get_mut(target * 4..target * 4 + 4)
                     .ok_or(Error::InvalidFramebuffer)?
                     .copy_from_slice(&pixel);
-                self.mark(target, valid)?;
+                frame.mark(target, valid)?;
             }
             tokio::task::yield_now().await;
         }

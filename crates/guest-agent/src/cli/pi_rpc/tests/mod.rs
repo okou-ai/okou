@@ -14,7 +14,7 @@ use super::*;
 #[test]
 fn model_failure_reason_requires_valid_runtime_evidence() {
     let message = json!({
-        "role": "assistant", "api": "openai-codex-responses", "stopReason": "error",
+        "role": "assistant", "api": "openai-responses", "stopReason": "error",
         "errorMessage": "private provider detail",
         "diagnostics": [{"type": "okou_model_request", "details": {
             "httpStatus": 429, "transportAttempts": 1, "failureReason": "provider_rate_limited"
@@ -122,7 +122,7 @@ fn model_request_diagnostic_projects_chat_completions_messages() {
 #[test]
 fn model_request_evidence_tracks_completed_retries_and_clears_on_recovery() {
     let failed: Value = serde_json::from_str(include_str!(
-        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-rate-limit.json"
+        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))
     .expect("shared model boundary fixture");
     let failure = json!({"type": "message_end", "message": failed});
@@ -205,7 +205,7 @@ fn model_request_evidence_tracks_completed_retries_and_clears_on_recovery() {
 fn opaque_codex_bad_request_preserves_original_error_and_failed_outcome() {
     let error = r#"{"detail":"Bad Request"}"#;
     let failure = json!({"type": "message_end", "message": {
-        "role": "assistant", "api": "openai-codex-responses", "stopReason": "error",
+        "role": "assistant", "api": "openai-responses", "stopReason": "error",
         "errorMessage": error,
         "diagnostics": [{"type": "okou_model_request", "details": {
             "httpStatus": 400, "transportAttempts": 1, "failureReason": "provider_bad_request"
@@ -230,7 +230,7 @@ fn opaque_codex_bad_request_preserves_original_error_and_failed_outcome() {
 #[test]
 fn semantic_http_success_keeps_failed_reason_and_observed_retries() {
     let processing_failure: Value = serde_json::from_str(include_str!(
-            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-request-processing-error.json"
+            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-request-processing-error.json"
         ))
         .expect("shared request-processing failure fixture");
     for (message, reason, retries) in [
@@ -253,7 +253,7 @@ fn semantic_http_success_keeps_failed_reason_and_observed_retries() {
         ),
     ] {
         let failure = json!({"type": "message_end", "message": {
-            "role": "assistant", "api": "openai-codex-responses", "stopReason": "error",
+            "role": "assistant", "api": "openai-responses", "stopReason": "error",
             "errorMessage": message,
             "diagnostics": [{"type": "okou_model_request", "details": {
                 "httpStatus": 200, "transportAttempts": 1, "failureReason": reason
@@ -291,7 +291,7 @@ fn semantic_http_success_keeps_failed_reason_and_observed_retries() {
 #[test]
 fn model_request_evidence_is_only_accepted_from_valid_failed_assistant_messages() {
     let failed: Value = serde_json::from_str(include_str!(
-        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-rate-limit.json"
+        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))
     .expect("shared model boundary fixture");
     let mut aborted = failed.clone();
@@ -386,9 +386,7 @@ fn projection_matches_shared_public_event_fixtures() {
 fn streaming_uses_native_content_indices_and_reconciles_each_response() {
     let (output, mut output_rx) = super::super::session_output::test_channel(32, "run-id");
     let (responses, _responses_rx) = response_channel();
-    let masker = SecretMasker::from_raw("");
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
+    let mut projection = PiRpcProjection::new("run-id", "thread-id").with_session_output(output);
 
     assert!(
         projection
@@ -592,9 +590,7 @@ fn streaming_uses_native_content_indices_and_reconciles_each_response() {
 fn streaming_overflow_preserves_the_authoritative_message_and_result() {
     let (output, _output_rx) = super::super::session_output::test_channel(1, "run-id");
     let (responses, _responses_rx) = response_channel();
-    let masker = SecretMasker::from_raw("");
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
+    let mut projection = PiRpcProjection::new("run-id", "thread-id").with_session_output(output);
 
     projection
         .project(
@@ -656,9 +652,7 @@ fn streaming_overflow_preserves_the_authoritative_message_and_result() {
 fn streaming_splits_utf8_deltas_at_the_request_byte_bound() {
     let (output, mut output_rx) = super::super::session_output::test_channel(8, "run-id");
     let (responses, _responses_rx) = response_channel();
-    let masker = SecretMasker::from_raw("");
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
+    let mut projection = PiRpcProjection::new("run-id", "thread-id").with_session_output(output);
     let text = "é".repeat(3000);
 
     projection
@@ -692,60 +686,6 @@ fn streaming_splits_utf8_deltas_at_the_request_byte_bound() {
     assert!(first.delta.len() <= SESSION_OUTPUT_DELTA_MAX_BYTES);
     assert!(second.delta.len() <= SESSION_OUTPUT_DELTA_MAX_BYTES);
     assert_eq!(format!("{}{}", first.delta, second.delta), "é".repeat(3000));
-}
-
-#[test]
-fn streaming_extension_failure_does_not_flush_a_pending_secret_tail() {
-    use base64::Engine;
-
-    let secret = "audit-secret-12345";
-    let masker = SecretMasker::from_raw(&base64::engine::general_purpose::STANDARD.encode(secret));
-    let (output, mut output_rx) = super::super::session_output::test_channel(8, "run-id");
-    let (responses, _responses_rx) = response_channel();
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
-    projection
-        .project(
-            json!({"type":"message_start","message":{"role":"assistant"}}),
-            &responses,
-            0,
-        )
-        .expect("message start");
-    projection
-        .project(
-            json!({"type":"message_update","assistantMessageEvent":{
-                "type":"text_delta","contentIndex":0,
-                "delta":format!("{} audit-sec", "ordinary ".repeat(10))
-            }}),
-            &responses,
-            0,
-        )
-        .expect("partial secret update");
-    let published = output_rx.try_recv().expect("ordinary text should stream");
-    assert!(!published.delta.contains("audit"));
-    assert!(
-        projection
-            .project(
-                json!({"type":"extension_error","error":"synthetic failure"}),
-                &responses,
-                0
-            )
-            .is_err()
-    );
-    assert!(
-        projection
-            .project(
-                json!({"type":"message_end","message":{
-                    "role":"assistant","content":[{"type":"text","text":secret}]
-                }}),
-                &responses,
-                0,
-            )
-            .expect("discard post-failure completion")
-            .is_none()
-    );
-    drop(projection);
-    assert!(output_rx.try_recv().is_err());
 }
 
 async fn next_command(
@@ -1221,7 +1161,7 @@ enum SteerAckCase {
     InputAfterSettlement,
 }
 
-fn project_settlement(projection: &mut PiRpcProjection<'_>, responses: &PiRpcResponseSender) {
+fn project_settlement(projection: &mut PiRpcProjection, responses: &PiRpcResponseSender) {
     let result = projection
         .project(json!({"type": "agent_settled"}), responses, 0)
         .expect("settlement should project")
@@ -1486,4 +1426,58 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
         "writer completion must close stdin: {trailing}"
     );
     assert!(child.wait().await.expect("cat should exit").success());
+}
+
+#[test]
+fn pi_boundary_and_projection_errors_classify_disk_probe_policy() {
+    assert!(PiRpcStartupBoundary::missing_error().warrants_disk_probe());
+
+    let mut malformed = PiRpcStartupBoundary::malformed_record_error();
+    assert!(!malformed.warrants_disk_probe());
+    malformed.apply_stderr_disk_evidence(&["syntax error".into()]);
+    assert!(!malformed.warrants_disk_probe());
+    malformed.apply_stderr_disk_evidence(&["ENOSPC: no space left on device".into()]);
+    assert!(malformed.warrants_disk_probe());
+
+    let (responses, _rx) = response_channel();
+    let mut disk_ext = PiRpcProjection::new("run", "session");
+    let err = disk_ext
+        .project(
+            json!({"type": "extension_error", "error": "SQLITE_FULL: database or disk is full"}),
+            &responses,
+            0,
+        )
+        .unwrap_err();
+    assert!(err.warrants_disk_probe());
+
+    let mut http_ext = PiRpcProjection::new("run", "session");
+    let mut http_err = http_ext
+        .project(
+            json!({"type": "extension_error", "error": "provider HTTP 400: Invalid parameter: SQLITE_FULL"}),
+            &responses,
+            0,
+        )
+        .unwrap_err();
+    http_err.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+    assert!(!http_err.warrants_disk_probe());
+
+    let mut opaque_ext = PiRpcProjection::new("run", "session");
+    let mut opaque_err = opaque_ext
+        .project(
+            json!({"type": "extension_error", "error": "extension crashed"}),
+            &responses,
+            0,
+        )
+        .unwrap_err();
+    assert!(!opaque_err.warrants_disk_probe());
+    opaque_err.apply_stderr_disk_evidence(&["ENOSPC".into()]);
+    assert!(opaque_err.warrants_disk_probe());
+
+    let mut protocol_proj = PiRpcProjection::new("run", "session");
+    let mut protocol_err = protocol_proj
+        .project(json!({"type": "message_end"}), &responses, 0)
+        .unwrap_err();
+    assert!(!protocol_err.warrants_disk_probe());
+    protocol_err.apply_stderr_disk_evidence(&["database or disk is full".into()]);
+    assert!(protocol_err.warrants_disk_probe());
 }

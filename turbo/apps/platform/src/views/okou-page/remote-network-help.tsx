@@ -1,13 +1,14 @@
 import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { ChevronRight, ExternalLink, CircleHelp } from "lucide-react";
 import {
-  ArrowRight,
-  ChevronRight,
-  ExternalLink,
-  CircleHelp,
-} from "lucide-react";
-import { Button, CopyButton, DialogDescription, DialogBody } from "@okouai/ui";
+  Button,
+  IconButton,
+  CopyButton,
+  DialogDescription,
+  DialogBody,
+} from "@okouai/ui";
 import { searchParams$ } from "../../signals/route.ts";
 import {
   remoteNetworkGuide$,
@@ -491,7 +492,6 @@ function GuideFooter({
                 ? $.remoteNetworkGuide.installedContinue
                 : $.remoteNetworkGuide.next;
             })}
-        {!lastStep && <ArrowRight size={14} aria-hidden />}
       </Button>
     </RemoteDialogFooter>
   );
@@ -507,7 +507,7 @@ function GuideFirstStepSkip({ step }: { readonly step: number }) {
     <Button
       type="button"
       variant="quiet"
-      className="h-auto min-h-10 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
+      className="whitespace-normal"
       onClick={() => {
         close();
       }}
@@ -526,44 +526,25 @@ export function RemoteNetworkCredentialHelp({
   const { t } = useTranslation();
   const open = useSet(openRemoteNetworkGuide$);
   return (
-    <div className="mt-2 grid gap-1 border-t border-divider pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h3 className="text-base font-semibold">
-          {t(($) => {
-            return $.remoteNetworkGuide.credentialsTitle;
-          })}
-        </h3>
-        <Button
-          type="button"
-          variant="quiet"
-          className="h-auto min-h-9 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
-          aria-label={t(($) => {
-            return $.remoteNetworkGuide.open;
-          })}
-          onClick={(event) => {
-            const field = event.currentTarget
-              .closest("form")
-              ?.elements.namedItem("tailscaleTags");
-            open(
-              provider,
-              field instanceof HTMLInputElement ? field.value.trim() : "",
-            );
-          }}
-        >
-          <CircleHelp size={14} aria-hidden />
-          {t(($) => {
-            return $.remoteNetworkGuide.helpLink;
-          })}
-        </Button>
-      </div>
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        {t(($) => {
-          return provider === "tailscale"
-            ? $.remoteNetworkGuide.tailscaleCredentialSource
-            : $.remoteNetworkGuide.cloudflareCredentialSource;
-        })}
-      </p>
-    </div>
+    <IconButton
+      type="button"
+      showTooltip
+      className="size-7 text-muted-foreground"
+      aria-label={t(($) => {
+        return $.remoteNetworkGuide.open;
+      })}
+      onClick={(event) => {
+        const field = event.currentTarget
+          .closest("form")
+          ?.elements.namedItem("tailscaleTags");
+        open(
+          provider,
+          field instanceof HTMLInputElement ? field.value.trim() : "",
+        );
+      }}
+    >
+      <CircleHelp size={16} aria-hidden />
+    </IconButton>
   );
 }
 
@@ -580,7 +561,7 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     title: step?.title,
     aside: (
       <span
-        className="shrink-0 text-xs tabular-nums text-muted-foreground"
+        className="shrink-0 text-sm leading-6 tabular-nums text-muted-foreground"
         aria-live="polite"
       >
         {current.step + 1} / {steps.length}
@@ -588,6 +569,20 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     ),
     content: (
       <>
+        <div className="flex shrink-0 gap-2" aria-hidden="true">
+          {steps.map((item, index) => {
+            return (
+              <div
+                key={item.title}
+                className={
+                  index <= current.step
+                    ? "h-1 flex-1 rounded-full bg-primary"
+                    : "h-1 flex-1 rounded-full bg-muted"
+                }
+              />
+            );
+          })}
+        </div>
         <DialogDescription className="sr-only">
           {t(($) => {
             return provider === "cloudflare"
@@ -609,4 +604,41 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
       return close();
     },
   };
+}
+
+export function RemoteNetworkInlineGuide({
+  provider,
+  tags,
+}: {
+  readonly provider: NetworkGuideProvider;
+  readonly tags: string;
+}) {
+  const { t } = useTranslation();
+  const steps = useGuideSteps(provider, tags);
+  return (
+    <aside className="grid content-start gap-4 rounded-xl border border-divider bg-gray-50 p-4 text-sm">
+      <h3 className="font-medium">
+        {t(($) => {
+          return provider === "tailscale"
+            ? $.remoteNetworkGuide.tailscaleTitle
+            : $.remoteNetworkGuide.cloudflareTitle;
+        })}
+      </h3>
+      <ol className="grid gap-5">
+        {steps.map((step, index) => {
+          return (
+            <li key={step.title} className="grid grid-cols-[1.25rem_1fr] gap-2">
+              <span className="text-xs leading-6 text-muted-foreground">
+                {index + 1}
+              </span>
+              <div className="grid gap-2">
+                <h4 className="text-sm font-medium">{step.title}</h4>
+                <GuideActions step={step} />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </aside>
+  );
 }

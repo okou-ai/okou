@@ -21,6 +21,30 @@ const MAX_GENERATED_OUTPUT_BYTES: usize = 64;
 const MAX_ARBITRARY_PAYLOAD_BYTES: usize = 512;
 
 #[test]
+fn request_has_stable_utf8_context_bytes() {
+    let payload = b"\0\0\0\x17\0\x04r\xc3\xban\0\x07/run/\xc3\xa9\0\0\0\x02{}";
+    assert_eq!(
+        encode_guest_storage_manifest_request(23, "rún", "/run/é", b"{}").unwrap(),
+        payload
+    );
+    assert_eq!(
+        decode_guest_storage_manifest_request(payload).unwrap(),
+        DecodedGuestStorageManifestRequest {
+            timeout_ms: 23,
+            run_id: "rún",
+            runtime_dir: "/run/é",
+            manifest_json: b"{}",
+        }
+    );
+    assert!(matches!(
+        decode_guest_storage_manifest_request(&payload[..9]),
+        Err(ProtocolError::InvalidPayload(
+            "guest_storage_manifest run_id truncated"
+        ))
+    ));
+}
+
+#[test]
 fn borrowed_storage_frame_matches_contiguous_encoding_at_large_input_boundaries() {
     use guest_contracts::storage_files::{INPUT_MAGIC, MAX_INPUT_BYTES, MAX_PAYLOAD_BYTES};
 
@@ -583,7 +607,12 @@ proptest! {
 #[test]
 fn request_enforces_context_and_size_boundaries() {
     assert!(encode_guest_storage_manifest_request(0, "run", "/run", b"{}").is_err());
-    assert!(encode_guest_storage_manifest_request(1, "", "/run", b"{}").is_err());
+    assert!(matches!(
+        encode_guest_storage_manifest_request(1, "", "/run", b"{}"),
+        Err(ProtocolError::InvalidPayload(
+            "guest_storage_manifest run_id must not be empty"
+        ))
+    ));
     assert!(encode_guest_storage_manifest_request(1, "run\0id", "/run", b"{}").is_err());
     assert!(encode_guest_storage_manifest_request(1, "run", "", b"{}").is_err());
     assert!(encode_guest_storage_manifest_request(1, "run", "relative", b"{}").is_err());

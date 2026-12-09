@@ -26,33 +26,56 @@ pub enum ExecTermination {
     WaitFailed,
 }
 
+impl ExecTermination {
+    /// Byte length of the binary termination segment, including the tag.
+    pub fn encoded_len(self) -> usize {
+        match self {
+            Self::Exited { .. } => 1 + size_of::<i32>(),
+            Self::TimedOut | Self::Cancelled | Self::StartFailed | Self::WaitFailed => 1,
+        }
+    }
+
+    /// Append the binary termination segment to a response buffer.
+    pub fn append_encoded(self, payload: &mut Vec<u8>) {
+        match self {
+            Self::Exited { exit_code } => {
+                payload.push(TERMINATION_EXITED);
+                payload.extend_from_slice(&exit_code.to_be_bytes());
+            }
+            Self::TimedOut => payload.push(TERMINATION_TIMED_OUT),
+            Self::Cancelled => payload.push(TERMINATION_CANCELLED),
+            Self::StartFailed => payload.push(TERMINATION_START_FAILED),
+            Self::WaitFailed => payload.push(TERMINATION_WAIT_FAILED),
+        }
+    }
+}
+
+/// Process termination read from the first byte of a binary termination segment.
+pub enum ExecTerminationPrefix {
+    /// An exit code follows as a signed big-endian i32.
+    ExitCode,
+    /// The tag alone specifies the terminal state.
+    Complete(ExecTermination),
+}
+
+impl ExecTerminationPrefix {
+    /// Decode the termination tag, returning `None` for an unknown tag.
+    pub fn decode(tag: u8) -> Option<Self> {
+        match tag {
+            TERMINATION_EXITED => Some(Self::ExitCode),
+            TERMINATION_TIMED_OUT => Some(Self::Complete(ExecTermination::TimedOut)),
+            TERMINATION_CANCELLED => Some(Self::Complete(ExecTermination::Cancelled)),
+            TERMINATION_START_FAILED => Some(Self::Complete(ExecTermination::StartFailed)),
+            TERMINATION_WAIT_FAILED => Some(Self::Complete(ExecTermination::WaitFailed)),
+            _ => None,
+        }
+    }
+}
+
 pub(super) struct TerminationDecodeErrors {
     pub(super) termination_truncated: &'static str,
     pub(super) exit_code_truncated: &'static str,
     pub(super) invalid_tag: &'static str,
-}
-
-pub(super) fn termination_encoded_len(termination: ExecTermination) -> usize {
-    match termination {
-        ExecTermination::Exited { .. } => 5,
-        ExecTermination::TimedOut
-        | ExecTermination::Cancelled
-        | ExecTermination::StartFailed
-        | ExecTermination::WaitFailed => 1,
-    }
-}
-
-pub(super) fn append_termination(payload: &mut Vec<u8>, termination: ExecTermination) {
-    match termination {
-        ExecTermination::Exited { exit_code } => {
-            payload.push(TERMINATION_EXITED);
-            payload.extend_from_slice(&exit_code.to_be_bytes());
-        }
-        ExecTermination::TimedOut => payload.push(TERMINATION_TIMED_OUT),
-        ExecTermination::Cancelled => payload.push(TERMINATION_CANCELLED),
-        ExecTermination::StartFailed => payload.push(TERMINATION_START_FAILED),
-        ExecTermination::WaitFailed => payload.push(TERMINATION_WAIT_FAILED),
-    }
 }
 
 pub(super) fn decode_termination(
@@ -60,15 +83,13 @@ pub(super) fn decode_termination(
     offset: &mut usize,
     errors: TerminationDecodeErrors,
 ) -> Result<ExecTermination, ProtocolError> {
-    match read_u8(payload, offset, errors.termination_truncated)? {
-        TERMINATION_EXITED => Ok(ExecTermination::Exited {
+    let tag = read_u8(payload, offset, errors.termination_truncated)?;
+    match ExecTerminationPrefix::decode(tag) {
+        Some(ExecTerminationPrefix::ExitCode) => Ok(ExecTermination::Exited {
             exit_code: read_i32(payload, offset, errors.exit_code_truncated)?,
         }),
-        TERMINATION_TIMED_OUT => Ok(ExecTermination::TimedOut),
-        TERMINATION_CANCELLED => Ok(ExecTermination::Cancelled),
-        TERMINATION_START_FAILED => Ok(ExecTermination::StartFailed),
-        TERMINATION_WAIT_FAILED => Ok(ExecTermination::WaitFailed),
-        _ => Err(ProtocolError::InvalidPayload(errors.invalid_tag)),
+        Some(ExecTerminationPrefix::Complete(termination)) => Ok(termination),
+        None => Err(ProtocolError::InvalidPayload(errors.invalid_tag)),
     }
 }
 

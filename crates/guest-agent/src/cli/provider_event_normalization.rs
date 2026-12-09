@@ -1,4 +1,4 @@
-//! Provider normalization before canonical sequencing and secret masking.
+//! Provider normalization before canonical sequencing.
 
 use guest_contracts::managed_command::decode_managed_shell_command;
 use serde_json::Value;
@@ -7,8 +7,8 @@ use crate::env::Framework;
 
 pub(super) fn normalize_for_sequencing(framework: Framework, event: Value) -> Vec<Value> {
     let events = match framework {
-        Framework::ClaudeCode | Framework::Antigravity => expand_message_content(event, false),
-        Framework::Pi => expand_message_content(event, true),
+        Framework::Antigravity => expand_message_content(event, false),
+        Framework::ClaudeCode | Framework::Pi => expand_message_content(event, true),
         Framework::Codex => expand_codex_file_changes(event),
     };
     events

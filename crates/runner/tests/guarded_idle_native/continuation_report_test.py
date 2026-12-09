@@ -20,8 +20,8 @@ class ContinuationReportTests(unittest.TestCase):
         report_test.prepare_native_report_fixture(self, cases=continuation.CASES)
         gib = 1024**3
         policy = report_test.pressure_policy_fixture()
-        raw = json.dumps(policy)
-        self.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+        raw, digest = report_test.serialize_pressure_policy_fixture(policy)
+        self.artifacts["policy_sha256"] = digest
         self.collector["metadata"]["native_continuation_policy_json"] = raw
         self.witnesses = []
         for offset, case in enumerate(sorted(continuation.CASES)):

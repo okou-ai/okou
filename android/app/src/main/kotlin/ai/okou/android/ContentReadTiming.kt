@@ -16,8 +16,8 @@ internal const val ContentReadFeedbackDelayMillis = 250L
 private const val ContentReadFreshnessMillis = 10 * 60_000L
 
 /** Keep replacement reads distinct even when the clock returns the same tick. */
-internal fun markContentReadStart(): TimeMark =
-    object : TimeMark by TimeSource.Monotonic.markNow() {}
+internal fun markContentReadStart(timeSource: TimeSource = TimeSource.Monotonic): TimeMark =
+    object : TimeMark by timeSource.markNow() {}
 
 internal fun contentReadCacheIsStale(confirmedAt: Long, startedAt: Long): Boolean =
     confirmedAt < startedAt - ContentReadFreshnessMillis

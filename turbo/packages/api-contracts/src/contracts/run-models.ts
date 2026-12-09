@@ -3,6 +3,7 @@ import { apiErrorSchema } from "./errors";
 import { availableRunModelsResponseSchema } from "./model-providers";
 
 const c = initContract();
+/** @deprecated Use `modelsV2Contract.list` (`GET /api/v2/models`) for clients. Retained for legacy installed native apps. */
 export const runModelsMainContract = c.router({
   list: {
     method: "GET",

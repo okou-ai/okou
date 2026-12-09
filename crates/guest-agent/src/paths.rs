@@ -7,7 +7,6 @@
 //!
 //! Naming conventions:
 //! - "system log" = guest-agent's own stderr (matches TS `SYSTEM_LOG_FILE` and API `systemLog`)
-//! - "agent log" = best-effort local agent-event log with backend-specific JSONL representation
 //! - "metrics" = periodic CPU/memory/disk snapshots
 //! - "sandbox ops" = operation timing records (defined in guest-telemetry, re-exported here)
 //! - runtime-file paths are scoped to the current run ID
@@ -18,6 +17,14 @@ pub use api_contracts::generated::constants::runners::paths::{
 #[doc(inline)]
 pub use guest_contracts::runtime_paths::{ensure_parent_dir, write_private};
 use std::path::{Path, PathBuf};
+
+/// File backing `agy`'s `standalone-oauth-token` item on Linux guests without a system keyring.
+pub(crate) const ANTIGRAVITY_CREDENTIAL_FILE: &str = "antigravity-oauth-token";
+
+/// Directory shared by Antigravity's native login, settings and conversations.
+pub(crate) fn antigravity_config_dir(home: impl AsRef<Path>) -> PathBuf {
+    home.as_ref().join(".gemini/antigravity-cli")
+}
 
 /// Immutable run-scoped guest paths derived from one runtime directory.
 #[derive(Clone, Debug)]
@@ -31,7 +38,6 @@ pub struct GuestPaths {
     claude_append_system_prompt_file: String,
     pi_launch_payload_file: String,
     system_log_file: String,
-    agent_log_file: String,
     metrics_log_file: String,
     sandbox_ops_file: String,
     telemetry_system_log_pos_file: String,
@@ -66,9 +72,6 @@ impl GuestPaths {
                 guest_contracts::runtime_paths::pi_launch_payload_file(&runtime_dir),
             ),
             system_log_file: path_to_string(guest_contracts::runtime_paths::system_log_file(
-                &runtime_dir,
-            )),
-            agent_log_file: path_to_string(guest_contracts::runtime_paths::agent_log_file(
                 &runtime_dir,
             )),
             metrics_log_file: path_to_string(guest_contracts::runtime_paths::metrics_log_file(
@@ -222,24 +225,6 @@ impl GuestPaths {
     /// [system_log_file]: guest_contracts::runtime_paths::system_log_file
     pub fn system_log_file(&self) -> &str {
         &self.system_log_file
-    }
-
-    /// Return the `logs/agent.jsonl` path.
-    ///
-    /// This best-effort local agent-event log uses a backend-specific JSONL
-    /// representation. The Codex app-server backend writes normalized
-    /// compatibility events and may include synthesized events such as
-    /// `thread.started`; it does not store raw app-server JSON-RPC stdout. See
-    /// the [Codex normalization policy] for the mapping rules.
-    ///
-    /// This accessor returns a borrowed `&str` and only derives the path; it
-    /// does not create, validate, or otherwise access the file. See the canonical
-    /// [agent log path helper][agent_log_file] for the shared runtime layout.
-    ///
-    /// [Codex normalization policy]: https://github.com/okou-ai/okou/blob/main/crates/guest-agent/src/cli/codex_app_server_events.rs
-    /// [agent_log_file]: guest_contracts::runtime_paths::agent_log_file
-    pub fn agent_log_file(&self) -> &str {
-        &self.agent_log_file
     }
 
     /// Return the `logs/metrics.jsonl` path.

@@ -1,8 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CommittedSearchInput
+import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouTypography
 import ai.okou.android.R
+import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
-import ai.okou.android.connectors.ConnectorSheet
+import ai.okou.android.currentSettingsSheetBodyHeight
+import ai.okou.android.hasPendingSearchText
+import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,22 +26,27 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -42,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -51,13 +64,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -72,13 +86,18 @@ internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boo
             (anchor.top - statusBar - (appBarHeight + 16.dp).roundToPx()).coerceAtMost(
                 240.dp.roundToPx(),
             )
-        val textHeight = 20.sp.roundToPx() + 16.sp.roundToPx()
-        val row = maxOf(56.dp.roundToPx(), textHeight + 16.dp.roundToPx())
-        val minimum =
-            row + 8.dp.roundToPx() + if (grouped) 16.sp.roundToPx() + 8.dp.roundToPx() else 0
+        val minimum = workflowMinimumHeight(grouped) + 8.dp.roundToPx()
         room.takeIf { it >= minimum && anchor.width > 0 }
     }
 }
+
+private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
+    maxOf(
+        56.dp.roundToPx(),
+        OkouTypography.labelLarge.lineHeight.roundToPx() +
+            OkouTypography.bodySmall.lineHeight.roundToPx() +
+            16.dp.roundToPx(),
+    ) + if (grouped) OkouTypography.labelMedium.lineHeight.roundToPx() + 8.dp.roundToPx() else 0
 
 @Composable
 internal fun ComposerWorkflowPopup(
@@ -145,44 +164,99 @@ internal fun ComposerWorkflowPopup(
     }
 }
 
+internal class ComposerWorkflowPickerState(
+    val position: LazyListState,
+    private val queryInput: CommittedSearchInput = CommittedSearchInput(),
+) {
+    val input: TextFieldState
+        get() = queryInput.state
+
+    val committedQuery: String
+        get() = queryInput.committedText
+
+    val hasPendingInput: Boolean
+        get() = hasPendingSearchText(input.text, input.composition, committedQuery.trim())
+
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
+
+    fun commitQuery(value: String) {
+        if (queryInput.commit(value)) position.requestScrollToItem(0)
+    }
+
+    fun clearQuery() {
+        if (queryInput.clear()) position.requestScrollToItem(0)
+    }
+}
+
 @Composable
-internal fun ComposerWorkflowPicker(
+internal fun rememberComposerWorkflowPickerState(
+    initialQuery: String = "",
+): ComposerWorkflowPickerState {
+    val position = rememberLazyListState()
+    return remember(position, initialQuery) {
+        ComposerWorkflowPickerState(position, CommittedSearchInput(initialQuery))
+    }
+}
+
+@Composable
+internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
-    dismiss: () -> Unit,
+    pickerState: ComposerWorkflowPickerState,
+    refreshOnOpen: Boolean = true,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    val input = pickerState.input
+    val position = pickerState.position
+    val committedQuery = pickerState.committedQuery
+    ObserveCommittedSearchInput(input, pickerState::onComposingChange, pickerState::commitQuery)
+    val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
-    val candidates =
-        remember(state.snapshot, query) {
-            state.snapshot?.candidates(query) ?: WorkflowCandidates()
+    val displayedState =
+        key(pickerState, committedQuery) {
+            retainSearchResultsWhileComposing(state, pickerState.hasPendingInput)
         }
-    val position = rememberLazyListState()
-    LaunchedEffect(catalog) { catalog.refresh() }
-    LaunchedEffect(query) { position.requestScrollToItem(0) }
-    ConnectorSheet(
-        title = stringResource(R.string.composer_workflow_title),
-        dismiss = dismiss,
-        expandInShortWindow = true,
-        compactForm = true,
-        back = dismiss,
-    ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().testTag("composer-workflow-search"),
-            label = { Text(stringResource(R.string.composer_workflow_search)) },
-            singleLine = true,
-        )
-        ComposerWorkflowRows(
-            state,
-            candidates,
-            position,
-            null,
-            focusableRows = true,
-            select,
-            Modifier.heightIn(max = 320.dp),
-        )
+    val candidates =
+        remember(displayedState.snapshot, committedQuery) {
+            displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
+        }
+    if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
+    val bodyHeight = currentSettingsSheetBodyHeight()
+    val grouped = candidates.recent.isNotEmpty()
+    Layout(
+        content = {
+            WorkspaceSearchInput(
+                state = input,
+                label = stringResource(R.string.composer_workflow_search),
+                onClear = searchClearAction(searchFocus, pickerState::clearQuery),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .focusRequester(searchFocus)
+                        .testTag("composer-workflow-search"),
+            )
+            ComposerWorkflowRows(
+                displayedState,
+                candidates,
+                position,
+                null,
+                focusableRows = true,
+                select,
+            )
+        },
+    ) { (field, results), constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val search = field.measure(loose)
+        val resultsTop = search.height + 8.dp.roundToPx()
+        val minimumResultsHeight = workflowMinimumHeight(grouped)
+        // Keep search fixed while a row fits. Below that, let the body scroll it out of view.
+        val resultsHeight =
+            (bodyHeight.roundToPx() - resultsTop)
+                .coerceAtLeast(minimumResultsHeight)
+                .coerceAtMost(maxOf(320.dp.roundToPx(), minimumResultsHeight))
+        val list = results.measure(loose.copy(maxHeight = resultsHeight))
+        layout(constraints.maxWidth, constraints.constrainHeight(resultsTop + list.height)) {
+            search.placeRelative(0, 0)
+            list.placeRelative(0, resultsTop)
+        }
     }
 }
 
@@ -242,7 +316,7 @@ private fun WorkflowHeading(label: Int) {
         stringResource(label),
         Modifier.padding(horizontal = 8.dp, vertical = 4.dp).semantics { heading() },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.labelMedium,
     )
 }
 
@@ -258,8 +332,8 @@ private fun WorkflowCandidate(
     val shape = RoundedCornerShape(8.dp)
     var focused by remember { mutableStateOf(false) }
     val active =
-        highlighted ||
-            focusable && focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
+            (highlighted || focusable && focused)
     val subdued = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
     val title = item.displayName?.takeIf { it.isNotBlank() && it != item.name }
     val details =
@@ -271,7 +345,7 @@ private fun WorkflowCandidate(
                 var offset = 0
                 for (range in match.ranges) {
                     append(item.name.substring(offset, range.first))
-                    withStyle(SpanStyle(fontWeight = FontWeight(750))) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
                         append(item.name.substring(range.first, range.last + 1))
                     }
                     offset = range.last + 1
@@ -281,17 +355,20 @@ private fun WorkflowCandidate(
         }
     Surface(
         shape = shape,
-        color = if (active) colors.secondaryContainer else colors.surface,
+        color = if (active) colors.secondaryContainer else Color.Transparent,
         contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
     ) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .then(if (active) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                .then(
+                    if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
+                    else Modifier,
+                )
                 .focusProperties { canFocus = focusable }
                 .onFocusChanged { focused = it.isFocused }
-                .clickable { select(item) }
-                .semantics { selected = highlighted }
+                .clickable(role = Role.Button) { select(item) }
+                .semantics { selected = active && highlighted }
                 .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -305,12 +382,7 @@ private fun WorkflowCandidate(
             androidx.compose.foundation.layout.Column {
                 Text(
                     command,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight(550),
-                        ),
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

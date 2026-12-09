@@ -2,7 +2,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use shell_quote::quote_shell_arg;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -77,9 +76,7 @@ async fn claude_code_sends_a_no_backlog_event_without_collection_delay()
     )?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = SecretMasker::from_raw("");
-    let execution =
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat());
+    let execution = common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat());
     tokio::pin!(execution);
     tokio::select! {
         outcome = &mut execution => {

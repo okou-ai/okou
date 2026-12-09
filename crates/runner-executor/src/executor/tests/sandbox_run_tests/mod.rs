@@ -56,6 +56,7 @@ use tracing::Level;
 use tracing_subscriber::prelude::*;
 
 mod account_context;
+mod antigravity_reconnect;
 mod blank_home;
 mod blank_prefetch;
 mod blank_storage;
@@ -91,6 +92,18 @@ pub(super) fn codex_oauth_context() -> runner_types::types::ExecutionContext {
     context.firewall_token = Some("host-firewall-token".into());
     context.firewalls = Some(vec![FirewallEntry::Builtin {
         name: "model-provider:codex-oauth-token".into(),
+        base_url_vars: None,
+        source_id: None,
+    }]);
+    context
+}
+
+pub(super) fn antigravity_oauth_context() -> runner_types::types::ExecutionContext {
+    let mut context = minimal_context();
+    context.cli_agent_type = "antigravity".into();
+    context.firewall_token = Some("host-firewall-token".into());
+    context.firewalls = Some(vec![FirewallEntry::Builtin {
+        name: "model-provider:antigravity".into(),
         base_url_vars: None,
         source_id: None,
     }]);

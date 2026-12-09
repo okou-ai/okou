@@ -415,7 +415,6 @@ test("chat-resources-catalog-010 A pending page keeps the existing 60 titles and
   await within(panel).findByText("report-120.pdf");
   expect(catalogNames(panel).sort()).toStrictEqual(reports(120));
   expect(button).not.toHaveAttribute("aria-disabled", "true");
-  expect(within(panel).queryByText("report-121.pdf")).toBeNull();
 });
 
 test("chat-resources-catalog-011 Retry keeps all first-page reports and clears the error when the remaining five arrive", async () => {

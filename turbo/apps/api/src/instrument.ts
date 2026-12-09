@@ -14,33 +14,42 @@ import {
   isDiscordOauthTelemetryUrl,
 } from "./lib/discord-oauth-telemetry";
 import {
-  containsTelegramBotTelemetryUrl,
-  filterTelegramSentryBreadcrumb,
-  filterTelegramSentryEvent,
-  isTelegramAuthTelemetryUrl,
-  TELEGRAM_BOT_TELEMETRY_URL,
-} from "./lib/telegram-auth-telemetry";
+  containsCredentialPathUrl,
+  isCredentialPathUrl,
+  redactHttpUrls,
+  redactSentryErrorUrls,
+  spanErrorUrlRedaction,
+} from "./lib/outbound-telemetry";
+import { isTelegramAuthTelemetryUrl } from "./lib/telegram-auth-telemetry";
+import { safeSync } from "./signals/utils";
 
 const OTEL_SERVICE_NAME = "vm0-api";
-// Axiom ingest calls are the telemetry writes themselves. Tracing them adds a
-// span per write to the same Axiom org; ingest failures already surface as
-// Axiom client errors.
-const AXIOM_INGEST_URL =
-  /^https:\/\/api\.axiom\.co\/v1\/datasets\/[^/?#]+\/ingest(?:[?#]|$)/u;
 // The resource path includes the caller-supplied draft ID.
 const GMAIL_DRAFT_RESOURCE_URL =
   /^https:\/\/gmail\.googleapis\.com\/gmail\/v1\/users\/me\/drafts\/(?!send(?:[?#]|$))[^/?#]+(?:[?#]|$)/u;
+
+function isCredentialBearingInteraction(url: string): boolean {
+  const path = safeSync(() => {
+    return decodeURI(new URL(url, "https://telemetry.invalid").pathname);
+  });
+  // Slack sends a response URL and Discord sends an interaction token.
+  return (
+    "ok" in path &&
+    /^\/api\/(?:discord\/interactions|webhooks\/slack\/interactive)\/?$/u.test(
+      path.ok,
+    )
+  );
+}
 
 class AxiomTraceExporter extends OTLPTraceExporter {
   override export(
     spans: Parameters<OTLPTraceExporter["export"]>[0],
     callback: Parameters<OTLPTraceExporter["export"]>[1],
   ): void {
-    // Ignoring the outbound fetch does not protect a parent span that records
-    // its exception. Inspect the public OTLP content, not SDK object internals.
+    // Parent spans can still capture credential URLs in their OTLP payload.
     super.export(
       spans.filter((span) => {
-        return !containsTelegramBotTelemetryUrl({
+        return !containsCredentialPathUrl({
           name: span.name,
           attributes: span.attributes,
           status: span.status,
@@ -70,16 +79,9 @@ function setupOpenTelemetry() {
     serviceName: OTEL_SERVICE_NAME,
     attributes: { [ATTR_SERVICE_VERSION]: env("GIT_COMMIT_SHA") },
     traceExporter: buildAxiomTraceExporter(),
-    spanProcessors: ["auto"],
-    instrumentationConfig: {
-      fetch: {
-        ignoreUrls: [
-          AXIOM_INGEST_URL,
-          TELEGRAM_BOT_TELEMETRY_URL,
-          GMAIL_DRAFT_RESOURCE_URL,
-        ],
-      },
-    },
+    spanProcessors: [spanErrorUrlRedaction, "auto"],
+    // An explicit list prevents the SDK from installing its HTTP/fetch hooks.
+    instrumentations: [],
   });
 }
 
@@ -108,20 +110,19 @@ function setupSentry() {
       httpIntegration({
         spans: false,
         tracePropagation: false,
-        ignoreOutgoingRequests: (url) => {
-          return TELEGRAM_BOT_TELEMETRY_URL.test(url);
-        },
+        ignoreOutgoingRequests: isCredentialPathUrl,
         ignoreRequestBody: (url) => {
           return (
-            isDiscordOauthTelemetryUrl(url) || isTelegramAuthTelemetryUrl(url)
+            isDiscordOauthTelemetryUrl(url) ||
+            isTelegramAuthTelemetryUrl(url) ||
+            isCredentialBearingInteraction(url)
           );
         },
       }),
       nativeNodeFetchIntegration({
+        spans: false,
         tracePropagation: false,
-        ignoreOutgoingRequests: (url) => {
-          return TELEGRAM_BOT_TELEMETRY_URL.test(url);
-        },
+        ignoreOutgoingRequests: isCredentialPathUrl,
       }),
     ],
     release,
@@ -139,18 +140,37 @@ function setupSentry() {
       stackFrameVariables: false,
     },
     beforeSend: (event) => {
-      return filterTelegramSentryEvent(event)
-        ? filterDiscordOauthSentryEvent(event)
-        : null;
+      const url = event.request?.url;
+      if (
+        (url && isTelegramAuthTelemetryUrl(url)) ||
+        containsCredentialPathUrl(event)
+      ) {
+        return null;
+      }
+      const filtered = filterDiscordOauthSentryEvent(event);
+      return filtered ? redactSentryErrorUrls(filtered) : null;
     },
     beforeBreadcrumb: (breadcrumb) => {
       const url: unknown = breadcrumb.data?.url;
       if (typeof url === "string" && GMAIL_DRAFT_RESOURCE_URL.test(url)) {
         return null;
       }
-      return filterTelegramSentryBreadcrumb(breadcrumb)
-        ? filterDiscordOauthSentryBreadcrumb(breadcrumb)
-        : null;
+      if (
+        breadcrumb.data &&
+        Object.values(breadcrumb.data).some((value) => {
+          return (
+            typeof value === "string" &&
+            (isTelegramAuthTelemetryUrl(value) || isCredentialPathUrl(value))
+          );
+        })
+      ) {
+        return null;
+      }
+      const filtered = filterDiscordOauthSentryBreadcrumb(breadcrumb);
+      if (filtered?.data && typeof url === "string") {
+        filtered.data.url = redactHttpUrls(url);
+      }
+      return filtered;
     },
     shutdownTimeout: 500,
     enableOpenTelemetrySetup: false,

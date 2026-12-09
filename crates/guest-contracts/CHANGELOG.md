@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.37.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.4...guest-contracts-v0.37.5) (2026-12-09)
+
+## [0.37.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.3...guest-contracts-v0.37.4) (2026-12-09)
+
+## [0.37.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.2...guest-contracts-v0.37.3) (2026-12-08)
+
+## [0.37.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.1...guest-contracts-v0.37.2) (2026-12-07)
+
+## [0.37.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.0...guest-contracts-v0.37.1) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
+## [0.37.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.5...guest-contracts-v0.37.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
+
+### Bug Fixes
+
+* **pi:** classify mid-stream connection drops as response_connection_lost ([#54782](https://github.com/okou-ai/okou/issues/54782)) ([7d6d8c7](https://github.com/okou-ai/okou/commit/7d6d8c79aeb9bb3df2580758443c1ad475f6f3ae)) [#54753](https://github.com/okou-ai/okou/issues/54753)
+
+## [0.36.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.4...guest-contracts-v0.36.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.36.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.3...guest-contracts-v0.36.4) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+## [0.36.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.2...guest-contracts-v0.36.3) (2026-12-06)
+
+
+### Refactoring
+
+* **guest-contracts:** share required cgroup controller validation ([#54683](https://github.com/okou-ai/okou/issues/54683)) ([5753f4e](https://github.com/okou-ai/okou/commit/5753f4e4a499b9006f82d0660cb010889ce7c61e)) [#54682](https://github.com/okou-ai/okou/issues/54682)
+
+## [0.36.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.1...guest-contracts-v0.36.2) (2026-12-06)
+
+## [0.36.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.0...guest-contracts-v0.36.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
+## [0.36.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.12...guest-contracts-v0.36.0) (2026-12-05)
+
+
+### Features
+
+* **antigravity:** surface personal memory under dedicated mount ([#54335](https://github.com/okou-ai/okou/issues/54335)) ([c5af491](https://github.com/okou-ai/okou/commit/c5af4911be7c45410afe064f6d1a85696fb9d6c3))
+
+## [0.35.12](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.11...guest-contracts-v0.35.12) (2026-12-04)
+
+
+### Bug Fixes
+
+* **runner:** discover antigravity skill bundles ([#54243](https://github.com/okou-ai/okou/issues/54243)) ([acd1a44](https://github.com/okou-ai/okou/commit/acd1a449520b21476c93d8dc7d994aaa314806ab))
+
+## [0.35.11](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.10...guest-contracts-v0.35.11) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.35.10](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.9...guest-contracts-v0.35.10) (2026-12-03)
 
 ## [0.35.9](https://github.com/okou-ai/okou/compare/guest-contracts-v0.35.8...guest-contracts-v0.35.9) (2026-12-03)

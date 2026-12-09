@@ -40,6 +40,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -110,7 +111,7 @@ class UpdateRootTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w340dp-h700dp")
+    @Config(qualifiers = "en-rUS-w360dp-h700dp")
     fun settingsUpdateStatusStaysInlineAboveTheGroupWidthThreshold() {
         app.fixture.heldCheck!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.available }
@@ -290,7 +291,7 @@ class UpdateRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun extremelyShortUpdateDetailsKeepTheReaderAndActionsInPlaceOnFailure() {
+    fun extremelyShortUpdateDetailsKeepTheReaderAndActionsReachableOnFailure() {
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         val originalFontScale = RuntimeEnvironment.getFontScale()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -305,12 +306,9 @@ class UpdateRootTest {
             RuntimeEnvironment.setFontScale(2f)
             compose.activityRule.scenario.recreate()
 
-            val close = updateDetailText(app.getString(R.string.updates_close))
-            val download = updateDetailText(app.getString(R.string.updates_download))
-            val closeBounds = close.assertIsDisplayed().getUnclippedBoundsInRoot()
-            val downloadBounds = download.assertIsDisplayed().getUnclippedBoundsInRoot()
-            val title = updateDetailsHeading()
-            val titleTop = title.getUnclippedBoundsInRoot().top
+            val header = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
+            val headerBounds = header.getUnclippedBoundsInRoot()
+            val title = updateDetailsHeading().assertIsDisplayed()
             val installed = app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME)
             val reader = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(installed)))
             reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -319,9 +317,12 @@ class UpdateRootTest {
             val initialOffset = scroll.value()
             reader.performKeyInput { pressKey(Key.PageDown) }
             compose.waitUntil(5_000) { scroll.value() > initialOffset }
-            val readingTitleTop = title.getUnclippedBoundsInRoot().top
+            assertEquals(headerBounds, header.getUnclippedBoundsInRoot())
+            reader.performKeyInput { pressKey(Key.PageUp) }
+            compose.waitUntil(5_000) { scroll.value() == initialOffset }
+            reader.performKeyInput { pressKey(Key.PageDown) }
+            compose.waitUntil(5_000) { scroll.value() > initialOffset }
             val readingOffset = scroll.value()
-            assertTrue(readingTitleTop < titleTop)
 
             compose.runOnIdle {
                 app.fixture.failCheck = true
@@ -329,15 +330,17 @@ class UpdateRootTest {
             }
             val error = updateDetailText(app.getString(R.string.updates_error_check)).assertExists()
             assertEquals(readingOffset, scroll.value())
-            assertEquals(readingTitleTop, title.getUnclippedBoundsInRoot().top)
+            assertEquals(headerBounds, header.getUnclippedBoundsInRoot())
             reader.assertIsFocused()
-            assertEquals(closeBounds, close.assertIsDisplayed().getUnclippedBoundsInRoot())
-            assertEquals(
-                downloadBounds,
-                download.assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot(),
-            )
             error.performScrollTo().assertIsDisplayed()
-            close.performClick()
+            updateDetailText(app.getString(R.string.updates_download))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            updateDetailText(app.getString(R.string.updates_close))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
             title.assertDoesNotExist()
         } finally {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
@@ -369,14 +372,17 @@ class UpdateRootTest {
             val installedBounds = installed.assertIsDisplayed().getUnclippedBoundsInRoot()
             val headingBounds = heading.assertIsDisplayed().getUnclippedBoundsInRoot()
             val closeBounds = close.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val check = updateDetailText("Check versions").assertIsDisplayed()
+            val checkBounds = check.getUnclippedBoundsInRoot()
             compose.runOnIdle { app.fixture.failCheck = true }
-            updateDetailText("Check versions").performClick()
+            check.performClick()
             val error = updateDetailText(app.getString(R.string.updates_error_check)).assertExists()
             assertEquals(
                 LiveRegionMode.Polite,
                 error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
             )
-            updateDetailText("Retry check").assertIsEnabled()
+            val retry = updateDetailText("Retry check").assertIsDisplayed().assertIsEnabled()
+            assertEquals(checkBounds, retry.getUnclippedBoundsInRoot())
             assertEquals(installedBounds, installed.assertIsDisplayed().getUnclippedBoundsInRoot())
             assertEquals(headingBounds, heading.getUnclippedBoundsInRoot())
             assertEquals(closeBounds, close.getUnclippedBoundsInRoot())
@@ -688,7 +694,7 @@ class UpdateRootTest {
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
         assertTrue(intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false))
         returnFrom(install.requestCode, Activity.RESULT_FIRST_USER)
-        compose.onNodeWithText("Android could not install the update.").assertIsDisplayed()
+        compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
         compose.onNodeWithText("Continue installation").assertIsEnabled().performClick()
         val retry = nextLaunch()
         assertEquals(intent.data, retry.intent.data)
@@ -880,12 +886,18 @@ class UpdateRootTest {
         compose.runOnIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
         }
-        val entry = app.getString(R.string.chat_more_actions)
+        val settings = app.getString(R.string.settings)
+        val more = app.getString(R.string.chat_more_actions)
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithContentDescription(entry).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(settings).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithContentDescription(more).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription(entry).performClick()
-        compose.onNodeWithText(app.getString(R.string.settings)).performClick()
+        if (compose.onAllNodesWithContentDescription(settings).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription(settings).performClick()
+        } else {
+            compose.onNodeWithContentDescription(more).performClick()
+            compose.onNodeWithText(settings).performClick()
+        }
     }
 
     private fun updateSettingsRow() =

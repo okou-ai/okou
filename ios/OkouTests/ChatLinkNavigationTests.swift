@@ -32,7 +32,7 @@ final class ChatLinkNavigationTests: XCTestCase {
   func testWorkflowAndRunLinksOpenNativeChatAndRestoreTheOriginalInput() async throws {
     let fixture = ChatLinkFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(ChatLinkFixture.homeID)
     try XCTUnwrap(store.selectedConversation).draft = "Keep my unsent reply"
@@ -80,7 +80,7 @@ final class ChatLinkNavigationTests: XCTestCase {
   func testSourceChatReturnsToForYouAndAnUnavailableSourceLeavesTheDeckOpen() async {
     let fixture = ChatLinkFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     let sidebar = store.sidebarInteraction
     sidebar.openForYou()
@@ -103,7 +103,7 @@ final class ChatLinkNavigationTests: XCTestCase {
       ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Workflow not found"}}"#)
     })
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(ChatLinkFixture.homeID)
     let opened = await store.openChatLink(.workflow(id: ChatLinkFixture.workflowID))
@@ -123,7 +123,6 @@ final class ChatLinkNavigationTests: XCTestCase {
     let holdNetwork = Mutex(false)
     let started = expectation(description: "Conversation catch-up is held")
     let gate = ModelResponseGate()
-    defer { gate.open() }
     let fixture = ChatLinkFixture(beforeEventRows: { _ in
       if holdNetwork.withLock({ $0 }) {
         started.fulfill()
@@ -137,11 +136,15 @@ final class ChatLinkNavigationTests: XCTestCase {
     await previous.refresh()
     previous.selectChat(ChatLinkFixture.sourceID)
     await previous.selectedConversation?.refresh()
-    previous.close()
+    await previous.close().value
 
     holdNetwork.withLock { $0 = true }
     let store = fixture.workspace(cache: cacheDirectory.cache(scope: scope))
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      gate.open()
+      await closing.value
+    }
     await store.list.restoreCached()
     store.selectChat(ChatLinkFixture.sourceID)
     let conversation = try XCTUnwrap(store.selectedConversation)
@@ -164,7 +167,6 @@ final class ChatLinkNavigationTests: XCTestCase {
     let eventCount = Mutex(60)
     let started = expectation(description: "New run catch-up is held")
     let gate = ModelResponseGate()
-    defer { gate.open() }
     let fixture = ChatLinkFixture(
       beforeEventRows: { _ in
         if holdNetwork.withLock({ $0 }) {
@@ -180,12 +182,16 @@ final class ChatLinkNavigationTests: XCTestCase {
     let seeded = await previous.openChatLink(
       .thread(id: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(1)))
     XCTAssertTrue(seeded)
-    previous.close()
+    await previous.close().value
 
     eventCount.withLock { $0 = 90 }
     holdNetwork.withLock { $0 = true }
     let store = fixture.workspace(cache: cacheDirectory.cache(scope: scope))
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      gate.open()
+      await closing.value
+    }
     await store.list.restoreCached()
     store.selectChat(ChatLinkFixture.homeID)
     let opening = Task {
@@ -211,7 +217,6 @@ final class ChatLinkNavigationTests: XCTestCase {
     for close in [false, true] {
       let started = expectation(description: "Workflow source lookup started")
       let gate = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-      defer { gate.continuation.finish() }
       let fixture = ChatLinkFixture(workflow: { _ in
         started.fulfill()
         for await _ in gate.stream { break }
@@ -219,15 +224,25 @@ final class ChatLinkNavigationTests: XCTestCase {
           body: "{\"automations\":[{\"chatThreadId\":\"\(ChatLinkFixture.sourceID)\"}]}")
       })
       let store = fixture.workspace()
-      defer { store.close() }
+      defer {
+        let closing = store.close()
+        gate.continuation.finish()
+        await closing.value
+      }
       await store.refresh()
       store.selectChat(ChatLinkFixture.homeID)
       let opening = Task { await store.openChatLink(.workflow(id: ChatLinkFixture.workflowID)) }
       await fulfillment(of: [started], timeout: 2)
-      if close { store.close() } else { store.startNewChat() }
+      var closing: Task<Void, Never>?
+      if close {
+        closing = store.close()
+      } else {
+        store.startNewChat()
+      }
       gate.continuation.yield(())
       gate.continuation.finish()
       let opened = await opening.value
+      await closing?.value
       XCTAssertFalse(opened)
       XCTAssertEqual(store.selectedThreadID, close ? ChatLinkFixture.homeID : nil)
       XCTAssertNil(store.chatLinkError)
@@ -249,14 +264,14 @@ final class ChatLinkFixture: Sendable {
   ) {
     let requests = requests
     http = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       requests.values.withLock {
         $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
       }
       let path = request.url?.path ?? ""
       switch path {
-      case "/api/run-models", "/api/model-catalog", "/api/user-model-preference",
-        "/api/feature-switches":
-        return try XCTUnwrap(ModelHTTPFixtures.response(path))
+      case "/api/v2/models", "/api/feature-switches/enabled":
+        return try ModelHTTPFixtures.response(request)
       case "/api/workflows/\(Self.workflowID)":
         if let workflow { return try await workflow(request) }
         return ChatHTTPResponse(
@@ -298,7 +313,7 @@ final class ChatLinkFixture: Sendable {
             {"rows":[\(rows)],"cursor":{"lastEventId":"\(Self.eventID(end))","lastSeqId":\(end)},"hasMore":\(end < count)}
             """)
       case "/api/chat-threads/\(Self.sourceID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: throw URLError(.unsupportedURL)
       }
     }

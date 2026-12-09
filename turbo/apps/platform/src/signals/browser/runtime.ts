@@ -30,7 +30,7 @@ import { monotonicNow } from "../../lib/time.ts";
 import { measureDisplay, observeDisplay } from "./display.ts";
 import { constrainDisplay, type DisplaySize } from "./display/geometry.ts";
 import { createToolbarFocus, type ToolbarNodes } from "./focus.ts";
-import { addressSubmission } from "./navigation/submission.ts";
+import { addressBarDestination } from "./input/address.ts";
 import { createNativeInput } from "./input/native.ts";
 import {
   NavigationFault,
@@ -253,7 +253,6 @@ function createRuntimeState(
   const observer$ = state<object | null>(null);
   const recovery$ = state<RecoveryAttempt | null>(null);
   const resetRecovery$ = resetSignal();
-  const inViewport$ = state(true);
   const documentHidden$ = state(document.hidden);
   const resetNativeOwner$ = resetSignal();
   const resetObservation$ = resetSignal();
@@ -277,7 +276,7 @@ function createRuntimeState(
     return get(connection$) !== get(confirmedRequest$);
   });
   const paused$ = computed((get) => {
-    return get(documentHidden$) || !get(inViewport$);
+    return get(documentHidden$);
   });
   const frameRate = createFrameRateSignals(
     createFrameRateSource(
@@ -308,7 +307,6 @@ function createRuntimeState(
     addressConnection$,
     presentedFrame$,
     retiring$,
-    inViewport$,
     documentHidden$,
     resetNativeOwner$,
     resetObservation$,
@@ -1114,7 +1112,6 @@ function createPauseObservation(
     RuntimeState,
     | "paused$"
     | "documentHidden$"
-    | "inViewport$"
     | "connectionChanged$"
     | "installed$"
     | "cancelAutomatic$"
@@ -1122,19 +1119,10 @@ function createPauseObservation(
   >,
 ) {
   return command(
-    async (
-      { get, set },
-      source: "document" | "viewport",
-      visible: boolean,
-      signal: AbortSignal,
-    ) => {
+    async ({ get, set }, visible: boolean, signal: AbortSignal) => {
       signal.throwIfAborted();
       const previous = get(context.paused$);
-      if (source === "document") {
-        set(context.documentHidden$, !visible);
-      } else {
-        set(context.inViewport$, visible);
-      }
+      set(context.documentHidden$, !visible);
       const paused = get(context.paused$);
       if (paused === previous) {
         return;
@@ -1206,38 +1194,17 @@ function createRootObservation(
         const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
         signal.throwIfAborted();
         set(context.documentHidden$, document.hidden);
-        set(context.inViewport$, true);
         document.addEventListener(
           "visibilitychange",
           () => {
             detachBrowser(
-              set(updatePause$, "document", !document.hidden, signal),
+              set(updatePause$, !document.hidden, signal),
               Reason.DomCallback,
               "browser visibility",
             );
           },
           { signal },
         );
-        let observedCanvas: HTMLCanvasElement | null = null;
-        const viewport = new IntersectionObserver((entries) => {
-          const entry = entries
-            .filter((entry) => {
-              return entry.target === observedCanvas;
-            })
-            .at(-1);
-          if (entry) {
-            detachBrowser(
-              set(updatePause$, "viewport", entry.isIntersecting, signal),
-              Reason.DomCallback,
-              "browser viewport",
-            );
-          }
-        });
-        using _viewport = {
-          [Symbol.dispose]() {
-            viewport.disconnect();
-          },
-        };
         signal.addEventListener(
           "abort",
           () => {
@@ -1277,17 +1244,6 @@ function createRootObservation(
             })
               ? nodes
               : null;
-          const canvas = mountedNodes?.canvas.node ?? null;
-          if (canvas !== observedCanvas) {
-            if (observedCanvas) {
-              viewport.unobserve(observedCanvas);
-            }
-            observedCanvas = canvas;
-            if (canvas) {
-              set(context.inViewport$, true);
-              viewport.observe(canvas);
-            }
-          }
           const request = get(connection$);
           set(supersedeRecovery$, request, mountedNodes);
           if (!get(context.paused$)) {
@@ -1390,21 +1346,6 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
 function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
   const { model } = context;
   const { requireController$ } = graph;
-  const addressSubmissionKind$ = computed((get) => {
-    return addressSubmission(get(model.address$))?.kind ?? null;
-  });
-  const composingState$ = state(false);
-  const completionArmed$ = state(false);
-  const addressComposing$ = computed((get) => {
-    return get(composingState$);
-  });
-  const composeAddress$ = command(({ set }, composing: boolean) => {
-    set(composingState$, composing);
-    set(completionArmed$, false);
-  });
-  const armAddressCompletion$ = command(({ set }, armed: boolean) => {
-    set(completionArmed$, armed);
-  });
   const noticeState$ = state<AddressSubmitNotice | null>(null);
   const addressSubmitNotice$ = computed((get) => {
     return get(noticeState$);
@@ -1439,21 +1380,15 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       if (!scope) {
         throw cancelled();
       }
-      const submissionAction =
-        action === "complete-address" && !get(completionArmed$)
-          ? "submit-address"
-          : action;
-      set(completionArmed$, false);
-      const target = addressSubmission(get(model.address$), submissionAction);
-      if (!target) {
+      const url = addressBarDestination(
+        get(model.address$),
+        action === "complete-address",
+      );
+      if (!url) {
         throw new CdpFault("input", "Enter a valid page address.");
       }
       const submission = set(model.prepareAddress$, scope);
-      const receipt = await set(
-        lease.controller.navigate$,
-        { url: target.url },
-        signal,
-      );
+      const receipt = await set(lease.controller.navigate$, { url }, signal);
       set(model.acceptAddress$, submission, receipt);
       return receipt;
     },
@@ -1465,14 +1400,12 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       signal: AbortSignal,
     ): Promise<NavigationReceipt> => {
       const lease = set(requireController$, signal);
-      if (action === "submit-address" || action === "complete-address") {
-        if (get(addressComposing$)) {
-          return { kind: "unavailable" };
-        }
-        if (!get(canSubmitAddress$)) {
-          set(notifyAddressSubmit$, "preparing");
-          return { kind: "unavailable" };
-        }
+      if (
+        (action === "submit-address" || action === "complete-address") &&
+        !get(canSubmitAddress$)
+      ) {
+        set(notifyAddressSubmit$, "preparing");
+        return { kind: "unavailable" };
       }
       const scope = get(lease.controller.navigationScope$);
       const [result] = await Promise.allSettled([
@@ -1489,10 +1422,6 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
     },
   );
   return {
-    addressSubmissionKind$,
-    addressComposing$,
-    composeAddress$,
-    armAddressCompletion$,
     navigate$,
     canSubmitAddress$,
     addressSubmitNotice$,
@@ -1876,8 +1805,7 @@ export function createBrowserRuntime(
   const navigationActions = createNavigationActions(context, graph);
   const addressRef$ = onRef(
     command(({ set }, node: HTMLInputElement, signal: AbortSignal) => {
-      // Composition and feedback belong to the mounted field.
-      set(navigationActions.composeAddress$, false);
+      // A remounted field must not replay feedback from an earlier interaction.
       set(navigationActions.notifyAddressSubmit$, null);
       set(graph.address.mount$, node, signal);
     }),

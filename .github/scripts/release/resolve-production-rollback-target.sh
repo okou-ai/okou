@@ -169,7 +169,15 @@ readonly SESSION_STORAGE_MOUNT_RUNTIME_PATH=turbo/packages/db/src/runtime/agent-
 readonly SESSION_CONVERSATION_RUNTIME_PATH=.github/rollback-floors/session-conversation-runtime
 readonly WECHAT_WORKFLOWS_ONLY_PATH=.github/rollback-floors/wechat-workflows-only
 readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resource-split
+readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
+readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
+readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
+readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
+readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
+readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
+readonly CHAT_EVENT_V9_RELEASE_1_API_PATH=.github/rollback-floors/chat-event-v9-release-1-api
+readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -208,6 +216,7 @@ readonly OFFICIAL_WORKFLOW_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrati
 readonly ARTIFACT_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1658_drop_retired_artifact_tables_and_rename_shares.sql
 readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrations/1660_retire_legacy_workflow_attachment_ownership.sql
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
+readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
 
 fail() {
@@ -830,6 +839,17 @@ if ! git merge-base --is-ancestor "$claimed_workflow_attachment_removal_commit" 
   fail "Rollback target predates the claimed Workflow attachment removal: ${claimed_workflow_attachment_removal_commit}."
 fi
 
+# Memory version retention deletes the objects of fenced versions. Earlier APIs
+# ignore the 1688 fence and can publish a retiring version whose objects are gone.
+memory_version_retirement_fence_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$MEMORY_VERSION_RETIREMENT_FENCE_PATH" | sed -n '1p')
+if [[ ! "$memory_version_retirement_fence_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Memory version retirement fence on main."
+fi
+if ! git merge-base --is-ancestor "$memory_version_retirement_fence_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Memory version retirement fence: ${memory_version_retirement_fence_commit}."
+fi
+
 # The first API release with archive readers only prepares storage. Physical
 # retirement requires a second distinct verified API release and a drained writer.
 proactive_history_reader=$(git log --reverse --first-parent --diff-filter=A --format=%H \
@@ -1028,6 +1048,120 @@ if ! git merge-base --is-ancestor "$retired_billing_issuance_commit" "$TARGET_CO
   fail "Rollback target predates Custom/Atom issuance retirement: ${retired_billing_issuance_commit}."
 fi
 
+# #54685 stopped writing the Pi Codex subscription route; Runners from #54688
+# Release 2 no longer read it. Runner and API rollbacks run concurrently, so an
+# older API could hand that route to a Runner that rejects it.
+if ! pi_codex_writer_retired_commit=$(git show "origin/main:${PI_CODEX_WRITER_RETIRED_PATH}"); then
+  fail "Cannot read the Pi Codex writer retirement rollback floor from main."
+fi
+if [[ ! "$pi_codex_writer_retired_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Pi Codex writer retirement rollback floor."
+fi
+if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" origin/main; then
+  fail "Pi Codex writer retirement rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Pi Codex writer retirement: ${pi_codex_writer_retired_commit}."
+fi
+
+# #54730 removed the last reader of run_model_catalog.pi_route_class, and
+# migration 1696 drops the column. Earlier APIs still select it, so they would
+# fail against the contracted schema.
+if ! pi_route_class_reader_retired_commit=$(git show "origin/main:${PI_ROUTE_CLASS_READER_RETIRED_PATH}"); then
+  fail "Cannot read the Pi route class reader retirement rollback floor from main."
+fi
+if [[ ! "$pi_route_class_reader_retired_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Pi route class reader retirement rollback floor."
+fi
+if ! git merge-base --is-ancestor "$pi_route_class_reader_retired_commit" origin/main; then
+  fail "Pi route class reader retirement rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$pi_route_class_reader_retired_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Pi route class reader retirement: ${pi_route_class_reader_retired_commit}."
+fi
+
+# #54776 (#54791) removed all legacy /api/me/subscriptions/antigravity readers
+# and writers of antigravity_member_profiles, and migration 1703 drops the
+# table. Earlier APIs still query it, so they would fail against the contracted
+# schema.
+if ! antigravity_member_profiles_floor=$(git show "origin/main:${ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the Antigravity member profiles rollback floor from main."
+fi
+if [[ ! "$antigravity_member_profiles_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Antigravity member profiles rollback floor."
+fi
+if ! git merge-base --is-ancestor "$antigravity_member_profiles_floor" origin/main; then
+  fail "Antigravity member profiles rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$antigravity_member_profiles_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Antigravity member profiles retirement: ${antigravity_member_profiles_floor}."
+fi
+
+# #54817 removed every runtime and SQL-function dependency on
+# org_plan_entitlements.member_invitation_lifetime_limit and
+# users.free_member_invitation_attempts. Earlier APIs still name them in writes.
+if ! invitation_attempt_storage_floor=$(git show "origin/main:${INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the invitation-attempt storage rollback floor from main."
+fi
+if [[ ! "$invitation_attempt_storage_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid invitation-attempt storage rollback floor."
+fi
+if ! git merge-base --is-ancestor "$invitation_attempt_storage_floor" origin/main; then
+  fail "Invitation-attempt storage rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$invitation_attempt_storage_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the invitation-attempt storage retirement: ${invitation_attempt_storage_floor}."
+fi
+
+# #54752 and #54862 removed every reader/writer of run_built_in_admissions,
+# start_run_built_in_admission, and the four retired agent_runs columns
+# (summary, model_long_context_min_total_input_tokens, reasoning_effort,
+# codex_service_tier). Earlier APIs still name them.
+if ! run_built_in_admissions_floor=$(git show "origin/main:${RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the Run built-in admissions rollback floor from main."
+fi
+if [[ ! "$run_built_in_admissions_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Run built-in admissions rollback floor."
+fi
+if ! git merge-base --is-ancestor "$run_built_in_admissions_floor" origin/main; then
+  fail "Run built-in admissions rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$run_built_in_admissions_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Run built-in admissions retirement: ${run_built_in_admissions_floor}."
+fi
+
+# #54953 (Chat Event V9 Release 1) retired all output.followups writers and
+# populates chat_events.user_id and chat_events.org_id on every new write.
+# Migration 1711 tightens user_id/org_id to NOT NULL and removes
+# output.followups from chat_events_event_type_check, so earlier APIs fail writes.
+if ! chat_event_v9_release_1_floor=$(git show "origin/main:${CHAT_EVENT_V9_RELEASE_1_API_PATH}"); then
+  fail "Cannot read the Chat Event V9 Release 1 rollback floor from main."
+fi
+if [[ ! "$chat_event_v9_release_1_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Chat Event V9 Release 1 rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_event_v9_release_1_floor" origin/main; then
+  fail "Chat Event V9 Release 1 rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_event_v9_release_1_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Chat Event V9 Release 1: ${chat_event_v9_release_1_floor}."
+fi
+
+# #54945 reverted iOS Live Activities and removed every reader and writer of
+# ios_live_activities. Earlier APIs still query and write the dropped table.
+if ! ios_live_activities_floor=$(git show "origin/main:${IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the iOS Live Activities rollback floor from main."
+fi
+if [[ ! "$ios_live_activities_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid iOS Live Activities rollback floor."
+fi
+if ! git merge-base --is-ancestor "$ios_live_activities_floor" origin/main; then
+  fail "iOS Live Activities rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$ios_live_activities_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the iOS Live Activities retirement: ${ios_live_activities_floor}."
+fi
+
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before
 # App consumers switched. A rollback must retain those resource endpoints even
 # when the selected API predates the later legacy overview removal.
@@ -1042,6 +1176,16 @@ if ! git merge-base --is-ancestor "$connector_resource_split_commit" origin/main
 fi
 if ! git merge-base --is-ancestor "$connector_resource_split_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Connector resource split: ${connector_resource_split_commit}."
+fi
+
+# Once v2 OAuth credentials are written, an older API cannot execute them.
+vercel_oauth_v2_api_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$VERCEL_OAUTH_V2_API_PATH" | sed -n '1p')
+if [[ ! "$vercel_oauth_v2_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Vercel OAuth v2 API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$vercel_oauth_v2_api_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Vercel OAuth v2 support: ${vercel_oauth_v2_api_commit}."
 fi
 
 # Current CLI diagnostics require canonical targets for environment and URL
@@ -1461,6 +1605,24 @@ if [[ ! "$catalog_get_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ances
 fi
 if ! git merge-base --is-ancestor "$catalog_get_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates Runner firewall catalog GET: ${catalog_get_floor}."
+fi
+
+# #54587 only relaxed persisted/SQL completion reads while keeping mountPath
+# required on runStorageOutputSchema. #54628 retired mountPath from both
+# /api/webhooks/run/complete request validation and Guest completion payloads,
+# so rollback API targets before #54628 reject live Guest /complete requests.
+optional_storage_mount_path_floor_path=.github/rollback-floors/optional-storage-mount-path-completion-reader
+if ! optional_storage_mount_path_floor=$(git show "origin/main:${optional_storage_mount_path_floor_path}"); then
+  fail "Cannot read the optional storage mountPath completion reader rollback floor from main."
+fi
+if [[ ! "$optional_storage_mount_path_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid optional storage mountPath completion reader rollback floor."
+fi
+if ! git merge-base --is-ancestor "$optional_storage_mount_path_floor" origin/main; then
+  fail "Optional storage mountPath completion reader rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$optional_storage_mount_path_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates mountPath-free storage output completion requests: ${optional_storage_mount_path_floor}."
 fi
 
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \

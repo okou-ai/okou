@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import {
   connectorRuntimeTargetsSchema,
   type SecretConnectorMetadata,
@@ -6,6 +7,7 @@ import type { FirewallPolicies } from "@okouai/connectors/firewall-types";
 import { expandVariablesInString } from "@okouai/core/variable-expander";
 import { computed, type Computed } from "ccstate";
 import { badRequestMessage } from "../../lib/error";
+import { now } from "../../lib/time";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { PermissionManifest } from "./agent-run-contracts";
 import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
@@ -63,16 +65,22 @@ export function createConnectorAdmissionSignals(
         return buildPreparedPermissionManifest(input);
       },
     );
+    const finalizeStartedAt = performance.now();
     const captured = connectorEnvironmentFromSnapshot(input, permissions);
+    const projectionMs = performance.now() - finalizeStartedAt;
+    const parseStartedAt = performance.now();
+    const runtimeTargets = connectorRuntimeTargetsSchema.parse(
+      captured.runtimeTargets,
+    );
+    const parseMs = performance.now() - parseStartedAt;
     const environment = {
       ...captured,
-      runtimeTargets: connectorRuntimeTargetsSchema.parse(
-        captured.runtimeTargets,
-      ),
+      runtimeTargets,
     };
     const builtinTargets = environment.runtimeTargets.some((target) => {
       return target.kind === "builtin";
     });
+    const networkPolicySourcesStartedAt = performance.now();
     const networkPolicyInputs = builtinTargets
       ? await (async () => {
           const [catalog, grants] = await Promise.all([
@@ -87,6 +95,19 @@ export function createConnectorAdmissionSignals(
           return { catalog: catalog.serverFirewalls, grants };
         })()
       : null;
+    const finalizedAt = performance.now();
+    input.timing.recordDuration(
+      "api_dispatch_prepare_context_finalize_connector_environment",
+      "nested",
+      finalizedAt - finalizeStartedAt,
+      now(),
+      {
+        connector_environment_projection_ms: projectionMs,
+        connector_runtime_targets_parse_ms: parseMs,
+        connector_network_policy_sources_ms:
+          finalizedAt - networkPolicySourcesStartedAt,
+      },
+    );
     return { environment, networkPolicyInputs };
   });
 }

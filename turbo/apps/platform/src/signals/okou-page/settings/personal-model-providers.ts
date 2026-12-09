@@ -188,18 +188,13 @@ export const confirmSettingsCodexUsageReset$ = command(
 );
 
 export const resetPersonalCodexAccountSubscriptionUsage$ = command(
-  (
-    { set },
-    target: string | { readonly id: string; readonly runId: string },
-    signal: AbortSignal,
-  ) => {
-    const account = typeof target === "string" ? { id: target } : target;
+  ({ set }, id: string, signal: AbortSignal) => {
     return set(
       runPersonalCodexSubscriptionUsageReset$,
       () => {
         return set(
           resetPersonalCodexAccountSubscriptionUsageRequest$,
-          { ...account, idempotencyKey: crypto.randomUUID() },
+          { id, idempotencyKey: crypto.randomUUID() },
           signal,
         );
       },

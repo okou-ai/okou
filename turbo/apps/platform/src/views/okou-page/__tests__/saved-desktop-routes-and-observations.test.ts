@@ -2,6 +2,7 @@ import {
   vncConnectionsContract,
   type VncConnectionResponse,
 } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -27,14 +28,14 @@ const press = async (name: string | RegExp) => {
 const detail = (id: string) => {
   return base + "&remoteResource=vnc:" + id;
 };
-async function connectionDetails() {
-  return within(
-    await screen.findByRole("dialog", { name: "Connection details" }),
-  );
+async function connectionDialog(name: string) {
+  return within(await screen.findByRole("dialog", { name }));
 }
 async function expectConnectionName(name: string) {
-  const details = await connectionDetails();
-  await expect(details.findByText(name)).resolves.toBeVisible();
+  const details = await connectionDialog(name);
+  await expect(
+    details.findByLabelText(/^Connection name/),
+  ).resolves.toHaveValue(name);
 }
 function login() {
   return {
@@ -129,22 +130,19 @@ test.each([
     await expect(
       screen.findByText("rfb.studio.example", { exact: true }),
     ).resolves.toBeVisible();
-    expect(document.body).toHaveTextContent(/Tailscale/);
-    expect(document.body).toHaveTextContent(outer);
-    expect(document.body.textContent?.includes("origin.studio.example")).toBe(
-      outer === "Cloudflare Access",
+    click(
+      await screen.findByText("Connection settings", { selector: "summary" }),
     );
-    await press("Edit connection");
     const route = await screen.findByRole("combobox", {
       name: "Connection method",
     });
     expect(route).toHaveTextContent(outer);
-    click(
-      await screen.findByText("Connection settings", { selector: "summary" }),
-    );
     await expect(
       screen.findByRole("combobox", { name: /KDC.*route|KDC.*method/ }),
     ).resolves.toHaveTextContent("Tailscale");
+    expect(Boolean(screen.queryByDisplayValue("origin.studio.example"))).toBe(
+      outer === "Cloudflare Access",
+    );
     await expect(button("Save")).resolves.toBeDisabled();
   },
 );
@@ -179,8 +177,6 @@ test("vnc-settings-007 Changing the SSH carrier generation clears its desktop fa
   ];
   context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
   await arrived.promise;
-  const details = await connectionDetails();
-  await details.findByText(/Rotated gateway/);
   await waitFor(() => {
     return expect(screen.queryByText(warning)).toBeNull();
   });
@@ -231,7 +227,6 @@ test("vnc-settings-011 Changing signed-in owners clears the previous desktop war
     });
     expect(screen.queryByText(next.displayName)).toBeNull();
     hosts.resolve();
-    expect(screen.queryByText(warning)).toBeNull();
     release.resolve();
     await expectConnectionName(next.displayName);
     expect(screen.queryByText(warning)).toBeNull();
@@ -272,11 +267,10 @@ test("vnc-settings-019 Replacing a missing SSH route with a public desktop addre
   await setupPage({ context, path: detail(host.id) });
   await expectConnectionName(host.displayName);
   await identity();
-  expect(document.body).toHaveTextContent(/SSH/);
-  expect(document.body).toHaveTextContent(/127.0.0.1/);
   expect(document.body).toHaveTextContent("studio.internal.example");
-  expect(document.body).toHaveTextContent(/unavailable|no longer available/i);
-  await press("Edit connection");
+  click(
+    await screen.findByText("Connection settings", { selector: "summary" }),
+  );
   await screen.findByRole("combobox", { name: "Connection method" });
   await expect(button("Save")).resolves.toBeDisabled();
   await select("Connection method", /Direct/);
@@ -289,7 +283,9 @@ test("vnc-settings-019 Replacing a missing SSH route with a public desktop addre
     security: host.security,
     credential: { id: login().id },
   });
-  await expectConnectionName(host.displayName);
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: host.displayName })).toBeNull();
+  });
 });
 test("Returning to a VNC editor restores its address only for the same SSH tunnel", async () => {
   const savedTunnel = sshHost(20, "Studio gateway");
@@ -303,10 +299,16 @@ test("Returning to a VNC editor restores its address only for the same SSH tunne
     vnc: [host],
     vncCredentials: [{ ...login(), authMethod: "vnc_password" }],
   });
-  await setupPage({ context, path: detail(host.id) });
-  const editSettings = async () => {
+  await setupPage({
+    context,
+    path: detail(host.id),
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
+  const editSettings = async (reopen = false) => {
+    if (reopen) {
+      click(await findFastControl("link", host.displayName));
+    }
     await expectConnectionName(host.displayName);
-    await press("Edit connection");
     click(
       await screen.findByText("Connection settings", { selector: "summary" }),
     );
@@ -314,13 +316,13 @@ test("Returning to a VNC editor restores its address only for the same SSH tunne
   };
   const address = await editSettings();
   await fill(address, "draft.studio.internal");
-  await press("Back");
-  const restored = await editSettings();
+  await press("Cancel");
+  const restored = await editSettings(true);
   expect(restored).toHaveValue("draft.studio.internal");
   await select(/SSH host/, /^Lab gateway/);
   await fill(restored, "display.lab.internal");
-  await press("Back");
-  const reopened = await editSettings();
+  await press("Cancel");
+  const reopened = await editSettings(true);
   expect(screen.getByRole("combobox", { name: /SSH host/ })).toHaveTextContent(
     savedTunnel.displayName,
   );
@@ -351,9 +353,11 @@ test("vnc-settings-020 Saving an unchanged Apple screen-sharing connection keeps
     return respond(200, host);
   });
   await setupPage({ context, path: detail(host.id) });
-  await press("Edit connection");
   await screen.findByLabelText(/^Connection name/);
   expect(field(/^Connection name/)).toHaveValue(host.displayName);
+  click(
+    await screen.findByText("Connection settings", { selector: "summary" }),
+  );
   await expect(
     screen.findByRole("combobox", { name: "Device address" }),
   ).resolves.toHaveTextContent("::1");

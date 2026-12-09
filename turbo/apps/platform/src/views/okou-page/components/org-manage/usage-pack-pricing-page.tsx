@@ -49,7 +49,6 @@ import {
   usdWholeFormat$,
 } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
-import { mobileChatViewport$ } from "../../../../signals/okou-page/pwa-navigation.ts";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import {
   closeUsagePackSubscriptionChangePreview$,
@@ -841,28 +840,41 @@ function MemberUsageConfiguration({
   );
 }
 
+// Illustrative task budgets, rounded conservatively from usage estimates.
+// Use purchased credits only; package bonuses do not inflate the examples.
+const ESTIMATED_CREDITS_PER_EVERYDAY_TASK = 100;
+const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
+
 /* One price, expressed as a floor. A workspace pays the plan plus at least one
-   paid package, and paid packages run from $20 to $200. The line under the
-   figure prints what makes it up. */
+   paid package, and paid packages run from $20 to $200. The figure carries the
+   credits the lowest package buys; the line under it shows the package range. */
 function PlanPrice({
+  tier,
   basePriceUsd,
   catalog,
 }: {
+  readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly catalog: readonly MemberUsagePackOption[];
 }) {
-  const packagePrices = catalog
-    .filter((item) => {
-      return item.usagePackUsd !== 0;
-    })
-    .map((item) => {
-      return item.priceUsd;
-    });
+  const paidPackages = catalog.filter((item) => {
+    return item.usagePackUsd !== 0;
+  });
+  const packagePrices = paidPackages.map((item) => {
+    return item.priceUsd;
+  });
   const lowestPackageUsd = Math.min(...packagePrices);
   const highestPackageUsd = Math.max(...packagePrices);
+  const lowestPackage = paidPackages.find((item) => {
+    return item.priceUsd === lowestPackageUsd;
+  });
+  if (!lowestPackage) {
+    throw new Error("Usage pack catalog has no paid packages");
+  }
   const usdWholeFormat = useGet(usdWholeFormat$);
+  const numberFormat = useGet(numberFormat$);
   return (
-    <div className="-mx-6 mt-4 border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
+    <div className="-mx-6 mt-4 flex flex-col border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t(($) => {
@@ -874,17 +886,55 @@ function PlanPrice({
           {i18n.t(($) => {
             return $.billing.plans.perMonth;
           })}
+          {` · ${i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.packCredits;
+            },
+            { credits: numberFormat.format(lowestPackage.totalCredits) },
+          )}`}
         </span>
       </p>
-      <p className="mt-2 text-sm leading-snug text-muted-foreground">
+      {tier === "pro" && (
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.taskEstimate;
+            },
+            {
+              everyday: numberFormat.format(
+                Math.floor(
+                  lowestPackage.purchasedCredits /
+                    ESTIMATED_CREDITS_PER_EVERYDAY_TASK,
+                ),
+              ),
+              research: numberFormat.format(
+                Math.floor(
+                  lowestPackage.purchasedCredits /
+                    ESTIMATED_CREDITS_PER_RESEARCH_TASK,
+                ),
+              ),
+            },
+          )}
+        </p>
+      )}
+      {tier === "team" && (
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.teamCapacitySummary;
+            },
+            { plan: planName("pro") },
+          )}
+        </p>
+      )}
+      <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
         {i18n.t(
           ($) => {
-            return $.billing.plans.usagePacks.planPlusPackages;
+            return $.billing.plans.usagePacks.memberPackageRange;
           },
           {
             highest: usdWholeFormat.format(highestPackageUsd),
             lowest: usdWholeFormat.format(lowestPackageUsd),
-            plan: usdWholeFormat.format(basePriceUsd),
           },
         )}
       </p>
@@ -898,15 +948,15 @@ function planHighlights(
   tier: UsagePackPlanTier,
   numberFormat: Intl.NumberFormat,
 ): readonly string[] {
-  const concurrentAgents = i18n.t(
-    ($) => {
-      return $.billing.plans.highlights.concurrentAgents;
-    },
-    { slots: numberFormat.format(planConcurrentSlots(tier)) },
-  );
+  const slots = numberFormat.format(planConcurrentSlots(tier));
   if (tier === "team") {
     return [
-      concurrentAgents,
+      i18n.t(
+        ($) => {
+          return $.billing.plans.highlights.teamCloudComputers;
+        },
+        { slots },
+      ),
       i18n.t(($) => {
         return $.billing.plans.highlights.addOnConcurrency;
       }),
@@ -928,7 +978,12 @@ function planHighlights(
     ];
   }
   return [
-    concurrentAgents,
+    i18n.t(
+      ($) => {
+        return $.billing.plans.highlights.cloudComputers;
+      },
+      { slots },
+    ),
     i18n.t(($) => {
       return $.billing.plans.highlights.create;
     }),
@@ -1072,7 +1127,7 @@ function PlanSelectionCard({
         },
         { plan: name },
       )}
-      className={`flex flex-col p-6 ${
+      className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
         divided
           ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
           : ""
@@ -1093,7 +1148,11 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      <PlanPrice basePriceUsd={plan.basePriceUsd} catalog={catalog} />
+      <PlanPrice
+        tier={plan.tier}
+        basePriceUsd={plan.basePriceUsd}
+        catalog={catalog}
+      />
 
       <PlanHighlights tier={plan.tier} />
 
@@ -1193,16 +1252,11 @@ function pricingStepTitle(step: PricingStep): string {
 /* The pricing steps are their own modal rather than a page inside Settings:
    picking a plan is a decision the workspace makes in one sitting, and a
    dialog keeps the billing overview it is decided against in place behind it.
-   Every step shares one dialog frame at one fixed width and height, so moving
-   between them only changes the body -- the header band, the step counter and
-   the outer edges hold still on desktop. Mobile dialogs fit their content,
-   with a full-width title below the navigation and step counter. The review
-   stays a step rather than a separate dialog: a third modal would bury both the
-   billing tab and the packages the review is about. The height is the tallest
-   step's (plan selection) measured against its content, so it has to come down
-   whenever that step gets shorter -- left at the old figure it would hold a
-   band of empty column open above both actions. The body insets its content so
-   no rule, tint or column runs into the frame.
+   Each step fits its content at the same width. The shared dialog owns any
+   scrolling needed in a short viewport; the plan columns never scroll under
+   a pinned footer. Mobile titles sit below the navigation and step counter.
+   The review stays a step rather than a separate dialog so it does not bury
+   the billing overview and the packages it is reviewing.
 
    The dialog is mounted only while the flow is open, so the plan catalog and
    the subscription it loads stay owned by the flow rather than by every visit
@@ -1218,7 +1272,6 @@ export function BillingPricingDialog({
   readonly onOpenChangeComplete?: (open: boolean) => void;
   readonly open: boolean;
 }) {
-  const mobile = useGet(mobileChatViewport$);
   return (
     <Dialog
       open={open}
@@ -1233,7 +1286,6 @@ export function BillingPricingDialog({
         aria-describedby={undefined}
         showCloseButton={false}
         maxWidth={860}
-        height={mobile ? "content" : 688}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         {children}
@@ -1303,10 +1355,10 @@ export function PricingStepContent({
       </DialogHeader>
       {/* No bottom inset: a step's action bar sits on the frame's edge. */}
       <DialogBody
-        scrollable={!flush}
+        scrollable={false}
         className={cn(
-          "flex flex-col",
-          !flush && "overflow-y-auto px-5 pt-5",
+          "flex flex-none flex-col",
+          !flush && "px-5 pt-5",
           step === 2 && "pt-0 md:pt-5",
         )}
       >
@@ -1448,9 +1500,9 @@ function PlanSelectionStep({
     /* No panel border inside the dialog frame -- the only rule between the two
        plans is the hairline the second column carries, and it runs the full
        height of the body so the frame reads as two columns, not two cards.
-       The columns take the scroll; the note stays pinned to the frame. */
-    <div className="flex min-h-0 flex-1 flex-col">
-      <DialogBody className="grid grid-cols-1 overflow-y-auto sm:grid-cols-2">
+       Shared rows align the price bands and benefits without placeholder copy. */
+    <div className="flex flex-col">
+      <div className="grid grid-cols-1 sm:grid-cols-2">
         {USAGE_PACK_PLANS.map((plan, index) => {
           const action = resolveAction(plan.tier);
           return (
@@ -1467,7 +1519,7 @@ function PlanSelectionStep({
             />
           );
         })}
-      </DialogBody>
+      </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
           return $.billing.plans.usagePacks.packagePerMemberNote;

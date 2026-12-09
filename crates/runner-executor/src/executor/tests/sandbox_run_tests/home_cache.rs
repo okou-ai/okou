@@ -354,14 +354,25 @@ async fn rejected_seed_handoff_rebuilds_current_storage_before_one_fresh_create(
     assert!(configs[0].home_drive.as_ref().unwrap().seed_image.is_none());
     let calls = overrides.storage_manifest_calls();
     assert_eq!(calls.len(), 1);
+    let (manifest_json, payload) =
+        guest_contracts::storage_files::split_input(&calls[0].manifest_json).unwrap();
     let applied: guest_contracts::storage_manifest::Manifest =
-        serde_json::from_slice(&calls[0].manifest_json).unwrap();
+        serde_json::from_slice(manifest_json).unwrap();
     assert_eq!(applied.storages.len(), 1);
     assert!(
         !applied.storages[0].cached,
         "fresh storage cannot use the old seed's fingerprint shortcut"
     );
     assert_eq!(applied.storages[0].vas_version_id.as_deref(), Some("v1"));
+    let source = applied.storages[0]
+        .archive_url
+        .as_deref()
+        .unwrap()
+        .strip_prefix("file://")
+        .unwrap();
+    let sources = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
+    assert_eq!(sources.get(source), Some(&archive.as_slice()));
+    assert!(overrides.write_files_calls().is_empty());
     archive_get.assert_calls_async(1).await;
     assert!(
         !overrides

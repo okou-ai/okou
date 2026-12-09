@@ -482,7 +482,7 @@ final class ComposerRichDraftTests: XCTestCase {
     try await waitForBusinessResult(watching: composer) { composer.attachments.isReady }
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     let source = workspace.mentionTestSource
     let host = UIHostingController(
       rootView: MentionComposerHarness(state: composer, source: source))

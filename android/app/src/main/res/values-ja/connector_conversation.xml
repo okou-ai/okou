@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_service">コネクタ</string>
+    <string name="chat_connector_member_approval">コネクタアカウントを承認</string>
+    <string name="chat_connector_member_scope">この承認は、このワークスペースのすべてのチャットでこのアカウントに適用されます。</string>
+    <string name="chat_connector_review_permissions">コネクタの権限を確認</string>
+    <string name="chat_connector_permission_count">リクエストされた権限：%1$d 件</string>
+    <string name="chat_connector_review">確認</string>
+    <string name="chat_connector_continue">続行</string>
+    <string name="chat_connector_allow">許可</string>
+    <string name="chat_connector_deny">拒否</string>
+    <string name="chat_connector_currently_allowed">現在許可されています</string>
+    <string name="chat_connector_currently_denied">現在拒否されています</string>
+    <string name="chat_connector_duration_hour">1 時間</string>
+    <string name="chat_connector_duration_day">24 時間</string>
+    <string name="chat_connector_duration_week">7 日間</string>
+    <string name="chat_connector_duration_always">常に</string>
+    <string name="chat_connector_other_endpoints">その他のエンドポイント</string>
+    <string name="chat_connector_apply_failed">リクエストを保存できませんでした。</string>
+    <string name="chat_connector_saved">リクエストを保存しました</string>
+    <string name="chat_connector_saving">リクエストを保存中…</string>
+    <string name="chat_connector_sending">フォローアップを送信中…</string>
+    <string name="chat_connector_followup_failed">フォローアップの送信を確認できませんでした。</string>
+    <string name="chat_connector_access_duration">アクセス期間</string>
+</resources>

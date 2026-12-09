@@ -58,9 +58,9 @@ import {
 } from "../../lib/user-export-restore";
 import { clerk$, createClerkReadContext } from "../external/clerk";
 import { listAllUserOrganizationMemberships } from "../external/clerk-organization-lists";
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 import { rawChatEventRowFromDbRow } from "./chat-event-row-read.service";
-import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import { READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS } from "../../lib/chat-event-snapshot-upgrade";
 import {
   discordExportKindSchema,
   nextDiscordUserExportKind,
@@ -318,12 +318,14 @@ const collectThread$ = command(
       .where(
         and(
           eq(chatEventSnapshots.chatThreadId, threadRoot.id),
-          eq(
-            chatEventSnapshots.archiveSchemaVersion,
-            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-          ),
+          inArray(chatEventSnapshots.archiveSchemaVersion, [
+            ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+          ]),
         ),
       )
+      // Chat Event V9 transition (removed in Release 3): until a thread's V9
+      // Snapshot is published, export its V8 object; metadata records its version.
+      .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
       .limit(1)
       .as("export_head");
     const lastEvent = db
@@ -606,6 +608,34 @@ function messageCapturedSourceStep(
   });
 }
 
+function buildExportMessageRootCtes(
+  db: ReadonlyDb,
+  threadId: string,
+  userId: string,
+) {
+  const owned = db.$with("export_message_owner").as(
+    db
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)))
+      .limit(1),
+  );
+  const head = db.$with("export_message_head").as(
+    db
+      .select(messageSnapshotFields)
+      .from(chatEventSnapshots)
+      .innerJoin(owned, eq(chatEventSnapshots.chatThreadId, owned.id))
+      .where(
+        inArray(chatEventSnapshots.archiveSchemaVersion, [
+          ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+        ]),
+      )
+      .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
+      .limit(1),
+  );
+  return { owned, head };
+}
+
 const collectMessages$ = command(
   async (
     { get },
@@ -619,32 +649,11 @@ const collectMessages$ = command(
       throw new Error("User export thread cursor is missing");
     }
     signal.throwIfAborted();
-    const owned = db.$with("export_message_owner").as(
-      db
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(
-          and(
-            eq(chatThreads.id, current.id),
-            eq(chatThreads.userId, args.userId),
-          ),
-        )
-        .limit(1),
+    const { owned, head } = buildExportMessageRootCtes(
+      db,
+      current.id,
+      args.userId,
     );
-    const head = db
-      .$with("export_message_head")
-      .as(
-        db
-          .select(messageSnapshotFields)
-          .from(chatEventSnapshots)
-          .innerJoin(owned, eq(chatEventSnapshots.chatThreadId, owned.id))
-          .where(
-            eq(
-              chatEventSnapshots.archiveSchemaVersion,
-              CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-            ),
-          ),
-      );
     const window = messageSqlWindow(current, head);
     const metadata = db.$with("export_message_metadata").as(
       db

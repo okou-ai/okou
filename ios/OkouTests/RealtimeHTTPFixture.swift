@@ -3,14 +3,24 @@ import Foundation
 import Network
 import Synchronization
 
-/// Owns the SDK's HTTP token exchange and RFC 6455 connection on loopback only.
+/// Owns the SDK's RFC 6455 connection on loopback only.
 final class RealtimeHTTPFixture: Sendable {
   private let listener: NWListener
   private let clientID: String
   private let queue = DispatchQueue(label: "ai.okou.tests.realtime-http")
   private let onProtocol: @Sendable (Int, String) -> Void
+  private let onPresenceEnter: @Sendable (String) -> Void
+  /// How the fixture answers a transport once its WebSocket upgrade completes.
+  private enum Admission: Equatable {
+    case accept
+    /// Going Away before CONNECTED, as when the service cannot be reached.
+    case refuse
+    /// A connection ERROR instead of CONNECTED, which the SDK treats as FAILED.
+    case fail(statusCode: Int)
+  }
   private struct State {
     var closed = false
+    var admission = Admission.accept
     var connections: [NWConnection] = []
     var sockets: [NWConnection] = []
     var channels: [String: NWConnection] = [:]
@@ -22,9 +32,13 @@ final class RealtimeHTTPFixture: Sendable {
   private let state = Mutex(State())
   var errors: [String] { state.withLock { $0.errors } }
 
-  init(clientID: String, onProtocol: @escaping @Sendable (Int, String) -> Void) throws {
+  init(
+    clientID: String, onPresenceEnter: @escaping @Sendable (String) -> Void = { _ in },
+    onProtocol: @escaping @Sendable (Int, String) -> Void
+  ) throws {
     self.clientID = clientID
     self.onProtocol = onProtocol
+    self.onPresenceEnter = onPresenceEnter
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
@@ -118,14 +132,73 @@ final class RealtimeHTTPFixture: Sendable {
   func disconnect() throws {
     let sockets = state.withLock { $0.sockets }
     guard !sockets.isEmpty else { throw URLError(.notConnectedToInternet) }
-    for connection in sockets {
-      // RFC 6455 Going Away closes this fixture transport, not the SDK client.
-      connection.send(
-        content: Data([0x88, 2, 0x03, 0xE9]),
-        completion: .contentProcessed { _ in
-          connection.cancel()
-        })
+    for connection in sockets { goAway(connection) }
+  }
+
+  /// Closes each new transport before CONNECTED, so the SDK waits for its own retry timer.
+  func refuseConnections() {
+    state.withLock { $0.admission = .refuse }
+  }
+
+  /// Fails the current transport and each new one with a connection ERROR. The SDK never
+  /// leaves FAILED by itself.
+  func failConnections(statusCode: Int) throws {
+    let sockets = state.withLock { value in
+      value.admission = .fail(statusCode: statusCode)
+      return value.sockets
     }
+    guard !sockets.isEmpty else { throw URLError(.notConnectedToInternet) }
+    for connection in sockets {
+      try send(Self.connectionError(statusCode), connection: connection)
+    }
+  }
+
+  func acceptConnections() {
+    state.withLock { $0.admission = .accept }
+  }
+
+  /// RFC 6455 Going Away closes this fixture transport, not the SDK client.
+  private func goAway(_ connection: NWConnection) {
+    connection.send(
+      content: Data([0x88, 2, 0x03, 0xE9]),
+      completion: .contentProcessed { _ in
+        connection.cancel()
+      })
+  }
+
+  private static func connectionError(_ statusCode: Int) -> [String: Any] {
+    [
+      "action": 9,
+      "error": [
+        "code": statusCode * 100, "statusCode": statusCode,
+        "message": "Fixture connection failed"
+      ]
+    ]
+  }
+
+  /// Answers an upgraded transport; false means it was closed and needs no further reads.
+  private func admit(_ connection: NWConnection) throws -> Bool {
+    let admission = state.withLock { value in
+      if value.admission == .accept { value.sockets.append(connection) }
+      return value.admission
+    }
+    switch admission {
+    case .accept:
+      try send(
+        [
+          "action": 4, "connectionId": "fixture-connection", "connectionKey": "fixture-key",
+          "connectionDetails": [
+            "clientId": clientID, "connectionStateTtl": 120_000,
+            "maxIdleInterval": 120_000, "maxMessageSize": 65_536
+          ]
+        ], connection: connection)
+    case .refuse:
+      goAway(connection)
+      return false
+    case .fail(let statusCode):
+      try send(Self.connectionError(statusCode), connection: connection)
+    }
+    return true
   }
 
   private func send(_ message: [String: Any], channel: String) throws {
@@ -190,54 +263,23 @@ final class RealtimeHTTPFixture: Sendable {
             let response =
               "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
             connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in })
-            state.withLock { $0.sockets.append(connection) }
-            try send(
-              [
-                "action": 4, "connectionId": "fixture-connection", "connectionKey": "fixture-key",
-                "connectionDetails": [
-                  "clientId": clientID, "connectionStateTtl": 120_000,
-                  "maxIdleInterval": 120_000, "maxMessageSize": 65_536
-                ]
-              ], connection: connection)
-            receive(connection, buffer: Data(bytes[end.upperBound...]), websocket: true)
+            if try admit(connection) {
+              receive(connection, buffer: Data(bytes[end.upperBound...]), websocket: true)
+            }
             return
           }
-          guard header.hasPrefix("POST /keys/") && header.contains("/requestToken") else {
-            let lines = header.components(separatedBy: "\r\n")
-            let parts = lines[0].split(separator: " ")
-            let method = parts.prefix(1).joined(separator: "")
-            let target = parts.dropFirst().prefix(1).joined(separator: "")
-            let hostHeaders = lines.filter { $0.lowercased().hasPrefix("host:") }
-            let hosts = hostHeaders.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) }
-            let url = "http://\(hosts.joined(separator: ","))\(target)"
-            throw URLError(
-              .unsupportedURL,
-              userInfo: [
-                NSLocalizedDescriptionKey: "Unhandled realtime HTTP request: \(method) \(url)"
-              ])
-          }
-          let bodyLength =
-            header.components(separatedBy: "\r\n").first {
-              $0.lowercased().hasPrefix("content-length:")
-            }?.split(separator: ":").last.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            ?? 0
-          if bytes.count < end.upperBound + bodyLength {
-            receive(connection, buffer: bytes, websocket: false)
-            return
-          }
-          let now = Int64(Date().timeIntervalSince1970 * 1000)
-          let body = try JSONSerialization.data(withJSONObject: [
-            "token": "fixture-token", "issued": now, "expires": now + 3_600_000,
-            "clientId": clientID, "capability": "{\"*\":[\"subscribe\"]}"
-          ])
-          let response =
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-          connection.send(
-            content: Data(response.utf8) + body,
-            completion: .contentProcessed { _ in
-              connection.cancel()
-            })
-          return
+          let lines = header.components(separatedBy: "\r\n")
+          let parts = lines[0].split(separator: " ")
+          let method = parts.prefix(1).joined(separator: "")
+          let target = parts.dropFirst().prefix(1).joined(separator: "")
+          let hostHeaders = lines.filter { $0.lowercased().hasPrefix("host:") }
+          let hosts = hostHeaders.map { $0.dropFirst(5).trimmingCharacters(in: .whitespaces) }
+          let url = "http://\(hosts.joined(separator: ","))\(target)"
+          throw URLError(
+            .unsupportedURL,
+            userInfo: [
+              NSLocalizedDescriptionKey: "Unhandled realtime HTTP request: \(method) \(url)"
+            ])
         }
         if complete || error != nil {
           connection.cancel()
@@ -278,6 +320,16 @@ final class RealtimeHTTPFixture: Sendable {
       } else if action == 14 {
         try send(
           ["action": 1, "msgSerial": message["msgSerial"] ?? 0, "count": 1], connection: connection)
+        if let members = message["presence"] as? [[String: Any]],
+          members.contains(where: { member in
+            // ENTER is 2 on the Ably wire. An omitted clientId uses the authenticated identity.
+            (member["action"] as? Int) == 2
+              && (member["clientId"] == nil || member["clientId"] as? String == clientID)
+          })
+        {
+          onPresenceEnter(channel)
+        }
+        onProtocol(action, channel)
       }
     }
   }

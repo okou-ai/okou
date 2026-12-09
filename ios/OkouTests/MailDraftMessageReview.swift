@@ -26,9 +26,7 @@ final class MailDraftMessageReview {
     let sync = ChatSync(client: client)
     let commands = ChatCommands(client: client, sync: sync)
     let graph = makeTestWorkspaceGraph()
-    let features = try JSONDecoder().decode(
-      SidebarFeatureSwitches.self, from: Data(#"{"effectiveSwitches":{"mailBatchSend":true}}"#.utf8)
-    )
+    let features = SidebarFeatureSwitches(enabled: ["mailBatchSend"])
     let switches = WorkspaceFeatureSwitches.Confirmed(switches: features, revision: 1)
     approvals = ApprovalCardRegistry(
       thread: ChatThread(

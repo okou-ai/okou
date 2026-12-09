@@ -1,8 +1,5 @@
-import { isMemberRunModelAvailable } from "@okouai/api-contracts/contracts/member-run-model";
-import {
-  AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
-} from "@okouai/core/auto-run-model";
+import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { prefillsContract } from "@okouai/api-contracts/client/prefills";
 import type { PrefillManifest } from "@okouai/api-contracts/contracts/prefills";
 import { command, computed, state } from "ccstate";
@@ -16,8 +13,7 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
-import { modelCatalog$ } from "../external/model-catalog.ts";
+import { userModelDisplayName, userModels$ } from "../external/user-models.ts";
 import { sendEvent$ } from "../marketing/events.ts";
 import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
@@ -25,10 +21,7 @@ import { pageVersion$ } from "../page-signal.ts";
 import { updatePage$ } from "../react-router.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
-import {
-  completeOnboarding$,
-  redeemOnboardingCode$,
-} from "./onboarding-actions.ts";
+import { completeOnboarding$ } from "./onboarding-actions.ts";
 import { claimSourcesFirstStartEvent$ } from "./onboarding-sources-first-state.ts";
 
 interface ReviewOrigin {
@@ -70,11 +63,8 @@ function createReviewControls() {
       const status = await get(onboardingStatus$);
       signal.throwIfAborted();
       checkOwner();
-      const code = status.isAdmin ? get(searchParams$).get("redeemCode") : null;
       if (status.needsOnboarding) {
-        await set(completeOnboarding$, code, signal);
-      } else if (code) {
-        await set(redeemOnboardingCode$, code, signal);
+        await set(completeOnboarding$, signal);
       }
       signal.throwIfAborted();
       checkOwner();
@@ -116,7 +106,6 @@ function createReviewControls() {
               }
             : null,
           generationTemplate: undefined,
-          computerUseHostId: null,
           routeSearchParams: new URLSearchParams(),
         },
         sendSignal,
@@ -166,16 +155,13 @@ const resolveReviewModel$ = command(
     if (!requested) {
       return { value: "", choices: [], unavailable: null };
     }
-    const [catalog, { models }] = await Promise.all([
-      get(modelCatalog$),
-      get(availableRunModels$),
-    ]);
+    const data = await get(userModels$);
     signal.throwIfAborted();
-    const value = catalog.resolve(requested) ?? requested;
-    const choices = models.filter(isMemberRunModelAvailable).map((model) => {
+    const value = requested;
+    const choices = data.models.filter(isV2ModelAvailable).map((model) => {
       return {
-        value: model.model ?? AUTO_SELECTED_MODEL,
-        label: model.modelLabel,
+        value: model.id,
+        label: model.name,
       };
     });
     const available = choices.some((choice) => {
@@ -186,7 +172,7 @@ const resolveReviewModel$ = command(
       choices,
       unavailable: available
         ? null
-        : { value, label: catalog.displayName(value) },
+        : { value, label: userModelDisplayName(data, value) },
     };
   },
 );

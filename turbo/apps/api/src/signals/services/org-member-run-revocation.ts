@@ -1,4 +1,5 @@
 import { captureBillingRunTerminalSql } from "@okouai/db/operations/billing-run-lifecycle";
+import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
@@ -163,6 +164,13 @@ export function memberRunRevocationSql(
     status: "cancelled",
     completedAt,
   });
+  const lastThreadMeta = upsertLastThreadRunMetaSql({
+    condition: inArray(
+      agentRuns.id,
+      sql`(SELECT id FROM member_terminal_runs)`,
+    ),
+    completedAt,
+  });
   const diagnostics = dialect.buildDeleteQuery({
     table: agentRunConnectorDiagnosticRegistrations,
     where: and(
@@ -171,6 +179,7 @@ export function memberRunRevocationSql(
         sql`(SELECT id FROM member_terminal_runs)`,
       ),
       gte(sql`(SELECT ${count()} FROM member_terminal_billing)`, 0),
+      gte(sql`(SELECT ${count()} FROM member_last_thread_run_meta)`, 0),
     ),
     returning: [
       {
@@ -195,6 +204,7 @@ export function memberRunRevocationSql(
   });
   return sql`WITH member_terminal_runs AS (${memberTerminalRuns(scope, completedAt)}),
     member_terminal_billing AS (${billing}),
+    member_last_thread_run_meta AS (${lastThreadMeta}),
     member_removed_diagnostics AS (${diagnostics}),
     member_removed_accounts AS (${disconnectedMemberAccounts()}),
     member_removed_empty_providers AS (${disconnectedMemberProviders()}),

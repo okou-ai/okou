@@ -20,7 +20,7 @@ import {
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
   runnersConnectorRuntimeSyncContract,
   sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
-  storageMountEntrySchema,
+  startupMemoryInputSchema,
   preparedExecutionContextSchema,
   homeReuseResultSchema as runnersHomeReuseResultSchema,
   runnerPreferenceSchema,
@@ -32,7 +32,6 @@ import {
   sandboxReuseResultSchema,
   homeReuseResultSchema,
 } from "../runner-primitives";
-import { runRunnerContract } from "../run-routes";
 import {
   sandboxReuseResultSchema as webhookSandboxReuseResultSchema,
   homeReuseResultSchema as webhookHomeReuseResultSchema,
@@ -55,40 +54,7 @@ describe("cancellation recovery timing contract", () => {
   });
 });
 
-describe("run runner response contract", () => {
-  it("accepts nullable startup attribution with optional runner metadata", () => {
-    expect(
-      runRunnerContract.getRunner.responses[200].parse({
-        sandboxStartupPath: null,
-      }),
-    ).toStrictEqual({ sandboxStartupPath: null });
-
-    const currentResponse = {
-      sandboxStartupPath: null,
-      runnerHostname: null,
-      runnerVersion: null,
-      runnerId: null,
-      runnerHeartbeatGeneration: null,
-    };
-    expect(
-      runRunnerContract.getRunner.responses[200].parse(currentResponse),
-    ).toStrictEqual(currentResponse);
-  });
-
-  it("accepts a ready runner lifecycle snapshot", () => {
-    const readyResponse = {
-      sandboxStartupPath: "sandbox",
-      runnerHostname: "prod-1.aws.vm3.ai",
-      runnerVersion: "1.381.12",
-      runnerId: "00000000-0000-4000-8000-000000000001",
-      runnerHeartbeatGeneration: 1,
-    } as const;
-
-    expect(
-      runRunnerContract.getRunner.responses[200].parse(readyResponse),
-    ).toStrictEqual(readyResponse);
-  });
-
+describe("runner readiness metadata", () => {
   it("rejects invalid runner readiness metadata", () => {
     expect(runnerHeartbeatGenerationSchema.safeParse(0).success).toBe(false);
     expect(runnerHostnameSchema.safeParse("").success).toBe(false);
@@ -155,9 +121,7 @@ function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
     debugRun: false,
-    seedSkillBundles: [],
-    templateGuidanceBundles: [],
-    storageMounts: [],
+    memory: null,
     connectorRuntimeTargets: [],
     environment: null,
     platformEnvironment: {},
@@ -320,55 +284,6 @@ describe("runner execution context contract", () => {
   );
 });
 
-describe("prepared Seed Skill bundle contract", () => {
-  const context = {
-    ...preparedExecutionContextFixture(),
-    platformEnvironment: {
-      OKOU_TOKEN: "captured-run-token",
-      CUSTOM_PLATFORM_VALUE: "explicit",
-    },
-    userTimezone: "Asia/Shanghai",
-  };
-
-  it.each(["x", "workflow-setup", "x".repeat(64)])(
-    "preserves captured Skill %s for all supported roots",
-    (skillName) => {
-      for (const root of [".claude", ".codex", ".pi/agent"]) {
-        const bundle = {
-          sha256: "a".repeat(64),
-          archiveBytes: 200,
-          mountPath: `/home/user/${root}/skills/${skillName}`,
-        };
-        const captured = { ...context, seedSkillBundles: [bundle] };
-        expect(
-          preparedExecutionContextSchema.parse(captured).seedSkillBundles,
-        ).toStrictEqual([bundle]);
-      }
-    },
-  );
-
-  it("requires immutable references within a supported skill directory", () => {
-    for (const mountPath of [
-      "/etc/workflow-setup",
-      "/home/user/.codex/skills/../workflow-setup",
-      "/home/user/.codex/skills/",
-      "/home/user/.codex/skills/-x",
-      "/home/user/.codex/skills/x-",
-      "/home/user/.codex/skills/x_y",
-      `/home/user/.codex/skills/${"x".repeat(65)}`,
-    ]) {
-      expect(
-        preparedExecutionContextSchema.safeParse({
-          ...context,
-          seedSkillBundles: [
-            { sha256: "a".repeat(64), archiveBytes: 200, mountPath },
-          ],
-        }).success,
-      ).toBe(false);
-    }
-  });
-});
-
 describe("Pi sandbox execution contract", () => {
   const piSessionId = "22222222-2222-4222-8222-222222222222";
   const preparedContext = {
@@ -470,7 +385,9 @@ describe("Pi sandbox execution contract", () => {
           },
         ],
       } as const;
-      const codexResponses = {
+      // Release 2 of #54688 retired the Codex subscription dialect; historical
+      // Codex configs are no longer readable launch input.
+      const retiredCodexResponses = {
         schemaVersion,
         dialect: "openai-codex-responses",
         transport: "sse",
@@ -493,11 +410,12 @@ describe("Pi sandbox execution contract", () => {
       } as const;
 
       expect(schema.parse(publicResponses)).toEqual(publicResponses);
-      expect(schema.parse(codexResponses)).toEqual(codexResponses);
       expect(piModelConfigSchema.parse(publicResponses)).toEqual(
         publicResponses,
       );
-      expect(piModelConfigSchema.parse(codexResponses)).toEqual(codexResponses);
+      expect(piModelConfigSchema.safeParse(retiredCodexResponses).success).toBe(
+        false,
+      );
 
       for (const serviceTier of [
         undefined,
@@ -507,25 +425,18 @@ describe("Pi sandbox execution contract", () => {
         "unknown",
         null,
       ]) {
-        for (const config of [publicResponses, codexResponses]) {
-          const candidate = {
-            ...config,
-            ...(serviceTier === undefined ? {} : { serviceTier }),
-          };
-          const expected =
-            serviceTier === undefined ||
-            (config.dialect === "openai-responses"
-              ? serviceTier === "priority"
-              : schemaVersion === 3 && serviceTier === "fast");
-          expect(piModelConfigSchema.safeParse(candidate).success).toBe(
-            expected,
+        const candidate = {
+          ...publicResponses,
+          ...(serviceTier === undefined ? {} : { serviceTier }),
+        };
+        const expected =
+          serviceTier === undefined || serviceTier === "priority";
+        expect(piModelConfigSchema.safeParse(candidate).success).toBe(expected);
+        expect(schema.safeParse(candidate).success).toBe(expected);
+        if (schemaVersion === 3) {
+          expect(piModelConfigV2Schema.safeParse(candidate).success).toBe(
+            false,
           );
-          expect(schema.safeParse(candidate).success).toBe(expected);
-          if (schemaVersion === 3) {
-            expect(piModelConfigV2Schema.safeParse(candidate).success).toBe(
-              false,
-            );
-          }
         }
       }
 
@@ -534,17 +445,11 @@ describe("Pi sandbox execution contract", () => {
         { ...publicResponses, extra: true },
         { ...publicResponses, thinkingLevel: "future" },
         { ...publicResponses, catalogModel: "x".repeat(513) },
-        { ...codexResponses, catalogModel: "gpt-6-luna" },
-        { ...codexResponses, provider: "openrouter" },
+        retiredCodexResponses,
+        { ...retiredCodexResponses, serviceTier: "fast" },
         { ...publicResponses, provider: "openai" },
-        {
-          ...codexResponses,
-          credentialBindings: [
-            codexResponses.credentialBindings[0],
-            codexResponses.credentialBindings[0],
-          ],
-        },
         { ...publicResponses, provider: "openai-codex" },
+        { ...publicResponses, dialect: "openai-codex-responses" },
         { ...publicResponses, credentialBindings: [] },
         {
           ...publicResponses,
@@ -574,23 +479,8 @@ describe("Pi sandbox execution contract", () => {
           ],
         },
         {
-          ...codexResponses,
-          credentialBindings: [codexResponses.credentialBindings[1]],
-        },
-        {
-          ...codexResponses,
-          serviceTier: "priority",
-        },
-        {
-          ...codexResponses,
-          credentialBindings: [
-            ...codexResponses.credentialBindings,
-            {
-              kind: "id-token",
-              environment: "CHATGPT_ID_TOKEN",
-              secretName: "CHATGPT_ID_TOKEN",
-            },
-          ],
+          ...publicResponses,
+          credentialBindings: [retiredCodexResponses.credentialBindings[1]],
         },
       ]) {
         expect(schema.safeParse(invalid).success).toBe(false);
@@ -999,60 +889,54 @@ describe("connector runtime synchronization contract", () => {
   });
 });
 
-describe("runner storage manifest contract", () => {
-  it("accepts canonical read-only and writeback mounts", () => {
+describe("startup memory input contract", () => {
+  it("accepts archive-backed, empty, and null memory inputs", () => {
+    expect(startupMemoryInputSchema.parse(null)).toBeNull();
     expect(
-      storageMountEntrySchema.parse({
-        name: "workspace",
+      startupMemoryInputSchema.parse({
         storageId: "storage-id-1",
         versionId: "version-1",
-        mountPath: "/workspace",
-        archiveUrl: "https://storage.example/workspace.tar.gz",
+        archiveUrl: "https://storage.example/memory.tar.gz",
+        archiveSize: 128,
+        missingRootPolicy: "preserveParentVersion",
       }),
-    ).toMatchObject({
-      name: "workspace",
+    ).toStrictEqual({
       storageId: "storage-id-1",
       versionId: "version-1",
-      mountPath: "/workspace",
+      archiveUrl: "https://storage.example/memory.tar.gz",
+      archiveSize: 128,
+      missingRootPolicy: "preserveParentVersion",
     });
-
     expect(
-      storageMountEntrySchema.parse({
-        name: "memory",
-        storageId: "storage-id-2",
-        versionId: "version-2",
-        mountPath: "/memory",
-        empty: true,
-        writeback: true,
-      }),
-    ).toMatchObject({
-      name: "memory",
-      empty: true,
-      writeback: true,
-    });
+      preparedExecutionContextSchema.safeParse({
+        ...preparedExecutionContextFixture(),
+        memory: {
+          storageId: "storage-id-2",
+          versionId: "version-2",
+          empty: true,
+          missingRootPolicy: "preserveParentVersion",
+        },
+      }).success,
+    ).toBe(true);
   });
 
-  it("rejects canonical mounts that cannot preserve current behavior", () => {
+  it("rejects non-empty memory inputs missing archiveUrl or archiveSize", () => {
     const base = {
-      name: "workspace",
       storageId: "storage-id-1",
       versionId: "version-1",
-      mountPath: "/workspace",
     };
 
-    expect(storageMountEntrySchema.safeParse(base).success).toBe(false);
+    expect(startupMemoryInputSchema.safeParse(base).success).toBe(false);
     expect(
-      storageMountEntrySchema.safeParse({
+      startupMemoryInputSchema.safeParse({
         ...base,
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-        empty: true,
+        archiveUrl: "https://storage.example/memory.tar.gz",
       }).success,
     ).toBe(false);
     expect(
-      storageMountEntrySchema.safeParse({
+      startupMemoryInputSchema.safeParse({
         ...base,
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-        missingRootPolicy: "fail",
+        archiveSize: 128,
       }).success,
     ).toBe(false);
   });

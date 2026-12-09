@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.3.150](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.149...guest-tool-exec-v0.3.150) (2026-12-09)
+
+## [0.3.149](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.148...guest-tool-exec-v0.3.149) (2026-12-09)
+
+## [0.3.148](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.147...guest-tool-exec-v0.3.148) (2026-12-08)
+
+## [0.3.147](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.146...guest-tool-exec-v0.3.147) (2026-12-07)
+
+## [0.3.146](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.145...guest-tool-exec-v0.3.146) (2026-12-07)
+
+## [0.3.145](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.144...guest-tool-exec-v0.3.145) (2026-12-07)
+
+## [0.3.144](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.143...guest-tool-exec-v0.3.144) (2026-12-07)
+
+## [0.3.143](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.142...guest-tool-exec-v0.3.143) (2026-12-07)
+
+## [0.3.142](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.141...guest-tool-exec-v0.3.142) (2026-12-07)
+
+## [0.3.141](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.140...guest-tool-exec-v0.3.141) (2026-12-06)
+
+## [0.3.140](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.139...guest-tool-exec-v0.3.140) (2026-12-06)
+
+## [0.3.139](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.138...guest-tool-exec-v0.3.139) (2026-12-06)
+
+
+### Bug Fixes
+
+* **guest-tool-exec:** isolate antigravity run_command processes into per-tool cgroups ([#54510](https://github.com/okou-ai/okou/issues/54510)) ([189ec49](https://github.com/okou-ai/okou/commit/189ec496d08611104e14052874948906cbe11369))
+
+## [0.3.138](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.137...guest-tool-exec-v0.3.138) (2026-12-05)
+
+## [0.3.137](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.136...guest-tool-exec-v0.3.137) (2026-12-04)
+
+## [0.3.136](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.135...guest-tool-exec-v0.3.136) (2026-12-04)
+
 ## [0.3.135](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.134...guest-tool-exec-v0.3.135) (2026-12-03)
 
 ## [0.3.134](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.133...guest-tool-exec-v0.3.134) (2026-12-03)

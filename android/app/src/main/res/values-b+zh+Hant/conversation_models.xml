@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_model_changed">模型已切換為%1$s</string>
+    <string name="conversation_next_model">下次執行將使用%1$s</string>
+    <string name="conversation_speed_changed">速度已切換至 %1$s</string>
+    <string name="conversation_fast_on">快速模式已開啟</string>
+    <string name="conversation_fast_off">快速模式已關閉</string>
+    <string name="conversation_fast_will_be_on">快速模式將開啟</string>
+    <string name="conversation_fast_will_be_off">快速模式將關閉</string>
+    <string name="conversation_model_fast">%1$s快速模式</string>
+    <string name="conversation_model_ultrafast">%1$s · Ultrafast</string>
+    <string name="conversation_speed_ultrafast">Ultrafast</string>
+    <string name="conversation_speed_fast">快速</string>
+    <string name="conversation_speed_standard">標準</string>
+</resources>

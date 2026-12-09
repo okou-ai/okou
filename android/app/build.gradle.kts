@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Locale
 
 plugins {
     alias(libs.plugins.android.application)
@@ -67,6 +68,22 @@ val appVersionCode =
         .standardOutput
         .asText
         .map { it.trim().toInt() }
+
+val gitCommitSha =
+    providers
+        .exec {
+            workingDir(rootProject.projectDir)
+            commandLine("git", "rev-parse", "HEAD")
+        }
+        .standardOutput
+        .asText
+        .map { raw ->
+            val sha = raw.trim().lowercase(Locale.ROOT)
+            require(Regex("[0-9a-f]{40}").matches(sha)) {
+                "git rev-parse HEAD must return a 40-character hexadecimal commit SHA, got '$sha'"
+            }
+            sha
+        }
 
 android {
     namespace = "ai.okou.android"
@@ -200,6 +217,12 @@ val generateLicenseAssets =
 
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
+    variant.buildConfigFields?.put(
+        "GIT_COMMIT_SHA",
+        gitCommitSha.map {
+            com.android.build.api.variant.BuildConfigField("String", "\"$it\"", null)
+        },
+    )
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
@@ -225,6 +248,16 @@ androidComponents.onVariants { variant ->
             )
         }
     tasks.matching { it.name == "assemble$variantName" }.configureEach { dependsOn(audit) }
+    if (variant.buildType == "debug") {
+        // Keep in-process K2 UAST lint analysis out of the heap window where Zipflinger allocates
+        // humongous dex buffers during debug APK packaging; leave release-smoke parallel.
+        val packageTask = tasks.matching { it.name == "package$variantName" }
+        tasks
+            .matching { it.name.startsWith("lintAnalyze$variantName") }
+            .configureEach {
+                mustRunAfter(packageTask)
+            }
+    }
 }
 
 dependencies {
@@ -235,6 +268,12 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
+    implementation(libs.coil.video)
+    implementation(libs.media3.database)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui.compose)
+    implementation(libs.media3.ui.compose.material3)
     implementation(libs.exifinterface)
     implementation(libs.zoomimage.compose)
     implementation(platform(libs.compose.bom))
@@ -244,6 +283,9 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.coroutines.play.services)
+    implementation(libs.firebase.messaging)
+    implementation(libs.play.services.base)
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
@@ -253,7 +295,7 @@ dependencies {
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
     implementation(libs.ably.device) {
-        // This client owns foreground realtime only; FCM adds an unused public receiver/provider.
+        // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
     implementation(libs.room.runtime)

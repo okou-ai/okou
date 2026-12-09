@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.lazy.LazyListState
@@ -10,7 +11,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -33,15 +33,13 @@ internal fun rememberRunningWaveFrame(
 ): LongState {
     val frame = remember { mutableLongStateOf(STATIC_RUNNING_FRAME) }
     val keys = rememberUpdatedState(runningKeys)
+    val reducedMotion = rememberUpdatedState(rememberReducedMotion())
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(listState, lifecycle) {
-        val motion = coroutineContext[MotionDurationScale]
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Android starts its scale observer on first access, before snapshotFlow can read it.
-            motion?.scaleFactor
             snapshotFlow {
                 val active = keys.value
-                motion?.scaleFactor != 0f &&
+                !reducedMotion.value &&
                     active.isNotEmpty() &&
                     listState.layoutInfo.visibleItemsInfo.any { it.key in active }
             }

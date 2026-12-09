@@ -1,16 +1,16 @@
-import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
-import type { AvailableRunModel } from "@okouai/api-contracts/contracts/model-providers";
+import {
+  isV2ModelConfigurable,
+  v2ModelSupportsTier,
+  type V2ModelItem,
+  type V2ModelPreference,
+} from "@okouai/api-contracts/contracts/models";
 import {
   isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import chalk from "chalk";
 import { Command } from "commander";
-import {
-  getUserModelPreference,
-  listRunModels,
-  selectRunModel,
-} from "../../lib/api/domains/run-models";
+import { listV2Models, selectRunModel } from "../../lib/api/domains/run-models";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
   formatModelSelectionArgument,
@@ -24,14 +24,14 @@ import {
 const listCommand = new Command()
   .name("list")
   .alias("ls")
-  .description("List Auto and your connected personal subscription models")
+  .description("List Okou and your connected personal subscription models")
   .action(
     withErrorHandler(async () => {
-      const { models } = await listRunModels();
+      const { models } = await listV2Models();
       console.log(chalk.bold("Available Models:"));
       for (const model of models) {
         console.log(
-          `  - ${model.modelLabel} (${formatModelSelectionArgument(model.model)})${model.model === null || isAutoSelectedModel(model.model) ? " (default)" : ""}`,
+          `  - ${model.name} (${formatModelSelectionArgument(model.id)})${isAutoSelectedModel(model.id) ? " (default)" : ""}`,
         );
         console.log(`    provider: ${formatModelProviderRoute(model)}`);
         const status = formatRunModelStatus(model);
@@ -39,7 +39,7 @@ const listCommand = new Command()
       }
       console.log(
         chalk.dim(
-          "Select your default: okou model select <model>, or okou model select auto for Auto. For one chat: okou chat model <model>.",
+          "Select your default: okou model select <model>, or okou model select auto for Okou. For one chat: okou chat model <model>.",
         ),
       );
     }),
@@ -54,25 +54,25 @@ interface SelectOptions {
  * same model echoes it unchanged, and another subscription model keeps
  * priority only when its subscription offers it.
  */
-async function resolveServiceTier(
-  selected: AvailableRunModel,
+function resolveServiceTier(
+  selected: V2ModelItem,
+  stored: V2ModelPreference,
   priority: boolean | undefined,
-): Promise<"priority" | null> {
-  if (selected.model === null || isAutoSelectedModel(selected.model)) {
+): "priority" | null {
+  if (isAutoSelectedModel(selected.id)) {
     if (priority === true) {
-      throw new Error("Fast mode is unavailable for Auto");
+      throw new Error("Fast mode is unavailable for Okou");
     }
     return null;
   }
   if (priority !== undefined) {
     return priority ? "priority" : null;
   }
-  const stored = await getUserModelPreference();
-  if (stored.serviceTier === null || stored.selectedModel === selected.model) {
-    return stored.serviceTier;
+  if (stored.serviceTier === null || stored.selectedModel === selected.id) {
+    return stored.serviceTier === "priority" ? "priority" : null;
   }
   return stored.serviceTier === "priority" &&
-    selected.subscriptionOptions?.serviceTier === "priority"
+    v2ModelSupportsTier(selected, "priority")
     ? "priority"
     : null;
 }
@@ -81,7 +81,7 @@ const selectCommand = new Command()
   .name("select")
   .argument(
     "<model>",
-    "auto for Auto, or a connected personal subscription model id",
+    "auto for Okou, or a connected personal subscription model id",
   )
   .description("Select your default model for new chats")
   .option("--priority", "Enable priority (Fast) for new chats on this model")
@@ -92,18 +92,22 @@ const selectCommand = new Command()
   .action(
     withErrorHandler(async (argument: string, options: SelectOptions) => {
       const model = parseModelSelectionArgument(argument);
-      const available = await listRunModels();
-      const selected = available.models.find((candidate) => {
-        return sameSelectedModel(candidate.model, model);
+      const { models, preference } = await listV2Models();
+      const selected = models.find((candidate) => {
+        return sameSelectedModel(candidate.id, model);
       });
-      if (!selected || !isMemberRunModelConfigurable(selected)) {
+      if (!selected || !isV2ModelConfigurable(selected)) {
         throw new Error(
           `Model is unavailable: ${argument}. Run okou model ls and connect or reconnect your subscription in Settings > Models.`,
         );
       }
-      const serviceTier = await resolveServiceTier(selected, options.priority);
+      const serviceTier = resolveServiceTier(
+        selected,
+        preference,
+        options.priority,
+      );
       const result = await selectRunModel(model, serviceTier);
-      const label = result.selectedModel ?? selected.modelLabel;
+      const label = result.selectedModel ?? selected.name;
       console.log(chalk.green(`✓ Default model selected: ${label}`));
       if (result.serviceTier !== null) {
         console.log(chalk.dim(`  Service tier: ${result.serviceTier}`));
@@ -116,13 +120,13 @@ export const switchCommand = new Command()
   .description("Show how to switch models in the current environment")
   .action(() => {
     console.log(
-      "Use okou model select <model> for new chats, or okou chat model <model> for the current chat; pass auto for Auto. You can also use the model selector next to the input box at https://app.okou.ai.",
+      "Use okou model select <model> for new chats, or okou chat model <model> for the current chat; pass auto for Okou. You can also use the model selector next to the input box at https://app.okou.ai.",
     );
   });
 
 export const modelCommand = new Command()
   .name("model")
-  .description("List and select Auto or personal subscription models")
+  .description("List and select Okou or personal subscription models")
   .addCommand(listCommand)
   .addCommand(selectCommand)
   .addCommand(switchCommand);

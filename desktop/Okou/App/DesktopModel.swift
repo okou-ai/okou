@@ -49,16 +49,16 @@ final class DesktopModel: ObservableObject {
   @Published var busy = false
   @Published var developerToolsAvailable = false
   @Published var developerToolsEnabled = false
-  @Published var shellAvailable = false
   @Published var shellEnabled = false
   @Published var shellSessionCount = 0
-  private var shellScope: String?
   private var shellPolicyRevision = 0
   @Published var keepAwake = false
+  @Published var floatingPreviewEnabled = true
   @Published var showDiagnostics = false
-  @Published var browserPermissions: [String: JSONValue] = [:]
+  private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
   let preferences: Preferences
+  let floatingPreview: FloatingPreviewController
   let executor: CommandExecutor
   let api: APIClient
   let version: String
@@ -77,8 +77,7 @@ final class DesktopModel: ObservableObject {
   }
   var ready: Bool {
     sessionCoordinator?.state.canAuthenticateHost == true
-      && signedIn && organization != nil && (permissionsReady || shellEnabled)
-      && !compatibility.required
+      && signedIn && organization != nil && permissionsReady && !compatibility.required
   }
   var online: Bool { ["online", "connecting", "recovering", "stopping"].contains(runtime.status) }
   var statusLabel: String {
@@ -108,13 +107,17 @@ final class DesktopModel: ObservableObject {
       rejected: preferences.bool("desktopUpdateRequired")
         && preferences.string("desktopRejectedVersion") == version)
     keepAwake = preferences.bool("keepAwakeEnabled")
-    let telemetry = [
-      "OKOU_DESKTOP_SENTRY_DSN": Bundle.main.object(forInfoDictionaryKey: "OkouSentryDSN")
-        as? String ?? "",
-      "OKOU_DESKTOP_SENTRY_RELEASE": "okou-desktop@\(version)",
-    ]
+    let previewEnabled = preferences.bool("floatingPreviewEnabled", default: true)
+    floatingPreviewEnabled = previewEnabled
+    let preview = FloatingPreviewController(
+      preferences: preferences, agentDesktopURL: Self.agentDesktopURL, enabled: previewEnabled)
+    floatingPreview = preview
     executor = CommandExecutor(
-      helper: NativeProcess(executable: Self.helperURL, environment: telemetry))
+      shells: ShellSessions(
+        helpersDirectory: Self.helpersDirectoryURL,
+        onLifecycle: { [weak preview] event in
+          Task { @MainActor in preview?.handleShellLifecycle(event) }
+        }))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     host = HostRuntime(
@@ -152,13 +155,8 @@ final class DesktopModel: ObservableObject {
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
         self.developerToolsAvailable = state.developerToolsAvailable
-        let scope = state.identity.flatMap { identity in
-          identity.organizationId.map { "shellAccess:\(identity.userId):\($0)" }
-        }
-        self.shellScope = scope
-        // Okou Debug only reveals the Developer Tools entry; it does not gate Shell capability.
-        self.shellAvailable = state.shellAvailable && state.canAuthenticateHost
-        self.shellEnabled = self.shellAvailable && scope.map(self.preferences.bool) == true
+        // Shell follows the signed-in workspace; Okou Debug only reveals Developer Tools.
+        self.shellEnabled = state.canAuthenticateHost
         self.shellPolicyRevision += 1
         let revision = self.shellPolicyRevision
         let enabled = self.shellEnabled
@@ -179,11 +177,20 @@ final class DesktopModel: ObservableObject {
           Task { await self.startHostIfSupported() }
         }
       })
+    floatingPreview.onStopComputerUse = { [weak self] in
+      self?.stopShellSessions()
+    }
   }
   static var authKeychainService: String { "\(Bundle.main.bundleIdentifier!).native-auth" }
-  // Outside Contents/MacOS, so the helper does not adopt this app's Dock identity.
-  static var helperURL: URL {
-    Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/computer-use-helper")
+  // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
+  static var helpersDirectoryURL: URL {
+    Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
+  }
+  static var agentDesktopURL: URL {
+    helpersDirectoryURL.appendingPathComponent("agent-desktop")
+  }
+  static var agentDesktopHelperURL: URL {
+    helpersDirectoryURL.appendingPathComponent("agent-desktop-macos-helper")
   }
   static func configureAuthentication(_ configuration: DesktopConfiguration) {
     // Start a new login after Electron migration. Native releases reuse this
@@ -202,7 +209,7 @@ final class DesktopModel: ObservableObject {
       sessionStarted = true
       await sessionCoordinator.start()
       guard !Task.isCancelled else { return }
-      do { try await refreshPermissions() } catch { self.error = error.localizedDescription }
+      await refreshPermissions()
       guard !Task.isCancelled else { return }
       startupComplete = true
       preparing = sessionCoordinator.state.preparing
@@ -213,11 +220,11 @@ final class DesktopModel: ObservableObject {
         while !Task.isCancelled {
           do {
             try await Task.sleep(for: .seconds(5))
-            if !runtime.busy && !busy { try await refreshPermissions() }
+            if !runtime.busy && !busy { await refreshPermissions() }
             shellSessionCount = await executor.shells.count()
             ticks += 1
             if ticks % 6 == 0 { await sessionCoordinator.synchronize() }
-          } catch is CancellationError { return } catch { self.error = error.localizedDescription }
+          } catch { return }
         }
       }
     }
@@ -369,39 +376,25 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     perform { await self.host.stop() }
   }
-  func refreshPermissions() async throws {
+  func refreshPermissions() async {
     guard !runtime.busy else { return }
-    guard var value = try await executor.permissions() else { return }
-    // macOS cannot inspect browser Automation without probing it. Retain the
-    // latest explicit probe for the same UI and heartbeat permission state.
-    value["automation"] = .object(browserPermissions)
+    let value = await executor.permissions()
     permissions = value
     await host.updatePermissions(value)
     didChange?()
-    if online && !permissionsReady && !shellEnabled { await host.stop() }
+    if online && !permissionsReady { await host.stop() }
   }
   func requestPermission(screenRecording: Bool) {
+    let key = screenRecording ? "screenRecording" : "accessibility"
+    let alreadyPrompted = !promptedPermissions.insert(key).inserted
     perform {
-      self.permissions = try await self.executor.requestPermission(screenRecording: screenRecording)
-      try await self.refreshPermissions()
-      if self.ready && !self.online { Task { await self.startHostIfSupported() } }
-    }
-  }
-  func probeBrowser(_ target: String) {
-    perform {
-      let helper = NativeProcess(executable: Self.helperURL, purpose: .browserAutomationProbe)
-      defer { Task { await helper.stop() } }
-      let response = try await helper.request(
-        .object(["kind": .string("permissions.probe_automation"), "target": .string(target)]))
-      guard response["status"].string == "succeeded" else {
-        throw DesktopFailure(
-          "automation_unavailable",
-          response["error"]["message"].string ?? "Browser Automation check failed")
+      self.permissions = await self.executor.requestPermission(screenRecording: screenRecording)
+      await self.refreshPermissions()
+      let granted = self.permissions[key].bool == true
+      if !granted && alreadyPrompted {
+        self.openPermissionSettings(screenRecording ? "ScreenCapture" : "Accessibility")
       }
-      var permission = response["result"]
-      permission["updatedAt"] = .string(ISO8601DateFormatter().string(from: Date()))
-      self.browserPermissions[target] = permission
-      try await self.refreshPermissions()
+      if self.ready && !self.online { Task { await self.startHostIfSupported() } }
     }
   }
   func openPermissionSettings(_ pane: String) {
@@ -409,19 +402,6 @@ final class DesktopModel: ObservableObject {
       string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
     {
       NSWorkspace.shared.open(url)
-    }
-  }
-  func setShellAccess(_ enabled: Bool) {
-    guard shellAvailable, let scope = shellScope else { return }
-    perform {
-      guard self.shellScope == scope, self.shellAvailable else { return }
-      try self.preferences.set(scope, .bool(enabled))
-      self.shellEnabled = enabled
-      self.shellPolicyRevision += 1
-      await self.executor.configureShell(enabled: enabled, policyRevision: self.shellPolicyRevision)
-      await self.host.refreshAdvertisement()
-      self.shellSessionCount = await self.executor.shells.count()
-      if !enabled && !self.permissionsReady { await self.host.stop() }
     }
   }
   func stopShellSessions() {
@@ -436,6 +416,14 @@ final class DesktopModel: ObservableObject {
       try preferences.set("keepAwakeEnabled", .bool(enabled))
       keepAwake = enabled
       applyKeepAwake()
+      didChange?()
+    } catch { self.error = error.localizedDescription }
+  }
+  func setFloatingPreviewEnabled(_ enabled: Bool) {
+    do {
+      try preferences.set("floatingPreviewEnabled", .bool(enabled))
+      floatingPreviewEnabled = enabled
+      floatingPreview.setEnabled(enabled)
       didChange?()
     } catch { self.error = error.localizedDescription }
   }
@@ -456,6 +444,7 @@ final class DesktopModel: ObservableObject {
     compatibilityTask?.cancel()
     authTask?.cancel()
     refreshTask?.cancel()
+    floatingPreview.stopAll()
     await host.stop()
     await sessionCoordinator.stop()
     if awakeAssertion != 0 {

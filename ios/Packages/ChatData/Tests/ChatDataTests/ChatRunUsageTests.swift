@@ -29,13 +29,17 @@ final class ChatRunUsageTests: XCTestCase {
   }
 
   func testOmittedRunsAreMissingAndHTTPFailureIsNotZero() async throws {
-    let empty = ChatHTTPFixture { _ in ChatHTTPResponse(body: "{\"runs\":[]}") }
+    let empty = ChatHTTPFixture { request in
+      try requireRunUsageRequest(request, threadID: "thread", runIDs: ["run"])
+      return ChatHTTPResponse(body: "{\"runs\":[]}")
+    }
     let result = try await ChatSync(client: empty.client).runUsage(
       threadID: "thread", runIDs: ["run"])
     XCTAssertTrue(result.isEmpty)
     for status in [403, 404, 503] {
-      let fixture = ChatHTTPFixture { _ in
-        ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Unavailable\"}}")
+      let fixture = ChatHTTPFixture { request in
+        try requireRunUsageRequest(request, threadID: "thread", runIDs: ["run"])
+        return ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Unavailable\"}}")
       }
       do {
         _ = try await ChatSync(client: fixture.client).runUsage(threadID: "thread", runIDs: ["run"])
@@ -51,7 +55,10 @@ final class ChatRunUsageTests: XCTestCase {
       "{\"runs\":[{\"runId\":\"run\",\"usage\":\(receipt.replacingOccurrences(of: "\"totalCredits\":0", with: "\"totalCredits\":-1"))}]}",
       "{\"runs\":[{\"runId\":\"run\",\"usage\":\(receipt)},{\"runId\":\"run\",\"usage\":\(receipt)}]}"
     ] {
-      let fixture = ChatHTTPFixture { _ in ChatHTTPResponse(body: body) }
+      let fixture = ChatHTTPFixture { request in
+        try requireRunUsageRequest(request, threadID: "thread", runIDs: ["run"])
+        return ChatHTTPResponse(body: body)
+      }
       do {
         _ = try await ChatSync(client: fixture.client).runUsage(threadID: "thread", runIDs: ["run"])
         XCTFail("Malformed receipts must not be displayed")

@@ -306,8 +306,8 @@ class NativeRealtimeTest {
                                 extraId,
                                 41,
                                 thread,
-                                "input.prompt",
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"External input"}]}}""",
+                                "input.automation",
+                                """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"External automation"}]}}""",
                                 run = null,
                             ),
                     )
@@ -325,7 +325,7 @@ class NativeRealtimeTest {
                     device.wait(Until.findObject(By.pkg(app.packageName).desc(queueTitle)), 10_000),
                 )
                 .click()
-            text("External input")
+            text("External automation")
             // The queue can close without the accessibility event awaited by pressBack().
             assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             condition("System Back closes the queue") { !device.hasObject(label(queueTitle)) }
@@ -451,7 +451,6 @@ class NativeRealtimeTest {
             val followup = AtomicReference<String?>()
             val interrupted = AtomicReference<JsonObject?>()
             val publishControl = AtomicBoolean()
-            val terminal = AtomicBoolean()
             fixture.commandResponse = { request ->
                 val path = request.requestUrl?.encodedPath.orEmpty()
                 when {
@@ -480,11 +479,6 @@ class NativeRealtimeTest {
                     }
                     else -> null
                 }
-            }
-            fixture.historyDetail = {
-                jsonResponse(
-                    """{"lastReadAt":null,"cancellationRecoveryPending":${publishControl.get() && !terminal.get()}}""",
-                )
             }
             fixture.historyRows = { request ->
                 val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
@@ -531,16 +525,6 @@ class NativeRealtimeTest {
                                 ),
                             )
                         }
-                    if (terminal.get())
-                        add(
-                            historyEventWire(
-                                "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-                                57,
-                                type = "run.cancelled",
-                                payload = "null",
-                                run = activeRun,
-                            ),
-                        )
                 }
                     .map { ai.okou.android.chat.HistoryEvent.decode(it) }
                 val last = rows.last()
@@ -597,8 +581,8 @@ class NativeRealtimeTest {
             condition("Only the Stop action leaves the running layout") {
                 !device.hasObject(stopAction)
             }
-            // The queued input has yet to start its own turn.
-            reveal(app.getString(R.string.conversation_replying))
+            reveal("Native follow-up")
+            reveal(app.getString(R.string.conversation_processing))
             assertFalse(device.hasObject(label(app.getString(R.string.controls_stop_failed))))
             assertEquals(
                 activeRun,
@@ -621,22 +605,14 @@ class NativeRealtimeTest {
                 )
             condition { controls?.uiState?.value?.pending?.isEmpty() == true }
             reveal(app.getString(R.string.history_cancelled))
+            reveal("Native follow-up")
+            reveal(app.getString(R.string.conversation_run_queued))
             assertEquals(1, controlPosts.get())
             assertTrue(
                 chats?.history?.uiState?.value?.transcript?.messages?.any {
                     it.id == followup.get() && it.runId == null
                 } == true,
             )
-            terminal.set(true)
-            external.invalidate(
-                ChatChanges(
-                    messageThreads = setOf(CHAT_PERSONAL),
-                    detailThreads = setOf(CHAT_PERSONAL),
-                ),
-            )
-            condition {
-                chats?.history?.uiState?.value?.detail?.cancellationRecoveryPending == false
-            }
             // A later failed run uses the installed recovery card and a new literal continue.
             val recovery = RecoveryApiFixture(fixture)
             recovery.model = null
@@ -668,8 +644,8 @@ class NativeRealtimeTest {
                     it.id == RecoveryApiFixture.FAILURE && it.status == "run.failed"
                 } == true
             }
-            reveal(app.getString(R.string.recovery_continue))
-            text(app.getString(R.string.recovery_continue)).click()
+            reveal(app.getString(R.string.recovery_retry))
+            text(app.getString(R.string.recovery_retry)).click()
             condition { recovery.inputs.size == 1 }
             assertEquals(
                 "continue",

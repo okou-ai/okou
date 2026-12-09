@@ -19,8 +19,7 @@ use super::drain_override::{
 };
 use super::reload::{SystemdReloadPolicy, SystemdReloadRequirement, coordinate_systemd_reload};
 use super::unit_file::{
-    cleanup_unit_staging_files, generate_unit_file, resolve_config_path, validate_current_exe_path,
-    validate_systemd_path, write_unit_file,
+    ServiceLaunchPaths, cleanup_unit_staging_files, generate_unit_file, write_unit_file,
 };
 use super::{
     RunnerServiceUnit, ServiceFuture, ServiceRunArgs, acquire_service_lock,
@@ -70,11 +69,11 @@ impl ServiceInstallOps for RealServiceInstallOps {
         unit: &'a RunnerServiceUnit,
         requirement: SystemdReloadRequirement,
     ) -> ServiceFuture<'a, ()> {
-        Box::pin(async move {
-            coordinate_systemd_reload(unit, requirement, SystemdReloadPolicy::Unbounded)
-                .await
-                .map(|_| ())
-        })
+        Box::pin(coordinate_systemd_reload(
+            unit,
+            requirement,
+            SystemdReloadPolicy::Unbounded,
+        ))
     }
 }
 
@@ -184,12 +183,10 @@ pub(super) async fn run(args: ServiceRunArgs) -> RunnerResult<()> {
     let home = HomePaths::new()?;
     let _service_lock = acquire_service_lock(&unit, &home).await?;
 
-    let config_path = resolve_config_path(&args.config)?;
-    let exe_path = validate_current_exe_path(
-        std::env::current_exe().map_err(|e| RunnerError::Internal(format!("current_exe: {e}")))?,
-    )?;
-    validate_systemd_path("current executable path", &exe_path)?;
-    validate_systemd_path("config path", &config_path)?;
+    let ServiceLaunchPaths {
+        config_path,
+        exe_path,
+    } = ServiceLaunchPaths::resolve(&args.config)?;
 
     let unit_for_activation = unit.clone();
     let upath = unit.unit_file_path().to_path_buf();

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_service">o conector</string>
+    <string name="chat_connector_member_approval">Aprovar conta do conector</string>
+    <string name="chat_connector_member_scope">A aprovação se aplica a esta conta em todos os chats deste espaço de trabalho.</string>
+    <string name="chat_connector_review_permissions">Revisar permissões do conector</string>
+    <string name="chat_connector_permission_count">Permissões solicitadas: %1$d</string>
+    <string name="chat_connector_review">Revisar</string>
+    <string name="chat_connector_continue">Continuar</string>
+    <string name="chat_connector_allow">Permitir</string>
+    <string name="chat_connector_deny">Negar</string>
+    <string name="chat_connector_currently_allowed">Permitido no momento</string>
+    <string name="chat_connector_currently_denied">Negado no momento</string>
+    <string name="chat_connector_duration_hour">1 hora</string>
+    <string name="chat_connector_duration_day">24 horas</string>
+    <string name="chat_connector_duration_week">7 dias</string>
+    <string name="chat_connector_duration_always">Sempre</string>
+    <string name="chat_connector_other_endpoints">Outros endpoints</string>
+    <string name="chat_connector_apply_failed">Não foi possível salvar a solicitação.</string>
+    <string name="chat_connector_saved">Solicitação salva</string>
+    <string name="chat_connector_saving">Salvando solicitação…</string>
+    <string name="chat_connector_sending">Enviando mensagem de acompanhamento…</string>
+    <string name="chat_connector_followup_failed">Não foi possível confirmar a mensagem de acompanhamento.</string>
+    <string name="chat_connector_access_duration">Duração do acesso</string>
+</resources>

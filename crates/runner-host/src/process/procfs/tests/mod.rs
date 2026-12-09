@@ -44,7 +44,7 @@ fn create_proc_entry(
 async fn scan_test_proc_root(proc_root: &Path) -> ProcCmdlineScan {
     scan_proc_cmdlines_with_reader(
         proc_root,
-        ProcDirEntryReader::new(),
+        DirectoryEntryReader::new(),
         CancellationToken::new(),
         None,
     )
@@ -202,7 +202,7 @@ async fn proc_scan_submits_one_blocking_task_for_many_pids() {
 
     let mut scan = scan_proc_cmdlines_with_reader(
         &proc_root,
-        ProcDirEntryReader::new(),
+        DirectoryEntryReader::new(),
         CancellationToken::new(),
         Some(&task_submissions),
     )
@@ -287,7 +287,7 @@ async fn proc_scan_marks_directory_iteration_failures_incomplete() {
     let proc_root = dir.path().join("proc");
     std::fs::create_dir(&proc_root).unwrap();
     create_proc_entry(&proc_root, 30, Some(b"bash\0"), None);
-    let entry_reader = ProcDirEntryReader::after_entry(|| {
+    let entry_reader = DirectoryEntryReader::after_entry(|| {
         Err(std::io::Error::other(
             "injected proc directory iteration failure",
         ))
@@ -337,7 +337,7 @@ async fn dropping_proc_scan_stops_the_blocking_traversal() {
         finished: finished_tx,
     };
     let mut pause = Some((reached_tx, resume_rx));
-    let entry_reader = ProcDirEntryReader::after_entry(move || {
+    let entry_reader = DirectoryEntryReader::after_entry(move || {
         let _completion = &completion;
         if observed_entry_count.fetch_add(1, Ordering::Relaxed) == 0
             && let Some((reached, resume)) = pause.take()
@@ -422,7 +422,7 @@ fn process_comm_extracts_comm_with_spaces_and_parens() {
     let stat = stat_with_comm("firecracker (worker)", "S", "1100", "123456");
 
     assert_eq!(
-        process_comm(stat.as_bytes()),
+        StatLine::parse(stat.as_bytes()).and_then(|line| line.comm()),
         Some(&b"firecracker (worker)"[..])
     );
 }
@@ -431,13 +431,17 @@ fn process_comm_extracts_comm_with_spaces_and_parens() {
 fn process_comm_accepts_non_utf8_comm() {
     let stat = stat_bytes_with_comm(b"firecracker\xff", "S", "1100", "123456");
 
-    assert_eq!(process_comm(&stat), Some(&b"firecracker\xff"[..]));
+    assert_eq!(
+        StatLine::parse(&stat).and_then(|line| line.comm()),
+        Some(&b"firecracker\xff"[..])
+    );
 }
 
 #[test]
 fn process_comm_rejects_missing_delimiters() {
-    assert_eq!(process_comm(b"1234 firecracker) S 1 1"), None);
-    assert_eq!(process_comm(b"1234 (firecracker S 1 1"), None);
+    for stat in [b"1234 firecracker) S 1 1", b"1234 (firecracker S 1 1"] {
+        assert_eq!(StatLine::parse(stat).and_then(|line| line.comm()), None);
+    }
 }
 
 #[test]

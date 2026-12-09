@@ -32,7 +32,7 @@ final class AuthenticationStartupTests: XCTestCase {
         authentication: authentication, configuration: configuration, session: fixture.api.session))
     let store = WorkspaceStore(
       client: data.client, webURL: configuration.webURL, sharedSync: data.sync)
-    addTeardownBlock { @MainActor in store.close() }
+    addTeardownBlock { @MainActor in await store.close().value }
     await fixture.clientReads.hold()
     let observation = await fixture.clientReads.observeRequests()
     let refresh = Task {
@@ -61,7 +61,7 @@ final class AuthenticationStartupTests: XCTestCase {
         authentication: authentication, configuration: configuration, session: fixture.api.session))
     XCTAssertEqual(data.scopeID, authentication.scopeID)
     XCTAssertEqual(store.newChatDraft, "Draft written before identity verification")
-    _ = try await resolved.client.data("/api/feature-switches")
+    _ = try await resolved.client.data("/api/feature-switches/enabled")
   }
 
   func testUnexpectedAPIRequestFailsAtTheHTTPBoundary() async throws {

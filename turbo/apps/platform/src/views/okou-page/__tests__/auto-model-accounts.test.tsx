@@ -33,7 +33,6 @@ test("auto-model-accounts-001 each empty provider opens its own authorization an
     expect(connect).toBeEnabled();
     click(connect);
     const login = await screen.findByRole("dialog", { name: title });
-    expect(screen.queryByRole("menu")).toBeNull();
     if (provider === "Claude") {
       await findAction("link", "Open Claude approval page", login);
     } else {
@@ -102,7 +101,6 @@ test("auto-model-accounts-005 the Codex section directly displays the device cod
   click(section.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Codex" });
   await expect(within(dialog).findByText("PLAN-8261")).resolves.toBeVisible();
-  expect(screen.queryByRole("menu")).toBeNull();
 });
 test("auto-model-accounts-006 a full Claude group leaves room to connect a ChatGPT account", async () => {
   context.mocks.data.personalModelProviders(

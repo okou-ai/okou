@@ -1,8 +1,8 @@
 import { openRemoteNetworkGuide$ } from "./remote-network-guide.ts";
 import {
   remoteDevicesEnabled$,
-  moveRemoteDeviceConnection$,
   selectedRemoteDeviceId$,
+  setLastAddedDeviceConnection$,
 } from "./remote-devices.ts";
 import {
   openRemoteNetworkEditor$,
@@ -18,7 +18,13 @@ import {
   updateSearchParams$,
   replaceSearchParams$,
 } from "./route.ts";
-import { resetSignal } from "./utils.ts";
+import { resetSignal, detach, Reason } from "./utils.ts";
+import { pageSignal$ } from "./page-signal.ts";
+import {
+  startPrivateNetworkDialog$,
+  closePrivateNetworkDialog$,
+  privateNetworkSaved$,
+} from "./private-network-dialog.ts";
 import {
   chooseSshAuthMethod$,
   chooseSshConnectionMode$,
@@ -252,7 +258,6 @@ export function clearRemoteSetupParams(params: URLSearchParams) {
     "vncNetwork",
     "vncSsh",
     "computerUseStep",
-    "pairConnection",
   ]) {
     params.delete(key);
   }
@@ -431,6 +436,13 @@ export const enterRemoteSetup$ = command(
     );
   },
 );
+export const openDeviceConnectionSetup$ = command(
+  async ({ set }, kind: "ssh" | "vnc", signal: AbortSignal) => {
+    set(enterRemoteSetup$, kind);
+    await set(openRemoteLogin$, signal);
+  },
+);
+
 export const chooseRemoteProtocol$ = command(
   ({ get, set }, protocol: "ssh" | "vnc") => {
     const current = get(remoteSetup$);
@@ -457,64 +469,6 @@ export const startComputerSetup$ = command(({ get, set }) => {
   params.delete("networkConnections");
   set(updateSearchParams$, params);
 });
-export type PairedConnectionKind = "desktop" | "ios";
-
-export const pairedConnectionKind$ = computed((get) => {
-  const kind = get(searchParams$).get("pairConnection");
-  return get(remoteSetup$)?.step === "entry" &&
-    (kind === "desktop" || kind === "ios")
-    ? kind
-    : null;
-});
-
-export const choosePairedConnectionKind$ = command(
-  ({ get, set }, kind: PairedConnectionKind | null) => {
-    const params = new URLSearchParams(get(searchParams$));
-    params.delete("computerUseStep");
-    if (kind) {
-      params.set("pairConnection", kind);
-    } else {
-      params.delete("pairConnection");
-    }
-    set(updateSearchParams$, params);
-  },
-);
-
-export const attachPairedConnection$ = command(
-  async (
-    { get, set },
-    kind: PairedConnectionKind,
-    id: string,
-    sourceId: string,
-    signal: AbortSignal,
-  ) => {
-    const target = get(selectedRemoteDeviceId$);
-    const location = get(searchParams$);
-    const owner = get(authenticatedSessionKey$);
-    if (
-      !target ||
-      !owner ||
-      target === sourceId ||
-      location.get("pairConnection") !== kind
-    ) {
-      return;
-    }
-    await set(
-      moveRemoteDeviceConnection$,
-      { id, kind },
-      sourceId,
-      target,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (
-      get(searchParams$) === location &&
-      get(authenticatedSessionKey$) === owner
-    ) {
-      set(leaveRemoteSetup$);
-    }
-  },
-);
 
 export const closeRemoteComputerUseSetup$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
@@ -733,6 +687,14 @@ export const saveRemoteSsh$ = command(
       get(remoteSetup$)?.flowId === current.flowId
     ) {
       if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        if (savedId) {
+          set(setLastAddedDeviceConnection$, {
+            deviceId,
+            kind: "ssh",
+            id: savedId,
+            displayName: name,
+          });
+        }
         set(leaveRemoteSetup$);
         return savedId;
       }
@@ -773,6 +735,14 @@ export const saveRemoteVnc$ = command(
       get(remoteSetup$)?.flowId === current.flowId
     ) {
       if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        if (savedId) {
+          set(setLastAddedDeviceConnection$, {
+            deviceId,
+            kind: "vnc",
+            id: savedId,
+            displayName: name,
+          });
+        }
         set(leaveRemoteSetup$);
         return savedId;
       }
@@ -787,13 +757,19 @@ export const saveRemoteVnc$ = command(
   },
 );
 
-export const setRemoteNetworkPicker$ = command(({ set }, open: boolean) => {
-  if (open) {
-    set(openRemoteNetworkEditor$, "add");
-  } else {
-    set(closeRemoteNetworkEditor$);
-  }
-});
+export const setRemoteNetworkPicker$ = command(
+  ({ get, set }, open: boolean) => {
+    if (open) {
+      set(openRemoteNetworkEditor$, "add");
+      detach(
+        set(startPrivateNetworkDialog$, get(pageSignal$)),
+        Reason.DomCallback,
+      );
+    } else {
+      set(closeRemoteNetworkEditor$);
+    }
+  },
+);
 export const chooseRemoteNetworkProvider$ = command(
   async (
     { get, set },
@@ -843,3 +819,16 @@ export const addComputerNetwork$ = command(
     set(updateSearchParams$, params);
   },
 );
+
+export const connectPrivateNetworkDevice$ = command(({ get, set }) => {
+  const saved = get(privateNetworkSaved$);
+  if (!saved) {
+    return;
+  }
+  set(closePrivateNetworkDialog$);
+  set(enterRemoteSetup$, "ssh", {
+    id: saved.id,
+    name: saved.name,
+    route: saved.provider === "tailscale" ? "tailscale" : "cloudflare_access",
+  });
+});

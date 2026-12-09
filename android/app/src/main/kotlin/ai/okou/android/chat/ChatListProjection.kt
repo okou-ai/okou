@@ -5,8 +5,13 @@ import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
 
 /** Main-thread owner of the published chat baseline and its optimistic list overlays. */
 internal class ChatListProjection {
-    private var confirmedCheckpoint: ChatCheckpoint? = null
-    var confirmedRows = ReplayedChats(emptyList(), emptyList())
+    internal var confirmedCheckpoint: ChatCheckpoint? = null
+        private set
+
+    var replayedRows = ReplayedChats(emptyList(), emptyList())
+        private set
+
+    var confirmedRows = replayedRows
         private set
 
     var confirmedRenameIds = emptyMap<String, String>()
@@ -45,6 +50,22 @@ internal class ChatListProjection {
     }
 
     private var rowEdits = emptyList<PendingRowEdit>()
+    private var detachedProjectIds = emptySet<String>()
+
+    private class PinOrdering(
+        val baseline: ReplayedChats,
+        val pinEdits: List<ChatRowEdit>,
+        val order: ProjectedPinOrder,
+    )
+
+    private var pinOrdering: PinOrdering? = null
+
+    private data class ModelReceipt(
+        val edit: ConversationModelEdit,
+        val cursorAtAcknowledgement: Long,
+    )
+
+    private val acknowledgedModels = mutableMapOf<String, List<ModelReceipt>>()
 
     class OutgoingAttempt(val threadId: String) {
         var sending = true
@@ -67,15 +88,61 @@ internal class ChatListProjection {
             }
         }
         confirmedCheckpoint = checkpoint
-        confirmedRows = rows
+        replayedRows = rows
+        confirmedRows =
+            if (acknowledgedModels.isEmpty()) rows
+            else
+                rows.withModelRows(
+                    rows.threads
+                        .mapNotNull { row ->
+                            acknowledgedModels[row.id]?.let { receipts ->
+                                row.id to
+                                    receipts.fold(row) { chat, receipt ->
+                                        receipt.edit.applyTo(chat)
+                                    }
+                            }
+                        }
+                        .toMap(),
+                )
         acceptedNewChats = unobservedNewChats(acceptedNewChats)
+    }
+
+    fun setDetachedProjects(ids: Set<String>): Boolean {
+        if (detachedProjectIds == ids) return false
+        detachedProjectIds = ids
+        return true
     }
 
     fun rows(): ReplayedChats {
         val visibleEdits =
             if (rowEdits.isEmpty()) emptyList() else rowEdits.mapNotNull { it.visibleEdit }
         val recentThreads = outgoingActivity.values.toList().asReversed().map { it.threadId }
-        return confirmedRows.withLocalChanges(visibleEdits, recentThreads)
+        val projected =
+            if (recentThreads.isEmpty() && visibleEdits.none { it.field == ChatRowField.Pin }) {
+                pinOrdering = null
+                confirmedRows.withLocalChanges(visibleEdits, recentThreads)
+            } else {
+                val pinEdits = visibleEdits.filter { it.field == ChatRowField.Pin }
+                val cached = pinOrdering?.takeIf {
+                    it.baseline === confirmedRows && it.pinEdits == pinEdits
+                }
+                val rows =
+                    confirmedRows.withLocalChanges(visibleEdits, recentThreads, cached?.order)
+                if (cached == null) {
+                    pinOrdering =
+                        PinOrdering(confirmedRows, pinEdits, ProjectedPinOrder(rows.threads))
+                }
+                rows
+            }
+        return if (detachedProjectIds.isEmpty()) projected
+        else projected.withoutProjects(detachedProjectIds)
+    }
+
+    private fun ReplayedChats.withoutProjects(projectIds: Set<String>): ReplayedChats {
+        if (threads.none { it.projectId in projectIds }) return this
+        fun detach(row: ConfirmedChat) =
+            if (row.projectId in projectIds) row.copy(projectId = null) else row
+        return ReplayedChats(threads = threads.map(::detach), byRecency = byRecency.map(::detach))
     }
 
     fun addEdits(edits: List<ChatRowEdit>, optimistic: Boolean = true) {
@@ -131,12 +198,29 @@ internal class ChatListProjection {
         return true
     }
 
-    fun acknowledgedRenameIds(): Set<String> =
-        if (rowEdits.isEmpty()) emptySet()
+    fun acknowledgeModel(threadId: String, edit: ConversationModelEdit): Boolean {
+        val checkpoint = checkNotNull(confirmedCheckpoint)
+        if (checkpoint.containsEvent(edit.lastEventId)) return false
+        val row =
+            confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
+                ?: return false
+        // A concurrent list read may still return the pre-write value after this receipt.
+        val receipt = ModelReceipt(edit, checkpoint.cursor.seqId)
+        acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
+        confirmedRows = confirmedRows.withModelRows(mapOf(threadId to edit.applyTo(row)))
+        return true
+    }
+
+    fun acknowledgedEventIds(includeRenames: Boolean): Set<String> =
+        if (acknowledgedModels.isEmpty() && (!includeRenames || rowEdits.isEmpty())) emptySet()
         else
             buildSet {
-                for (pending in rowEdits) {
-                    if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
+                if (includeRenames)
+                    for (pending in rowEdits) {
+                        if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
+                    }
+                for (receipts in acknowledgedModels.values) {
+                    for (receipt in receipts) add(receipt.edit.lastEventId)
                 }
             }
 
@@ -147,13 +231,16 @@ internal class ChatListProjection {
         val matched = buildSet {
             for (pending in rowEdits) {
                 val edit = pending.edit
-                if (
+                val satisfied =
                     edit in edits &&
-                        confirmedRows.byRecency.any {
-                            it.id == edit.threadId && pending.matchesTarget(it)
+                        if (edit.action == ChatRowAction.Delete) {
+                            !hasConfirmedThread(edit.threadId)
+                        } else {
+                            confirmedRows.byRecency.any {
+                                it.id == edit.threadId && pending.matchesTarget(it)
+                            }
                         }
-                )
-                    add(edit.eventId)
+                if (satisfied) add(edit.eventId)
             }
         }
         if (matched.isEmpty()) return false
@@ -184,13 +271,6 @@ internal class ChatListProjection {
     }
 
     fun hasConfirmedThread(threadId: String) = confirmedRows.byRecency.any { it.id == threadId }
-
-    fun retryEvents(): Set<String> =
-        rowEdits
-            .asSequence()
-            .filter { it.unconfirmed && !it.canRecoverByTarget }
-            .map { it.edit.eventId }
-            .toSet()
 
     fun confirmEdits(edits: List<ChatRowEdit>): Boolean {
         val unresolved = rowEdits.filter { it.edit in edits }
@@ -255,11 +335,13 @@ internal class ChatListProjection {
 
     private fun unobservedNewChats(chats: List<ProvisionalChat>): List<ProvisionalChat> {
         if (chats.isEmpty()) return chats
-        val observed = confirmedRows.threads.mapTo(hashSetOf()) { it.id }
+        val targets = chats.mapTo(hashSetOf()) { it.threadId }
+        val observed = findPresentChatIds(confirmedRows.threads, targets).toMutableSet()
         confirmedCheckpoint?.events?.forEach { event ->
             if (
                 event is ChatEventsEventsItemVariant1 &&
-                    event.kind == ChatEventsEventsItemVariant1Kind.DELETED
+                    event.kind == ChatEventsEventsItemVariant1Kind.DELETED &&
+                    event.chatThreadId in targets
             )
                 observed.add(event.chatThreadId)
         }
@@ -271,44 +353,55 @@ internal class ChatListProjection {
         read: ChatListSync.Result,
         checkpoint: ChatCheckpoint,
         rows: ReplayedChats,
-        discarded: Set<String>,
         completedAttempts: Map<String, OutgoingAttempt>,
-        renamesAcknowledgedBeforeRead: Set<String>,
+        acknowledgedBeforeRead: Set<String>,
     ): Boolean {
         val checkpointChanged = confirmedCheckpoint !== checkpoint
         val editsBefore = rowEdits
         val activityCount = outgoingActivity.size
+        val observed =
+            if (!hasPendingMutations && acknowledgedModels.isEmpty()) emptySet()
+            else
+                buildSet {
+                    read.checkpoint.snapshotCursor.eventId?.let(::add)
+                    read.checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
+                    if (checkpoint !== read.checkpoint) {
+                        checkpoint.snapshotCursor.eventId?.let(::add)
+                        checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
+                    }
+                    addAll(read.eventIdsBeforeRebase)
+                    val deleteTargets =
+                        editsBefore
+                            .asSequence()
+                            .filter { it.edit.action == ChatRowAction.Delete }
+                            .mapTo(hashSetOf()) { it.edit.threadId }
+                    if (deleteTargets.isNotEmpty()) {
+                        val present = findPresentChatIds(rows.byRecency, deleteTargets)
+                        for (pending in editsBefore) {
+                            val edit = pending.edit
+                            if (edit.action == ChatRowAction.Delete && edit.threadId !in present)
+                                add(edit.eventId)
+                        }
+                    }
+                    val recoveryTargets =
+                        editsBefore
+                            .asSequence()
+                            .filter { it.unconfirmed && it.canRecoverByTarget }
+                            .mapTo(hashSetOf()) { it.edit.threadId }
+                    if (recoveryTargets.isNotEmpty()) {
+                        val byId = findChatsByIds(rows.byRecency, recoveryTargets)
+                        for (pending in editsBefore) {
+                            if (!pending.unconfirmed || !pending.canRecoverByTarget) continue
+                            val edit = pending.edit
+                            val row = byId[edit.threadId]
+                            if (row?.let(pending::matchesTarget) == true) add(edit.eventId)
+                        }
+                    }
+                }
         if (hasPendingMutations) {
-            val observed = buildSet {
-                read.checkpoint.snapshotCursor.eventId?.let(::add)
-                read.checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
-                if (checkpoint !== read.checkpoint) {
-                    checkpoint.snapshotCursor.eventId?.let(::add)
-                    checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
-                }
-                addAll(read.eventIdsBeforeRebase)
-                if (editsBefore.any { it.edit.action == ChatRowAction.Delete }) {
-                    val present = rows.byRecency.mapTo(hashSetOf()) { it.id }
-                    for (pending in editsBefore) {
-                        val edit = pending.edit
-                        if (edit.action == ChatRowAction.Delete && edit.threadId !in present)
-                            add(edit.eventId)
-                    }
-                }
-                if (editsBefore.any { it.unconfirmed && it.canRecoverByTarget }) {
-                    val byId = rows.byRecency.associateBy { it.id }
-                    for (pending in editsBefore) {
-                        if (!pending.unconfirmed || !pending.canRecoverByTarget) continue
-                        val edit = pending.edit
-                        val row = byId[edit.threadId]
-                        if (row?.let(pending::matchesTarget) == true) add(edit.eventId)
-                    }
-                }
-            }
             settleRowEdits(
                 observed,
-                discarded +
-                    supersededRenames(checkpoint, rows, observed, renamesAcknowledgedBeforeRead),
+                supersededRenames(checkpoint, rows, observed, acknowledgedBeforeRead),
             )
             val settledThreads = mutableSetOf<String>()
             for ((id, attempt) in outgoingActivity.entries.toList().asReversed()) {
@@ -317,11 +410,53 @@ internal class ChatListProjection {
                 if (attempt.threadId in settledThreads) outgoingActivity.remove(id)
             }
         }
-        if (checkpointChanged) restore(checkpoint, rows)
+        val modelsChanged = settleModelReceipts(checkpoint, rows, observed, acknowledgedBeforeRead)
+        if (checkpointChanged || modelsChanged) restore(checkpoint, rows)
         return checkpointChanged ||
+            modelsChanged ||
             rowEdits !== editsBefore ||
             outgoingActivity.size != activityCount
     }
+
+    private fun settleModelReceipts(
+        checkpoint: ChatCheckpoint,
+        rows: ReplayedChats,
+        observed: Set<String>,
+        acknowledgedBeforeRead: Set<String>,
+    ): Boolean {
+        if (acknowledgedModels.isEmpty()) return false
+        val byId = findChatsByIds(rows.threads, acknowledgedModels.keys)
+        var changed = false
+        val iterator = acknowledgedModels.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val row = byId[entry.key]
+            if (row == null || row.hidden == true) {
+                iterator.remove()
+                changed = true
+                continue
+            }
+            // A covering snapshot may replace the event tail before we see these IDs.
+            val settledThrough =
+                entry.value.indexOfLast { receipt ->
+                    val eventId = receipt.edit.lastEventId
+                    eventId in observed ||
+                        eventId in acknowledgedBeforeRead &&
+                            checkpoint.snapshotCursor.seqId > receipt.cursorAtAcknowledgement
+                }
+            if (settledThrough < 0) continue
+            val remaining = entry.value.drop(settledThrough + 1)
+            if (remaining.isEmpty()) iterator.remove() else entry.setValue(remaining)
+            changed = true
+        }
+        return changed
+    }
+
+    private fun ReplayedChats.withModelRows(updated: Map<String, ConfirmedChat>) =
+        ReplayedChats(
+            threads = threads.map { updated[it.id] ?: it },
+            byRecency = byRecency.map { updated[it.id] ?: it },
+        )
 
     private fun supersededRenames(
         checkpoint: ChatCheckpoint,
@@ -329,13 +464,13 @@ internal class ChatListProjection {
         observed: Set<String>,
         acknowledgedBeforeRead: Set<String>,
     ): Set<String> {
-        if (
-            rowEdits.none {
-                it.renameAcknowledgement != null && it.edit.eventId !in observed
-            }
-        )
-            return emptySet()
-        val byId = rows.threads.associateBy { it.id }
+        val renameTargets =
+            rowEdits
+                .asSequence()
+                .filter { it.renameAcknowledgement != null && it.edit.eventId !in observed }
+                .mapTo(hashSetOf()) { it.edit.threadId }
+        if (renameTargets.isEmpty()) return emptySet()
+        val byId = findChatsByIds(rows.threads, renameTargets)
         return buildSet {
             for (pending in rowEdits) {
                 val (threadId, eventId) = pending.edit

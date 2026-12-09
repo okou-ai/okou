@@ -34,21 +34,19 @@ def validate(directory, *, cases=None, policy_key="native_batch_aba_policy_json"
     runners, paths = set(), set()
     for case, events in witnesses.items():
         terminal = terminals[case]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or unordered batch ABA phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, result["cases"][case],
+            phase_error="missing duplicate or unordered batch ABA phases",
+            identity_error="batch ABA changed its original physical owner",
         )
-        identity = report.witness_identity(result["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("batch ABA changed its original physical owner")
         report.validate_terminal_witness_clock_order(
             terminal, events, tail_start_index=5, tail_end_index=6,
             message="old refusal and new physical recovery ordering changed",
         )
         blocked, pool, admission, waiting, refused, tail, complete, joined = [e["evidence"] for e in events]
-        path = blocked.get("status_path")
-        status_evidence.claim_status_path(path, paths, "batch ABA private status path changed")
-        initial = blocked.get("published_status")
-        status_evidence.original_status(initial, sandbox=identity[0])
+        path, initial = status_evidence.claim_parked_status(
+            blocked, identity[0], paths, path_error="batch ABA private status path changed",
+        )
         reuse = initial["idle_sandboxes"][0]["reuse_key"]
         selected = blocked.get("selected_revision")
         if not pressure.integer(selected, 1):
@@ -59,8 +57,9 @@ def validate(directory, *, cases=None, policy_key="native_batch_aba_policy_json"
             "accounting": blocked["accounting"], "allocated": [2,4096,1],
             "original_full_lease_active": True, "original_exit_polled_pending": True},
             "batch ABA pre-admission original custody missing")
-        held = clock(pool.get("pool_held_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-        status_held = clock(pool.get("status_held_ns"), held, events[1]["monotonic_ns"])
+        held, status_held = foreground.strict_held_lock_clocks(
+            pool, events[0]["monotonic_ns"], events[1]["monotonic_ns"], clock=clock,
+        )
         reserved = clock(pool.get("reserved_ns"), status_held, events[1]["monotonic_ns"])
         restored = clock(pool.get("restored_ns"), reserved, events[1]["monotonic_ns"])
         pending = clock(pool.get("heartbeat_pending_ns"), restored, events[1]["monotonic_ns"])

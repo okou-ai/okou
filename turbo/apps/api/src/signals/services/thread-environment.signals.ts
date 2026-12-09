@@ -55,7 +55,9 @@ export function paidToolPlatformEnvironment(args: {
     [DISABLED_PAID_TOOLS_ENV_VAR]: JSON.stringify(disabledTools),
     ...(allowFrameworkTools &&
     disabledTools.includes("web-search") &&
-    (framework === "claude-code" || framework === "codex")
+    (framework === "claude-code" ||
+      framework === "codex" ||
+      framework === "antigravity")
       ? { [ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR]: "true" }
       : {}),
     ...(allowFrameworkTools &&

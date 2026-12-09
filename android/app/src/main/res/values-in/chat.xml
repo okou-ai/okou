@@ -1,8 +1,6 @@
 <resources>
     <string name="chat_syncing">Menyinkronkan chat…</string>
     <string name="workspace_workflows">Alur kerja</string>
-    <string name="workspace_connectors">Konektor</string>
-    <string name="workspace_artifacts">Artefak</string>
     <string name="chat_undo_archived">Chat diarsipkan</string>
     <string name="chat_undo_unarchived">Chat dikeluarkan dari arsip</string>
     <string name="chat_undo_marked_read">Chat ditandai sudah dibaca</string>
@@ -12,7 +10,6 @@
     <string name="chat_feedback_dismiss">Tutup</string>
     <string name="chat_list_first_load_failed">Untuk sementara tidak dapat dimuat</string>
     <string name="chat_list_title">Chat</string>
-    <string name="chat_refresh">Muat ulang chat</string>
     <string name="chat_loading">Memuat chat…</string>
     <string name="chat_refresh_failed">Status belum dibaca tidak dapat diperbarui.</string>
     <string name="chat_cache_unavailable">Penyimpanan offline tidak tersedia. Chat ini mungkin tidak tersedia setelah aplikasi dimulai ulang.</string>
@@ -49,7 +46,6 @@
     <string name="chat_swipe_archive">Arsipkan</string>
     <string name="chat_swipe_restore">Pulihkan</string>
     <string name="chat_row_action_pending">Memperbarui chat…</string>
-    <string name="chat_row_action_failed">Perubahan chat tidak dapat dikonfirmasi.</string>
     <string name="chat_row_action_rejected">Perubahan chat tidak dapat diselesaikan.</string>
     <string name="chat_rename">Ganti nama chat</string>
     <string name="chat_pin">Sematkan chat</string>
@@ -67,6 +63,7 @@
     <string name="chat_project_name">Nama proyek</string>
     <string name="chat_project_create">Proyek baru</string>
     <string name="chat_project_create_confirm">Buat</string>
+    <string name="chat_project_create_and_move">Buat dan pindahkan</string>
     <string name="chat_project_creating">Sedang membuat…</string>
     <string name="chat_project_checking">Sedang memeriksa…</string>
     <string name="chat_project_create_checking_status">Memeriksa apakah proyek berhasil dibuat</string>
@@ -76,8 +73,6 @@
     <string name="chat_project_rename_save">Simpan</string>
     <string name="chat_project_rename_pending">Mengganti nama proyek…</string>
     <string name="chat_move_project">Pindahkan chat</string>
-    <string name="chat_move_project_outside">Pindahkan ke luar proyek</string>
-    <string name="chat_move_project_named">Pindahkan ke %1$s</string>
     <string name="chat_project_outside">Di luar proyek</string>
     <string name="chat_project_archive">Arsipkan proyek</string>
     <string name="chat_project_restore">Pulihkan proyek</string>
@@ -87,17 +82,16 @@
     <string name="chat_project_delete">Hapus proyek</string>
     <string name="chat_project_delete_title">Hapus proyek?</string>
     <string name="chat_project_delete_description">Chat di “%1$s” akan dipindahkan ke luar proyek. Tugas yang sedang berjalan akan dilanjutkan.</string>
-    <string name="chat_project_delete_pending">Menghapus proyek…</string>
-    <string name="chat_delete_pending">Menghapus…</string>
     <string name="chat_project_delete_rejected">Proyek tidak dapat dihapus.</string>
     <string name="chat_row_action_rejected_named">Tidak dapat menyelesaikan “%1$s”.</string>
     <string name="chat_row_action_offline_named">Tidak dapat menyelesaikan “%1$s”. Periksa koneksi dan coba lagi.</string>
     <string name="chat_rename_save_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>
-    <string name="chat_rename_check_result">Periksa hasil</string>
     <string name="chat_rename_required">Masukkan nama.</string>
     <string name="inline_image_loading">Memuat gambar…</string>
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_unavailable">Gambar tidak tersedia</string>
+    <string name="inline_video_loading">Memuat video…</string>
+    <string name="inline_video_unavailable">Video tidak tersedia</string>
     <string name="inline_image_view_original">Lihat gambar asli</string>
     <string name="inline_image_open_link">Buka tautan</string>
     <string name="chat_list_sync_failed">Tidak dapat menyinkronkan chat.</string>

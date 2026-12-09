@@ -257,7 +257,7 @@ final class ConversationActivitySummaryTests: XCTestCase {
   func testUpgradeFailureRetiresTheWorkspaceWithoutChangingTranscript() async throws {
     let scenario = ActivityScenario()
     let workspace = scenario.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.refresh()
     workspace.setPhase(.active)
@@ -346,7 +346,7 @@ final class ConversationActivitySummaryTests: XCTestCase {
   func testWorkspaceSelectionForegroundAndCloseOwnTheDemand() async throws {
     let scenario = ActivityScenario()
     let workspace = scenario.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.refresh()
     XCTAssertEqual(scenario.state.requests.withLock { $0 }, 0)
@@ -368,8 +368,9 @@ final class ConversationActivitySummaryTests: XCTestCase {
     workspace.selectedThreadID = ActivityScenario.thread
     let reselected = try await read(conversation)
     XCTAssertNotNil(conversation.activitySummary.text(in: reselected))
-    workspace.close()
+    let closing = workspace.close()
     assertHidden(conversation, batch: reselected)
+    await closing.value
   }
 
 }
@@ -423,9 +424,10 @@ private final class ActivityScenario: Sendable {
     fixture = ChatHTTPFixture { request in
       let path = "/api/chat-threads/\(Self.thread)"
       switch request.url?.path {
-      case "/api/feature-switches":
-        return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+      case "/api/feature-switches/enabled" where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[{"id":"\(Self.thread)","title":"Activity summary","sortAt":"2026-10-20T00:00:00Z","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"selectedModel":null,"serviceTier":null,"computerUseHostId":null,"cloudBrowserEnabled":false}],"latestEventId":null,"latestSeqId":null}
@@ -466,7 +468,8 @@ private final class ActivityScenario: Sendable {
               {"rows":[\(values.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"\(Self.id(values.count))","lastSeqId":\(values.count)},"hasMore":false}
               """)
         }
-      case path: return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+      case path where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)
       }
     }

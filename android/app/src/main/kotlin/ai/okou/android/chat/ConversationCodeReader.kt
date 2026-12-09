@@ -1,18 +1,20 @@
 package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -31,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,17 +75,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -302,9 +299,7 @@ internal fun ConversationCodeCard(
             Column(
                 if (source.isMermaid)
                     Modifier.animateContentSize(
-                        animationSpec =
-                            if (animateSource) tween(250, easing = ChatListMotionEasing)
-                            else snap(),
+                        animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
                     )
                 else Modifier,
             ) {
@@ -494,51 +489,35 @@ private fun FullCodePage(
     }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
-            Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .padding(horizontal = 12.dp)
-                    .testTag("conversation_code_toolbar"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CodeIconButton(
-                    R.drawable.ic_arrow_back,
-                    R.string.back,
-                    back,
+            WorkspaceDetailTopBar(
+                title = stringResource(R.string.conversation_code_full),
+                modifier = Modifier.testTag("conversation_code_toolbar"),
+                onBack = back,
+                backModifier =
                     Modifier.focusRequester(backFocus).onFocusChanged {
                         if (it.isFocused) expansionFocused = false
                     },
-                )
-                Text(
-                    stringResource(R.string.conversation_code_full),
-                    Modifier.weight(1f),
-                    style =
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            lineHeight = 28.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (wide) {
+                containerColor = colors.surface,
+                actions = {
+                    if (wide) {
+                        CodeIconButton(
+                            if (expanded) R.drawable.ic_fullscreen_exit
+                            else R.drawable.ic_fullscreen,
+                            if (expanded) R.string.conversation_code_collapse
+                            else R.string.conversation_code_expand,
+                            expand,
+                            Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
+                        )
+                    }
                     CodeIconButton(
-                        if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
-                        if (expanded) R.string.conversation_code_collapse
-                        else R.string.conversation_code_expand,
-                        expand,
-                        Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
+                        R.drawable.ic_content_copy,
+                        R.string.conversation_code_copy,
+                        copy,
+                        Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false },
+                        enabled = source != null,
                     )
-                }
-                CodeIconButton(
-                    R.drawable.ic_content_copy,
-                    R.string.conversation_code_copy,
-                    copy,
-                    Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false },
-                    enabled = source != null,
-                )
-            }
+                },
+            )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val vertical = rememberScrollState()
                 val horizontal = rememberScrollState()
@@ -556,7 +535,7 @@ private fun FullCodePage(
                         )
                     }
                 } else {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
+                    OkouCircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
                 }
                 WorkspaceFeedbackHost(
                     feedback,
@@ -623,12 +602,9 @@ private fun CodeText(
                         ),
                 readOnly = true,
                 textStyle =
-                    TextStyle(
+                    MaterialTheme.typography.bodyMedium.copy(
                         color = colors.onSurface,
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
                         textDirection = TextDirection.Ltr,
                         textAlign = TextAlign.Start,
                     ),

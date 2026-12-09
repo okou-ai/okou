@@ -3,16 +3,16 @@ import {
   withModelReasoningEffort,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { SegmentControl, SegmentControlItem, Switch } from "@okouai/ui";
 import { useLastResolved } from "ccstate-react";
 import { Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
-import { modelCatalog$ } from "../../../signals/external/model-catalog.ts";
-import { availableRunModels$ } from "../../../signals/external/run-models.ts";
+import {
+  findUserModel,
+  userModels$,
+} from "../../../signals/external/user-models.ts";
 import {
   availableChatReasoningEfforts,
   effectiveChatReasoningEffort,
@@ -23,26 +23,11 @@ import type { ModelProviderSelection } from "./model-provider-picker.tsx";
 export function useChatEffort(
   selection: ModelProviderSelection | null | undefined,
 ) {
-  const models = useLastResolved(availableRunModels$);
-  const catalog = useLastResolved(modelCatalog$);
-  const features = useLastResolved(featureSwitches$);
-  const codexExecution = features?.[FeatureSwitchKey.CodexExecution] ?? false;
-  const runModel = models?.models.find((entry) => {
-    return entry.model === selection?.selectedModel;
-  });
+  const models = useLastResolved(userModels$);
+  const runModel = findUserModel(models, selection?.selectedModel);
   return {
-    efforts: availableChatReasoningEfforts(
-      selection,
-      runModel,
-      catalog,
-      codexExecution,
-    ),
-    effort: effectiveChatReasoningEffort(
-      selection,
-      runModel,
-      catalog,
-      codexExecution,
-    ),
+    efforts: availableChatReasoningEfforts(selection, runModel),
+    effort: effectiveChatReasoningEffort(selection, runModel),
   };
 }
 

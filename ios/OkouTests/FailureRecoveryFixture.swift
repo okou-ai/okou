@@ -12,6 +12,7 @@ final class FailureRecoveryFixture: Sendable {
     var rows: [String]
     var lastID = FailureRecoveryFixture.failureID
     var model = "codex-model"
+    var modelResponses: [String: ChatHTTPResponse] = [:]
     var metadataStatus = 200
     var metadataGate: ModelResponseGate?
     var metadataRequested: (@Sendable () -> Void)?
@@ -79,6 +80,7 @@ final class FailureRecoveryFixture: Sendable {
       let threadPath = "/api/chat-threads/\(ModelHTTPFixtures.threadID)"
       switch path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":"Failure recovery","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":0}
@@ -103,8 +105,8 @@ final class FailureRecoveryFixture: Sendable {
               "{\"rows\":[\(value.rows.dropFirst(since).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(id)\",\"lastSeqId\":\(last)},\"hasMore\":false}"
           )
         }
-      case threadPath:
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+      case threadPath where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case threadPath + "/composer-draft":
         if request.httpMethod == "PATCH" {
           let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
@@ -117,7 +119,7 @@ final class FailureRecoveryFixture: Sendable {
         return ChatHTTPResponse(body: #"{"url":"https://file.example.invalid/draft"}"#)
       case "/api/uploads/prepare":
         return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Upload unavailable"}}"#)
-      case threadPath + "/mark-read":
+      case threadPath + "/mark-read" where request.httpMethod == "POST":
         return await Self.readReceiptResponse(state: state)
       case threadPath + "/connector-selections":
         return ChatHTTPResponse(body: #"{"selections":[]}"#)
@@ -139,7 +141,8 @@ final class FailureRecoveryFixture: Sendable {
         if path.hasSuffix("/subscription-reset") {
           return try await Self.resetResponse(request, state: state)
         }
-        return try XCTUnwrap(ModelHTTPFixtures.response(path), "Unhandled request: \(path)")
+        let response = try ModelHTTPFixtures.response(request)
+        return state.value.withLock { $0.modelResponses[path] } ?? response
       }
     }
   }

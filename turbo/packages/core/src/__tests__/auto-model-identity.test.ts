@@ -34,7 +34,7 @@ describe("selected and runtime Auto identities", () => {
         parts: [{ type: "model", selectedModel }],
       };
       expect(userMessageDocumentSchema.parse(document)).toEqual(document);
-      expect(getModelDisplayName(selectedModel)).toBe("Auto");
+      expect(getModelDisplayName(selectedModel)).toBe("Okou");
       expect(
         userMessageDocumentSchema.safeParse({
           version: 1,

@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 
 import { optionalEnv } from "../../lib/env";
+import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import {
   badRequestMessage,
   conflict,
@@ -28,6 +29,11 @@ import { settle } from "../utils";
 
 type Grant = zInfer<typeof atomSubscriptionGrantSchema>;
 const SOURCE = "atom-subscription-grant";
+const PROVIDER_TYPES = {
+  "claude-code": "claude-code-oauth-token",
+  codex: "codex-oauth-token",
+  antigravity: "antigravity",
+} as const;
 
 function receipt(grantId: string) {
   return {
@@ -40,10 +46,7 @@ function existingGrantResult(
   session: typeof modelProviderAuthSessions.$inferSelect,
   args: Grant,
 ) {
-  const type =
-    args.tokens.provider === "codex"
-      ? "codex-oauth-token"
-      : "claude-code-oauth-token";
+  const type = PROVIDER_TYPES[args.tokens.provider];
   if (
     session.source !== SOURCE ||
     session.orgId !== args.orgId ||
@@ -93,6 +96,36 @@ const publishCredentials$ = command(
         signal,
       );
     }
+    if (args.tokens.provider === "antigravity") {
+      const tokenExpiresAt =
+        args.tokens.accessToken && args.tokens.expiresAt
+          ? new Date(args.tokens.expiresAt)
+          : null;
+      const hasFreshAccessToken =
+        tokenExpiresAt !== null && tokenExpiresAt > nowDate();
+      return await set(
+        upsertPersonalModelProviderAccount$,
+        {
+          ...common,
+          type: "antigravity",
+          authMethod: null,
+          secretValues: {
+            ANTIGRAVITY_REFRESH_TOKEN: args.tokens.refreshToken,
+            ...(hasFreshAccessToken && args.tokens.accessToken
+              ? { [ANTIGRAVITY_FIREWALL_SECRET]: args.tokens.accessToken }
+              : {}),
+          },
+          metadata: {
+            externalAccountId: args.tokens.externalAccountId,
+            accountEmail: args.tokens.accountEmail,
+            ...(hasFreshAccessToken && tokenExpiresAt
+              ? { tokenExpiresAt }
+              : {}),
+          },
+        },
+        signal,
+      );
+    }
     return await handleCodexAuthJsonPaste(
       {
         orgId: args.orgId,
@@ -121,10 +154,7 @@ const publishCredentials$ = command(
 const deliver$ = command(
   async ({ get, set }, args: Grant, signal: AbortSignal) => {
     const db = set(writeDb$);
-    const type =
-      args.tokens.provider === "codex"
-        ? "codex-oauth-token"
-        : "claude-code-oauth-token";
+    const type = PROVIDER_TYPES[args.tokens.provider];
     // Retain imported receipts after delivery: retries must never resurrect an old refresh token.
     const [existing] = await db
       .select()

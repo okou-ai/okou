@@ -12,14 +12,20 @@ import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
 import { performance } from "node:perf_hooks";
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
+import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
+import type { RunConnectorCatalogCapture } from "../connector-catalog-entries.service";
 import { createConnectorsContext } from "../connectors-context.service";
-import { launchFrameworkForProviderType } from "../launch-framework";
+import {
+  launchFrameworkForProviderType,
+  type LaunchFramework,
+} from "../launch-framework";
 import { createSystemSkills } from "../system-skills-context.service";
 import type { ThreadContext } from "../thread-context.signals";
 import { createAgentPrompt } from "./agent";
 import { createAgentPhoneThreadPrompt } from "./agentphone";
 import { createAutomationThreadPrompt } from "./automation";
 import { createComputerUsePrompt } from "./computer-use";
+import { createThreadWorkspacePrompt } from "./thread-workspace";
 import { createDiscordThreadPrompt } from "./discord";
 import { createFeishuThreadPrompt } from "./feishu";
 import { createRotatedPrompt } from "./rotated";
@@ -64,16 +70,10 @@ function unavailablePromptContext(
 function createIntegrationPrompts(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: AgentRunContextSignals["featureSwitches$"],
+  framework$: Computed<Promise<LaunchFramework>>,
   threadContext: ThreadContext,
   actor: { readonly orgId: string; readonly userId: string },
 ) {
-  const framework$ = computed(async (get) => {
-    const model = await get(threadContext.modelRoute$);
-    if ("status" in model) {
-      throw new Error("Runtime prompt requires a valid run model route");
-    }
-    return launchFrameworkForProviderType(model.type);
-  });
   const webPrompt$ = createWebThreadPrompt(
     pickedEvent$,
     featureSwitches$,
@@ -149,6 +149,39 @@ function createIntegrationPrompts(
   };
 }
 
+function recordConnectorCatalogQuery(
+  timing: ApiDispatchTimingCollector,
+  query: RunConnectorCatalogCapture["query"] | null,
+  finishedAt: number,
+): void {
+  const action = "api_dispatch_prepare_prompt_connector_catalog_query";
+  if (query === null) {
+    timing.recordDuration(action, "nested", 0, finishedAt, {
+      prompt_connector_catalog_query: "none",
+    });
+    return;
+  }
+  const mode =
+    query.cacheOutcome === "hit"
+      ? "cache_hit"
+      : query.snapshotHitSlugCount > 0
+        ? query.snapshotHitSlugCount === query.cacheMissSlugCount
+          ? "snapshot_hit"
+          : "snapshot_partial_read"
+        : query.cacheOutcome === "partial"
+          ? "folded_partial_read"
+          : "folded_read";
+  timing.recordDuration(action, "nested", query.durationMs, query.finishedAt, {
+    prompt_connector_catalog_query: mode,
+    prompt_connector_catalog_requested_slugs: query.requestedSlugCount,
+    prompt_connector_catalog_returned_entries: query.returnedEntryCount,
+    prompt_connector_catalog_cache_hit_slugs: query.cacheHitSlugCount,
+    prompt_connector_catalog_cache_miss_slugs: query.cacheMissSlugCount,
+    prompt_connector_catalog_snapshot_hit_slugs: query.snapshotHitSlugCount,
+    prompt_connector_catalog_materialize_ms: query.materializeMs,
+  });
+}
+
 function createSharedPromptSources(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
@@ -160,6 +193,10 @@ function createSharedPromptSources(
   const disabledPaidTools$ = computed((get) => {
     return get(bootstrap.disabledPaidTools$);
   });
+  const plan$ = computed((get) => {
+    return get(bootstrap.plan$);
+  });
+  const framework$ = createLaunchFramework(threadContext.modelRoute$);
   const contextType$ = computed(async (get) => {
     const event = await get(pickedEvent$);
     if (!event?.contextType) {
@@ -201,22 +238,7 @@ function createSharedPromptSources(
         prompt_connector_joined_offset_ms: joinedAt - startedAt,
       },
     );
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_connector_catalog_query",
-      "nested",
-      catalogQuery?.durationMs ?? 0,
-      catalogQuery?.finishedAt ?? finishedAt,
-      catalogQuery
-        ? {
-            prompt_connector_catalog_query: "read",
-            prompt_connector_catalog_requested_slugs:
-              catalogQuery.requestedSlugCount,
-            prompt_connector_catalog_returned_entries:
-              catalogQuery.returnedEntryCount,
-            ...catalogQuery.databaseTiming,
-          }
-        : { prompt_connector_catalog_query: "none" },
-    );
+    recordConnectorCatalogQuery(timing, catalogQuery, finishedAt);
     return scoped;
   });
   const connectors$ = createConnectorsContext(authorizedConnectors$);
@@ -251,6 +273,8 @@ function createSharedPromptSources(
   return {
     featureSwitches$,
     disabledPaidTools$,
+    plan$,
+    framework$,
     contextType$,
     connectors$,
     templates$,
@@ -278,21 +302,19 @@ export function createPromptAndPackageSignals(
     connectors$,
     featureSwitches$,
     disabledPaidTools$,
+    plan$,
+    framework$,
   } = shared;
-  const cloudBrowserEnabled$ = createCloudBrowserEnabled(pickedEvent$);
   const actor = { orgId: bootstrap.orgId, userId: bootstrap.userId };
   const integrationPrompts = createIntegrationPrompts(
     pickedEvent$,
     featureSwitches$,
+    framework$,
     threadContext,
     actor,
   );
-  const plan$ = computed((get) => {
-    return get(bootstrap.plan$);
-  });
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
-    cloudBrowserEnabled$,
     disabledPaidTools$,
     plan$,
   );
@@ -302,16 +324,16 @@ export function createPromptAndPackageSignals(
     threadContext,
   );
   const userPrompt$ = createUserPrompt(memberMetadata$);
-  const deviceUsePrompts = createDeviceUsePrompts(
+  const deviceUsePrompt$ = createDeviceUsePrompt(
     pickedEvent$,
     featureSwitches$,
   );
-  const { computerUsePrompt$, phoneUsePrompt$ } = deviceUsePrompts;
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
-    disabledPaidTools$,
+    shared,
     bootstrap,
+    pickedEvent$,
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);
@@ -323,8 +345,7 @@ export function createPromptAndPackageSignals(
       templates,
       agent,
       user,
-      computerUse,
-      phoneUse,
+      deviceUse,
       connectors,
       runtime,
       suggestions,
@@ -336,8 +357,7 @@ export function createPromptAndPackageSignals(
       get(templates$),
       get(agentPrompt$),
       get(userPrompt$),
-      get(computerUsePrompt$),
-      get(phoneUsePrompt$),
+      get(deviceUsePrompt$),
       get(connectors$),
       get(runtimePrompt$),
       get(suggestionsPrompt$),
@@ -358,8 +378,7 @@ export function createPromptAndPackageSignals(
       ...(continuation ? [continuation] : []),
       ...(templates ? [templates] : []),
       user,
-      computerUse,
-      phoneUse,
+      deviceUse,
       connectors,
       runtime.prompt,
       suggestions,
@@ -388,24 +407,31 @@ export function createPromptAndPackageSignals(
   };
 }
 
-function createDeviceUsePrompts(
+function createDeviceUsePrompt(
   event$: Parameters<typeof createComputerUsePrompt>[0],
   features$: Parameters<typeof createComputerUsePrompt>[1],
 ) {
-  return {
-    computerUsePrompt$: createComputerUsePrompt(event$, features$),
-    phoneUsePrompt$: createPhoneUsePrompt(event$, features$),
-  };
+  const computerUsePrompt$ = createComputerUsePrompt(event$, features$);
+  const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$);
+  const phoneUsePrompt$ = createPhoneUsePrompt(event$, features$);
+  return computed(async (get) => {
+    const parts = await Promise.all([
+      get(computerUsePrompt$),
+      get(threadWorkspacePrompt$),
+      get(phoneUsePrompt$),
+    ]);
+    return mergeRunPrompt(parts);
+  });
 }
 
-function createCloudBrowserEnabled(
-  pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-) {
+function createLaunchFramework(
+  modelRoute$: ThreadContext["modelRoute$"],
+): Computed<Promise<LaunchFramework>> {
   return computed(async (get) => {
-    const thread = (await get(pickedEvent$))?.thread;
-    if (!thread) {
-      throw new Error("Agent prompt requires a chat thread");
+    const model = await get(modelRoute$);
+    if ("status" in model) {
+      throw new Error("Runtime prompt requires a valid run model route");
     }
-    return thread.cloudBrowserEnabled;
+    return launchFrameworkForProviderType(model.type);
   });
 }

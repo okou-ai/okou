@@ -5,12 +5,14 @@
 
 import type { AppRouter } from "../contracts/trpc-contract";
 import type { ClientRouter } from "./types";
+import { androidNotificationsContract as OriginalAndroidNotificationsContract } from "../contracts/android-notifications";
+import { androidNotificationsContract } from "./android-notifications";
+import { androidPushRegistrationsContract as OriginalAndroidPushRegistrationsContract } from "../contracts/android-push-registrations";
+import { androidPushRegistrationsContract } from "./android-push-registrations";
 import { androidUpdatesContract as OriginalAndroidUpdatesContract } from "../contracts/android-updates";
 import { androidUpdatesContract } from "./android-updates";
 import { antigravityDeviceAuthContract as OriginalAntigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import { antigravityDeviceAuthContract } from "./antigravity-device-auth";
-import { antigravityPersonalSubscriptionContract as OriginalAntigravityPersonalSubscriptionContract } from "../contracts/antigravity-personal-subscription";
-import { antigravityPersonalSubscriptionContract } from "./antigravity-personal-subscription";
 import { artifactAccessContract as OriginalArtifactAccessContract } from "../contracts/artifact-access";
 import { artifactAccessContract } from "./artifact-access";
 import { artifactCatalogContract as OriginalArtifactCatalogContract } from "../contracts/artifact-catalog";
@@ -53,8 +55,6 @@ import {
   billingFeedbackRewardContract as OriginalBillingFeedbackRewardContract,
   billingInvoicesContract as OriginalBillingInvoicesContract,
   billingPortalContract as OriginalBillingPortalContract,
-  billingRedeemCodeContract as OriginalBillingRedeemCodeContract,
-  billingRedeemContract as OriginalBillingRedeemContract,
   billingRestoreContract as OriginalBillingRestoreContract,
   billingStatusContract as OriginalBillingStatusContract,
   billingUsagePackCatalogContract as OriginalBillingUsagePackCatalogContract,
@@ -73,8 +73,6 @@ import {
   billingFeedbackRewardContract,
   billingInvoicesContract,
   billingPortalContract,
-  billingRedeemCodeContract,
-  billingRedeemContract,
   billingRestoreContract,
   billingStatusContract,
   billingUsagePackCatalogContract,
@@ -97,6 +95,8 @@ import { buildInfoContract as OriginalBuildInfoContract } from "../contracts/bui
 import { buildInfoContract } from "./build-info";
 import { builtInGenerationContract as OriginalBuiltInGenerationContract } from "../contracts/built-in-generation";
 import { builtInGenerationContract } from "./built-in-generation";
+import { builtinTemplatesContract as OriginalBuiltinTemplatesContract } from "../contracts/builtin-templates";
+import { builtinTemplatesContract } from "./builtin-templates";
 import { chatConnectorAccessContract as OriginalChatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatConnectorAccessContract } from "./chat-connector-access";
 import { chatEventsContract as OriginalChatEventsContract } from "../contracts/chat-event-send";
@@ -135,6 +135,7 @@ import {
   chatThreadRenameContract as OriginalChatThreadRenameContract,
   chatThreadUnpinContract as OriginalChatThreadUnpinContract,
   chatThreadUsageContract as OriginalChatThreadUsageContract,
+  chatThreadWorkspaceContract as OriginalChatThreadWorkspaceContract,
   chatThreadsContract as OriginalChatThreadsContract,
 } from "../contracts/chat-threads";
 import {
@@ -157,6 +158,7 @@ import {
   chatThreadRenameContract,
   chatThreadUnpinContract,
   chatThreadUsageContract,
+  chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "./chat-threads";
 import { claudeCodeDeviceAuthContract as OriginalClaudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
@@ -184,7 +186,6 @@ import {
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
   computerUseWriteCommandContract as OriginalComputerUseWriteCommandContract,
-  runnerAppStateContract as OriginalRunnerAppStateContract,
 } from "../contracts/computer-use";
 import {
   computerUseAuditEventsContract,
@@ -193,7 +194,6 @@ import {
   computerUseHostsContract,
   computerUseSessionHostsContract,
   computerUseWriteCommandContract,
-  runnerAppStateContract,
 } from "./computer-use";
 import { connectedConnectorsContract as OriginalConnectedConnectorsContract } from "../contracts/connected-connectors";
 import { connectedConnectorsContract } from "./connected-connectors";
@@ -241,7 +241,6 @@ import {
   cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
-  cronDrainEmailOutboxContract as OriginalCronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
@@ -250,9 +249,11 @@ import {
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract as OriginalCronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
+  cronRefreshCodexTokensContract as OriginalCronRefreshCodexTokensContract,
   cronRenewGmailWatchesContract as OriginalCronRenewGmailWatchesContract,
   cronRenewGoogleCalendarWatchesContract as OriginalCronRenewGoogleCalendarWatchesContract,
   cronRenewGoogleFormsWatchesContract as OriginalCronRenewGoogleFormsWatchesContract,
@@ -273,7 +274,6 @@ import {
   cronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract,
-  cronDrainEmailOutboxContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
@@ -282,9 +282,11 @@ import {
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
   cronProjectChatEventSearchContract,
+  cronPruneMemoryVersionsContract,
   cronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract,
+  cronRefreshCodexTokensContract,
   cronRenewGmailWatchesContract,
   cronRenewGoogleCalendarWatchesContract,
   cronRenewGoogleFormsWatchesContract,
@@ -506,11 +508,6 @@ import {
 } from "./lark-official";
 import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } from "../contracts/link-approval-workflow";
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
-import {
-  logsByIdContract as OriginalLogsByIdContract,
-  logsListContract as OriginalLogsListContract,
-} from "../contracts/logs";
-import { logsByIdContract, logsListContract } from "./logs";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
 import { mailContract } from "./mail";
 import { marketingEventsContract as OriginalMarketingEventsContract } from "../contracts/marketing-events";
@@ -535,6 +532,8 @@ import { mcpServerContract as OriginalMcpServerContract } from "../contracts/mcp
 import { mcpServerContract } from "./mcp-server";
 import { modelCatalogContract as OriginalModelCatalogContract } from "../contracts/model-catalog";
 import { modelCatalogContract } from "./model-catalog";
+import { modelsV2Contract as OriginalModelsV2Contract } from "../contracts/models";
+import { modelsV2Contract } from "./models";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { morningBriefPreferenceContract } from "./morning-brief-preference";
 import { notificationsContract as OriginalNotificationsContract } from "../contracts/notifications";
@@ -624,23 +623,10 @@ import { runModelsMainContract } from "./run-models";
 import { runPhaseTimingContract as OriginalRunPhaseTimingContract } from "../contracts/run-phase-timing";
 import { runPhaseTimingContract } from "./run-phase-timing";
 import {
-  runContextContract as OriginalRunContextContract,
-  runNetworkLogsContract as OriginalRunNetworkLogsContract,
-  runRunnerContract as OriginalRunRunnerContract,
-  runTelemetryEventsContract as OriginalRunTelemetryEventsContract,
-  runsByIdContract as OriginalRunsByIdContract,
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
 } from "../contracts/run-routes";
-import {
-  runContextContract,
-  runNetworkLogsContract,
-  runRunnerContract,
-  runTelemetryEventsContract,
-  runsByIdContract,
-  runsCancelContract,
-  runsQueueContract,
-} from "./run-routes";
+import { runsCancelContract, runsQueueContract } from "./run-routes";
 import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
@@ -820,12 +806,10 @@ export const clientDescriptorContracts: readonly (readonly [
   ClientRouter,
   AppRouter,
 ])[] = [
+  [androidNotificationsContract, OriginalAndroidNotificationsContract],
+  [androidPushRegistrationsContract, OriginalAndroidPushRegistrationsContract],
   [androidUpdatesContract, OriginalAndroidUpdatesContract],
   [antigravityDeviceAuthContract, OriginalAntigravityDeviceAuthContract],
-  [
-    antigravityPersonalSubscriptionContract,
-    OriginalAntigravityPersonalSubscriptionContract,
-  ],
   [artifactAccessContract, OriginalArtifactAccessContract],
   [artifactCatalogContract, OriginalArtifactCatalogContract],
   [artifactDownloadsContract, OriginalArtifactDownloadsContract],
@@ -861,8 +845,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [billingFeedbackRewardContract, OriginalBillingFeedbackRewardContract],
   [billingInvoicesContract, OriginalBillingInvoicesContract],
   [billingPortalContract, OriginalBillingPortalContract],
-  [billingRedeemCodeContract, OriginalBillingRedeemCodeContract],
-  [billingRedeemContract, OriginalBillingRedeemContract],
   [billingRestoreContract, OriginalBillingRestoreContract],
   [billingStatusContract, OriginalBillingStatusContract],
   [billingUsagePackCatalogContract, OriginalBillingUsagePackCatalogContract],
@@ -884,6 +866,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [browserContract, OriginalBrowserContract],
   [buildInfoContract, OriginalBuildInfoContract],
   [builtInGenerationContract, OriginalBuiltInGenerationContract],
+  [builtinTemplatesContract, OriginalBuiltinTemplatesContract],
   [chatConnectorAccessContract, OriginalChatConnectorAccessContract],
   [chatEventsContract, OriginalChatEventsContract],
   [chatInputStatusContract, OriginalChatInputStatusContract],
@@ -921,6 +904,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatThreadRenameContract, OriginalChatThreadRenameContract],
   [chatThreadUnpinContract, OriginalChatThreadUnpinContract],
   [chatThreadUsageContract, OriginalChatThreadUsageContract],
+  [chatThreadWorkspaceContract, OriginalChatThreadWorkspaceContract],
   [chatThreadsContract, OriginalChatThreadsContract],
   [claudeCodeDeviceAuthContract, OriginalClaudeCodeDeviceAuthContract],
   [cliAuthApproveContract, OriginalCliAuthApproveContract],
@@ -938,7 +922,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [computerUseHostsContract, OriginalComputerUseHostsContract],
   [computerUseSessionHostsContract, OriginalComputerUseSessionHostsContract],
   [computerUseWriteCommandContract, OriginalComputerUseWriteCommandContract],
-  [runnerAppStateContract, OriginalRunnerAppStateContract],
   [connectedConnectorsContract, OriginalConnectedConnectorsContract],
   [connectorAccountsContract, OriginalConnectorAccountsContract],
   [connectorCatalogContract, OriginalConnectorCatalogContract],
@@ -1003,7 +986,6 @@ export const clientDescriptorContracts: readonly (readonly [
     cronConnectorOauthStateCleanupContract,
     OriginalCronConnectorOauthStateCleanupContract,
   ],
-  [cronDrainEmailOutboxContract, OriginalCronDrainEmailOutboxContract],
   [
     cronExecuteWorkflowAutomationsContract,
     OriginalCronExecuteWorkflowAutomationsContract,
@@ -1027,6 +1009,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronProjectChatEventSearchContract,
     OriginalCronProjectChatEventSearchContract,
   ],
+  [cronPruneMemoryVersionsContract, OriginalCronPruneMemoryVersionsContract],
   [
     cronPruneStoragePresignedUrlsContract,
     OriginalCronPruneStoragePresignedUrlsContract,
@@ -1039,6 +1022,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronReconcileImageGenerationsContract,
     OriginalCronReconcileImageGenerationsContract,
   ],
+  [cronRefreshCodexTokensContract, OriginalCronRefreshCodexTokensContract],
   [cronRenewGmailWatchesContract, OriginalCronRenewGmailWatchesContract],
   [
     cronRenewGoogleCalendarWatchesContract,
@@ -1245,8 +1229,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [larkOfficialContract, OriginalLarkOfficialContract],
   [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
-  [logsByIdContract, OriginalLogsByIdContract],
-  [logsListContract, OriginalLogsListContract],
   [mailContract, OriginalMailContract],
   [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
@@ -1265,6 +1247,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [mcpOAuthContract, OriginalMcpOAuthContract],
   [mcpServerContract, OriginalMcpServerContract],
   [modelCatalogContract, OriginalModelCatalogContract],
+  [modelsV2Contract, OriginalModelsV2Contract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
   [notificationsContract, OriginalNotificationsContract],
   [onboardingCompleteContract, OriginalOnboardingCompleteContract],
@@ -1310,11 +1293,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runConnectorAccountsContract, OriginalRunConnectorAccountsContract],
   [runModelsMainContract, OriginalRunModelsMainContract],
   [runPhaseTimingContract, OriginalRunPhaseTimingContract],
-  [runContextContract, OriginalRunContextContract],
-  [runNetworkLogsContract, OriginalRunNetworkLogsContract],
-  [runRunnerContract, OriginalRunRunnerContract],
-  [runTelemetryEventsContract, OriginalRunTelemetryEventsContract],
-  [runsByIdContract, OriginalRunsByIdContract],
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],

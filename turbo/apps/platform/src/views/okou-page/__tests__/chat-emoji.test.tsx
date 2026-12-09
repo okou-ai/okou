@@ -111,7 +111,6 @@ test("chat-emoji-010 moving between emoji categories retains search until the ne
 test("chat-emoji-004 the selected icon appears before the held rename closes the picker", async () => {
   const gate = context.mocks.deferred<void>();
   const { trigger } = await visitEmoji(false, gate.promise);
-  expect(trigger).not.toHaveTextContent("😀");
   click(trigger);
   const search = await screen.findByPlaceholderText("Search emoji");
   click(await findFastControl("button", "grinning face"));

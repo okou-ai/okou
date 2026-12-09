@@ -39,7 +39,7 @@ import {
 import {
   THREAD_MAIL_SEARCH_PARAMS,
   threadMailLocation$,
-  threadMailParams,
+  threadMailRoute,
   type ThreadMailDestination,
 } from "./thread-mail-location.ts";
 
@@ -309,12 +309,16 @@ const navigatePreparedThreadMail$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const params = threadMailParams(
+    const { params, hash } = threadMailRoute(
       get(searchParams$),
+      get(hash$),
       thread.threadId,
       destination,
     );
-    if (params.toString() === get(searchParams$).toString()) {
+    if (
+      params.toString() === get(searchParams$).toString() &&
+      hash === get(hash$)
+    ) {
       return;
     }
     for (const pane of [get(currentLeftThread$), get(currentRightThread$)]) {
@@ -328,7 +332,7 @@ const navigatePreparedThreadMail$ = command(
     if (destination.view === "detail") {
       set(thread.mail.prepareDraft$, destination.mailDraftId, signal);
     }
-    set(updateSearchParams$, params, {}, get(hash$));
+    set(updateSearchParams$, params, {}, hash);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
@@ -362,8 +366,14 @@ export const navigateThreadMail$ = command(
       set(navigatePreparedThreadMail$, thread, destination, signal);
       return;
     }
-    const signals = set(thread.mailDraftBatch.register$, destination.batch);
-    set(thread.mailDraftBatch.subscribe$, signal);
+    const signals = await set(
+      thread.mailDraftBatch.resolve$,
+      destination.batch.batchId,
+      signal,
+    );
+    if (!signals) {
+      return;
+    }
     set(signals.refresh$);
     set(navigatePreparedThreadMail$, thread, destination, signal);
     await set(signals.initializeSelection$, signal);
@@ -415,14 +425,17 @@ export const openThreadMailDraft$ = command(
     );
     if (thread) {
       const location = get(threadMailLocation$);
-      const batch =
+      const batchId =
         location?.threadId === thread.threadId
           ? location.view === "batch"
-            ? location.batch
+            ? location.batchId
             : location.view === "detail"
-              ? location.fromBatch
+              ? location.fromBatchId
               : undefined
           : undefined;
+      const batch = get(thread.mailDraftBatch.values$).find((candidate) => {
+        return candidate.batchId === batchId;
+      });
       set(
         navigatePreparedThreadMail$,
         thread,
@@ -498,6 +511,13 @@ export const activeSidebarMailDraftId$ = computed((get): string | null => {
     ? active.target.signals.mailDraftId
     : null;
 });
+
+export const activeSidebarMailDraftBatch$ = computed(
+  (get): MailDraftBatchSignals | null => {
+    const active = get(activeThreadSidebar$);
+    return active?.target.type === "email-batch" ? active.target.signals : null;
+  },
+);
 
 export const activeSidebarBrowserThreadId$ = computed((get): string | null => {
   const active = get(activeThreadSidebar$);

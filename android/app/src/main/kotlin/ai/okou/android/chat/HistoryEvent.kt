@@ -30,7 +30,6 @@ private enum class HistoryEventType {
     @SerialName("input.rejected") InputRejected,
     @SerialName("output.message") OutputMessage,
     @SerialName("output.error") OutputError,
-    @SerialName("output.followups") OutputFollowups,
     @SerialName("run.completed") RunCompleted,
     @SerialName("run.failed") RunFailed,
     @SerialName("run.cancelled") RunCancelled,
@@ -126,7 +125,6 @@ private constructor(
                     HistoryEventType.InputRejected,
                     HistoryEventType.OutputMessage,
                     HistoryEventType.OutputError,
-                    HistoryEventType.OutputFollowups,
                     HistoryEventType.RunCompleted ->
                         wire["payload"]?.takeUnless { it === JsonNull }?.jsonObject
                     else -> null
@@ -135,7 +133,6 @@ private constructor(
                 when (facts.eventType) {
                     HistoryEventType.OutputMessage,
                     HistoryEventType.OutputError,
-                    HistoryEventType.OutputFollowups,
                     HistoryEventType.RunCompleted ->
                         payload?.let {
                             historyJson.decodeFromJsonElement<HistoryContent>(it).content
@@ -208,10 +205,13 @@ data class HistoryCheckpoint(
     val cursor: HistoryCursor,
     val replaced: Boolean = false,
 ) {
+    @Volatile private var validated = false
+
     fun validate() {
+        if (validated) return
         cursor.validate()
         var previous = 0L
-        val ids = hashSetOf<String>()
+        val ids = HashSet<String>(rows.size * 2)
         for (row in rows) {
             requireChatWire(row.threadId == threadId && row.seqId > previous && ids.add(row.id))
             previous = row.seqId
@@ -220,6 +220,21 @@ data class HistoryCheckpoint(
             cursor ==
                 (rows.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: HistoryCursor()),
         )
+        validated = true
+    }
+
+    internal fun extendValidated(
+        rows: List<HistoryEvent>,
+        cursor: HistoryCursor,
+    ): HistoryCheckpoint {
+        check(validated)
+        return copy(rows = rows, cursor = cursor).also { it.validated = true }
+    }
+
+    internal fun withoutReplaced(): HistoryCheckpoint {
+        if (!replaced) return this
+        val wasValidated = validated
+        return copy(replaced = false).also { if (wasValidated) it.validated = true }
     }
 }
 

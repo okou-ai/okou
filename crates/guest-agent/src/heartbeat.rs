@@ -7,6 +7,7 @@
 use crate::constants;
 use crate::error::AgentError;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
+use crate::timing::scheduled_tick_lag_ms;
 use api_contracts::generated::types::runners::runs::IntegrationHeartbeatConfig;
 use guest_contracts::diagnostics::{
     HeartbeatFailedCycleDiagnostic, HeartbeatFailureDiagnostic, HttpCompletedAttemptDiagnostic,
@@ -70,15 +71,6 @@ impl HttpAttemptObserver for HeartbeatAttemptCollector {
             .push(diagnostic);
         Ok(())
     }
-}
-
-fn elapsed_ms_since(scheduled_at: Instant) -> u64 {
-    u64::try_from(
-        Instant::now()
-            .saturating_duration_since(scheduled_at)
-            .as_millis(),
-    )
-    .unwrap_or(u64::MAX)
 }
 
 /// Run the heartbeat loop. Returns when:
@@ -237,7 +229,7 @@ async fn control_heartbeat_loop(
 
     loop {
         let scheduled_at = interval.tick().await;
-        let scheduled_lag_ms = elapsed_ms_since(scheduled_at);
+        let scheduled_lag_ms = scheduled_tick_lag_ms(scheduled_at);
         let collector = HeartbeatAttemptCollector::default();
         let heartbeat_result = http
             .post_json_observed(

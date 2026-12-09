@@ -90,7 +90,7 @@ export function connectControl() {
 export async function authorize(
   context: TestContext,
   control: HTMLElement,
-  callbackOrigin = "https://www.okou.ai",
+  callbackOrigin = "https://api.okou.ai",
 ) {
   const tab = context.mocks.browser.authWindow();
   context.mocks.http.get("https://oauth.telegram.org/auth", () => {
@@ -130,6 +130,7 @@ export async function authorize(
     page.mainFrame.window.close();
   });
   expect(auth.searchParams.get("request_access")).toBe("write");
+  expect(auth.searchParams.get("origin")).toBe(location.origin);
   expect(auth.searchParams.get("bot_id")).toBe("123456789");
   const callback = new URL(auth.searchParams.get("return_to") ?? "");
   expect(callback.origin).toBe(callbackOrigin);

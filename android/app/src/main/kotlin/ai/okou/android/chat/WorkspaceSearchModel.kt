@@ -3,8 +3,16 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.WorkflowSummary
+import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorRead
+import ai.okou.android.connectors.ConnectorReadFailure
+import ai.okou.android.connectors.ConnectorSavedAccount
+import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.markContentReadStart
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
@@ -12,6 +20,7 @@ import ai.okou.android.workflows.workflowDisplayTitle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import java.util.Locale
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -28,15 +37,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal const val RecentSearchChatLimit = 8
-internal const val GroupedSearchResultLimit = 3
+internal const val GroupedSearchResultLimit = 2
 private const val SearchDebounceMillis = 300L
 
 internal enum class WorkspaceSearchType {
     All,
     Chats,
     Messages,
+    Artifacts,
     Workflows,
-    Artifacts;
+    Connectors;
 
     fun includes(type: WorkspaceSearchType) = this == All || this == type
 }
@@ -58,6 +68,7 @@ data class SearchWorkflowHit(
     val displayName: String?,
     val description: String?,
     val canUse: Boolean,
+    internal val personal: Boolean = false,
 ) {
     internal val title
         get() = workflowDisplayTitle(name, displayName)
@@ -69,10 +80,14 @@ data class SearchWorkflowHit(
 }
 
 private fun WorkflowSummary.toSearchHit() =
-    SearchWorkflowHit(id, name, displayName, description, shadowedBy == null)
-
-internal fun WorkflowState.searchWorkflowById(id: String): SearchWorkflowHit? =
-    catalog?.firstOrNull { it.id == id }?.toSearchHit()
+    SearchWorkflowHit(
+        id,
+        name,
+        displayName,
+        description,
+        shadowedBy == null,
+        personal = visibility == WorkflowSummaryVisibility.PRIVATE,
+    )
 
 internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWorkflowHit> {
     val rows =
@@ -82,7 +97,11 @@ internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWork
                 catalogFailure == WorkflowReadFailure.Unavailable -> SearchRead.AccessLost
                 else -> SearchRead.Failed
             }
-    val matches = rows.mapNotNull { it.toSearchHit().takeIf { hit -> hit.matches(keyword) } }
+    val (privateMatches, sharedMatches) =
+        rows
+            .filter { summary -> summary.toSearchHit().matches(keyword) }
+            .partition { it.visibility == WorkflowSummaryVisibility.PRIVATE }
+    val matches = (privateMatches + sharedMatches).map(WorkflowSummary::toSearchHit)
     return SearchRead.Ready(
         matches,
         refresh =
@@ -92,6 +111,81 @@ internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWork
                 else -> SearchRefresh.Idle
             },
     )
+}
+
+internal data class SearchConnectorHit(
+    val entry: ConnectorEntry,
+    val accounts: List<ConnectorSavedAccount> = emptyList(),
+) {
+    val slug: String
+        get() = entry.slug
+
+    val name: String
+        get() = entry.name
+}
+
+internal fun ConnectorUiState.searchCatalog(keyword: String): SearchRead<SearchConnectorHit> {
+    val browseFilter = ConnectorBrowseFilter.of(keyword, null)
+    val discoveryRead = matches?.takeIf { it.filter == browseFilter }?.entries ?: ConnectorRead()
+    val connectedRead = connected
+    if (
+        connectedRead.failure == ConnectorReadFailure.Unavailable &&
+            discoveryRead.failure == ConnectorReadFailure.Unavailable
+    ) {
+        return SearchRead.AccessLost
+    }
+    val connectedData = connectedRead.data
+    val discoveryEntries = discoveryRead.data?.entries
+    val bySlug = discoveryEntries.orEmpty().associateBy { it.slug }
+    val connectedHits =
+        connectedData
+            ?.mapNotNull { (slug, service) ->
+                val entry = bySlug[slug]?.copy(icon = service.entry.icon) ?: service.entry
+                val serviceAccounts = accountsFor(slug)
+                if (
+                    slug in bySlug ||
+                        entry.matches(keyword) ||
+                        serviceAccounts.any { it.matches(keyword) }
+                ) {
+                    SearchConnectorHit(entry, serviceAccounts)
+                } else {
+                    null
+                }
+            }
+            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+            .orEmpty()
+    val connectedSlugs = connectedHits.mapTo(mutableSetOf()) { it.slug }
+    val discoveryHits =
+        discoveryEntries
+            ?.filterNot { it.slug in connectedSlugs }
+            ?.map { SearchConnectorHit(it, accountsFor(it.slug)) }
+            .orEmpty()
+    val combined = connectedHits + discoveryHits
+    val discoveryPending = discoveryEntries == null && discoveryRead.failure == null
+    val connectedPending = connectedData == null && connectedRead.failure == null
+    if (combined.isEmpty()) {
+        if (discoveryPending || connectedPending) return SearchRead.Loading
+        if (connectedRead.failure != null || discoveryRead.failure != null) {
+            return if (
+                connectedRead.failure == ConnectorReadFailure.Unavailable ||
+                    discoveryRead.failure == ConnectorReadFailure.Unavailable
+            ) {
+                SearchRead.AccessLost
+            } else {
+                SearchRead.Failed
+            }
+        }
+    }
+    val refresh =
+        when {
+            discoveryPending ||
+                connectedPending ||
+                discoveryRead.startedAt != null ||
+                connectedRead.startedAt != null -> SearchRefresh.Reading
+            connectedRead.failure != null || discoveryRead.failure != null -> SearchRefresh.Failed
+            else -> SearchRefresh.Idle
+        }
+    return SearchRead.Ready(combined, refresh = refresh)
 }
 
 data class SearchArtifactHit(
@@ -106,7 +200,7 @@ data class SearchArtifactPage(val hits: List<SearchArtifactHit>, val nextCursor:
 interface WorkspaceSearchService {
     suspend fun searchMessages(keyword: String): List<SearchMessageHit>
 
-    suspend fun searchArtifacts(keyword: String, cursor: String?): SearchArtifactPage
+    suspend fun searchArtifacts(keyword: String): SearchArtifactPage
 }
 
 internal sealed interface SearchRead<out T> {
@@ -157,21 +251,9 @@ internal data class WorkspaceSearchResults(
     val keyword: String = "",
     val messages: SearchRead<SearchMessageHit> = SearchRead.Scheduled,
     val artifacts: SearchRead<SearchArtifactHit> = SearchRead.Scheduled,
-    val artifactPaging: ArtifactSearchPaging = ArtifactSearchPaging.Idle,
     val messagesReadStartedAt: TimeMark? = null,
     val artifactsReadStartedAt: TimeMark? = null,
-    val artifactPageStartedAt: TimeMark? = null,
 )
-
-internal enum class ArtifactSearchPaging(
-    val isLoading: Boolean = false,
-    val hasFailure: Boolean = false,
-) {
-    Idle,
-    Loading(isLoading = true),
-    Failed(hasFailure = true),
-    Retrying(isLoading = true, hasFailure = true),
-}
 
 class WorkspaceSearchModel
 internal constructor(
@@ -189,7 +271,6 @@ internal constructor(
             .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val searches = mutableMapOf<WorkspaceSearchType, Job>()
     private val visibleType = MutableStateFlow<WorkspaceSearchType?>(null)
-    private var artifactPageJob: Job? = null
 
     internal fun opened(chat: ConfirmedChat) {
         val store = recents ?: return
@@ -212,22 +293,16 @@ internal constructor(
         if (!authorized()) return
         val previousType = visibleType.value
         if (mutable.value.keyword != keyword) {
-            artifactPageJob?.cancel()
-            artifactPageJob = null
             searches.values.forEach { it.cancel() }
             searches.clear()
             mutable.value = WorkspaceSearchResults(keyword)
         }
         if (!artifactsAvailable) {
             searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
-            artifactPageJob?.cancel()
-            artifactPageJob = null
             mutable.value =
                 mutable.value.copy(
                     artifacts = SearchRead.Scheduled,
-                    artifactPaging = ArtifactSearchPaging.Idle,
                     artifactsReadStartedAt = null,
-                    artifactPageStartedAt = null,
                 )
         }
         visibleType.value = type.takeIf { visible && keyword.isNotEmpty() }
@@ -236,6 +311,7 @@ internal constructor(
             request(
                 WorkspaceSearchType.Messages,
                 refresh = previousType?.includes(WorkspaceSearchType.Messages) != true,
+                inScope = { it.includes(WorkspaceSearchType.Messages) },
                 read = { SearchRead.Ready(service.searchMessages(keyword)) },
             ) { state, read, startedAt ->
                 state.copy(
@@ -244,33 +320,20 @@ internal constructor(
                 )
             }
         }
-        if (artifactsAvailable && type.includes(WorkspaceSearchType.Artifacts)) {
-            if (
-                type == WorkspaceSearchType.Artifacts &&
-                    previousType != type &&
-                    mutable.value.artifactPaging == ArtifactSearchPaging.Failed
-            ) {
-                // The failed page was already requested. Retry even if the list skipped that state.
-                val page = mutable.value.artifacts as? SearchRead.Ready
-                page?.nextCursor?.let {
-                    readMoreArtifacts(keyword, it, ArtifactSearchPaging.Retrying)
-                }
-            }
-            // A type change or preview return still uses the same query and its loaded pages.
+        // Dedicated Artifacts tab is owned directly by ArtifactCatalogModel; All fetches page 1
+        // only.
+        if (artifactsAvailable && type == WorkspaceSearchType.All) {
             val retry =
-                previousType?.includes(WorkspaceSearchType.Artifacts) != true &&
-                    mutable.value.artifacts.hasFailure
-            request(WorkspaceSearchType.Artifacts, retry, { artifactPage(keyword, null) }) {
-                state,
-                read,
-                startedAt ->
+                previousType != WorkspaceSearchType.All && mutable.value.artifacts.hasFailure
+            request(
+                WorkspaceSearchType.Artifacts,
+                refresh = retry,
+                inScope = { it == WorkspaceSearchType.All },
+                read = { artifactPage(keyword) },
+            ) { state, read, startedAt ->
                 state.copy(
                     artifacts = state.artifacts.updated(read),
                     artifactsReadStartedAt = startedAt,
-                    artifactPaging =
-                        if (read is SearchRead.Ready || read == SearchRead.AccessLost)
-                            ArtifactSearchPaging.Idle
-                        else state.artifactPaging,
                 )
             }
         }
@@ -280,71 +343,15 @@ internal constructor(
         visibleType.value = null
     }
 
-    internal fun nextArtifacts(keyword: String, cursor: String) {
-        if (mutable.value.artifactPaging == ArtifactSearchPaging.Failed) return
-        readMoreArtifacts(keyword, cursor, ArtifactSearchPaging.Loading)
-    }
-
-    private fun readMoreArtifacts(keyword: String, cursor: String, paging: ArtifactSearchPaging) {
-        val current = mutable.value
-        val loaded = current.artifacts as? SearchRead.Ready ?: return
-        if (
-            !authorized() ||
-                current.keyword != keyword ||
-                loaded.nextCursor != cursor ||
-                loaded.refresh == SearchRefresh.Failed ||
-                artifactPageJob?.isActive == true
-        )
-            return
-        artifactPageJob = viewModelScope.launch {
-            searches[WorkspaceSearchType.Artifacts]?.join()
-            val state = mutable.value
-            val currentPage = state.artifacts as? SearchRead.Ready ?: return@launch
-            if (currentPage.nextCursor != cursor || currentPage.refresh == SearchRefresh.Failed) {
-                return@launch
-            }
-            readSearch(
-                { it == WorkspaceSearchType.Artifacts },
-                { artifactPage(keyword, cursor) },
-            ) { next, startedAt ->
-                if (next == SearchRead.Retrying) return@readSearch
-                val latest = mutable.value
-                if (next == SearchRead.Loading) {
-                    mutable.value =
-                        latest.copy(artifactPaging = paging, artifactPageStartedAt = startedAt)
-                    return@readSearch
-                }
-                val merged =
-                    (next as? SearchRead.Ready)?.let { page ->
-                        val rows = (currentPage.rows + page.rows).distinctBy { it.id }
-                        if (rows.size == currentPage.rows.size && page.nextCursor != null) null
-                        else SearchRead.Ready(rows, page.nextCursor)
-                    }
-                mutable.value =
-                    latest.copy(
-                        artifacts =
-                            if (next == SearchRead.AccessLost) next else merged ?: latest.artifacts,
-                        artifactPaging =
-                            if (merged != null || next == SearchRead.AccessLost)
-                                ArtifactSearchPaging.Idle
-                            else ArtifactSearchPaging.Failed,
-                        artifactPageStartedAt = null,
-                    )
-            }
-        }
-    }
-
-    private suspend fun artifactPage(
-        keyword: String,
-        cursor: String?,
-    ): SearchRead.Ready<SearchArtifactHit> {
-        val page = service.searchArtifacts(keyword, cursor)
+    private suspend fun artifactPage(keyword: String): SearchRead.Ready<SearchArtifactHit> {
+        val page = service.searchArtifacts(keyword)
         return SearchRead.Ready(page.hits.distinctBy { it.id }, page.nextCursor)
     }
 
     private fun <T> request(
         type: WorkspaceSearchType,
         refresh: Boolean,
+        inScope: (WorkspaceSearchType) -> Boolean,
         read: suspend () -> SearchRead.Ready<T>,
         publish: (WorkspaceSearchResults, SearchRead<T>, TimeMark?) -> WorkspaceSearchResults,
     ) {
@@ -352,7 +359,7 @@ internal constructor(
         mutable.value = publish(mutable.value, SearchRead.Scheduled, null)
         searches[type] = viewModelScope.launch {
             delay(SearchDebounceMillis)
-            readSearch({ it.includes(type) }, read) { result, startedAt ->
+            readSearch(inScope, read) { result, startedAt ->
                 mutable.value = publish(mutable.value, result, startedAt)
             }
         }
@@ -382,20 +389,15 @@ internal constructor(
                 } catch (error: Exception) {
                     context.ensureActive()
                     if (!authorized()) return
-                    if (
-                        error is ApiFailure.Unauthenticated ||
-                            error is ApiFailure.UpdateRequired ||
-                            error is ApiFailure.Http && error.status == 401
-                    ) {
+                    if (error.isWorkspaceSessionFailure()) {
                         onFailure(error)
                     }
                     val retryDelay = error.boundedApiRetryDelayMillis(failures)
                     if (authorized()) {
                         publish(
                             when {
-                                error is ApiFailure.Unauthenticated ||
-                                    error is ApiFailure.UpdateRequired ||
-                                    error is ApiFailure.Http && error.status in setOf(401, 403) ->
+                                error.isWorkspaceSessionFailure() ||
+                                    error is ApiFailure.Http && error.status == 403 ->
                                     SearchRead.AccessLost
                                 retryDelay == null -> SearchRead.Failed
                                 else -> SearchRead.Retrying

@@ -44,38 +44,47 @@
     },
     "context": {
       "access": "Akses",
+      "cleanupPaths": "Jalur pembersihan",
       "environmentMapping": "Pemetaan Lingkungan",
       "featureFlags": "Flag Fitur",
+      "filterSkills": "Filter skill berdasarkan nama atau jalur",
       "firewalls": "Firewall",
-      "modelProvider": "Penyedia Model",
-      "modelRoute": "Rute Model",
+      "mountKind": {
+        "instructions": "Instruksi",
+        "memory": "Memori",
+        "skill": "Skill",
+        "template": "Templat"
+      },
+      "mountOutcome": {
+        "applied": "Diterapkan",
+        "empty": "Kosong",
+        "failed": "Gagal",
+        "reused": "Digunakan kembali",
+        "skipped": "Dilewati"
+      },
       "mountPath": "Jalur mount",
       "name": "Nama",
       "networkPolicies": "Kebijakan Jaringan",
+      "noMatchingSkills": "Tidak ada skill yang cocok",
       "none": "Tidak ada",
       "prompt": "Prompt",
       "readOnly": "Hanya baca",
       "readWrite": "Baca/tulis",
       "runId": "ID Run",
-      "runtimeModel": "Model Runtime",
-      "runtimeProvider": "Penyedia Runtime",
       "secrets": "Rahasia",
-      "selectedModel": "Model Terpilih",
       "session": "Sesi",
+      "skillsCount": "Skill ({{total}})",
+      "status": "Status",
       "storageMounts": "Mount penyimpanan",
       "storageName": "Nama Penyimpanan",
       "systemPrompt": "Prompt sistem",
+      "type": "Jenis",
       "value": "Nilai",
       "variables": "Variabel",
       "version": "Versi"
     },
     "detail": {
       "activity": "Aktivitas",
-      "contextUnavailable": {
-        "description": "Konteks eksekusi tidak tersedia untuk run ini. Kemungkinan ini run lama yang dibuat sebelum snapshot konteks diaktifkan.",
-        "title": "Konteks tidak tersedia"
-      },
-      "downloadRawData": "Unduh data mentah",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Tunggu run saat ini selesai sebelum menjalankan run baru.",
@@ -96,38 +105,7 @@
         "status": "Status",
         "time": "Waktu"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} disediakan oleh {{provider}}",
-      "networkEmpty": {
-        "description": "Tidak ada traffic jaringan yang direkam untuk run ini.",
-        "title": "Tidak ada log jaringan"
-      },
-      "notFound": {
-        "back": "Kembali ke chat",
-        "description": "Log ini tidak ada atau Anda tidak memiliki izin untuk melihatnya di ruang kerja saat ini.",
-        "title": "Log tidak ditemukan"
-      },
-      "runner": {
-        "environment": "Lingkungan",
-        "framework": "Framework",
-        "generation": "Generasi",
-        "hostname": "Nama host",
-        "provisioning": "Menyiapkan",
-        "runnerId": "ID runner",
-        "startup": "Startup",
-        "startupBlank": "Mulai dari sandbox kosong",
-        "startupBlankDescription": "Sandbox yang sudah disiapkan dimulai dengan direktori home baru.",
-        "startupCold": "Cold start",
-        "startupColdDescription": "Sandbox dan workspace baru disiapkan.",
-        "startupHome": "Penggunaan ulang direktori home",
-        "startupHomeDescription": "Sandbox baru memulihkan direktori home yang di-cache.",
-        "startupSandbox": "Penggunaan ulang sandbox",
-        "startupSandboxDescription": "Sandbox dan workspace-nya digunakan kembali.",
-        "startupUnknown": "Tidak diketahui",
-        "startupUnknownDescription": "Detail penggunaan kembali saat startup tidak tersedia.",
-        "unavailable": "Tidak tersedia",
-        "version": "Versi"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} cocok)",
         "noEvents": "Tidak ada event tersedia",
@@ -140,11 +118,9 @@
       "tabs": {
         "context": "Konteks",
         "network": "Jaringan",
-        "runner": "Runner",
         "steps": "Langkah"
       }
     },
-    "documentTitle": "Aktivitas",
     "events": {
       "agents_one": "agen",
       "agents_other": "agen",
@@ -572,7 +548,6 @@
     "favorites": {
       "add": "Tambahkan ke favorit",
       "added": "Ditambahkan ke favorit",
-      "collections": "Koleksi artefak",
       "continueBrowsing": "Muat lebih banyak untuk terus menelusuri favorit Anda.",
       "emptyDescription": "Simpan artefak ke favorit melalui menu opsi lainnya untuk menemukannya di sini.",
       "emptyTitle": "Belum ada favorit",
@@ -581,8 +556,7 @@
       "removed": "Dihapus dari favorit",
       "title": "Favorit",
       "unavailable": "Artefak tidak tersedia",
-      "view": "Lihat favorit",
-      "yourArtifacts": "Artefak Anda"
+      "view": "Lihat favorit"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -824,213 +798,11 @@
       "visibility": {
         "changeLabel": "Ubah visibilitas templat"
       },
-      "website": "Website",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Buat alur kerja yang berjalan saat label Gmail dipasang dan menangani email berlabel itu.",
-          "shortDescription": "Jalankan alur kerja saat Anda memasang label Gmail.",
-          "title": "Label inbox otomatis"
-        },
-        "auto-merge-github-prs": {
-          "description": "Tinjau PR berlabel siap-merge, tunggu CI, lalu merge dan kirim ke Slack.",
-          "shortDescription": "Merge PR yang siap begitu CI lolos.",
-          "title": "Auto-merge PR GitHub"
-        },
-        "catch-calendar-conflicts": {
-          "description": "Pindai kalender Anda untuk jadwal ganda dan beri tahu lebih awal.",
-          "shortDescription": "Temukan jadwal ganda di kalender lebih awal.",
-          "title": "Deteksi konflik Google Calendar"
-        },
-        "catch-leads-gmail": {
-          "description": "Temukan sinyal pembelian di email baru dan catat lead yang memenuhi syarat.",
-          "shortDescription": "Kenali sinyal beli dan catat lead yang layak.",
-          "title": "Tangkap lead dari Gmail"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "Temukan tugas Asana yang terlambat dan ingatkan pemiliknya di Slack.",
-          "shortDescription": "Ingatkan pemilik tugas Asana yang lewat tenggat.",
-          "title": "Tindaklanjuti tugas Asana yang terlambat"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "Pantau alur pendaftaran dan kirim penurunan terbesar ke Slack.",
-          "shortDescription": "Posting titik drop-off terbesar di funnel signup.",
-          "title": "Periksa alur pendaftaran PostHog"
-        },
-        "compare-google-ads-last-month": {
-          "description": "Bandingkan belanja iklan dan ROAS dengan bulan lalu, lalu tandai anomalinya di Slack.",
-          "shortDescription": "Bandingkan belanja iklan dan ROAS dengan bulan lalu.",
-          "title": "Bandingkan Google Ads vs bulan lalu"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "Nilai kreator yang Anda pertimbangkan dari jangkauan dan engagement, diurutkan dalam satu sheet.",
-          "shortDescription": "Urutkan kreator berdasarkan jangkauan dan engagement.",
-          "title": "Susun daftar pendek kreator di Google Sheets"
-        },
-        "daily-standup-report": {
-          "description": "Kumpulkan sinyal produk dan engineering tiap pagi, buat laporan singkat, lalu posting ke Slack.",
-          "shortDescription": "Posting ringkasan produk dan engineering tiap pagi.",
-          "title": "Laporan standup harian"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "Ubah PR yang digabung sejak rilis terakhir menjadi catatan yang rapi di Notion.",
-          "shortDescription": "Ubah PR yang di-merge jadi catatan rilis di Notion.",
-          "title": "Susun catatan rilis GitHub di Notion"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "Rangkum update terbaru menjadi draf newsletter di Mailchimp.",
-          "shortDescription": "Rangkum update terbaru jadi satu newsletter.",
-          "title": "Buat draf newsletter di Mailchimp"
-        },
-        "feedback-router": {
-          "description": "Pantau satu kanal Slack dan salurkan feedback produk ke Notion lengkap dengan label dan penanggung jawab.",
-          "shortDescription": "Salurkan feedback produk dari Slack ke Notion.",
-          "title": "Penyalur feedback"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "Simpan email invoice ke Drive dan catat semuanya di Sheet.",
-          "shortDescription": "Simpan email invoice ke Drive dan catat semuanya.",
-          "title": "Simpan invoice Gmail ke Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "Urutkan error baru di Sentry berdasarkan dampak ke pengguna dan ubah yang terburuk menjadi issue GitHub.",
-          "shortDescription": "Catat error Sentry terparah sebagai isu GitHub.",
-          "title": "Ubah crash Sentry menjadi issue GitHub"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "Ubah email yang Anda tandai menjadi tugas Todoist secara otomatis.",
-          "shortDescription": "Ubah email bertanda jadi tugas Todoist.",
-          "title": "Ubah email Gmail yang ditandai menjadi tugas Todoist"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "Ubah issue GitHub berlabel menjadi spesifikasi produk terstruktur di Notion.",
-          "shortDescription": "Kembangkan isu GitHub jadi spesifikasi di Notion.",
-          "title": "Ubah ide GitHub menjadi spesifikasi Notion"
-        },
-        "github-pr-summarizer": {
-          "description": "Kumpulkan pull request yang sudah di-merge, simpan laporannya di Notion, dan posting ke Slack bila perlu.",
-          "shortDescription": "Kumpulkan pull request yang di-merge jadi laporan.",
-          "title": "Ringkasan PR GitHub"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "Tampilkan kontak penting yang sudah lama belum Anda email.",
-          "shortDescription": "Tampilkan kontak yang lama tak Anda hubungi.",
-          "title": "Dapatkan pengingat untuk menyambung kembali di Gmail"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "Tampilkan beberapa email yang benar-benar butuh perhatian Anda.",
-          "shortDescription": "Angkat email yang butuh perhatian Anda.",
-          "title": "Sorot email penting di Gmail"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "Periksa peringkat halaman Anda untuk kata kunci yang penting dan catat perubahannya.",
-          "shortDescription": "Catat perubahan peringkat setiap minggu.",
-          "title": "Lacak peringkat kata kunci di Google Sheets"
-        },
-        "morning-brief": {
-          "description": "Ubah update Gmail, Calendar, dan Notion jadi rencana harian singkat di Slack.",
-          "shortDescription": "Ubah email dan rapat jadi rencana harian singkat.",
-          "title": "Ringkasan pagi"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "Tambahkan dan lengkapi pengirim email yang belum dikenal sebagai kontak HubSpot.",
-          "shortDescription": "Tambahkan pengirim email tak dikenal ke HubSpot.",
-          "title": "Tambahkan kontak Gmail baru ke HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "Rangkum aktivitas GitHub, Gmail, dan Calendar jadi satu update mingguan di Slack.",
-          "shortDescription": "Rangkum pekan Anda dari GitHub dan Gmail.",
-          "title": "Ringkasan mingguan pribadi"
-        },
-        "post-release-notes-slack": {
-          "description": "Susun changelog dari pekerjaan yang baru dirilis dan posting ke Slack.",
-          "shortDescription": "Susun changelog lalu posting ke Slack.",
-          "title": "Posting catatan rilis ke Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "Teliti peserta eksternal dan kirim brief persiapan sebelum meeting.",
-          "shortDescription": "Kirim ringkasan persiapan sebelum rapat eksternal.",
-          "title": "Siapkan meeting Google Calendar"
-        },
-        "research-calendar-meetings": {
-          "description": "Teliti orang yang akan Anda temui sebelum setiap event kalender.",
-          "shortDescription": "Teliti orang yang akan Anda temui sebelum acara.",
-          "title": "Teliti meeting kalender Anda"
-        },
-        "send-bugs-github-slack": {
-          "description": "Arsipkan laporan bertanda bug sebagai issue GitHub dan beri tahu tim di Slack.",
-          "shortDescription": "Catat laporan bug sebagai isu GitHub.",
-          "title": "Kirim bug ke GitHub dan Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "Kirim ringkasan harian isu Sentry yang kritis dan berat ke Slack.",
-          "shortDescription": "Kirim ringkasan harian isu Sentry yang kritis.",
-          "title": "Ringkasan isu Sentry"
-        },
-        "social-posts-to-sheets": {
-          "description": "Kumpulkan posting publik dan engagement dari akun yang Anda pantau dalam satu sheet.",
-          "shortDescription": "Kumpulkan posting publik dalam satu sheet.",
-          "title": "Kumpulkan posting media sosial ke Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "Sortir inbox Anda dan buat draf balasan untuk email yang membutuhkannya.",
-          "shortDescription": "Sortir inbox dan susun balasan yang perlu.",
-          "title": "Sortir Gmail dan buat draf balasan"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "Ringkas newsletter di inbox Anda menjadi satu ringkasan singkat.",
-          "shortDescription": "Padatkan newsletter Anda jadi satu ringkasan.",
-          "title": "Ringkas newsletter Gmail"
-        },
-        "support-ticket-router": {
-          "description": "Klasifikasikan email support, buat catatannya di Notion, dan beri tahu Slack untuk tiket kritis.",
-          "shortDescription": "Klasifikasikan email support dan tandai yang kritis.",
-          "title": "Penyalur tiket support"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Gabungkan status proyek Asana ke satu board di Notion.",
-          "shortDescription": "Rangkum status proyek Asana ke Notion.",
-          "title": "Sinkronkan proyek Asana ke Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Jaga roadmap Notion tetap sinkron dengan status isu Linear Anda.",
-          "shortDescription": "Jaga roadmap Notion tetap seiring dengan Linear.",
-          "title": "Sinkronkan roadmap Linear ke Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "Tampilkan pergeseran mingguan terbesar dalam penggunaan fitur dari PostHog.",
-          "shortDescription": "Tampilkan perubahan penggunaan terbesar minggu ini.",
-          "title": "Lacak penggunaan fitur dengan PostHog"
-        },
-        "vercel-deploy-digest": {
-          "description": "Pantau deploy Vercel, hubungkan dengan commit GitHub, dan beri tahu Slack saat gagal.",
-          "shortDescription": "Beri tahu Slack saat deploy Vercel gagal.",
-          "title": "Ringkasan deploy Vercel"
-        },
-        "web-data-to-sheets": {
-          "description": "Ambil kolom yang sama dari daftar halaman secara berkala dan simpan riwayatnya dalam satu sheet.",
-          "shortDescription": "Ambil kolom dari daftar halaman ke satu sheet.",
-          "title": "Kumpulkan data halaman web ke spreadsheet"
-        },
-        "x-brand-monitor": {
-          "description": "Lacak sebutan brand di X, simpan post yang relevan di Notion, dan beri tahu Slack untuk sebutan penting.",
-          "shortDescription": "Beri tahu Slack saat brand banyak disebut di X.",
-          "title": "Pemantau brand di X"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "Data",
-        "Engineering": "Engineering",
-        "Everyone": "Semua",
-        "Marketing": "Marketing",
-        "Operations": "Operasional",
-        "Product": "Produk",
-        "Sales": "Sales",
-        "Support": "Support"
-      }
+      "website": "Website"
     },
     "title": "Artefak",
     "toasts": {
+      "attachmentUnavailable": "Lampiran ini saat ini tidak tersedia.",
       "copyLinkFailed": "Gagal menyalin tautan",
       "downloadFailed": "Gagal mengunduh",
       "linkCopied": "Tautan disalin"
@@ -1294,9 +1066,9 @@
         "advancedTools": "Puluhan alat canggih bawaan",
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
-        "concurrentAgents": "{{slots}} tugas berjalan sekaligus",
+        "cloudComputers": "{{slots}} komputer cloud untuk Anda",
         "connectedAutomations": "Otomatisasi aplikasi dan terjadwal",
-        "create": "Presentasi, dokumen, gambar, situs dan grafik",
+        "create": "Slide, dokumen, gambar, situs & grafik · Unduh & ekspor",
         "everythingInBuiltForTeams": "Semua fitur {{plan}}, dirancang untuk kerja tim",
         "exports": "PDF, Excel, Google Docs dan Sheets",
         "memberManagement": "Peran anggota dan paket penggunaan",
@@ -1305,6 +1077,7 @@
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim yang dapat digunakan ulang",
         "supportPriority": "Dukungan prioritas",
+        "teamCloudComputers": "{{slots}} komputer cloud",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
         "templates": "Template siap pakai dan milik sendiri",
         "voiceInput": "Suara: {{requests}} permintaan, {{minutes}} menit/hari",
@@ -1360,6 +1133,7 @@
           "today": "Hari ini"
         },
         "memberExclusive": "Paket anggota bersifat opsional. Pemakaian tambahan menggunakan kredit bayar sesuai pemakaian.",
+        "memberPackageRange": "Paket anggota {{lowest}}–{{highest}} per orang",
         "memberPackages": "Paket anggota",
         "memberUsage": "Penggunaan anggota",
         "migration": {
@@ -1387,13 +1161,14 @@
         "packOption": "{{price}} · {{credits}} kredit · Diskon {{discount}}%",
         "paidPackageRequired": "Pilih paket berbayar untuk setidaknya satu anggota agar dapat melanjutkan.",
         "planChangeError": "Perubahan langganan tidak dapat disiapkan.",
-        "planPlusPackages": "Paket {{plan}} · paket anggota {{lowest}}–{{highest}} per orang",
         "planStep": "Paket",
         "priceFrom": "mulai",
         "purchasedCredits": "Kredit yang dibeli",
         "selectPlan": "Mulai dengan {{plan}}",
         "selectUsage": "Penggunaan untuk {{name}}",
         "stepOfTotal": "Langkah {{current}} dari {{total}}",
+        "taskEstimate": "≈ {{everyday}} tugas harian atau ≈ {{research}} tugas riset",
+        "teamCapacitySummary": "Semua fitur {{plan}}, dengan lebih banyak komputer cloud untuk tugas paralel.",
         "totalCreditsWithBonus": "{{credits}} kredit · bonus {{bonus}}"
       }
     },
@@ -1469,6 +1244,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "Masukkan alamat atau pencarian",
     "authorizationRequired": "Browser cloud belum diaktifkan untuk chat ini",
     "blankPage": {
       "description": "{{assistantName}} membuka halaman di sini saat bekerja. Masukkan URL di atas untuk menjelajah sendiri.",
@@ -1512,7 +1288,6 @@
     "address": "Alamat",
     "addressOpening": "Halaman masih dibuka. Coba lagi sebentar lagi.",
     "addressPreparing": "Browser belum siap. Coba lagi sebentar lagi.",
-    "addressSearchPlaceholder": "Masukkan alamat atau pencarian",
     "allTabs": "Semua tab",
     "automatic": "Otomatis",
     "back": "Kembali",
@@ -1537,7 +1312,6 @@
     "liveView": "Tampilan browser langsung",
     "newTab": "Tab baru",
     "noTabs": "Tidak ada tab terbuka",
-    "openAddress": "Buka alamat",
     "operationFailed": "Tindakan browser tidak dapat diselesaikan. Periksa browser sebelum mencoba lagi.",
     "paused": "Tampilan dijeda",
     "quality": "Kualitas gambar",
@@ -1552,7 +1326,6 @@
     "remoteInput": "Input browser jarak jauh",
     "resolution": "Resolusi",
     "retryImage": "Coba ulang gambar langsung",
-    "searchGoogle": "Telusuri dengan Google",
     "settings": "Pengaturan browser",
     "sharedTransport": "Koneksi bersama",
     "sizeInitial": "Saat terhubung",
@@ -1657,7 +1430,9 @@
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
       "googleDrivePicker": {
         "action": "Unggah dari Google Drive",
-        "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
+        "authorizationError": "Tidak dapat membuka Google Drive. Pastikan pop-up diizinkan, lalu coba lagi.",
+        "chooseAccount": "Pilih akun Google",
+        "downloadFailed": "Tidak dapat mengambil {{filename}} dari Google Drive.",
         "otherAccount": "Gunakan akun Google lain",
         "switchAccount": "Ganti akun"
       },
@@ -1814,6 +1589,17 @@
       "customAmountError": "Masukkan antara $1 dan $10.000",
       "customDollarAmount": "Jumlah dolar kustom",
       "outOfCredits": "Kredit Anda habis",
+      "payAsYouGo": {
+        "continue": "Lanjutkan dengan {{amount}}",
+        "description": "Pembelian kredit satu kali untuk melanjutkan. Tanpa perlu berlangganan paket.",
+        "flexibleTitle": "Isi ulang kapan saja",
+        "neverExpireTitle": "Kredit tidak pernah kedaluwarsa",
+        "noSubscriptionTitle": "Tanpa langganan",
+        "oneTime": "Sekali bayar",
+        "proHint": "Diskon volume untuk paket kredit bulanan, plus fitur eksklusif Pro.",
+        "proTitle": "Hemat dengan Pro",
+        "title": "Bayar sesuai pemakaian"
+      },
       "upgradeToContinue": "Upgrade ke Pro agar tetap bisa mengobrol dengan {{assistantName}}.",
       "upgradeToPro": "Upgrade ke Pro",
       "upgradeToRun": "Upgrade ke Pro untuk menjalankan {{assistantName}}",
@@ -1876,7 +1662,752 @@
       "explore": "Jelajahi",
       "exploreWhatsNew": "Lihat yang baru",
       "quickActions": {
-        "title": "Tindakan cepat"
+        "automate": "Otomatiskan",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "Periksa pembelanjaan iklan setiap hari dan beri tahu saya jika pembelanjaan kampanye melonjak atau konversi turun tajam. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Peringatan pembelanjaan iklan"
+            },
+            "ad-auto-weekly": {
+              "prompt": "Setiap Senin pagi, rangkum pembelanjaan Google Ads minggu lalu, konversi, perubahan biaya, dan anomali. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan Google Ads mingguan"
+            },
+            "ad-best": {
+              "prompt": "Temukan kampanye dan kata kunci Google Ads terbaik saya selama 30 hari terakhir dan jelaskan mana yang berhasil.",
+              "title": "Temukan iklan teratas"
+            },
+            "ad-budget": {
+              "prompt": "Gunakan biaya per konversi kampanye selama 30 hari untuk merekomendasikan perubahan anggaran. Jelaskan alasan Anda dan tunggu persetujuan sebelum menerapkannya.",
+              "title": "Menyeimbangkan kembali anggaran iklan"
+            },
+            "ad-copy": {
+              "prompt": "Gunakan iklan saya yang berkinerja terbaik untuk menulis lima kumpulan judul dan deskripsi untuk [produk atau kampanye]. Ikuti batas karakter Google Ads.",
+              "title": "Tulis salinan iklan"
+            },
+            "ad-perf": {
+              "prompt": "Bandingkan performa Google Ads saya selama 7 hari terakhir dengan minggu sebelumnya. Mencakup pembelanjaan, klik, konversi, dan biaya per konversi.",
+              "title": "Periksa kinerja iklan"
+            },
+            "ad-terms": {
+              "prompt": "Tinjau istilah penelusuran yang memicu iklan saya selama 30 hari terakhir. Tandai orang-orang yang berkonversi dan orang-orang yang tidak relevan.",
+              "title": "Tinjau istilah pencarian"
+            },
+            "ad-waste": {
+              "prompt": "Temukan kata kunci Google Ads, istilah penelusuran, dan grup iklan yang menghabiskan banyak uang tanpa melakukan konversi dalam 30 hari terakhir. Perkirakan penghematan bulanan dan sarankan kata kunci negatif serta perubahan anggaran untuk disetujui.",
+              "title": "Temukan pembelanjaan iklan yang terbuang"
+            },
+            "an-auto": {
+              "prompt": "Setiap hari Senin, perbarui tautan dasbor yang sama dengan lalu lintas situs, sumber, konversi, dan anomali. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Dasbor lalu lintas mingguan"
+            },
+            "an-optimize": {
+              "prompt": "Temukan halaman dengan lalu lintas tinggi dengan rasio konversi rendah atau rasio pentalan tinggi. Berikan saran khusus untuk memperbaikinya.",
+              "title": "Temukan halaman untuk ditingkatkan"
+            },
+            "an-overview": {
+              "prompt": "Bandingkan 7 hari terakhir situs web saya dengan minggu sebelumnya. Sertakan kunjungan, pengguna, rasio pentalan, dan konversi.",
+              "title": "Tinjau lalu lintas situs"
+            },
+            "an-pages": {
+              "prompt": "Cantumkan halaman yang paling banyak dikunjungi selama 30 hari terakhir. Tunjukkan juga halaman mana yang menghasilkan waktu yang dihabiskan dan konversi.",
+              "title": "Temukan halaman teratas"
+            },
+            "an-source": {
+              "prompt": "Tunjukkan sumber lalu lintas utama saya dan saluran mana yang mendatangkan pengguna yang paling mungkin melakukan konversi.",
+              "title": "Temukan sumber lalu lintas"
+            },
+            "an-why": {
+              "prompt": "Jelaskan apa yang mendorong perubahan terkini pada lalu lintas situs. Kelompokkan perubahan berdasarkan saluran, halaman, dan wilayah.",
+              "title": "Menjelaskan perubahan lalu lintas"
+            },
+            "ca-add": {
+              "prompt": "Tambahkan acara kalender untuk [apa, kapan, dan siapa]. Tunjukkan acaranya sebelum mengirim undangan.",
+              "title": "Tambahkan acara kalender"
+            },
+            "ca-auto-brief": {
+              "prompt": "Saat rapat eksternal baru masuk dalam kalender saya, beri saya ringkasan sehari ke depan dengan latar belakang peserta, email yang relevan, dan pertanyaan yang ingin diajukan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ringkasan rapat persiapan otomatis"
+            },
+            "ca-brief": {
+              "prompt": "Buat ringkasan satu halaman untuk pertemuan eksternal saya [berikutnya]. Gunakan sumber publik untuk mengetahui latar belakang peserta, rekap email kami, tautkan dokumen yang relevan, dan sertakan tujuan dan tiga pertanyaan untuk diajukan.",
+              "title": "Mempersiapkan ringkasan pertemuan"
+            },
+            "ca-conflict": {
+              "prompt": "Temukan konflik dan hari-hari yang kelebihan beban di kalender saya minggu ini. Sarankan perubahan dan buat draf pesan penjadwalan ulang. Tunggu persetujuan sebelum mengedit acara.",
+              "title": "Selesaikan konflik"
+            },
+            "ca-focus": {
+              "prompt": "Temukan dua jam waktu fokus per hari minggu ini di sekitar rapat saya yang ada. Tunjukkan rencananya sebelum menambahkan blok.",
+              "title": "Blokir waktu fokus"
+            },
+            "ca-free": {
+              "prompt": "Temukan tiga pembukaan 45 menit [minggu depan], hindari waktu makan siang. Sertakan tanggal dan zona waktu.",
+              "title": "Temukan slot waktu"
+            },
+            "ca-review": {
+              "prompt": "Tinjau dua minggu terakhir kalender saya. Uraikan waktu dalam rapat dan jeda singkat, sarankan rapat berulang untuk dipersingkat atau dibatalkan, dan rekomendasikan perubahan untuk minggu depan.",
+              "title": "Tinjau waktu saya"
+            },
+            "ca-schedule": {
+              "prompt": "Baca [email] untuk memahami permintaan pertemuan. Periksa kalender saya dan buat draf balasan dengan tiga opsi. Saya akan meminta Anda mengirimkan undangan setelah mereka memilih waktu.",
+              "title": "Temukan waktu pertemuan"
+            },
+            "ca-today": {
+              "prompt": "Buatlah daftar pertemuan hari ini sesuai dengan pesertanya. Tandai konflik dan pertemuan yang memerlukan persiapan.",
+              "title": "Lihat jadwal hari ini"
+            },
+            "ct-build": {
+              "prompt": "Temukan orang-orang yang saya kirimi email dalam tiga bulan terakhir yang tidak ada dalam kontak saya. Kelompokkan dan tanyakan sebelum menambahkannya.",
+              "title": "Temukan kontak di email"
+            },
+            "ct-dedupe": {
+              "prompt": "Temukan kontak duplikat atau tidak lengkap. Usulkan penggabungan dan tunggu persetujuan sebelum menerapkannya.",
+              "title": "Gabungkan kontak duplikat"
+            },
+            "ct-fill": {
+              "prompt": "Gunakan tanda tangan email untuk mengisi kekosongan di perusahaan, jabatan, dan nomor telepon kontak saya. Tunjukkan pada saya perubahan yang diusulkan terlebih dahulu.",
+              "title": "Isi rincian kontak"
+            },
+            "ct-find": {
+              "prompt": "Temukan detail kontak untuk [orang] dan rangkum interaksi terkini kami.",
+              "title": "Temukan kontak"
+            },
+            "ct-group": {
+              "prompt": "Kelompokkan kontak saya berdasarkan [pelanggan, rekan kerja, pemasok]. Tunjukkan pada saya kelompok yang diusulkan terlebih dahulu.",
+              "title": "Kontak grup"
+            },
+            "dc-auto-weekly": {
+              "prompt": "Setiap hari Jumat jam 5 sore, tulis laporan status Google Dokumen dari email yang saya kirim, rapat, dan dokumen yang saya edit minggu itu. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan status mingguan"
+            },
+            "dc-diff": {
+              "prompt": "Bandingkan [dokumen A] dan [dokumen B]. Cantumkan perubahan material pada jumlah, ruang lingkup, tanggal, atau tanggung jawab dan tandai segala hal yang tidak menguntungkan bagi kami.",
+              "title": "Bandingkan dua draf"
+            },
+            "dc-format": {
+              "prompt": "Bersihkan tingkat judul dan gaya daftar di [tautan dokumen] dan tambahkan daftar isi. Beri tahu saya apa yang akan berubah sebelum mengedit.",
+              "title": "Format dokumen"
+            },
+            "dc-polish": {
+              "prompt": "Tulis ulang [tautan dokumen] untuk kejelasan dan singkatnya sambil mempertahankan maknanya. Simpan revisi sebagai dokumen baru.",
+              "title": "Poles dokumen"
+            },
+            "dc-ppt": {
+              "prompt": "Buatlah dek 8–10 slide dari [link doc]. Simpan angka-angka penting dan tambahkan catatan pembicara pada setiap slide.",
+              "title": "Ubah dokumen menjadi slide"
+            },
+            "dc-review": {
+              "prompt": "Tinjau [tautan dokumen] untuk mengetahui kesenjangan logika, bagian yang tidak jelas, dan data yang hilang. Tinggalkan tanggapan Anda sebagai komentar di dokumen.",
+              "title": "Tinjau dokumen"
+            },
+            "dc-sum": {
+              "prompt": "Ringkaslah [tautan dokumen]. Pimpin dengan kesimpulan dalam satu kalimat, lalu buat daftar poin-poin penting dan langkah selanjutnya.",
+              "title": "Ringkaslah sebuah dokumen"
+            },
+            "dc-translate": {
+              "prompt": "Terjemahkan [tautan dokumen] ke dalam [bahasa target]. Pertahankan format judul, daftar, dan tabel, dan simpan sebagai dokumen baru.",
+              "title": "Terjemahkan dokumen"
+            },
+            "dc-write": {
+              "prompt": "Gunakan [tempel catatan] untuk menulis [proposal, penjelasan, atau ringkasan] di Google Dokumen.",
+              "title": "Menulis dari catatan"
+            },
+            "dr-ask": {
+              "prompt": "Gunakan file Drive saya untuk menjawab [pertanyaan Anda]. Kutip file yang Anda gunakan.",
+              "title": "Temukan jawabannya di file"
+            },
+            "dr-auto-tidy": {
+              "prompt": "Setiap hari Jumat, arsipkan item Drive baru dari minggu itu di folder yang tepat menggunakan aturan pengarsipan dan beri tahu saya apa yang dipindahkan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ajukan dokumen baru setiap minggu"
+            },
+            "dr-find": {
+              "prompt": "Temukan [jelaskan file, mis. penawaran harga kuartal terakhir untuk klien] di Drive. Cantumkan kecocokan terdekat dengan tautan dan tanggal modifikasi terakhir.",
+              "title": "Temukan file"
+            },
+            "dr-organize": {
+              "prompt": "Tinjau [folder] dan usulkan struktur folder dan konvensi penamaan. Tunjukkan rencananya sebelum memindahkan atau mengganti nama file.",
+              "title": "Atur folder"
+            },
+            "dr-ppt": {
+              "prompt": "Buatlah kira-kira 10 slide dari [link folder atau file]. Pimpin dengan kesimpulan dan kutip sumber-sumber untuk tokoh-tokoh kunci.",
+              "title": "Ubah file menjadi slide"
+            },
+            "dr-recent": {
+              "prompt": "Cantumkan file yang diperbarui di Drive atau yang baru dibagikan kepada saya dalam seminggu terakhir. Katakan siapa yang mengubah setiap file dan rangkum perubahannya.",
+              "title": "Lihat perubahan file terkini"
+            },
+            "dr-report": {
+              "prompt": "Gabungkan [tautan file] menjadi satu laporan. Hapus pengulangan, tandai detail yang bertentangan, dan akhiri dengan keputusan yang masih harus diambil.",
+              "title": "Buat laporan dari file"
+            },
+            "dr-share": {
+              "prompt": "Temukan file Drive yang dibagikan dengan siapa saja yang memiliki tautan atau dengan orang di luar perusahaan saya. Buat daftar dan rekomendasikan izin mana yang harus dicabut.",
+              "title": "Tinjau akses file"
+            },
+            "dr-space": {
+              "prompt": "Temukan file besar, duplikat, dan file besar yang jarang saya buka. Perkirakan penghematan penyimpanan dan tunjukkan daftarnya sebelum menghapus apa pun.",
+              "title": "Kosongkan ruang Drive"
+            },
+            "dr-sum": {
+              "prompt": "Ringkaslah [Tautan Drive]. Pimpin dengan kesimpulan dalam satu kalimat, lalu berikan 3–5 poin penting.",
+              "title": "Meringkas sebuah file"
+            },
+            "fm-auto": {
+              "prompt": "Ketika [formulir] mendapat tanggapan baru, kirimkan saya ringkasan singkat dan buat draf balasan jika diperlukan tindak lanjut. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Tinjau otomatis tanggapan baru"
+            },
+            "fm-follow": {
+              "prompt": "Draf email yang dipersonalisasi untuk setiap responden ke [formulir]. Simpan draf untuk ditinjau.",
+              "title": "Draf email tindak lanjut"
+            },
+            "fm-make": {
+              "prompt": "Buat formulir [pendaftaran, survei, atau umpan balik] yang mengumpulkan [bidang]. Beri saya tautan untuk mengulasnya.",
+              "title": "Buat formulir"
+            },
+            "fm-sheet": {
+              "prompt": "Masukkan tanggapan dari [formulir] ke dalam Google Spreadsheet dan rangkum berdasarkan [pertanyaan].",
+              "title": "Ekspor ke Spreadsheet"
+            },
+            "fm-sum": {
+              "prompt": "Ringkas tanggapan terhadap [tautan formulir]. Sertakan temuan utama, persentase respons, dan kutipan representatif.",
+              "title": "Ringkas tanggapan formulir"
+            },
+            "gh-auto-ci": {
+              "prompt": "Ketika CI gagal di [repo], baca log, identifikasi masalah kode atau pengujian yang tidak stabil jika memungkinkan, dan sarankan perbaikan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Diagnosis otomatis kegagalan CI"
+            },
+            "gh-auto-review": {
+              "prompt": "Tinjau PR baru di [repo] secara otomatis dan kirimkan temuannya kepada saya. Tanyakan sebelum mengirim komentar. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Tinjau otomatis PR baru"
+            },
+            "gh-auto-weekly": {
+              "prompt": "Setiap hari Jumat, tulis laporan tentang gabungan PR minggu ini dan isu-isu yang ditutup di [repo]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan teknik mingguan"
+            },
+            "gh-ci": {
+              "prompt": "Baca log CI terbaru yang gagal untuk [repo atau PR]. Periksa apakah kegagalan berasal dari kode atau pengujian yang tidak stabil dan sarankan perbaikan.",
+              "title": "Diagnosis kegagalan CI"
+            },
+            "gh-issues": {
+              "prompt": "Tinjau masalah terbuka di [repo]. Tandai duplikat, item basi, dan masalah mendesak. Menyarankan label dan prioritas untuk persetujuan.",
+              "title": "Masalah triase"
+            },
+            "gh-pr-sum": {
+              "prompt": "Ringkaslah [tautan PR], termasuk apa yang berubah, alasannya, dan risiko apa yang perlu diperiksa.",
+              "title": "Ringkaslah sebuah PR"
+            },
+            "gh-release": {
+              "prompt": "Tulis catatan rilis yang dapat dilihat pelanggan dari PR yang digabungkan dalam [repo] sejak rilis terakhir. Sertakan fitur, peningkatan, perbaikan, dan catatan peningkatan.",
+              "title": "Tulis catatan rilis"
+            },
+            "gh-review": {
+              "prompt": "Tinjau [tautan PR] untuk bug, masalah keamanan, dan tes yang hilang. Buat daftar temuan berdasarkan tingkat keparahannya dan tanyakan sebelum memberikan komentar.",
+              "title": "Tinjau PR"
+            },
+            "gh-review-q": {
+              "prompt": "Cantumkan PR yang menunggu ulasan saya, yang terlama terlebih dahulu. Ringkaslah setiap perubahan dalam satu baris.",
+              "title": "Lihat PR menunggu tinjauan"
+            },
+            "gh-week": {
+              "prompt": "Ringkaslah PR yang digabungkan dalam [repo] minggu ini. Kelompokkan berdasarkan fitur, peningkatan, dan perbaikan.",
+              "title": "Lihat penggabungan minggu ini"
+            },
+            "gm-auto-alert": {
+              "prompt": "Siapkan peringatan untuk email dari [pengirim] atau berisi [kata kunci]. Sertakan ringkasan satu baris di setiap peringatan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Peringatan email penting"
+            },
+            "gm-auto-draft": {
+              "prompt": "Siapkan alur kerja yang menyusun balasan sesuai nada saya ketika email baru membutuhkan jawaban. Simpan setiap balasan sebagai draf untuk ditinjau. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Balasan draf otomatis"
+            },
+            "gm-auto-invoice": {
+              "prompt": "Saat faktur atau tanda terima diterima melalui email, simpan lampiran ke [Folder Drive] dan tambahkan baris ke [spreadsheet]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Faktur file otomatis"
+            },
+            "gm-auto-morning": {
+              "prompt": "Siapkan ringkasan harian pukul 08.30 yang berisi rapat hari ini, email penting, balasan utang saya, dan semua hal yang harus diselesaikan hari ini. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ringkasan pekerjaan sehari-hari"
+            },
+            "gm-batch": {
+              "prompt": "Temukan semua email menunggu balasan saya. Draf setiap tanggapan sesuai nada saya dan kelompokkan draf tersebut untuk ditinjau sebelum dikirim.",
+              "title": "Draf balasan secara massal"
+            },
+            "gm-client": {
+              "prompt": "Buat ringkasan satu halaman tentang [klien] menggunakan email, rapat, dan dokumen. Sertakan garis waktu, komitmen kami, masalah yang terbuka, dan langkah selanjutnya. Simpan email tindak lanjut sebagai draf.",
+              "title": "Buat ringkasan klien"
+            },
+            "gm-find": {
+              "prompt": "Temukan [jelaskan emailnya, mis. faktur Stripe bulan lalu]. Tautkan ke sana dan rangkum poin-poin penting.",
+              "title": "Temukan email"
+            },
+            "gm-followup": {
+              "prompt": "Temukan email yang saya kirim dalam dua minggu terakhir yang masih belum mendapat balasan. Pilih yang layak untuk ditindaklanjuti dan simpan draf tindak lanjut yang sopan.",
+              "title": "Draf tindak lanjut"
+            },
+            "gm-invoice": {
+              "prompt": "Temukan faktur dan tanda terima di email saya dari bulan lalu. Catat tanggal, vendor, jumlah, dan mata uang di Google Spreadsheet. Simpan lampiran ke [Folder Drive].",
+              "title": "Catat faktur & tanda terima"
+            },
+            "gm-promo": {
+              "prompt": "Temukan pengirim email promosi dan pemberitahuan teratas saya selama 30 hari terakhir. Sertakan tautan berhenti berlangganan dan sarankan email lama untuk diarsipkan. Tunggu persetujuan sebelum mengarsipkan.",
+              "title": "Email promo yang rapi"
+            },
+            "gm-reply": {
+              "prompt": "Ringkas apa yang diinginkan pengirim di [email ini atau email terbaru seseorang]. Draf balasan sesuai nada saya dan simpan untuk ditinjau.",
+              "title": "Draf balasan"
+            },
+            "gm-space": {
+              "prompt": "Temukan apa yang menggunakan penyimpanan kotak masuk saya, termasuk lampiran berukuran besar dan tumpukan email promo atau notifikasi. Perkirakan ruang yang bisa saya kosongkan. Cadangkan lampiran penting ke Drive dan tanyakan sebelum menghapus apa pun.",
+              "title": "Kosongkan ruang kotak masuk"
+            },
+            "gm-thread": {
+              "prompt": "Tinjau riwayat email saya dengan [orang atau perusahaan]. Buatlah daftar peristiwa-peristiwa penting, komitmen kedua belah pihak, dan isu-isu terbuka secara berurutan.",
+              "title": "Tinjau riwayat email"
+            },
+            "gm-toreply": {
+              "prompt": "Temukan email dari 7 hari terakhir yang masih memerlukan balasan saya. Urutkan berdasarkan urgensinya dan sebutkan apa yang ditunggu oleh setiap pengirim.",
+              "title": "Temukan email untuk dibalas"
+            },
+            "gm-unread": {
+              "prompt": "Ringkaslah email saya yang belum dibaca dari 24 jam terakhir. Beri peringkat berdasarkan kepentingannya, gunakan satu baris per email, dan tandai apa pun yang memerlukan perhatian saya.",
+              "title": "Ringkaslah surat yang belum dibaca"
+            },
+            "gm-write": {
+              "prompt": "Tulis email yang ramah dan profesional kepada [penerima] tentang [poin-poin penting]. Simpan sebagai draf untuk ditinjau.",
+              "title": "Tulis email"
+            },
+            "ma-auto": {
+              "prompt": "Setiap hari Senin, buat laporan mingguan untuk iklan Facebook dan Instagram saya. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan Iklan Meta Mingguan"
+            },
+            "ma-copy": {
+              "prompt": "Gunakan iklan saya yang berkinerja terbaik sebagai inspirasi untuk lima opsi salinan baru untuk [produk atau kampanye].",
+              "title": "Tulis salinan iklan"
+            },
+            "ma-creative": {
+              "prompt": "Temukan materi iklan terbaik dan terburuk dari 30 hari terakhir. Jelaskan apa yang membedakannya.",
+              "title": "Temukan materi iklan teratas"
+            },
+            "ma-cut": {
+              "prompt": "Temukan iklan dengan pembelanjaan tinggi dan pemirsa yang berkinerja buruk. Perkirakan kemungkinan penghematan dan sarankan perubahan untuk disetujui.",
+              "title": "Temukan iklan untuk dijeda"
+            },
+            "ma-perf": {
+              "prompt": "Bandingkan 7 hari terakhir iklan Meta saya dengan minggu sebelumnya. Sertakan pembelanjaan, jangkauan, klik, konversi, dan biaya.",
+              "title": "Periksa kinerja iklan"
+            },
+            "ma-vs": {
+              "prompt": "Bandingkan pembelanjaan 30 hari dan biaya per konversi di iklan Google dan Meta saya. Identifikasi saluran mana yang memberikan nilai lebih baik.",
+              "title": "Bandingkan iklan Google & Meta"
+            },
+            "mp-compare": {
+              "prompt": "Bandingkan [alamat] berdasarkan fasilitas terdekat, transportasi, dan waktu perjalanan ke [tujuan]. Merekomendasikan pilihan terbaik.",
+              "title": "Bandingkan lokasi"
+            },
+            "mp-day": {
+              "prompt": "Rencanakan hari di [kota] yang mencakup [tempat untuk dikunjungi]. Atur pemberhentian dan waktu di sekitar rute yang paling efisien.",
+              "title": "Rencanakan perjalanan sehari"
+            },
+            "mp-meet": {
+              "prompt": "Saya bertemu [orang] di [area] [besok]. Sarankan tiga tempat yang baik untuk berbicara dan masukkan waktu perjalanan ke dalam jadwal.",
+              "title": "Pilih tempat pertemuan"
+            },
+            "mp-near": {
+              "prompt": "Temukan [kafe, restoran, atau ruang kerja bersama] di dekat [lokasi]. Urutkan berdasarkan peringkat dan sertakan jam dan jarak.",
+              "title": "Temukan tempat terdekat"
+            },
+            "mp-time": {
+              "prompt": "Bandingkan waktu mengemudi, transit, dan berjalan kaki dari [mulai] ke [tujuan]. Periksa lalu lintas untuk [waktu keberangkatan].",
+              "title": "Periksa waktu perjalanan"
+            },
+            "mt-auto": {
+              "prompt": "Saat transkrip rapat sudah siap, rangkum catatan dan item tindakan, lalu kirimkan kepada saya. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Kirim catatan rapat secara otomatis"
+            },
+            "mt-common": {
+              "prompt": "Tinjau [pertemuan pelanggan baru-baru ini]. Urutkan kebutuhan dan kekhawatiran yang berulang berdasarkan frekuensinya dan sertakan kutipan yang representatif.",
+              "title": "Temukan tema umum"
+            },
+            "mt-pack": {
+              "prompt": "Gunakan [transkrip rapat] untuk membuat Google Dokumen yang berisi catatan, keputusan, dan item tindakan. Simpan email tindak lanjut sebagai draf.",
+              "title": "Tindak lanjut pertemuan persiapan"
+            },
+            "mt-quote": {
+              "prompt": "Telusuri transkrip terbaru untuk mengetahui apa yang dikatakan [orang] tentang [topik]. Sertakan kutipan persisnya.",
+              "title": "Temukan kutipan pertemuan"
+            },
+            "mt-sum": {
+              "prompt": "Ringkaslah [nama atau waktu rapat], termasuk hal-hal yang perlu diambil, keputusan, dan hal-hal yang masih terbuka.",
+              "title": "Ringkaslah sebuah pertemuan"
+            },
+            "mt-todo": {
+              "prompt": "Tarik item tindakan dari [transkrip rapat]. Cantumkan pemilik dan tanggal jatuh tempo dan tandai apa pun yang memerlukan konfirmasi.",
+              "title": "Buat daftar item tindakan rapat"
+            },
+            "no-ask": {
+              "prompt": "Cari Gagasan saya untuk [pertanyaan Anda]. Sertakan tautan ke halaman yang Anda gunakan.",
+              "title": "Temukan jawabannya di Notion"
+            },
+            "no-auto-enrich": {
+              "prompt": "Ketika entri baru seperti perusahaan atau kandidat ditambahkan ke [database Notion], gunakan informasi publik untuk mengisi kolom yang hilang. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Isi otomatis entri baru"
+            },
+            "no-auto-meet": {
+              "prompt": "Saat transkrip rapat sudah siap, rangkum dan simpan catatan di [halaman Gagasan]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Catatan rapat file otomatis"
+            },
+            "no-db": {
+              "prompt": "Ubah [materi] menjadi database Notion. Pilih bidang yang berguna dan isi dari sumbernya.",
+              "title": "Bangun database Gagasan"
+            },
+            "no-notes": {
+              "prompt": "Atur [tempel catatan] ke dalam halaman Gagasan di bawah [halaman induk] dengan ringkasan, poin-poin penting, dan item tindakan.",
+              "title": "Ubah catatan menjadi halaman"
+            },
+            "no-stale": {
+              "prompt": "Tinjau konten di bawah [spasi atau halaman]. Tandai halaman yang sudah usang, duplikat, atau bertentangan dan sarankan pembaruan atau penggabungan.",
+              "title": "Temukan halaman usang"
+            },
+            "no-sum": {
+              "prompt": "Ringkaslah [Tautan halaman Gagasan], termasuk poin-poin penting dan item tindakan.",
+              "title": "Ringkaslah sebuah halaman"
+            },
+            "oc-brief": {
+              "prompt": "Buatlah ringkasan satu halaman untuk pertemuan eksternal saya [berikutnya] dengan latar belakang peserta, rekap email sebelumnya, tujuan, dan tiga pertanyaan untuk diajukan.",
+              "title": "Mempersiapkan ringkasan pertemuan"
+            },
+            "oc-focus": {
+              "prompt": "Temukan dua jam waktu fokus per hari di sekitar rapat Outlook saya minggu ini. Tunjukkan rencananya sebelum menambahkan blok.",
+              "title": "Blokir waktu fokus"
+            },
+            "oc-free": {
+              "prompt": "Temukan tiga lowongan berdurasi 45 menit di kalender Outlook saya [minggu depan]. Sertakan tanggal dan zona waktu.",
+              "title": "Temukan slot waktu"
+            },
+            "oc-today": {
+              "prompt": "Tinjau kalender Outlook hari ini dan tandai konflik serta rapat yang memerlukan persiapan.",
+              "title": "Lihat jadwal hari ini"
+            },
+            "ol-auto": {
+              "prompt": "Siapkan ringkasan harian pukul 08.30 yang berisi rapat hari ini, email penting Outlook, dan balasan yang harus saya terima. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Ringkasan pekerjaan sehari-hari"
+            },
+            "ol-batch": {
+              "prompt": "Temukan semua email Outlook menunggu balasan saya. Draf tanggapan untuk masing-masing dan kelompokkan draf tersebut untuk ditinjau sebelum dikirim.",
+              "title": "Draf balasan secara massal"
+            },
+            "ol-followup": {
+              "prompt": "Temukan email Outlook yang saya kirim dalam dua minggu terakhir yang masih belum mendapat balasan. Simpan draf tindak lanjut yang sopan.",
+              "title": "Draf tindak lanjut"
+            },
+            "ol-reply": {
+              "prompt": "Ringkas apa yang diinginkan pengirim di [Email Outlook]. Draf balasan sesuai nada saya dan simpan untuk ditinjau.",
+              "title": "Draf balasan"
+            },
+            "ol-toreply": {
+              "prompt": "Temukan email Outlook dari 7 hari terakhir yang masih memerlukan balasan saya. Urutkan berdasarkan urgensinya dan sebutkan apa yang ditunggu oleh setiap pengirim.",
+              "title": "Temukan email untuk dibalas"
+            },
+            "ol-unread": {
+              "prompt": "Ringkaslah email Outlook saya yang belum dibaca dari 24 jam terakhir. Beri peringkat berdasarkan kepentingannya, gunakan satu baris per email, dan tandai apa yang perlu saya perhatikan.",
+              "title": "Ringkaslah surat yang belum dibaca"
+            },
+            "sc-auto": {
+              "prompt": "Setiap hari Senin, rangkum perubahan dalam kinerja penelusuran situs saya dan tandai masalah baru. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan SEO mingguan"
+            },
+            "sc-grow": {
+              "prompt": "Temukan halaman dengan peringkat 5–20 dengan tayangan tinggi dan klik rendah. Sarankan perubahan judul, deskripsi, dan konten untuk setiap halaman.",
+              "title": "Temukan peluang SEO"
+            },
+            "sc-index": {
+              "prompt": "Temukan halaman yang belum diindeks Google atau memiliki kesalahan pengindeksan. Jelaskan apa yang terjadi dan bagaimana cara memperbaikinya.",
+              "title": "Periksa masalah pengindeksan"
+            },
+            "sc-perf": {
+              "prompt": "Tinjau kinerja Google Penelusuran situs saya selama 28 hari terakhir. Bandingkan tayangan, klik, rasio klik-tayang, dan rata-rata posisi dengan periode sebelumnya.",
+              "title": "Tinjau kinerja pencarian"
+            },
+            "sc-queries": {
+              "prompt": "Cantumkan kueri yang mendorong klik terbanyak dan kueri dengan tayangan tinggi namun sedikit klik.",
+              "title": "Temukan kueri penelusuran teratas"
+            },
+            "sh-auto-enrich": {
+              "prompt": "Periksa [link lembar] setiap hari untuk baris baru dan gunakan informasi publik untuk mengisi kolom yang hilang. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Isi otomatis baris baru"
+            },
+            "sh-auto-report": {
+              "prompt": "Setiap Senin pagi, gunakan data terbaru dari [sheet link] untuk membuat laporan mingguan. Bandingkan dengan minggu sebelumnya dan kirimkan kepada saya. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan lembar mingguan"
+            },
+            "sh-chart": {
+              "prompt": "Pilih bagan yang paling menjelaskan data di [link lembar]. Tambahkan takeaway satu baris.",
+              "title": "Buat bagan"
+            },
+            "sh-clean": {
+              "prompt": "Temukan baris duplikat, nilai yang hilang, dan tanggal atau format mata uang yang tidak konsisten di [link sheet]. Buat daftar perubahan untuk disetujui sebelum diedit.",
+              "title": "Bersihkan selembar kertas"
+            },
+            "sh-dash": {
+              "prompt": "Ubah [tautan lembar] menjadi dasbor web yang dapat dibagikan dengan 4–6 bagan, tiga kesimpulan, dan tanda untuk anomali.",
+              "title": "Bangun dasbor"
+            },
+            "sh-enrich": {
+              "prompt": "Gunakan sumber publik untuk mengisi situs web, industri, ukuran, dan berita terkini untuk [kolom perusahaan atau nama] di [tautan lembar]. Mulailah dengan 20 baris pertama untuk ditinjau.",
+              "title": "Isi data yang hilang"
+            },
+            "sh-formula": {
+              "prompt": "Tulis rumus di [tautan lembar] untuk menghitung [apa yang harus dihitung]. Jelaskan cara menggunakannya.",
+              "title": "Tulis rumusnya"
+            },
+            "sh-insight": {
+              "prompt": "Analisis [tautan lembar]. Beri saya tiga temuan utama, outlier apa saja, dan data apa yang hilang.",
+              "title": "Temukan wawasan dalam selembar kertas"
+            },
+            "sh-mailmerge": {
+              "prompt": "Gunakan nama dan detail di [link lembar] untuk mempersonalisasi satu email per orang. Simpan semua email sebagai draf untuk ditinjau sebelum dikirim.",
+              "title": "Draf email dari selembar kertas"
+            },
+            "sh-reconcile": {
+              "prompt": "Rekonsiliasi [lembar A] dengan [lembar B], misalnya pesanan dan pembayaran. Buat daftar catatan yang hilang, duplikat, dan ketidakcocokan jumlah. Sorot mereka di lembar sumber.",
+              "title": "Rekonsiliasi dua lembar"
+            },
+            "sh-sum": {
+              "prompt": "Di [tautan lembar], kelompokkan [nilai] berdasarkan [kolom]. Buatlah tabel ringkasan dengan total, rata-rata, dan bagian dari total.",
+              "title": "Ringkaslah berdasarkan kelompok"
+            },
+            "sl-announce": {
+              "prompt": "Tulis pengumuman Slack yang singkat dan ramah untuk [saluran] tentang [poin-poin penting]. Tunjukkan kepada saya sebelum memposting.",
+              "title": "Draf pengumuman"
+            },
+            "sl-auto-mail": {
+              "prompt": "Kirimi saya DM Slack dengan ringkasan satu baris ketika email datang dari [pengirim] atau berisi [kata kunci]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Peringatan email di Slack"
+            },
+            "sl-auto-weekly": {
+              "prompt": "Setiap Jumat sore, rangkum kemajuan minggu ini dari email, rapat, dan dokumen, lalu poskan pembaruannya di [saluran Slack]. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Pembaruan Slack mingguan"
+            },
+            "sl-dm": {
+              "prompt": "Tulis DM Slack ke [rekan satu tim] tentang [poin-poin penting]. Tunjukkan pada saya sebelum mengirim.",
+              "title": "Draf pesan Slack"
+            },
+            "sl-later": {
+              "prompt": "Jadwalkan [pesan] untuk [saluran atau rekan satu tim] pada [waktu]. Tunjukkan detailnya kepada saya sebelum menjadwalkannya.",
+              "title": "Jadwalkan pesan"
+            },
+            "sl-share": {
+              "prompt": "Format [ringkasan atau hasil] untuk Slack dan tunjukkan drafnya sebelum memposting ke [saluran].",
+              "title": "Bagikan hasil di Slack"
+            },
+            "tt-auto": {
+              "prompt": "Setiap hari Senin, rangkum metrik TikTok minggu lalu dan video teratas. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Laporan TikTok mingguan"
+            },
+            "tt-next": {
+              "prompt": "Gunakan penampilan terbaru saya untuk menyarankan lima ide TikTok untuk minggu depan. Sertakan skrip untuk masing-masing tiga detik pertama.",
+              "title": "Lakukan brainstorming ide video"
+            },
+            "tt-perf": {
+              "prompt": "Tinjau penayangan, suka, komentar, dan bagikan di 20 video TikTok terbaru saya. Identifikasi yang berkinerja terbaik.",
+              "title": "Tinjau kinerja video"
+            },
+            "tt-why": {
+              "prompt": "Bandingkan video TikTok teratas saya untuk topik umum, kaitan, durasi, dan waktu pengeposan.",
+              "title": "Analisis video teratas"
+            },
+            "x-auto": {
+              "prompt": "Periksa X setiap hari untuk postingan yang menyebutkan [merek] dan beri tahu saya jika ada yang memerlukan tanggapan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Kumpulan penyebutan harian"
+            },
+            "x-buzz": {
+              "prompt": "Tinjau apa yang dikatakan orang-orang di X tentang [merek atau produk] selama seminggu terakhir. Ringkaslah sentimen dan tandai postingan yang layak untuk ditanggapi.",
+              "title": "Lacak penyebutan merek"
+            },
+            "x-perf": {
+              "prompt": "Review views, like, dan repost pada 20 postingan X terbaru saya. Jelaskan mana yang terbaik dan mengapa.",
+              "title": "Tinjau kinerja posting"
+            },
+            "x-thread": {
+              "prompt": "Ubah [tautan artikel] menjadi rangkaian 5–8 postingan. Tunjukkan drafnya kepada saya sebelum diposting.",
+              "title": "Draf utas"
+            },
+            "x-write": {
+              "prompt": "Tulis tiga postingan X berdasarkan [topik atau tautan] dengan nada [santai atau profesional]. Tunjukkan pada saya drafnya sebelum diposting.",
+              "title": "Draf X postingan"
+            },
+            "yt-auto": {
+              "prompt": "Rangkum komentar saluran baru setiap hari, tandai komentar yang memerlukan balasan, dan buat draf tanggapan. Tunjukkan pada saya pengaturan untuk persetujuan sebelum mengaktifkannya.",
+              "title": "Kumpulan komentar harian"
+            },
+            "yt-comments": {
+              "prompt": "Ringkaslah komentar di [link video atau video terbaru saya]. Sertakan apa yang disukai pemirsa, pertanyaan yang mereka ajukan, dan kritik umum.",
+              "title": "Ringkaslah komentar video"
+            },
+            "yt-next": {
+              "prompt": "Gunakan metrik saluran saya dan pertanyaan dari komentar untuk menyarankan lima topik untuk video saya berikutnya.",
+              "title": "Lakukan brainstorming ide video"
+            },
+            "yt-perf": {
+              "prompt": "Tinjau penayangan YouTube saya, perubahan pelanggan, dan video teratas selama 30 hari terakhir.",
+              "title": "Tinjau statistik saluran"
+            },
+            "yt-reply": {
+              "prompt": "Draf balasan untuk komentar yang belum terjawab di [video]. Tunjukkan pada saya drafnya sebelum diposting.",
+              "title": "Draf balasan komentar"
+            },
+            "yt-title": {
+              "prompt": "Gunakan video saya yang berkinerja terbaik untuk menulis tiga opsi judul dan deskripsi untuk [video]. Sarankan tag juga.",
+              "title": "Edit judul & deskripsi"
+            }
+          },
+          "aliases": {
+            "github": "pr, kode, repo",
+            "gmail": "email google, email, surat, kotak masuk",
+            "google-ads": "adwords, iklan, periklanan",
+            "google-analytics": "google analitik, ga4, lalu lintas",
+            "google-calendar": "kalender google, jadwal, agenda",
+            "google-contacts": "kontak google, buku alamat",
+            "google-docs": "google dokumen, dokumen, dokumen",
+            "google-drive": "google drive, penyimpanan cloud, file, folder",
+            "google-forms": "formulir google, survei, kuesioner",
+            "google-maps": "peta google, peta, rute",
+            "google-meet": "google meet, rapat, transkrip",
+            "google-search-console": "seo, pengindeksan",
+            "google-sheets": "lembar google, spreadsheet, excel",
+            "meta-ads": "facebook, instagram, iklan, iklan",
+            "notion": "catatan, wiki",
+            "outlook-calendar": "kalender, jadwal, agenda",
+            "outlook-mail": "email, surat, kotak masuk",
+            "x": "twitter"
+          },
+          "tools": {
+            "github": {
+              "intro": "Tinjau PR, triase masalah, dan debug CI. Setujui komentar sebelum memposting.",
+              "name": "GitHub",
+              "pitch": "Hubungkan GitHub untuk meninjau PR, men-debug CI, dan menulis catatan rilis."
+            },
+            "gmail": {
+              "intro": "Membaca, menyusun, dan mengatur email. Anda menyetujui setiap pengiriman.",
+              "name": "Gmail",
+              "pitch": "Hubungkan Gmail untuk menerima email dan draf balasan."
+            },
+            "google-ads": {
+              "intro": "Lihat apa yang berhasil dan temukan pembelanjaan yang sia-sia. Anda menyetujui perubahan anggaran dan tawaran.",
+              "name": "Google Ads",
+              "pitch": "Hubungkan Google Ads untuk meninjau kinerja dan menemukan pembelanjaan yang sia-sia."
+            },
+            "google-analytics": {
+              "intro": "Lihat apa yang mendorong perubahan lalu lintas dan konversi.",
+              "name": "Analytics",
+              "pitch": "Hubungkan Analytics untuk meninjau lalu lintas, saluran, dan konversi."
+            },
+            "google-calendar": {
+              "intro": "Periksa jadwal dan persiapan rapat Anda. Anda menyetujui perubahan kalender.",
+              "name": "Calendar",
+              "pitch": "Hubungkan Kalender untuk mencari waktu dan persiapan rapat."
+            },
+            "google-contacts": {
+              "intro": "Atur kontak dan isi detail yang hilang. Anda meninjau perubahan terlebih dahulu.",
+              "name": "Contacts",
+              "pitch": "Hubungkan Kontak untuk mengatur dan memperbarui kontak Anda."
+            },
+            "google-docs": {
+              "intro": "Membaca, menulis, dan mengedit dokumen. Tinjau perubahan sebelum mengedit aslinya.",
+              "name": "Docs",
+              "pitch": "Hubungkan Dokumen untuk meringkas, menulis ulang, atau menerjemahkan dokumen."
+            },
+            "google-drive": {
+              "intro": "Temukan dan atur file, atau ubah menjadi laporan dan slide.",
+              "name": "Drive",
+              "pitch": "Hubungkan Drive untuk menemukan file dan mengubahnya menjadi laporan atau slide."
+            },
+            "google-forms": {
+              "intro": "Buat formulir, tinjau tanggapan, dan buat draf tindak lanjut.",
+              "name": "Forms",
+              "pitch": "Hubungkan Formulir untuk membuat formulir dan meringkas respons."
+            },
+            "google-maps": {
+              "intro": "Temukan tempat, bandingkan waktu perjalanan, dan rencanakan rute.",
+              "name": "Maps",
+              "pitch": "Hubungkan Maps untuk menemukan tempat dan merencanakan perjalanan."
+            },
+            "google-meet": {
+              "intro": "Ubah transkrip rapat menjadi catatan dan item tindakan.",
+              "name": "Meet",
+              "pitch": "Hubungkan Meet untuk meringkas rapat dengan transkrip."
+            },
+            "google-search-console": {
+              "intro": "Lacak kinerja pencarian dan temukan masalah pengindeksan.",
+              "name": "Search Console",
+              "pitch": "Hubungkan Search Console untuk menemukan cara meningkatkan lalu lintas penelusuran."
+            },
+            "google-sheets": {
+              "intro": "Analisis data dan buat bagan atau dasbor yang dapat dibagikan.",
+              "name": "Sheets",
+              "pitch": "Hubungkan Spreadsheet untuk membersihkan dan memvisualisasikan data Anda."
+            },
+            "meta-ads": {
+              "intro": "Tinjau hasil iklan Facebook dan Instagram. Anda menyetujui perubahan.",
+              "name": "Meta Ads",
+              "pitch": "Hubungkan Meta Ads untuk membandingkan kinerja iklan Facebook dan Instagram."
+            },
+            "notion": {
+              "intro": "Temukan jawaban, tulis halaman, dan selalu perbarui database.",
+              "name": "Notion",
+              "pitch": "Hubungkan Notion untuk menemukan jawaban, menulis halaman, dan mengelola database."
+            },
+            "outlook-calendar": {
+              "intro": "Tinjau jadwal Anda, cari waktu, dan persiapan rapat.",
+              "name": "Outlook Calendar",
+              "pitch": "Hubungkan Kalender Outlook untuk memeriksa jadwal Anda dan menemukan waktu."
+            },
+            "outlook-mail": {
+              "intro": "Baca email dan draf balasan. Anda menyetujui setiap pengiriman.",
+              "name": "Outlook",
+              "pitch": "Hubungkan Outlook untuk mengikuti email dan draf balasan."
+            },
+            "slack": {
+              "intro": "Bagikan pembaruan di saluran atau DM. Tinjau pesan sebelum mengirim.",
+              "name": "Slack",
+              "pitch": "Hubungkan Slack untuk membagikan pekerjaan Anda di saluran atau DM."
+            },
+            "tiktok": {
+              "intro": "Lihat video mana yang memiliki performa terbaik dan kesamaannya.",
+              "name": "TikTok",
+              "pitch": "Hubungkan TikTok untuk mengulas video dan mendapatkan ide untuk postingan Anda berikutnya."
+            },
+            "x": {
+              "intro": "Lacak kinerja dan draf postingan. Tinjau draf sebelum memposting.",
+              "name": "X",
+              "pitch": "Hubungkan X untuk meninjau kinerja postingan dan membuat draf postingan baru."
+            },
+            "youtube": {
+              "intro": "Tinjau saluran Anda dan buat draf balasan. Anda menyetujui setiap balasan.",
+              "name": "YouTube",
+              "pitch": "Hubungkan YouTube untuk meninjau kinerja saluran dan komentar."
+            }
+          },
+          "topics": {
+            "billing": "penagihan",
+            "budget": "anggaran",
+            "expense": "biaya",
+            "minutes": "menit",
+            "morning": "pagi hari",
+            "report": "laporan",
+            "retrospective": "retrospektif",
+            "topics": "topik"
+          }
+        },
+        "connect": "Hubungkan",
+        "do": "Kerjakan",
+        "explore": "Jelajahi",
+        "scrollLeft": "Gulir alat ke kiri",
+        "scrollRight": "Gulir alat ke kanan",
+        "title": "Tindakan cepat",
+        "tools": "Alat",
+        "viewActions": "Lihat tindakan"
       },
       "research": {
         "description": "Trafik, iklan, produk, topik",
@@ -1978,28 +2509,25 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
-        "documentPlaceholder": "Apa yang ingin Anda sertakan dalam dokumen?",
-        "imagePlaceholder": "Jelaskan gambar yang ingin Anda buat…",
-        "presentationPlaceholder": "Apa topik presentasi Anda?",
+        "reportPrompt": "Jelaskan topik, audiens, dan sumber untuk laporan Anda.",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
       },
+      "emptyPrompt": "Beri Okou tugas. Gunakan / untuk tindakan dan @ untuk menambahkan konteks.",
+      "emptyPromptCompact": "Ada yang bisa saya bantu?",
       "followupAcceptLabel": "Terima",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Cari obrolan atau proyek…",
+      "mentionArtifactHint": "Cari chat, proyek, dan artefak…",
+      "mentionHint": "Cari chat dan proyek…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
-      "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Slide web",
-        "openSettings": "Buka Pengaturan",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Format presentasi default disimpan.",
-        "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-        "saving": "Menyimpan…",
-        "title": "Pilih format presentasi default Anda"
+      "presentationFormat": {
+        "html": "Slide web",
+        "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali."
       },
       "selectedModelUnavailable": "Model yang dipilih tidak tersedia. Konfigurasikan sebelum mengirim.",
       "selectedModelUnavailableToast": "Model yang dipilih tidak tersedia",
@@ -2030,11 +2558,10 @@
         "unpin": "Lepas sematan"
       },
       "slashPanel": {
-        "hint": "Pilih tindakan",
+        "hint": "Cari tindakan dan alur kerja…",
         "useTemplate": "Gunakan templat {{title}}"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
-      "threadSuggestions": "Thread chat",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
       "useSuggestion": "Gunakan saran ini",
       "workflows": {
@@ -2048,12 +2575,9 @@
     "computerUse": {
       "authorization": "Otorisasi Computer Use",
       "checkingCompatibility": "Memeriksa kompatibilitas",
-      "cloudBrowser": "Browser cloud",
       "connectMyComputer": "Hubungkan komputer saya",
       "downloadMacos": "Unduh untuk macOS",
-      "hosts": "Host Computer Use",
       "macosRequirement": "Memerlukan Mac Apple silicon dengan macOS 14 atau lebih baru. Mac Intel tidak didukung.",
-      "noOnlineComputers": "Tidak ada komputer online",
       "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Buka Konektor di kotak pesan chat dan aktifkan perangkat Anda di Komputer Anda.",
@@ -2117,6 +2641,36 @@
       "title": "Konektor"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Tolak",
+      "defaultTitle": "Tindakan diperlukan",
+      "loadFailed": "Tidak dapat memuat permintaan ini.",
+      "openConversation": "Buka percakapan",
+      "selectPlaceholder": "Pilih opsi",
+      "submit": "Kirim",
+      "submitFailed": "Tidak dapat mengirim respons Anda. Silakan coba lagi.",
+      "submitted": "Respons terkirim",
+      "submitting": "Mengirim…",
+      "validation": {
+        "invalidDate": "Harus berupa tanggal yang valid",
+        "invalidDateTime": "Harus berupa tanggal dan waktu yang valid",
+        "invalidEmail": "Harus berupa alamat email yang valid",
+        "invalidInteger": "Harus berupa bilangan bulat",
+        "invalidNumber": "Harus berupa angka yang valid",
+        "invalidOption": "Pilih opsi yang valid",
+        "invalidUrl": "Harus berupa URL yang valid",
+        "invalidValue": "Masukkan nilai yang valid",
+        "maxItems": "Pilih maksimal {{max}}",
+        "maxLength": "Maksimal {{max}} karakter",
+        "maxNumber": "Maksimal {{max}}",
+        "minItems": "Pilih minimal {{min}}",
+        "minLength": "Minimal {{min}} karakter",
+        "minNumber": "Minimal {{min}}",
+        "required": "Kolom ini wajib diisi",
+        "selectAtLeastOne": "Pilih setidaknya satu opsi"
+      }
+    },
     "errors": {
       "genericTitle": "Proses ini tidak dapat diselesaikan",
       "noModelProviderAction": "Kelola langganan",
@@ -2233,6 +2787,7 @@
             "amount": "+{{amount}} kredit",
             "confirm": "Kembali bekerja",
             "description": "Kredit membayar pekerjaannya sendiri: setiap jalannya, setiap hasil, setiap alur kerja yang berjalan sesuai jadwal.",
+            "pendingDescription": "Check-in kamu sudah tercatat. Kredit yang memenuhi syarat biasanya masuk dalam 10 menit.",
             "title": "Bagian hari ini selesai"
           },
           "connector": {
@@ -2269,7 +2824,7 @@
           "unit": "per anggota"
         },
         "pendingState": "{{amount}} tertunda",
-        "rewardsNote": "Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
+        "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
           "description": "Tempat tim kamu sudah bekerja",
@@ -2284,14 +2839,6 @@
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
           "name": "Buat workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Tambahkan {{assistantName}} di Slack",
-        "connect": "Hubungkan",
-        "credits": "Kredit",
-        "inSlack": "{{assistantName}} ada di Slack",
-        "inviteMember": "Undang manusia 🤝",
-        "otherChannels": "Telegram dan telepon"
       },
       "taglines": {
         "anonymous": {
@@ -2328,18 +2875,20 @@
         "discard": "Buang",
         "discarded": "Dibuang",
         "discarding": "Membuang…",
-        "discardTitle": "Buang {{quantity}} draf?",
+        "discardTitle_other": "Buang {{count}} draf?",
         "draftCount_other": "{{count}} draf",
         "emailCount_other": "{{count}} email",
         "expandAll": "Perluas semua",
         "expandEmail": "Perluas {{subject}}",
         "failed": "Gagal",
         "fromSender": "Dari: {{sender}}",
+        "moreEmails_other": "+{{count}} lainnya",
         "noDrafts": "Tidak ada draf tersisa",
         "review": "Tinjau kumpulan email",
         "selectEmail": "Pilih {{subject}}",
         "selectReady": "Pilih semua email siap kirim",
         "sendEmails_other": "Kirim {{count}} email",
+        "sendProgress": "Mengirim {{done}} dari {{total}}…",
         "sendTitle_other": "Kirim {{count}} email?",
         "sentCount_other": "{{count}} terkirim",
         "separateEmails": "Setiap draf akan dikirim secara terpisah.",
@@ -2374,6 +2923,9 @@
         "openEmail": "Buka email: {{subject}}",
         "result": "{{succeeded}} selesai · {{failed}} gagal",
         "resultAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman",
+        "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
+        "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
+        "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",
@@ -2488,7 +3040,6 @@
       "aboutQueuedMessage": "Tentang pesan yang menunggu ini",
       "automationEvent": "Peristiwa otomatisasi",
       "automationEventDescription": "Menunggu giliran dan dijalankan otomatis saat dapat dimulai.",
-      "cancellationRecoveryPending": "Menyelesaikan eksekusi yang dibatalkan sebelum melanjutkan pekerjaan dalam antrean.",
       "event_one": "{{count}} peristiwa",
       "event_other": "{{count}} peristiwa",
       "itemsWaiting": "{{items}} menunggu",
@@ -2623,7 +3174,6 @@
         "default": "Sedang berpikir..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Lihat log aktivitas",
       "viewLogs": "Lihat log eksekusi",
       "waitingIn": "Menunggu di",
       "workedFor": "Dikerjakan selama {{duration}}",
@@ -2730,6 +3280,7 @@
         "document": "Dokumen",
         "image": "Gambar",
         "presentation": "Slide",
+        "report": "Laporan",
         "visualization": "Visualisasi",
         "website": "Situs web",
         "workflow": "Alur kerja"
@@ -2866,16 +3417,19 @@
           "inbox": {
             "description": "Sortir inbox Anda dan buat draf balasan untuk email yang membutuhkannya.",
             "prompt": "Bantu saya menyiapkan workflow ini: Sortir Gmail dan buat draf balasan. Membaca pesan dalam cakupan kotak masuk pilihan. Mengurutkan berdasarkan urgensi dan aturan yang disepakati. Menyimpan saran balasan sebagai draf Gmail. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya. Balasan email hanya berupa draf yang akan saya tinjau dan kirim sendiri.",
+            "templateTitle": "Sortir Gmail dan buat draf balasan",
             "title": "Tindak lanjuti email penting"
           },
           "invoices": {
             "description": "Simpan email invoice ke Drive dan catat semuanya di Sheet.",
             "prompt": "Bantu saya menyiapkan workflow ini: Simpan invoice Gmail ke Google Drive. Mengidentifikasi faktur dari label Gmail pilihan. Menyimpan lampiran faktur di folder Drive yang disepakati. Mencatat detail di Google Sheets jika diinginkan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Simpan invoice Gmail ke Google Drive",
             "title": "Jaga faktur tetap rapi"
           },
           "meetings": {
             "description": "Teliti orang yang akan Anda temui sebelum setiap event kalender.",
             "prompt": "Bantu saya menyiapkan workflow ini: Teliti meeting kalender Anda. Membaca peserta dan detail acara kalender baru. Meneliti konteks profesional dan perusahaan. Menyiapkan ringkasan dengan sumber dan topik diskusi. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Teliti meeting kalender Anda",
             "title": "Hadiri rapat dengan persiapan matang"
           },
           "metrics": {
@@ -2886,6 +3440,7 @@
           "morning": {
             "description": "Ubah update Gmail, Calendar, dan Notion jadi rencana harian singkat di Slack.",
             "prompt": "Bantu saya menyiapkan workflow ini: Ringkasan pagi. Membaca email penting dan rapat hari ini. Memprioritaskan keputusan, tindak lanjut, dan waktu fokus. Mengirim rencana pagi singkat ke Slack. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Ringkasan pagi",
             "title": "Mulai hari dengan rencana yang jelas"
           },
           "recap": {
@@ -2901,6 +3456,7 @@
           "weekly": {
             "description": "Rangkum aktivitas GitHub, Gmail, dan Calendar jadi satu update mingguan di Slack.",
             "prompt": "Bantu saya menyiapkan workflow ini: Ringkasan mingguan pribadi. Mengumpulkan aktivitas dari sumber pilihan. Mengelompokkan pencapaian, keputusan tertunda, dan tindak lanjut. Membagikan rangkuman mingguan ke tujuan Slack pilihan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "templateTitle": "Ringkasan mingguan pribadi",
             "title": "Tutup pekan kerja dengan rangkuman jelas"
           }
         }
@@ -2960,12 +3516,12 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "checkingLimit": "Memeriksa batas input suara",
       "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
       "confirmRecording": "Selesai",
       "createRecordingFailed": "Draf suara tidak dapat dibuat.",
       "detectionFailed": "Deteksi ucapan tidak tersedia. Rekaman Anda tetap disimpan.",
       "discarding": "Menghapus draf suara...",
+      "discardRecording": "Buang rekaman",
       "discardRecordingFailed": "Draf suara tidak dapat dibuang.",
       "finishRecordingFailed": "Perekaman tidak dapat diakhiri.",
       "input": "Input suara",
@@ -2974,7 +3530,7 @@
       "inputLimitReachedPro": "Batas input suara tercapai. Upgrade ke Team untuk batas yang lebih tinggi.",
       "inputLimitReachedProMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade ke Team agar mendapatkan batas yang lebih tinggi.",
       "inputLimitReachedReset": "Batas input suara tercapai. Tunggu hingga batas Anda direset.",
-      "insertVoiceRecording": "Sisipkan rekaman suara",
+      "insertVoiceRecording": "Lampirkan ke pesan Anda sebagai audio",
       "microphoneAccessDenied": "Akses mikrofon ditolak. Izinkan akses mikrofon dan coba lagi.",
       "noSpeechDetected": "Tidak ada ucapan yang terdeteksi. Silakan rekam lagi.",
       "openingMicrophone": "Membuka mikrofon...",
@@ -2985,13 +3541,13 @@
       "startRecordingFailed": "Perekaman tidak dapat dimulai.",
       "stopRecording": "Berhenti merekam",
       "storageFailed": "Audio tidak dapat disimpan. Hanya audio yang sudah tersimpan di perangkat ini yang tersedia.",
-      "textOption": "Teks",
-      "textTakingShape": "Teks sedang terbentuk",
-      "transcribeToText": "Transkripsikan ke teks",
+      "textOption": "Transkripsikan",
+      "timeLeft": "Sisa {{time}}",
+      "transcribeToText": "Ubah menjadi teks yang dapat diedit",
       "transcribing": "Mentranskripsi",
       "uploadingRecording": "Mengunggah rekaman…",
       "useRecording": "Gunakan rekaman",
-      "voiceOption": "Suara"
+      "voiceOption": "Lampirkan audio"
     },
     "walletAction": {
       "approvalApproved": "Disetujui; menunggu untuk melanjutkan",
@@ -3017,6 +3573,40 @@
     "workflows": {
       "named": "Alur kerja {{title}}",
       "open": "Buka alur kerja {{title}}"
+    },
+    "workspace": {
+      "allowAccessPrompt": "Izinkan akses selama 1 jam untuk menelusuri folder.",
+      "allowForOneHour": "Izinkan selama 1 jam",
+      "allowingAccess": "Mengizinkan…",
+      "back": "Kembali",
+      "browseFailed": "Gagal memuat folder.",
+      "browseTimeout": "Waktu membaca folder habis.",
+      "changeFolder": "Ubah folder…",
+      "chooseComputer": "Pilih komputer",
+      "computerOffline": "Komputer sedang offline.",
+      "confirm": "Selesai",
+      "connectComputer": "Hubungkan komputer",
+      "enterPath": "Masukkan jalur",
+      "folderNotFound": "Folder tidak ditemukan.",
+      "folders": "Folder",
+      "goHome": "Beranda",
+      "label": "Ruang kerja",
+      "loadingFolders": "Memuat folder…",
+      "needsAccess": "Perlu akses perangkat",
+      "noComputers": "Belum ada komputer desktop terhubung",
+      "noSubfolders": "Tidak ada subfolder",
+      "pathLabel": "Jalur folder",
+      "pathPlaceholder": "~/Downloads/project",
+      "permissionDenied": "Izin ditolak untuk folder ini.",
+      "recent": "Terbaru",
+      "remove": "Hapus ruang kerja",
+      "retry": "Coba lagi",
+      "selectedLabel": "Ruang kerja: {{name}}",
+      "switchComputer": "Ganti komputer…",
+      "truncatedFolders": "Menampilkan {{limit}} folder pertama.",
+      "updateDesktopToBrowse": "Perbarui Okou Desktop untuk menelusuri folder.",
+      "upOneLevel": "Folder induk",
+      "useThisFolder": "Gunakan folder ini"
     }
   },
   "cloudflareAccess": {
@@ -3648,14 +4238,14 @@
       "errors": {
         "githubAuthorizationWindow": "Gagal membuka jendela otorisasi"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "Tambahkan bot",
-        "addDialogDescription": "Buat aplikasi enterprise dengan tipe Agent, lalu selesaikan langkah-langkah ini di konsol pengembang Feishu.",
-        "addDialogTitle": "Tambahkan bot Feishu",
+        "addDialogDescription": "Buat aplikasi enterprise dengan tipe Agent, lalu selesaikan langkah-langkah ini di konsol pengembang {{provider}}.",
+        "addDialogTitle": "Tambahkan bot {{provider}}",
         "backToIntegrations": "Kembali ke integrasi",
-        "botFallback": "Bot Feishu",
+        "botFallback": "Bot {{provider}}",
         "botIconAlt": "Ikon bot {{bot}}",
-        "bots": "Bot Feishu",
+        "bots": "Bot {{provider}}",
         "callbackStatusVerified": "Callback terverifikasi",
         "callbackStatusWaiting": "Menunggu callback",
         "configured": "Terkonfigurasi",
@@ -3668,7 +4258,7 @@
           "iconAlt": "Ikon aplikasi {{brandName}} opsional",
           "iconHint": ", atau gunakan ikon apa pun yang Anda suka.",
           "iconTitle": "Ikon aplikasi {{brandName}} opsional",
-          "imageAlt": "Formulir pembuatan aplikasi Feishu dengan nama aplikasi, ikon, dan tombol Create disorot",
+          "imageAlt": "Formulir pembuatan aplikasi {{provider}} dengan nama aplikasi, ikon, dan tombol Create disorot",
           "title": "Buat aplikasi bertipe Agent"
         },
         "credentials": {
@@ -3678,15 +4268,14 @@
           "imageAlt": "Hasil pembuatan aplikasi Feishu yang menunjukkan tempat menemukan App ID dan App Secret",
           "title": "Tambahkan kredensial aplikasi"
         },
-        "developerConsole": "Konsol developer Feishu",
-        "dialogAdminRequired": "Admin organisasi harus mengonfigurasi aplikasi. Anda dapat menghubungkan akun Anda sendiri dari daftar bot Feishu setelah penyiapan selesai.",
-        "documentTitle": "Feishu",
-        "emptyMember": "Minta admin organisasi menambahkan bot Feishu.",
-        "emptyTitle": "Belum ada bot Feishu",
+        "developerConsole": "Konsol developer {{provider}}",
+        "dialogAdminRequired": "Admin organisasi harus mengonfigurasi aplikasi. Anda dapat menghubungkan akun Anda sendiri dari daftar bot {{provider}} setelah penyiapan selesai.",
+        "emptyMember": "Minta admin organisasi menambahkan bot {{provider}}.",
+        "emptyTitle": "Belum ada bot {{provider}}",
         "events": {
           "callbackLabel": "URL callback",
-          "continue": "Lanjutkan setelah Feishu memverifikasi URL callback dan event pesan dilanggan.",
-          "description": "Buka Event Configuration. Di bawah Subscription mode, pilih “Send notifications to developer's server”. Lalu buka Callback Configuration dan tempel URL callback. Setelah Feishu memverifikasinya, tambahkan event “Receive message v1”.",
+          "continue": "Lanjutkan setelah {{provider}} memverifikasi URL callback dan event pesan dilanggan.",
+          "description": "Buka Event Configuration. Di bawah Subscription mode, pilih “Send notifications to developer's server”. Lalu buka Callback Configuration dan tempel URL callback. Setelah {{provider}} memverifikasinya, tambahkan event “Receive message v1”.",
           "requestAlt": "Layar Feishu Event Configuration dengan kolom Request URL disorot",
           "requestLabel": "Tambahkan URL request callback",
           "subscriptionAlt": "Layar Feishu Event Configuration dengan kontrol edit mode langganan disorot",
@@ -3694,23 +4283,23 @@
           "title": "Konfigurasikan pengiriman event"
         },
         "faq": {
-          "approvalAnswer": "Jika ketersediaan diatur ke All members, administrator Feishu harus menyetujui rilisnya. Feishu mengirim permintaan persetujuan ke administrator melalui pesan langsung, dan aplikasi tetap pending sampai administrator menyelesaikan peninjauan.",
+          "approvalAnswer": "Jika ketersediaan diatur ke All members, administrator {{provider}} harus menyetujui rilisnya. {{provider}} mengirim permintaan persetujuan ke administrator melalui pesan langsung, dan aplikasi tetap pending sampai administrator menyelesaikan peninjauan.",
           "approvalQuestion": "Mengapa publikasi aplikasi menunggu persetujuan?",
-          "botFeatureAnswer": "Buka Features → Add Features di konsol pengembang Feishu. Di bagian By Feature, tambahkan kemampuan Bot, lalu lanjutkan panduan ini dan publikasikan aplikasi. Aplikasi bertipe Agent menyertakan kemampuan Bot secara default.",
+          "botFeatureAnswer": "Buka Features → Add Features di konsol pengembang {{provider}}. Di bagian By Feature, tambahkan kemampuan Bot, lalu lanjutkan panduan ini dan publikasikan aplikasi. Aplikasi bertipe Agent menyertakan kemampuan Bot secara default.",
           "botFeatureImageAlt": "Konsol pengembang Lark yang menampilkan kemampuan Bot di Add Features",
           "botFeatureQuestion": "Bagaimana jika saya memilih Custom App, bukan Agent?",
           "challengeAnswer": "Ini biasanya berarti Encrypt Key atau Verification Token yang disimpan selama langkah Tokens salah. Kembali ke langkah Tokens, masukkan lagi kedua nilai dari Event Configuration → Encryption Strategy, simpan, lalu coba lagi Request URL.",
-          "challengeQuestion": "Mengapa Feishu menampilkan \"Challenge code didn't get a response\"?",
+          "challengeQuestion": "Mengapa {{provider}} menampilkan \"Challenge code didn't get a response\"?",
           "title": "FAQ penyiapan"
         },
-        "loadError": "Tidak dapat memuat pengaturan Feishu.",
+        "loadError": "Tidak dapat memuat pengaturan {{provider}}.",
         "manage": "Kelola",
-        "manageDialogTitle": "Kelola bot Feishu",
+        "manageDialogTitle": "Kelola bot {{provider}}",
         "moreOptions": "Opsi lainnya untuk {{bot}}",
         "pageDescription": "Kelola perutean bot untuk ruang kerja ini",
         "permissions": {
-          "description": "Di konsol pengembang Feishu, buka Permissions & Scopes, pilih Batch Import/Export > Import, lalu tempel JSON di bawah. JSON ini mencakup izin identitas aplikasi untuk bot dan izin identitas pengguna untuk akun Anda yang terhubung.",
-          "hint": "Pertahankan semua izin yang diimpor untuk kedua identitas, lalu buat dan publikasikan versi aplikasi baru. Persetujuan administrator Feishu mungkin diperlukan.",
+          "description": "Di konsol pengembang {{provider}}, buka Permissions & Scopes, pilih Batch Import/Export > Import, lalu tempel JSON di bawah. JSON ini mencakup izin identitas aplikasi untuk bot dan izin identitas pengguna untuk akun Anda yang terhubung.",
+          "hint": "Pertahankan semua izin yang diimpor untuk kedua identitas, lalu buat dan publikasikan versi aplikasi baru. Persetujuan administrator {{provider}} mungkin diperlukan.",
           "label": "JSON scope aplikasi dan pengguna",
           "menuAlt": "Halaman Permissions & Scopes Feishu dengan menu Batch import/export scopes disorot",
           "menuLabel": "Buka Batch import/export scopes",
@@ -3729,15 +4318,15 @@
           "title": "Publikasikan aplikasi"
         },
         "redirect": {
-          "descriptionAfter": ", buka Development Configuration → Security Settings. Tambahkan URL di bawah ini di bawah Redirect URLs agar anggota ruang kerja dapat menghubungkan akun Feishu mereka ke {{brandName}}.",
+          "descriptionAfter": ", buka Development Configuration → Security Settings. Tambahkan URL di bawah ini di bawah Redirect URLs agar anggota ruang kerja dapat menghubungkan akun {{provider}} mereka ke {{brandName}}.",
           "descriptionBefore": "Di ",
           "imageAlt": "Halaman Security Settings Feishu yang menunjukkan tempat menambahkan URL pengalihan OAuth",
           "label": "URL pengalihan OAuth",
           "title": "Konfigurasikan URL pengalihan OAuth"
         },
         "reviewGuide": "Tinjau panduan",
-        "reviewGuideDescription": "Tinjau langkah-langkah penyiapan yang telah selesai untuk bot Feishu ini.",
-        "reviewGuideTitle": "Panduan tinjau Feishu",
+        "reviewGuideDescription": "Tinjau langkah-langkah penyiapan yang telah selesai untuk bot {{provider}} ini.",
+        "reviewGuideTitle": "Panduan tinjau {{provider}}",
         "setupIncomplete": "Penyiapan belum selesai",
         "steps": {
           "back": "Kembali",
@@ -3757,10 +4346,10 @@
           "waiting": "Menunggu callback"
         },
         "toasts": {
-          "botInstalled": "Bot Feishu berhasil diinstal",
-          "botUninstalled": "Bot Feishu di-uninstall",
-          "connected": "Feishu berhasil terhubung",
-          "disconnected": "Terputus dari Feishu"
+          "botInstalled": "Bot {{provider}} berhasil diinstal",
+          "botUninstalled": "Bot {{provider}} di-uninstall",
+          "connected": "{{provider}} berhasil terhubung",
+          "disconnected": "Terputus dari {{provider}}"
         },
         "tokens": {
           "descriptionAfter": ", pilih aplikasi yang baru saja Anda buat, lalu buka halaman konfigurasinya. Buka Event Configuration → Encryption Strategy, lalu salin Encrypt Key dan Verification Token.",
@@ -3772,138 +4361,14 @@
         },
         "uninstallDescription": "Ini akan meng-uninstall {{bot}} dari ruang kerja dan memutus semua akun {{brandName}} yang menggunakannya. Tindakan ini tidak dapat dibatalkan.",
         "uninstallTargetFallback": "bot ini",
-        "uninstallTitle": "Uninstall bot Feishu?"
+        "uninstallTitle": "Uninstall bot {{provider}}?"
       },
       "lark": {
-        "addBot": "Tambahkan bot",
-        "addDialogDescription": "Buat aplikasi enterprise dengan tipe Agent, lalu selesaikan langkah-langkah ini di konsol pengembang Lark.",
-        "addDialogTitle": "Tambahkan bot Lark",
-        "backToIntegrations": "Kembali ke integrasi",
-        "botFallback": "Bot Lark",
-        "botIconAlt": "Ikon bot {{bot}}",
-        "bots": "Bot Lark",
-        "callbackStatusVerified": "Callback terverifikasi",
-        "callbackStatusWaiting": "Menunggu callback",
-        "configured": "Terkonfigurasi",
-        "copied": "{{label}} disalin",
-        "copy": "Salin",
-        "create": {
-          "descriptionAfter": ", buat aplikasi enterprise dan pilih tipe Agent. Pilih nama dan ikon yang Anda inginkan; template Agent menyertakan kemampuan Bot.",
-          "descriptionBefore": "Di ",
-          "downloadIcon": "Unduh ikon {{brandName}} opsional",
-          "iconAlt": "Ikon aplikasi {{brandName}} opsional",
-          "iconHint": ", atau gunakan ikon apa pun yang Anda suka.",
-          "iconTitle": "Ikon aplikasi {{brandName}} opsional",
-          "imageAlt": "Formulir pembuatan aplikasi Lark dengan nama aplikasi, ikon, dan tombol Create disorot",
-          "title": "Buat aplikasi bertipe Agent"
-        },
-        "credentials": {
-          "appId": "ID Aplikasi",
-          "appSecret": "Rahasia Aplikasi",
-          "description": "Salin App ID dan App Secret dari Credentials & Basic Information.",
-          "imageAlt": "Hasil pembuatan aplikasi Feishu yang menunjukkan tempat menemukan App ID dan App Secret",
-          "title": "Tambahkan kredensial aplikasi"
-        },
-        "developerConsole": "Konsol developer Lark",
-        "dialogAdminRequired": "Admin organisasi harus mengonfigurasi aplikasi. Anda dapat menghubungkan akun Anda sendiri dari daftar bot Lark setelah penyiapan selesai.",
-        "documentTitle": "Lark",
-        "emptyMember": "Minta admin organisasi menambahkan bot Lark.",
-        "emptyTitle": "Belum ada bot Lark",
-        "events": {
-          "callbackLabel": "URL callback",
-          "continue": "Lanjutkan setelah Lark memverifikasi URL callback dan event pesan dilanggan.",
-          "description": "Buka Event Configuration. Di bawah Subscription mode, pilih “Send notifications to developer's server”. Lalu buka Callback Configuration dan tempel URL callback. Setelah Lark memverifikasinya, tambahkan event “Receive message v1”.",
-          "requestAlt": "Layar Feishu Event Configuration dengan kolom Request URL disorot",
-          "requestLabel": "Tambahkan URL request callback",
-          "subscriptionAlt": "Layar Feishu Event Configuration dengan kontrol edit mode langganan disorot",
-          "subscriptionLabel": "Pilih mode langganan event",
-          "title": "Konfigurasikan pengiriman event"
-        },
-        "faq": {
-          "approvalAnswer": "Jika ketersediaan diatur ke All members, administrator Lark harus menyetujui rilisnya. Lark mengirim permintaan persetujuan ke administrator melalui pesan langsung, dan aplikasi tetap pending sampai administrator menyelesaikan peninjauan.",
-          "approvalQuestion": "Mengapa publikasi aplikasi menunggu persetujuan?",
-          "botFeatureAnswer": "Buka Features → Add Features di konsol pengembang Lark. Di bagian By Feature, tambahkan kemampuan Bot, lalu lanjutkan panduan ini dan publikasikan aplikasi. Aplikasi bertipe Agent menyertakan kemampuan Bot secara default.",
-          "botFeatureImageAlt": "Konsol pengembang Lark yang menampilkan kemampuan Bot di Add Features",
-          "botFeatureQuestion": "Bagaimana jika saya memilih Custom App, bukan Agent?",
-          "challengeAnswer": "Ini biasanya berarti Encrypt Key atau Verification Token yang disimpan selama langkah Tokens salah. Kembali ke langkah Tokens, masukkan lagi kedua nilai dari Event Configuration → Encryption Strategy, simpan, lalu coba lagi Request URL.",
-          "challengeQuestion": "Mengapa Lark menampilkan \"Challenge code didn't get a response\"?",
-          "title": "FAQ penyiapan"
-        },
         "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console.",
-        "loadError": "Tidak dapat memuat pengaturan Lark.",
-        "manage": "Kelola",
-        "manageDialogTitle": "Kelola bot Lark",
-        "moreOptions": "Opsi lainnya untuk {{bot}}",
         "official": {
           "name": "Okou",
           "popupBlocked": "Izinkan pop-up untuk menghubungkan akun Lark Anda."
-        },
-        "pageDescription": "Kelola perutean bot untuk ruang kerja ini",
-        "permissions": {
-          "description": "Di konsol pengembang Lark, buka Permissions & Scopes, pilih Batch Import/Export > Import, lalu tempel JSON di bawah. JSON ini mencakup izin identitas aplikasi untuk bot dan izin identitas pengguna untuk akun Anda yang terhubung.",
-          "hint": "Pertahankan semua izin yang diimpor untuk kedua identitas, lalu buat dan publikasikan versi aplikasi baru. Persetujuan administrator Lark mungkin diperlukan.",
-          "label": "JSON scope aplikasi dan pengguna",
-          "menuAlt": "Halaman Permissions & Scopes Feishu dengan menu Batch import/export scopes disorot",
-          "menuLabel": "Buka Batch import/export scopes",
-          "reviewAlt": "Dialog Batch import/export scopes Feishu dengan JSON yang diimpor dan tombol tinjau disorot",
-          "reviewLabel": "Tempel JSON dan tinjau scope baru",
-          "title": "Impor scope aplikasi dan pengguna"
-        },
-        "publish": {
-          "allMembersAlt": "Pengaturan ketersediaan Feishu dengan All members dipilih",
-          "allMembersLabel": "Buat aplikasi tersedia untuk semua anggota",
-          "createVersionAlt": "Halaman Feishu Version Management dengan tombol Create a version disorot",
-          "createVersionLabel": "Buat versi aplikasi",
-          "description": "Buat dan publikasikan versi aplikasi, lalu edit pengaturan ketersediaannya dan pilih All members. Aplikasi hanya dapat digunakan oleh anggota organisasi Anda setelah Anda memberi mereka akses.",
-          "editAvailabilityAlt": "Halaman detail versi Feishu dengan tindakan edit pengaturan ketersediaan disorot",
-          "editAvailabilityLabel": "Edit pengaturan ketersediaan",
-          "title": "Publikasikan aplikasi"
-        },
-        "redirect": {
-          "descriptionAfter": ", buka Development Configuration → Security Settings. Tambahkan URL di bawah ini di bawah Redirect URLs agar anggota ruang kerja dapat menghubungkan akun Lark mereka ke {{brandName}}.",
-          "descriptionBefore": "Di ",
-          "imageAlt": "Halaman Security Settings Feishu yang menunjukkan tempat menambahkan URL pengalihan OAuth",
-          "label": "URL pengalihan OAuth",
-          "title": "Konfigurasikan URL pengalihan OAuth"
-        },
-        "reviewGuide": "Tinjau panduan",
-        "reviewGuideDescription": "Tinjau langkah-langkah penyiapan yang telah selesai untuk bot Lark ini.",
-        "reviewGuideTitle": "Panduan tinjau Lark",
-        "setupIncomplete": "Penyiapan belum selesai",
-        "steps": {
-          "back": "Kembali",
-          "checking": "Memeriksa…",
-          "close": "Tutup",
-          "create": "Buat",
-          "credentials": "Kredensial",
-          "done": "Selesai",
-          "events": "Event",
-          "next": "Berikutnya",
-          "permissions": "Scope",
-          "publish": "Publikasikan",
-          "redirect": "Alihkan",
-          "tokens": "Token",
-          "verify": "Verifikasi dan lanjutkan",
-          "verifying": "Memverifikasi…",
-          "waiting": "Menunggu callback"
-        },
-        "toasts": {
-          "botInstalled": "Bot Lark berhasil diinstal",
-          "botUninstalled": "Bot Lark di-uninstall",
-          "connected": "Lark berhasil terhubung",
-          "disconnected": "Terputus dari Lark"
-        },
-        "tokens": {
-          "descriptionAfter": ", pilih aplikasi yang baru saja Anda buat, lalu buka halaman konfigurasinya. Buka Event Configuration → Encryption Strategy, lalu salin Encrypt Key dan Verification Token.",
-          "descriptionBefore": "Buka ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "Layar Strategi Enkripsi Feishu yang menampilkan Encrypt Key dan Verification Token",
-          "title": "Tambahkan token verifikasi event",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "Ini akan meng-uninstall {{bot}} dari ruang kerja dan memutus semua akun {{brandName}} yang menggunakannya. Tindakan ini tidak dapat dibatalkan.",
-        "uninstallTargetFallback": "bot ini",
-        "uninstallTitle": "Uninstall bot Lark?"
+        }
       },
       "telegram": {
         "loadError": "Tidak dapat memuat setelan Telegram.",
@@ -3962,10 +4427,7 @@
     "allowedTitle": "Akses Shell diizinkan",
     "approved": "Diizinkan",
     "blocked": {
-      "chatBusy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "computerChanged": "Pilih kembali {{computer}} sebelum menyetujui.",
-      "runActive": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "runUnavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini."
+      "computerChanged": "Pilih kembali {{computer}} sebelum menyetujui."
     },
     "checkFailed": "Tidak dapat memeriksa akses. Coba lagi nanti.",
     "denied": "Permintaan ditolak",
@@ -4044,7 +4506,6 @@
     "navigation": "Fitur dalam pembaruan ini",
     "next": "Berikutnya",
     "nextFeature": "Fitur berikutnya",
-    "preview": "Pratinjau",
     "previous": "Sebelumnya",
     "previousFeature": "Fitur sebelumnya",
     "tryPrompt": "Coba tugas ini"
@@ -4102,6 +4563,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Permintaan gagal"
     }
+  },
+  "hostAuthorization": {
+    "allow": "Izinkan di chat ini",
+    "blocked": {
+      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
+      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
+      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
+      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
+      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
+      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
+    },
+    "continue": "Lanjutkan tugas",
+    "dependencies": "Host SSH yang diperlukan (disetujui terpisah)",
+    "details": "Detail akses",
+    "effect": {
+      "ssh": "Mengizinkan perintah dan transfer file sebagai pengguna jarak jauh ini hingga akses dinonaktifkan.",
+      "vnc": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah."
+    },
+    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
+    "retry": "Coba lagi",
+    "scope": "Host ini · Hanya chat ini",
+    "status": {
+      "approved": "Akses {{protocol}} diizinkan",
+      "denied": "Akses {{protocol}} ditolak",
+      "expired": "Permintaan {{protocol}} kedaluwarsa",
+      "pending": "Akses {{protocol}}",
+      "revoked": "Akses {{protocol}} dicabut",
+      "stale": "Permintaan {{protocol}} berubah"
+    },
+    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
   },
   "ideation": {
     "all": "Semua",
@@ -4494,48 +4985,6 @@
       "stepThree": "Pastikan namanya {{assistantName}} lalu ketuk Tambahkan.",
       "stepTwo": "Pilih Tambahkan ke Layar Utama.",
       "title": "Instal {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Kembali ke {{brandName}}",
-        "redeem": "Tukarkan kredit"
-      },
-      "documentTitle": "Klaim kredit Anda",
-      "organizationFallback": "organisasi Anda",
-      "states": {
-        "adminRequired": {
-          "body": "Hanya admin organisasi yang dapat menukarkan kredit kampanye untuk {{orgName}}. Minta admin di organisasi Anda untuk membuka tautan ini.",
-          "title": "Diperlukan akses admin"
-        },
-        "alreadyGranted": {
-          "body": "Kredit Anda sudah ada di akun {{orgName}}. Kembali ke aplikasi untuk mulai menggunakannya.",
-          "title": "Anda sudah menukarkan penawaran ini"
-        },
-        "billingUnavailable": {
-          "body": "Sistem pembayaran kami sedang tidak tersedia saat ini.",
-          "title": "Penagihan sementara tidak tersedia"
-        },
-        "broken": {
-          "body": "Kami tidak dapat menyelesaikan penukaran Anda. Silakan hubungi dukungan.",
-          "title": "Terjadi kesalahan"
-        },
-        "campaignUnavailable": {
-          "body": "Kode promo mungkin sudah kedaluwarsa, mencapai batas penukaran, atau telah dihapus. Jika Anda yakin ini kesalahan, hubungi dukungan.",
-          "title": "Penawaran ini tidak tersedia"
-        },
-        "paymentSuccessful": {
-          "body": "Kredit Anda sedang menuju ke {{orgName}}. Buka dasbor untuk melihat saldo baru Anda.",
-          "title": "Pembayaran berhasil"
-        },
-        "processing": {
-          "body": "Kredit Anda sedang diterapkan ke {{orgName}}. Biasanya proses ini hanya membutuhkan beberapa detik.",
-          "title": "Pembayaran diterima"
-        },
-        "ready": {
-          "body": "Selesaikan checkout untuk menambahkan kredit ini ke saldo {{orgName}}.",
-          "title": "Klaim kredit Anda"
-        }
-      }
     }
   },
   "markdown": {
@@ -5320,6 +5769,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Tambahkan perangkat",
+    "description": "Simpan jaringan untuk digunakan saat menghubungkan perangkat Anda.",
+    "discard": "Buang perubahan",
+    "discardHelp": "Kredensial dan perubahan yang belum disimpan akan dihapus.",
+    "discardTitle": "Buang pengaturan ini?",
+    "done": "Selesai",
+    "getCredentials": "Dapatkan kredensial",
+    "hideGuide": "Sembunyikan panduan",
+    "notTested": "Koneksi perangkat belum diuji.",
+    "oauthCredentials": "Kredensial OAuth",
+    "pasteHelp": "Anda dapat menempelkan kedua header CF-Access ke salah satu kolom.",
+    "saved": "Jaringan disimpan",
+    "savedHelp": "Gunakan jaringan ini saat menambahkan perangkat."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Batalkan penggantian",
+    "discard": "Buang perubahan",
+    "discardDescription": "Perubahan Anda belum disimpan.",
+    "discardTitle": "Buang perubahan?",
+    "noConnections": "Belum ada koneksi",
+    "replace": "Ganti",
+    "saveChanges": "Simpan perubahan"
+  },
   "projects": {
     "archiveProject": "Arsipkan",
     "back": "Back",
@@ -5413,39 +5886,12 @@
   },
   "remoteAccessDirectory": {
     "devices": "Perangkat",
-    "devicesDescription": "Kelola perangkat dan koneksinya.",
-    "networksDescription": "Kelola jaringan pribadi untuk koneksi perangkat dan konektor kustom.",
     "noCredentials": "Belum ada kredensial tersimpan.",
     "noMatchingCredentials": "Tidak ada kredensial yang cocok",
     "searchCredentials": "Cari kredensial"
   },
   "remoteAccessGuide": {
-    "accessHelp": "Pengaturan ini berlaku untuk semua koneksi perangkat. Pilih “{{always}}” untuk akses berkelanjutan. Jika akses diatur ke “{{off}}”, Anda dapat menyetujui permintaan akses satu jam di obrolan.",
-    "addDevice": "Tambahkan perangkat Anda",
-    "addDeviceHelp": "Di “{{devices}}”, pilih “{{add}}” dan beri perangkat nama yang mudah dikenali dalam obrolan.",
-    "askInChat": "Minta bantuan Okou di obrolan",
-    "bannerTitle": "Cara menggunakan akses jarak jauh",
-    "chatHelp": "Atur akses perangkat, lalu sebutkan namanya dalam permintaan Anda. Jika Okou meminta akses, pilih “{{allow}}”.",
-    "chooseConnection": "Pilih koneksi",
-    "connectionHelp": "Buka perangkat dan pilih “{{add}}”. Gunakan SSH untuk menjalankan perintah atau VNC untuk mengendalikan layar.",
-    "connectionTypes": "Jenis koneksi",
-    "credentialHelp": "Masukkan informasi masuk SSH atau VNC di formulir penyiapan. Anda dapat menggunakannya kembali saat menambahkan koneksi yang kompatibel. Perubahan berlaku untuk semua koneksi yang menggunakan informasi tersebut.",
-    "deviceAccess": "Akses perangkat",
-    "done": "Selesai",
-    "draftSaveFailed": "Draf Anda terbuka, tetapi tidak dapat disimpan.",
-    "example": "Periksa ruang disk yang tersedia di {{device}}.",
-    "exampleDevice": "komputer saya",
-    "exampleLabel": "Coba tanyakan",
-    "intro": "Beri tahu Okou apa yang ingin Anda hubungkan. Okou dapat membantu menyiapkan perangkat, koneksi, serta jaringan privat atau kredensial yang diperlukan.",
-    "networkHelp": "Untuk perangkat yang menggunakan Tailscale atau Cloudflare Access, pilih “{{add}}” di “{{networks}}”, lalu pilih jaringan yang disimpan di pengaturan koneksi. Untuk host yang dapat dijangkau langsung, pilih “{{direct}}”.",
-    "openChatFailed": "Chat baru tidak dapat dibuka. Coba lagi.",
-    "openInNewChat": "Buka di chat baru",
-    "quickStart": "Mulai cepat",
-    "reference": "Referensi",
-    "seeConnections": "Lihat semua jenis koneksi",
-    "setupPrompt": "Bantu saya menghubungkan komputer kantor lewat SSH. Komputer itu berada di jaringan privat.",
-    "setupPromptLabel": "Minta bantuan penyiapan",
-    "title": "Panduan akses jarak jauh"
+    "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
   "remoteComputerSetup": {
     "addNetwork": "Siapkan Tailscale",
@@ -5542,11 +5988,9 @@
     "connectionDetails": "Detail koneksi",
     "connectionMethod": "Metode koneksi",
     "connectionSettings": "Pengaturan koneksi",
-    "credentialsDescription": "Kelola informasi login yang dapat digunakan kembali untuk koneksi jarak jauh Anda.",
     "deleteConnection": "Hapus koneksi",
     "deleteNetwork": "Hapus jaringan",
     "deviceAddress": "Alamat perangkat",
-    "deviceHeading": "Perangkat",
     "direct": "Koneksi langsung",
     "directDescription": "Masukkan alamat perangkat dan informasi login.",
     "directHelp": "Gunakan alamat internet dari penyedia server atau administrator.",
@@ -5633,6 +6077,8 @@
     "usedBy": "Koneksi yang menggunakan kredensial ini"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Langsung berlaku untuk semua koneksi di perangkat ini.",
+    "accessUntil": "hingga {{time}}",
     "add": "Tambahkan perangkat",
     "addConnection": "Tambahkan koneksi",
     "addConnectionTo": "Tambahkan koneksi ke {{device}}",
@@ -5641,10 +6087,10 @@
     "approval": "Akses perangkat jarak jauh",
     "approvalTitle": "Izinkan akses ke {{device}}?",
     "approved": "Akses perangkat diberikan",
-    "attachPairedHelp": "Koneksi yang dipilih akan dipindahkan ke {{device}} dan menggunakan pengaturan akses perangkat tersebut.",
     "authorizedCount": "{{value}} diizinkan",
     "cancel": "Batal",
-    "choosePaired": "Pilih koneksi yang telah dipasangkan",
+    "connectionAddedAccessNudge": "{{connection}} tersimpan. Ubah akses di atas saat Anda ingin Okou menggunakan perangkat ini.",
+    "connectionAddedBadge": "Ditambahkan",
     "connectionCount_one": "{{count}} koneksi",
     "connectionCount_other": "{{count}} koneksi",
     "connections": "Koneksi",
@@ -5653,7 +6099,6 @@
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
-    "destination": "Perangkat tujuan",
     "empty": "Belum ada perangkat jarak jauh.",
     "find": "Cari perangkat",
     "findConnections": "Cari koneksi",
@@ -5662,16 +6107,12 @@
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "manage": "Kelola perangkat",
     "moreOptions": "Opsi lainnya untuk {{name}}",
-    "move": "Pindahkan koneksi",
-    "moveConnection": "Pindahkan {{connection}} ke perangkat lain",
-    "moveHelp": "Koneksi ini milik {{device}}. Setelah dipindahkan, pengaturan akses perangkat tujuan akan berlaku.",
-    "moveToDevice": "Pindahkan ke perangkat",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
+    "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
     "noMatchingConnections": "Tidak ada koneksi yang cocok",
     "off": "Nonaktif",
-    "pairDesktopHelp": "Masuk ke Okou Desktop di Mac Anda. Koneksi Computer Use yang dapat ditambahkan ke perangkat ini akan muncul di sini.",
     "policy": "Akses untuk {{device}}, {{status}}",
     "rename": "Ganti nama",
     "renameDevice": "Ubah nama perangkat",
@@ -5700,15 +6141,14 @@
     "cfBlocker": "Minta administrator perangkat membuat aplikasi untuk hostname perangkat, lalu lanjutkan penyiapan.",
     "cfBlockerTitle": "Tidak dapat menemukan aplikasinya?",
     "clientId": "Client ID",
+    "clientIdHelp": "Salin Client ID dari kredensial {{provider}} Anda.",
     "clientSecret": "Client Secret",
-    "cloudflareCredentialSource": "Masukkan Client ID dan Client Secret dari Service Token Cloudflare Anda.",
+    "clientSecretHelp": "Salin Client secret dari kredensial {{provider}} yang sama.",
     "cloudflareTitle": "Penyiapan koneksi Cloudflare",
     "createdToken": "Token Okou yang baru saja Anda buat",
-    "credentialsTitle": "Kredensial koneksi",
     "downloadTailscale": "Unduh Tailscale",
     "existingCredentials": "Masukkan kredensial yang sudah ada",
     "fieldName": "Name",
-    "helpLink": "Bagaimana mendapatkannya?",
     "installedContinue": "Sudah terinstal, lanjutkan",
     "installTailscaleHelp": "Instal Tailscale di komputer yang ingin Anda hubungkan, masuk, dan biarkan tetap terhubung.",
     "missingTags": "Masukkan Tag yang diizinkan di formulir, lalu pilih tag tersebut di Tags di sini.",
@@ -5723,7 +6163,6 @@
     "serviceAuth": "Service Auth",
     "serviceToken": "Service Token",
     "tags": "Tags",
-    "tailscaleCredentialSource": "Masukkan Client ID dan Client secret yang dibuat di Tailscale.",
     "tailscaleTitle": "Penyiapan koneksi Tailscale",
     "ts2a": "Di halaman Trust credentials, klik “+ Credential”, lalu pilih “OAuth”.",
     "ts2Title": "Buat kredensial OAuth",
@@ -5778,7 +6217,8 @@
     "actions": {
       "addCredits": "Tambah kredit",
       "openModelSettings": "Buka setelan model",
-      "reconnectClaude": "Hubungkan kembali Claude Code"
+      "reconnectClaude": "Hubungkan kembali Claude Code",
+      "reconnectGoogleAi": "Hubungkan kembali Google AI"
     },
     "askAdmin": "Minta admin ruang kerja untuk menambah kredit atau meningkatkan paket ruang kerja.",
     "claudeReconnect": "Autentikasi langganan Claude Code gagal. Hubungkan kembali Claude Code di Setelan > Model, lalu coba lagi.",
@@ -5788,6 +6228,7 @@
     "contentPolicyRejected": "Penyedia model menolak permintaan ini berdasarkan kebijakan keamanan kontennya. Mencoba lagi dengan masukan yang sama akan tetap gagal. Ubah kalimat permintaan, mulai percakapan baru, atau beralih ke model lain.",
     "executionTimeout": "Proses ini mencapai batas waktu eksekusi.",
     "failed": "Eksekusi gagal",
+    "googleAiReconnect": "Sesi Google AI perlu dihubungkan kembali. Hubungkan kembali Google AI di Setelan > Model, lalu coba lagi.",
     "modelRoutesUnavailable": "Semua rute bawaan untuk model ini sementara tidak tersedia.",
     "modelTemporarilyUnavailable": "Model sementara tidak tersedia",
     "modelUnavailable": "Model saat ini tidak tersedia.",
@@ -6064,7 +6505,7 @@
         "useAccount": "Gunakan"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "Model chat",
         "effort": "Upaya",
         "effortScale": {
@@ -6085,7 +6526,7 @@
           "lowest": "Biaya terendah per generasi",
           "typical": "Biaya umum per generasi"
         },
-        "inheritDefault": "Default (Auto)",
+        "inheritDefault": "Default (Okou)",
         "loadError": "Tidak dapat memuat model.",
         "loading": "Memuat model...",
         "models": "Model",
@@ -6133,6 +6574,18 @@
       "imageModel": {
         "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
+        "modelDescriptions": {
+          "flux31Image": "Foto produk 4K yang realistis",
+          "gptImage2": "Tata letak teks dan gambar",
+          "gptImage25Flare": "Buat gambar sehari-hari dengan cepat",
+          "gptImage25Sunburst": "Edit bagian gambar dengan presisi",
+          "gptImage26Sunburst": "Komposisi rumit dengan detail tinggi",
+          "nanoBanana21": "Subjek konsisten di berbagai adegan",
+          "nanoBanana2Lite": "Draf dengan lebih sedikit kredit",
+          "qwenImage3": "Teks Mandarin dan multibahasa",
+          "recraft41Vector": "Grafik vektor yang dapat diedit",
+          "seedream55": "Gambar dengan latar transparan"
+        },
         "saveError": "Model gambar Anda tidak tersimpan."
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",
@@ -6185,25 +6638,11 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "Aktifkan browser cloud secara default di chat baru. Anda tetap bisa mengubahnya di chat mana pun.",
-          "title": "Browser cloud"
-        },
         "defaultModel": {
           "description": "Digunakan kecuali chat atau proses memilih model lain.",
           "title": "Model default"
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
-        "presentationFormat": {
-          "html": "Slide web",
-          "htmlDescription": "Gunakan slide web kecuali Anda meminta format lain.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Gunakan PowerPoint kecuali Anda meminta format lain.",
-          "saveFailed": "Format default tidak dapat disimpan. Coba lagi.",
-          "title": "Format presentasi default",
-          "unavailable": "Preferensi format presentasi Anda tidak tersedia.",
-          "unsetDescription": "Pilih format default untuk presentasi Anda di ruang kerja ini."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6676,33 +7115,6 @@
     "unavailable": "Akses SSH tidak tersedia untuk akun ini.",
     "username": "Nama pengguna SSH"
   },
-  "sshAuthorization": {
-    "allow": "Izinkan di chat ini",
-    "blocked": {
-      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
-      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
-      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
-      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
-    },
-    "continue": "Lanjutkan tugas",
-    "details": "Detail akses",
-    "effect": "Mengizinkan perintah dan transfer file sebagai pengguna jarak jauh ini hingga akses dinonaktifkan.",
-    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
-    "retry": "Coba lagi",
-    "scope": "Host ini · Hanya chat ini",
-    "status": {
-      "approved": "Akses SSH diizinkan",
-      "denied": "Akses SSH ditolak",
-      "expired": "Permintaan SSH kedaluwarsa",
-      "pending": "Akses SSH",
-      "revoked": "Akses SSH dicabut",
-      "stale": "Permintaan SSH berubah"
-    },
-    "title": "Akses SSH",
-    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
-  },
   "status": {
     "unread": "Belum dibaca"
   },
@@ -6986,34 +7398,6 @@
       "via": "Host SSH:"
     },
     "unavailable": "VNC tidak tersedia di ruang kerja ini."
-  },
-  "vncAuthorization": {
-    "allow": "Izinkan di chat ini",
-    "blocked": {
-      "chat_busy": "Tunggu Run yang sedang berjalan di chat ini selesai sebelum menyetujui.",
-      "host_changed": "Konfigurasi host berubah. Minta persetujuan baru.",
-      "permissions_required": "Setujui izin konektor terkait terlebih dahulu.",
-      "run_active": "Tunggu Run yang mengajukan permintaan selesai sebelum menyetujui.",
-      "run_unavailable": "Run yang mengajukan permintaan tidak tersedia. Minta permintaan baru di chat ini.",
-      "ssh_access_required": "Setujui host SSH yang diperlukan terlebih dahulu."
-    },
-    "continue": "Lanjutkan tugas",
-    "dependencies": "Host SSH yang diperlukan (disetujui terpisah)",
-    "details": "Detail akses",
-    "effect": "Mengizinkan melihat dan mengendalikan desktop ini hingga akses dinonaktifkan. Host SSH memerlukan persetujuan terpisah.",
-    "failed": "Tindakan tidak dapat diselesaikan. Coba lagi untuk memeriksa akses dan melanjutkan.",
-    "retry": "Coba lagi",
-    "scope": "Host ini · Hanya chat ini",
-    "status": {
-      "approved": "Akses VNC diizinkan",
-      "denied": "Akses VNC ditolak",
-      "expired": "Permintaan VNC kedaluwarsa",
-      "pending": "Akses VNC",
-      "revoked": "Akses VNC dicabut",
-      "stale": "Permintaan VNC berubah"
-    },
-    "title": "Akses VNC",
-    "unavailable": "Permintaan ini tidak tersedia. Minta permintaan baru."
   },
   "workflows": {
     "automations": {
@@ -7465,10 +7849,6 @@
       "settings": "Pengaturan",
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
-    },
-    "composer": {
-      "nextMessage": "Ketik pesan berikutnya…",
-      "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas..."
     },
     "createDialog": {
       "addAutomation": "Tambahkan otomatisasi",

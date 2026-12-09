@@ -167,7 +167,10 @@ function VncNetworkConfigSelection({
     }) ?? [];
   return (
     <div className="grid min-w-0 gap-2 text-sm">
-      <label htmlFor={`vnc-${role}-network-config`}>
+      <label
+        htmlFor={`vnc-${role}-network-config`}
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.remoteControlSetup.network;
         })}
@@ -214,7 +217,7 @@ function VncNetworkConfigSelection({
         !available?.some((config) => {
           return config.id === id;
         }) && (
-          <p role="alert">
+          <p role="alert" className="text-sm text-destructive">
             {t(($) => {
               return $.vnc.native.needsRebind;
             })}
@@ -224,7 +227,7 @@ function VncNetworkConfigSelection({
         <VncNetworkEmpty id={`vnc-${role}-network-empty`} type={type} />
       )}
       {available === null && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.vnc.unavailable;
           })}
@@ -278,8 +281,11 @@ export function VncNetworkFields({
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid gap-2 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor={`vnc-${role}-route`}>
+        <div className="flex min-h-7 items-center gap-1">
+          <label
+            htmlFor={`vnc-${role}-route`}
+            className="text-sm font-medium text-foreground"
+          >
             {role === "rfb"
               ? t(($) => {
                   return $.remoteControlSetup.connectionMethod;
@@ -401,8 +407,8 @@ function VncOriginTlsFields({
       </p>
       {enabled && (
         <>
-          <label className="grid gap-2 text-sm">
-            <span>
+          <label className="grid gap-2">
+            <span className="text-sm font-medium text-foreground">
               {t(($) => {
                 return $.vnc.native.originServerName;
               })}
@@ -417,7 +423,10 @@ function VncOriginTlsFields({
             />
           </label>
           <div className="grid gap-2 text-sm">
-            <label htmlFor="vnc-origin-tls-trust">
+            <label
+              htmlFor="vnc-origin-tls-trust"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.vnc.native.originTrust;
               })}
@@ -447,8 +456,8 @@ function VncOriginTlsFields({
             </Select>
           </div>
           {trust === "custom_ca" && (
-            <label className="grid gap-2 text-sm">
-              <span>
+            <label className="grid gap-2">
+              <span className="text-sm font-medium text-foreground">
                 {t(($) => {
                   return $.vnc.native.originCaBundle;
                 })}

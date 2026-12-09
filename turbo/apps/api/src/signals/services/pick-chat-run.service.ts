@@ -1,5 +1,5 @@
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
-import { deliverMarketingRewardEvents$ } from "./marketing-reward-event-delivery.service";
+import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { computed, command, state, type Computed } from "ccstate";
 import {
   count,
@@ -309,6 +309,7 @@ async function awaitPendingAdmission(
     return null;
   }
   waitUntil(settle(admitted.resources.memory));
+  waitUntil(settle(admitted.resources.networkPolicyInputs));
   const pending = await settleIncludingAbort(admitted.pending);
   // Dispatch joins successful preparation. An abandoned read has no consumer.
   if (admitted.early && (!pending.ok || pending.value?.kind !== "pending")) {
@@ -575,13 +576,7 @@ function createPickObjects() {
         );
       }
       if (marketingRewardEventId) {
-        waitUntil(
-          set(
-            deliverMarketingRewardEvents$,
-            { jobId: marketingRewardEventId, handlerVersion: 4 },
-            signal,
-          ),
-        );
+        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
       }
     },
   );
@@ -640,7 +635,7 @@ function createPickObjects() {
         // The pick owns preparation even if admission loses.
         waitUntil(settle(bundleUrls));
         waitUntil(settle(preparation.resources.memoryArchive));
-        waitUntil(settle(preparation.resources.networkPolicyInputs));
+        waitUntil(settle(preparation.resources.candidateSnapshot));
         const prepared = await preparation.context;
         signal.throwIfAborted();
         const admitted = prepared

@@ -1,8 +1,6 @@
 import { command, computed, state } from "ccstate";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import { modelCatalog$ } from "../external/model-catalog.ts";
-import { availableRunModels$ } from "../external/run-models.ts";
-import { userModelPreference$ } from "../external/user-model-preference.ts";
+import { userModels$ } from "../external/user-models.ts";
 import {
   isServiceTierAvailableForSelection,
   resolveDefaultModelSelection,
@@ -63,7 +61,7 @@ export const chatPageModelSelection$ = computed(
       if (!user.value.codexServiceTier) {
         return selection;
       }
-      const models = await get(availableRunModels$);
+      const models = await get(userModels$);
       return isServiceTierAvailableForSelection({
         models,
         selectedModel: user.value.selectedModel,
@@ -75,16 +73,8 @@ export const chatPageModelSelection$ = computed(
         ? { ...selection, codexServiceTier: user.value.codexServiceTier }
         : selection;
     }
-    const [models, userPreference, catalog] = await Promise.all([
-      get(availableRunModels$),
-      get(userModelPreference$),
-      get(modelCatalog$),
-    ]);
-    return resolveDefaultModelSelection({
-      userPreference,
-      models,
-      catalog,
-    });
+    const models = await get(userModels$);
+    return resolveDefaultModelSelection(models);
   },
 );
 

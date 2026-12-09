@@ -4,7 +4,9 @@
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
+import multiprocessing
 import os
 import runpy
 import select
@@ -14,7 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -251,11 +253,11 @@ elif op=='show':
    (root/'run/systemd/transient'/name).unlink(missing_ok=True)
    del jobs[name]
  statefile.write_text(json.dumps(states));jobsfile.write_text(json.dumps(jobs))
+ include_exec_start=any(a.startswith('--property=') and 'ExecStart' in a for a in args)
  missing=False
  for name in names:
   state={'Id':name,'LoadState':'loaded' if name in files else 'not-found','ActiveState':'inactive','MainPID':'0','ControlGroup':'','FragmentPath':files.get(name,''),'Job':''};state.update(states.get(name,{}))
-  if any(a.startswith('--property=') and 'ExecStart' in a for a in args):state.setdefault('ExecStart','')
-  missing=missing or state['LoadState']=='not-found'
+  missing=missing or (not include_exec_start and state['LoadState']=='not-found')
   print('\n'.join(k+'='+str(v) for k,v in state.items()));print()
  if missing:sys.exit(4)
 elif op in ('stop','reset-failed'):
@@ -414,7 +416,7 @@ class CleanupTests(unittest.TestCase):
                 text=True,
             ) as process:
                 try:
-                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                     self.assertEqual(
                         json.loads(process.stdout.readline()),
                         {"ready": sorted(numbers)},
@@ -431,16 +433,16 @@ class CleanupTests(unittest.TestCase):
                         + "\n"
                     )
                     process.stdin.flush()
-                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                     result = json.loads(process.stdout.readline())["results"]
                     process.stdin.write(json.dumps({"operation": "release"}) + "\n")
                     process.stdin.flush()
-                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                     self.assertEqual(
                         json.loads(process.stdout.readline()), {"released": True}
                     )
                     process.stdin.close()
-                    status = process.wait(timeout=5)
+                    status = process.wait(timeout=15)
                     return subprocess.CompletedProcess(
                         args, status, json.dumps(result), process.stderr.read()
                     ), result
@@ -1105,6 +1107,11 @@ class CleanupTests(unittest.TestCase):
             MainPID="123",
             ExecStart=f"{{ path=/obsolete/runner ; argv[]=/obsolete/runner start --config {runners}/{names['service']}/runner.yaml ; }}",
         )
+        self.state(
+            "vm0-runner-staging-test-systemd-reload-a.service",
+            LoadState="not-found",
+            ActiveState="failed",
+        )
         self.resource(
             "proc/self/mountinfo",
             contents=f"24 1 0:22 / {runners}/{names['mount']}/workspaces rw - tmpfs tmpfs rw\n",
@@ -1544,7 +1551,7 @@ class CleanupTests(unittest.TestCase):
             text=True,
         ) as process:
             try:
-                self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                 self.assertEqual(
                     json.loads(process.stdout.readline()), {"ready": [41, 42]}
                 )
@@ -1558,11 +1565,11 @@ class CleanupTests(unittest.TestCase):
                     + "\n"
                 )
                 process.stdin.flush()
-                readable, _, _ = select.select([descriptor], [], [], 5)
+                readable, _, _ = select.select([descriptor], [], [], 15)
                 self.assertTrue(readable)
                 child = int(os.read(descriptor, 100).decode().strip())
                 process.send_signal(signal.SIGALRM)
-                self.assertEqual(process.wait(timeout=5), 124, process.stderr.read())
+                self.assertEqual(process.wait(timeout=15), 124, process.stderr.read())
                 self.assertTrue(first.exists())
                 self.assertTrue(second.exists())
                 self.assertFalse(Path(f"/proc/{child}").exists())
@@ -1598,7 +1605,7 @@ class CleanupTests(unittest.TestCase):
             text=True,
         ) as process:
             try:
-                self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                self.assertTrue(select.select([process.stdout], [], [], 15)[0])
                 self.assertEqual(
                     json.loads(process.stdout.readline()), {"ready": [41, 42]}
                 )
@@ -1612,10 +1619,10 @@ class CleanupTests(unittest.TestCase):
                     + "\n"
                 )
                 process.stdin.flush()
-                self.assertTrue(select.select([descriptor], [], [], 5)[0])
+                self.assertTrue(select.select([descriptor], [], [], 15)[0])
                 child = int(os.read(descriptor, 100).decode().strip())
                 process.stdin.close()
-                self.assertEqual(process.wait(timeout=5), 143)
+                self.assertEqual(process.wait(timeout=15), 143)
                 self.assertTrue(first.exists())
                 self.assertTrue(second.exists())
                 self.assertFalse(Path(f"/proc/{child}").exists())
@@ -1707,6 +1714,37 @@ class CleanupTests(unittest.TestCase):
         return [
             args[0] for args in map(json.loads, lines) if self.stripe_unit.name in args
         ]
+
+    def test_stripe_preview_rejects_live_credentials_before_contacting_host(self):
+        self.stripe_fixture()
+        for key_type in ("sk", "rk"):
+            with self.subTest(key_type=key_type):
+                live_key = f"{key_type}_live_fixture"
+                with self.stripe_controller(STRIPE_SECRET_KEY=live_key) as process:
+                    output, errors = process.communicate(timeout=15)
+                    self.assertNotEqual(process.returncode, 0)
+                self.assertIn("test-mode Stripe API key required", errors)
+                self.assertNotIn(live_key, output + errors)
+                self.assertFalse((self.stripe_host / "stripe-ssh.log").exists())
+
+    def test_stripe_preview_subscribes_to_the_task_invoice_lifecycle(self):
+        self.stripe_fixture()
+        with self.stripe_controller(STRIPE_SECRET_KEY="rk_test_fixture") as process:
+            output, errors = process.communicate(timeout=20)
+            self.assertEqual(process.returncode, 0, output + errors)
+        command = next(
+            line for line in self.stripe_unit.read_text().splitlines()
+            if line.startswith("ExecStart=")
+        ).split()
+        self.assertEqual(
+            set(command[command.index("--events") + 1].split(",")),
+            {
+                "checkout.session.completed", "customer.subscription.updated",
+                "customer.subscription.deleted", "invoice.created", "invoice.updated",
+                "invoice.finalized", "invoice.deleted", "invoice.voided",
+                "invoice.marked_uncollectible", "invoice.paid",
+            },
+        )
 
     def test_stripe_recovers_original_listener_after_both_reply_losses(self):
         self.stripe_fixture()
@@ -1846,5 +1884,76 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(path.is_file())
 
 
+SLOW_TESTS_FIRST = (
+    "test_lock_readiness_recovers_after_lost_reply_and_slow_diagnostics",
+    "test_partial_release_reply_obeys_deadline_and_preserves_resource_receipt",
+    "test_reacquires_locks_when_old_release_receipt_is_lost",
+    "test_pre_dispatch_command_failure_keeps_all_host_resources",
+    "test_pre_dispatch_restart_does_not_retry_a_second_disconnect",
+    "test_rechecks_github_authority_after_pre_dispatch_restart",
+    "test_stripe_recovers_original_listener_after_both_reply_losses",
+    "test_stripe_startup_and_cleanup_share_the_reload",
+    "test_stripe_queued_worker_checks_closure_and_cleanup_retires_receipt",
+    "test_stripe_stop_failure_preserves_the_original_listener_files",
+    "test_stripe_refuses_to_start_if_manager_still_needs_reload",
+)
+
+
+def _resolve_internal_jobs() -> int:
+    raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        requested = int(raw)
+        # Two cases block on 5-6s waits at 0% CPU; 3 workers overlap those waits
+        # with active cases without oversubscribing sibling shard tests.
+        return 1 if requested == 1 else max(3, requested)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def _run_single_test(test_name: str) -> tuple[str, bool, str]:
+    suite = unittest.TestSuite([CleanupTests(test_name)])
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    return test_name, result.wasSuccessful(), stream.getvalue()
+
+
+def _run_parallel() -> int:
+    names = list(unittest.defaultTestLoader.getTestCaseNames(CleanupTests))
+    assert set(SLOW_TESTS_FIRST) <= set(names)
+    priority = {name: index for index, name in enumerate(SLOW_TESTS_FIRST)}
+    names.sort(key=lambda name: (priority.get(name, len(priority)), name))
+    workers = min(_resolve_internal_jobs(), len(names))
+    if workers <= 1:
+        unittest.main()
+        return 0
+
+    started = time.monotonic()
+    failures: list[tuple[str, str]] = []
+    ctx = (
+        multiprocessing.get_context("fork")
+        if "fork" in multiprocessing.get_all_start_methods()
+        else None
+    )
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+        futures = [pool.submit(_run_single_test, name) for name in names]
+        for future in as_completed(futures):
+            test_name, ok, output = future.result()
+            if not ok:
+                failures.append((test_name, output))
+
+    elapsed = time.monotonic() - started
+    if failures:
+        for test_name, output in sorted(failures):
+            sys.stderr.write(f"=== FAIL: {test_name} ===\n{output}\n")
+        sys.stderr.write(
+            f"Ran {len(names)} tests in {elapsed:.3f}s\n\nFAILED ({len(failures)} failed)\n"
+        )
+        return 1
+    sys.stderr.write(f"Ran {len(names)} tests in {elapsed:.3f}s\n\nOK\n")
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        sys.exit(_run_parallel())

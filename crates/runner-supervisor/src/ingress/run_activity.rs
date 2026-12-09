@@ -5,13 +5,12 @@ use std::time::Duration;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue, UPGRADE};
 use hyper::{Method, Request, Response, StatusCode};
 use runner_types::ids::RunId;
 
-use super::{IngressHandler, has_empty_body, response};
+use super::framing::validate_empty_control_request;
+use super::{IngressHandler, response, uncached_json_response};
 
-const GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
 const ACTIVITY_QUERY_TIMEOUT: Duration = Duration::from_secs(3);
 
 impl IngressHandler {
@@ -20,19 +19,11 @@ impl IngressHandler {
         request: Request<Incoming>,
         run_id: RunId,
     ) -> Response<Full<Bytes>> {
-        if request.method() != Method::GET {
-            return response(StatusCode::METHOD_NOT_ALLOWED, "");
+        if let Err(status) = validate_empty_control_request(&request, Method::GET) {
+            return response(status, "");
         }
-        if request.headers().contains_key(UPGRADE) || !has_empty_body(&request) {
-            return response(StatusCode::BAD_REQUEST, "");
-        }
-        // The API treats 404 as a pre-activity Runner and uses its legacy DB
-        // snapshot. This endpoint is present even when the assignment is unavailable.
-        let mut generations = request.headers().get_all(GENERATION_HEADER).iter();
-        if !matches!(
-            (generations.next(), generations.next()),
-            (Some(value), None) if value == &self.identity.heartbeat_generation().to_string()
-        ) {
+        // This endpoint reports an unavailable assignment with 503.
+        if !self.has_current_heartbeat_generation(&request) {
             return response(StatusCode::SERVICE_UNAVAILABLE, "");
         }
         let Some((reader, runtime_dir)) = self
@@ -47,16 +38,7 @@ impl IngressHandler {
             .await
         {
             Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(body) => {
-                    let mut reply = response(StatusCode::OK, &body);
-                    reply
-                        .headers_mut()
-                        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                    reply
-                        .headers_mut()
-                        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-                    reply
-                }
+                Ok(body) => uncached_json_response(StatusCode::OK, &body),
                 Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, ""),
             },
             Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, ""),
@@ -78,9 +60,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::ingress::IngressRuntime;
     use crate::ingress::test_support::{HOST, RUNNER_VERSION, TOKEN};
     use crate::ingress::tests::{namespace, request};
+    use crate::ingress::{HEARTBEAT_GENERATION_HEADER, IngressRuntime};
 
     struct StaticActivityReader {
         outcome: Result<Vec<u8>, io::ErrorKind>,
@@ -102,7 +84,7 @@ mod tests {
 
     fn activity_request(runner: RunnerProcessIdentity, run: RunId) -> String {
         format!(
-            "GET /runners/{}/control/runs/{run}/activity HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\n{GENERATION_HEADER}: {}\r\n\r\n",
+            "GET /runners/{}/control/runs/{run}/activity HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\n{HEARTBEAT_GENERATION_HEADER}: {}\r\n\r\n",
             runner.runner_id(),
             runner.heartbeat_generation(),
         )
@@ -135,12 +117,6 @@ mod tests {
             request(&socket, &req.replace(TOKEN, "bad-token")).await.0,
             401
         );
-        // A live endpoint with an unavailable assignment must stay distinct
-        // from older Runners that answer 404 because they have no endpoint.
-        assert_eq!(
-            request(&socket, &req.replace(": 5\r\n", ": 9\r\n")).await.0,
-            503
-        );
         assert_eq!(request(&socket, &req).await.0, 503);
 
         let payload = br#"{"revision":"rev-1","entries":[]}"#.to_vec();
@@ -153,6 +129,18 @@ mod tests {
                 }),
             )
             .expect("attach reader");
+
+        // The attached reader can serve this run, so these 503s exercise the generation check.
+        assert_eq!(
+            request(&socket, &req.replace(": 5\r\n", ": 9\r\n")).await.0,
+            503
+        );
+        let generation = format!(
+            "{HEARTBEAT_GENERATION_HEADER}: {}\r\n",
+            runner.heartbeat_generation()
+        );
+        let duplicate = req.replacen(&generation, &format!("{generation}{generation}"), 1);
+        assert_eq!(request(&socket, &duplicate).await.0, 503);
 
         let (status, body, headers) = request(&socket, &req).await;
         assert_eq!(status, 200);

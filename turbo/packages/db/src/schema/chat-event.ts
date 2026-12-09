@@ -49,6 +49,20 @@ export function chatEventRunlessInputPredicate(
 }
 
 /**
+ * Shared literal predicate for the manual-input activity partial index.
+ * 7-day owner activity queries must repeat it verbatim so the planner can
+ * prove the partial index applies.
+ */
+export function chatEventManualInputPredicate(
+  eventType: SQLWrapper,
+  contextType: SQLWrapper,
+  userId: SQLWrapper,
+  orgId: SQLWrapper,
+): SQL {
+  return sql`${eventType} IN ('input.prompt', 'input.budget') AND ${contextType} IN ('web', 'slack', 'discord', 'wechat', 'feishu', 'teams', 'telegram', 'agentphone', 'email') AND ${userId} IS NOT NULL AND ${orgId} IS NOT NULL`;
+}
+
+/**
  * Physical storage for the immutable ChatEvent stream.
  * Each row is one typed event belonging to a chat_thread.
  *
@@ -81,6 +95,17 @@ export const chatEvents = pgTable(
         { onDelete: "cascade" },
       )
       .notNull(),
+    /** Server-private owner denormalized from `chat_threads.user_id`. */
+    userId: text("user_id").notNull(),
+    /** Server-private workspace denormalized from `chat_threads.org_id`. */
+    orgId: text("org_id").notNull(),
+    /**
+     * Server-private resolved source autonomy budget (0..128) captured at
+     * enqueue time for cross-thread agent delegations (`okou chat send`,
+     * `chat-run-finished`, and agent-triggered `manual` automations).
+     * Claim time applies `childAutonomyBudget` (exhausted when 0, else -1).
+     */
+    autonomyBudget: integer("autonomy_budget"),
     // Attribution only: identifies the run that consumed or produced this row.
     // A null value on an eligible current unrevoked input identifies pending state.
     runId: uuid("run_id"),
@@ -167,6 +192,16 @@ export const chatEvents = pgTable(
       index("chat_events_thread_runless_input_seq_idx")
         .on(table.chatThreadId, table.seqId)
         .where(chatEventRunlessInputPredicate(table.runId, table.eventType)),
+      index("chat_events_manual_input_owner_created_idx")
+        .on(table.orgId, table.userId, table.createdAt.desc())
+        .where(
+          chatEventManualInputPredicate(
+            table.eventType,
+            table.contextType,
+            table.userId,
+            table.orgId,
+          ),
+        ),
       uniqueIndex("chat_events_revokes_event_id_not_null_unique")
         .on(table.revokesEventId)
         .where(sql`${table.revokesEventId} IS NOT NULL`),
@@ -200,7 +235,6 @@ export const chatEvents = pgTable(
           'input.rejected',
           'output.message',
           'output.error',
-          'output.followups',
           'run.completed',
           'run.failed',
           'run.cancelled',
@@ -258,6 +292,10 @@ export const chatEvents = pgTable(
         "chat_events_input_context_type_check",
         sql`${table.eventType} NOT IN ('input.prompt', 'input.automation', 'input.budget', 'input.rejected')
           OR ${table.contextType} IS NOT NULL`,
+      ),
+      check(
+        "chat_events_autonomy_budget_check",
+        sql`${table.autonomyBudget} IS NULL OR (${table.autonomyBudget} >= 0 AND ${table.autonomyBudget} <= 128)`,
       ),
     ];
   },

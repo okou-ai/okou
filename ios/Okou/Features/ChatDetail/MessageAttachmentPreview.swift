@@ -51,7 +51,7 @@ private struct MessageAttachmentPreviewSheet: View {
       StoreProvider(preview.store) {
         MessageAttachmentPreviewValue(preview: preview, viewer: viewer)
       }
-      .id(preview.id)
+      .id(preview.galleryID)
     }
   }
 }
@@ -59,7 +59,7 @@ private struct MessageAttachmentPreviewSheet: View {
 private struct MessageAttachmentPreviewValue: View {
   let preview: MessageAttachmentPreviewResource
   let viewer: MessageAttachmentStore
-  @State private var covers: [Int: UIImage] = [:]
+  @State private var covers: [String: UIImage] = [:]
   @LoadableValue private var download: Loadable<ChatAttachmentFile?>
 
   init(preview: MessageAttachmentPreviewResource, viewer: MessageAttachmentStore) {
@@ -76,45 +76,51 @@ private struct MessageAttachmentPreviewValue: View {
     let failure = download.error
     let navigation = imageNavigation
     MessagePreviewSheet(
-      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image
+      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image,
+      imageNavigation: navigation, showsImageCount: true
     ) {
       MessageFilePreview(
         kind: artifact.kind, symbol: artifact.symbol, file: file,
         thumbnail: preview.thumbnail, error: failure.map(MessageAttachmentStore.message(for:)),
         canRetry: failure.map(ChatRequestFailure.canRetry) ?? true,
-        retry: preview.retry, imageNavigation: navigation
+        retry: preview.retry
       )
-      .overlay(alignment: .bottom) {
-        if navigation != nil {
-          Text(verbatim: "\(preview.index + 1) / \(preview.attachments.count)")
-            .font(.okou(.caption)).monospacedDigit()
-            .padding(.horizontal, OkouSpace.md).padding(.vertical, OkouSpace.xs)
-            .background(.regularMaterial, in: Capsule())
-            .padding(.bottom, OkouSpace.sm)
-            .allowsHitTesting(false)
-        }
-      }
-      .task {
-        guard navigation != nil else { return }
-        async let previous: Void = loadCover(-1)
-        async let next: Void = loadCover(1)
-        _ = await (previous, next)
-      }
     } actions: {
-      if let navigation { MessageImageNavigationButtons(navigation: navigation) }
       if let file {
         ShareLink(item: file.url) { OkouToolbarIcon("share") }
           .accessibilityLabel("Share or save to Files")
+      } else if navigation != nil {
+        Button {
+        } label: {
+          OkouToolbarIcon("share")
+        }
+        .accessibilityLabel("Share or save to Files")
+        .disabled(true)
       }
     }
+    .task(id: preview.id) {
+      guard navigation != nil else { return }
+      let keys = [preview.index - 1, preview.index, preview.index + 1]
+        .filter(preview.attachments.indices.contains).map { preview.attachments[$0].downloadID }
+      covers = covers.filter { keys.contains($0.key) }
+      async let previous: Void = loadCover(-1)
+      async let next: Void = loadCover(1)
+      _ = await (previous, next)
+    }
   }
+
   private var imageNavigation: MessageImageNavigation? {
     let files = preview.attachments
     guard files.count > 1 else { return nil }
+    func cover(at index: Int) -> UIImage? {
+      let attachment = files[index]
+      return covers[attachment.downloadID] ?? viewer.cachedThumbnail(attachment)
+    }
     return MessageImageNavigation(
-      canGoPrevious: preview.index > 0, canGoNext: preview.index + 1 < files.count,
-      previous: covers[-1], next: covers[1],
-      select: { viewer.navigateImage($0, previewID: preview.id) })
+      index: preview.index, count: files.count, cover: cover,
+      select: { index in
+        viewer.selectImage(at: index, previewID: preview.id, thumbnail: cover(at: index))
+      })
   }
 
   private func loadCover(_ direction: Int) async {
@@ -122,8 +128,10 @@ private struct MessageAttachmentPreviewValue: View {
     guard preview.attachments.indices.contains(index) else { return }
     let read = viewer.reads.thumbnail(preview.attachments[index])
     // A missing cover never prevents paging to the original file or its retry screen.
-    if let image = try? await viewer.graph.get(read.value).value.image, !Task.isCancelled {
-      covers[direction] = image
+    if let image = try? await viewer.graph.get(read.value).value.image,
+      !Task.isCancelled, viewer.preview?.id == preview.id
+    {
+      covers[preview.attachments[index].downloadID] = image
     }
   }
 }

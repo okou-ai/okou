@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.13.14](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.13...runner-storage-v0.13.14) (2026-12-09)
+
+## [0.13.13](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.12...runner-storage-v0.13.13) (2026-12-09)
+
+## [0.13.12](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.11...runner-storage-v0.13.12) (2026-12-08)
+
+## [0.13.11](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.10...runner-storage-v0.13.11) (2026-12-08)
+
+## [0.13.10](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.9...runner-storage-v0.13.10) (2026-12-08)
+
+
+### Bug Fixes
+
+* **runner:** retain warm archives after deferred preparation ([#54987](https://github.com/okou-ai/okou/issues/54987)) ([ab3efe7](https://github.com/okou-ai/okou/commit/ab3efe70bbbd56a16ec48a96dda97b224c9f11ea))
+
+## [0.13.9](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.8...runner-storage-v0.13.9) (2026-12-07)
+
+## [0.13.8](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.7...runner-storage-v0.13.8) (2026-12-07)
+
+## [0.13.7](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.6...runner-storage-v0.13.7) (2026-12-07)
+
+
+### Performance Improvements
+
+* **runner:** warm decoded cache during committed memory background fill ([#54825](https://github.com/okou-ai/okou/issues/54825)) ([c447c60](https://github.com/okou-ai/okou/commit/c447c60cee1d64a408ce70357068b94c55557feb))
+
+## [0.13.6](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.5...runner-storage-v0.13.6) (2026-12-07)
+
+## [0.13.5](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.4...runner-storage-v0.13.5) (2026-12-07)
+
+## [0.13.4](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.3...runner-storage-v0.13.4) (2026-12-07)
+
+## [0.13.3](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.2...runner-storage-v0.13.3) (2026-12-07)
+
+## [0.13.2](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.1...runner-storage-v0.13.2) (2026-12-06)
+
+
+### Performance Improvements
+
+* **runner:** inline bounded fresh storage archives across eligible starts ([#54642](https://github.com/okou-ai/okou/issues/54642)) ([5d6667e](https://github.com/okou-ai/okou/commit/5d6667e0322fd262a5fe4893046be287fc053a38))
+
+## [0.13.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.0...runner-storage-v0.13.1) (2026-12-06)
+
+## [0.13.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.75...runner-storage-v0.13.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+## [0.12.75](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.74...runner-storage-v0.12.75) (2026-12-06)
+
+
+### Performance Improvements
+
+* **runner:** inline warm storage archives across home, sandbox, and multi-batch starts ([#54430](https://github.com/okou-ai/okou/issues/54430)) ([0f35bc4](https://github.com/okou-ai/okou/commit/0f35bc4932c3230ced2e39e95b22445e8a16bb93))
+
+## [0.12.74](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.73...runner-storage-v0.12.74) (2026-12-05)
+
+## [0.12.73](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.72...runner-storage-v0.12.73) (2026-12-04)
+
+## [0.12.72](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.71...runner-storage-v0.12.72) (2026-12-04)
+
+## [0.12.71](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.70...runner-storage-v0.12.71) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runner:** avoid staging archives in a single mixed storage apply ([#53404](https://github.com/okou-ai/okou/issues/53404)) ([db9eb7c](https://github.com/okou-ai/okou/commit/db9eb7c45276aa6a98d777d8fc2bbb95bbc1f18a))
+
 ## [0.12.70](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.69...runner-storage-v0.12.70) (2026-12-04)
 
 ## [0.12.69](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.68...runner-storage-v0.12.69) (2026-12-03)

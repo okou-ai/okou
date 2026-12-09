@@ -13,6 +13,7 @@ import {
   suggestionContextSchema,
   suggestionFeedbacks,
 } from "@okouai/api-contracts/contracts/suggestion-context";
+import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type {
@@ -69,6 +70,61 @@ export function shouldUseUserMessage(
   return document !== null && document !== undefined;
 }
 
+/** Identity of an inline reference chip, or null for every other part. */
+function inlineReferenceKey(part: UserMessagePart): string | null {
+  if (part.type === "chat_thread" && !isChatRunReference(part)) {
+    return `chat_thread:${part.threadId}`;
+  }
+  if (part.type === "artifact") {
+    return `artifact:${part.artifactId.toLowerCase()}`;
+  }
+  if (part.type === "project") {
+    return `project:${part.projectId}`;
+  }
+  return null;
+}
+
+function isReferenceOrBlank(part: UserMessagePart): boolean {
+  return (
+    inlineReferenceKey(part) !== null ||
+    (part.type === "text" && part.text.trim().length === 0)
+  );
+}
+
+/**
+ * A prefix made only of reference chips (Fork, "Use in chat") sits on the line
+ * above the current draft instead of a paragraph away, and a reference the
+ * draft already holds is not repeated. Prefixes with their own text keep the
+ * paragraph break that separates two prompts.
+ */
+function prependReferences(
+  prefix: readonly UserMessagePart[],
+  current: UserMessageDocument,
+): UserMessageDocument {
+  const currentReferences = new Set(
+    current.parts.map(inlineReferenceKey).filter((key) => {
+      return key !== null;
+    }),
+  );
+  const added = prefix.filter((part) => {
+    const key = inlineReferenceKey(part);
+    return key === null || !currentReferences.has(key);
+  });
+  const addsReference = added.some((part) => {
+    return inlineReferenceKey(part) !== null;
+  });
+  return withoutPresentationPreferenceContext(
+    userMessageDocumentSchema.parse(
+      addsReference
+        ? {
+            version: 1,
+            parts: [...added, { type: "text", text: "\n" }, ...current.parts],
+          }
+        : current,
+    ),
+  );
+}
+
 /** Preserve editable parts while keeping the current draft's source envelope. */
 export function prependMessageDocument(
   prefix: UserMessageDocument,
@@ -78,6 +134,9 @@ export function prependMessageDocument(
     return withoutPresentationPreferenceContext(
       userMessageDocumentSchema.parse(prefix),
     );
+  }
+  if (prefix.parts.every(isReferenceOrBlank)) {
+    return prependReferences(prefix.parts, current);
   }
   const hasCurrentSource = current.parts.some((part) => {
     return (
@@ -596,6 +655,44 @@ function editorDocToDraftDocument(
   return completedEditorDraft(parts);
 }
 
+function withTemplateFormat(
+  part: Extract<UserMessagePart, { type: "template" }>,
+  format: PresentationOutputFormat,
+) {
+  const template = part.template;
+  return template.type === "presentation"
+    ? {
+        ...part,
+        template: {
+          ...template,
+          selection: { ...template.selection, outputFormat: format },
+        },
+      }
+    : part;
+}
+
+function withPresentationFormat(
+  parts: UserMessageInputDocument["parts"],
+  format: PresentationOutputFormat,
+) {
+  return parts.map((part) => {
+    if (part.type === "template") {
+      return withTemplateFormat(part, format);
+    }
+    if (part.type === "feedback") {
+      return {
+        ...part,
+        note: part.note.map((note) => {
+          return note.type === "template"
+            ? withTemplateFormat(note, format)
+            : note;
+        }),
+      };
+    }
+    return part;
+  });
+}
+
 /**
  * Freezes the immutable ProseMirror document selected for one submission while
  * allowing external attachment ids to be supplied after upload/model filtering
@@ -605,6 +702,8 @@ export function createEditorDocumentSnapshot(
   document: ProseMirrorNode,
   additionalInfo?: string,
   defaultVoiceClipIds?: readonly string[],
+  presentationFormat?: PresentationOutputFormat | null,
+  promptContext?: Extract<UserMessagePart, { type: "additional_info" }>,
 ): EditorDocumentSnapshot {
   const toDraft = (
     context: EditorDocumentContext = {},
@@ -614,15 +713,23 @@ export function createEditorDocumentSnapshot(
       ...context,
       ...(voiceClipIds ? { voiceClipIds } : {}),
     });
-    if (!draft || !additionalInfo) {
+    if (!draft || (!additionalInfo && !promptContext)) {
       return draft;
     }
     return {
       userMessage: withoutPresentationPreferenceContext({
         ...draft.userMessage,
         parts: [
-          { type: "additional_info" as const, text: additionalInfo },
-          ...draft.userMessage.parts,
+          ...(promptContext ? [promptContext] : []),
+          ...(additionalInfo
+            ? [{ type: "additional_info" as const, text: additionalInfo }]
+            : []),
+          ...(presentationFormat
+            ? withPresentationFormat(
+                draft.userMessage.parts,
+                presentationFormat,
+              )
+            : draft.userMessage.parts),
         ],
       }),
     };

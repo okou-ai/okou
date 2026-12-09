@@ -42,6 +42,11 @@ import {
   connectorAccountTargetSchema,
 } from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
+import {
+  workspaceDirectoryListingSchema,
+  type WorkspaceDirectoryEntry,
+  type WorkspaceDirectoryListing,
+} from "./desktop-directories-schemas";
 import { initialRemoteAccessOverrideSchema } from "./chat-remote-access";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { hostedArtifactKindSchema } from "./host";
@@ -55,6 +60,8 @@ import {
   chatThreadServiceTierSchema,
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
+  chatThreadWorkspacePathSchema,
+  chatThreadWorkspaceSchema,
   presentationGenerationTemplateRequestSchema,
   avatarGenerationOptionsSchema,
   videoGenerationTemplateRequestSchema,
@@ -200,6 +207,7 @@ export { type ReasoningEffort } from "./model-reasoning-effort";
 
 const chatEventUsageProviderBreakdownSchema = object({
   provider: string(),
+  displayName: string().optional(),
   credits: number().int().nonnegative(),
 });
 
@@ -293,13 +301,6 @@ const outputErrorEventSchema = chatEventBaseSchema
   })
   .strict();
 
-const outputFollowupsEventSchema = chatEventBaseSchema
-  .extend({
-    eventType: literal("output.followups"),
-    content: string(),
-  })
-  .strict();
-
 const runCompletedEventSchema = chatEventBaseSchema
   .extend({
     eventType: literal("run.completed"),
@@ -361,7 +362,6 @@ const chatEventSchema = discriminatedUnion("eventType", [
   inputRejectedEventSchema,
   outputMessageEventSchema,
   outputErrorEventSchema,
-  outputFollowupsEventSchema,
   runCompletedEventSchema,
   runFailedEventSchema,
   runCancelledEventSchema,
@@ -390,8 +390,6 @@ const chatThreadDetailSchema = object({
    * is newer than this timestamp.
    */
   lastReadAt: string().nullable(),
-  /** A cancelled run is still preserving its resumable session. */
-  cancellationRecoveryPending: boolean(),
 });
 
 const chatThreadMetadataSchema = object({
@@ -406,15 +404,40 @@ const chatThreadMetadataSchema = object({
   archived: boolean(),
   hidden: boolean().optional(),
   muted: boolean(),
+  workspace: chatThreadWorkspaceSchema.nullable(),
+  /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable(),
+  /** Wire-compat only for installed mobile clients; always true from current API. */
   cloudBrowserEnabled: boolean(),
 });
 export type ComposerDraft = zInfer<typeof composerDraftSchema>;
+
+export { chatThreadWorkspaceSchema };
+
+export const workspaceDirectoryListingResponseSchema = discriminatedUnion(
+  "status",
+  [
+    object({ status: literal("queued") }),
+    object({ status: literal("running") }),
+    object({
+      status: literal("succeeded"),
+      listing: workspaceDirectoryListingSchema,
+    }),
+    object({
+      status: literal("failed"),
+      error: object({
+        code: string(),
+        message: string(),
+      }),
+    }),
+  ],
+);
 
 const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
   clientThreadId: uuid().optional(),
   eventId: chatThreadEventIdSchema.optional(),
+  workspace: chatThreadWorkspaceSchema.optional(),
   initialRemoteAccessOverrides: array(initialRemoteAccessOverrideSchema)
     .superRefine((overrides, ctx) => {
       const seen = new Set<string>();
@@ -1074,6 +1097,99 @@ export const chatThreadComputerUseHostContract = c.router({
   },
 });
 
+/**
+ * Read, update, or list recent Desktop folder workspaces for chat threads.
+ * A thread workspace records folder location only and grants no device access.
+ */
+export const chatThreadWorkspaceContract = c.router({
+  recent: {
+    method: "GET",
+    path: "/api/chat-threads/recent-workspaces",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        workspaces: array(chatThreadWorkspaceSchema),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "List recent Desktop folder workspaces for the caller",
+  },
+  get: {
+    method: "GET",
+    path: "/api/chat-threads/:id/workspace",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    responses: {
+      200: object({
+        workspace: chatThreadWorkspaceSchema.nullable(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Get a chat thread's Desktop folder workspace",
+  },
+  update: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/workspace",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({
+      workspace: chatThreadWorkspaceSchema.nullable(),
+      eventId: chatThreadEventIdSchema.optional(),
+    }).strict(),
+    responses: {
+      200: object({
+        workspace: chatThreadWorkspaceSchema.nullable(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Set or remove a chat thread's Desktop folder workspace",
+  },
+  browseDirectories: {
+    method: "POST",
+    path: "/api/chat-threads/workspaces/directories",
+    headers: authHeadersSchema,
+    body: object({
+      connectionId: uuid(),
+      path: chatThreadWorkspacePathSchema.optional(),
+    }).strict(),
+    responses: {
+      200: object({
+        commandId: uuid(),
+        status: literal("queued"),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Start listing subdirectories on an authorized Desktop connection for workspace selection",
+  },
+  getDirectoryListing: {
+    method: "GET",
+    path: "/api/chat-threads/workspaces/directories/:commandId",
+    headers: authHeadersSchema,
+    pathParams: object({ commandId: uuid() }),
+    responses: {
+      200: workspaceDirectoryListingResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read the status or result of a workspace directory listing",
+  },
+});
+
 /** Canonical ChatEvent write contract. */
 /**
  * Single chat message in a search result.
@@ -1264,6 +1380,12 @@ export type ChatThreadConnectorSelectionContract =
   typeof chatThreadConnectorSelectionContract;
 export type ChatThreadComputerUseHostContract =
   typeof chatThreadComputerUseHostContract;
+export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
+export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
+export type WorkspaceDirectoryListingResponse = zInfer<
+  typeof workspaceDirectoryListingResponseSchema
+>;
+export type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing };
 export type ChatThreadEventsContract = typeof chatThreadEventsContract;
 export type ChatThreadArtifactsContract = typeof chatThreadArtifactsContract;
 export type ChatSearchContract = typeof chatSearchContract;
@@ -1367,7 +1489,6 @@ export type ClientChatEvent = zInfer<
   | typeof inputRejectedEventSchema
   | typeof outputMessageEventSchema
   | typeof outputErrorEventSchema
-  | typeof outputFollowupsEventSchema
   | typeof runCompletedEventSchema
   | typeof clientRunFailedEventSchema
   | typeof clientRunCancelledEventSchema
@@ -1398,10 +1519,6 @@ export type ChatAutomationEvent = Extract<
   { eventType: "input.automation" }
 >;
 export type ChatPromptEvent = Extract<ChatEvent, { eventType: "input.prompt" }>;
-export type ChatFollowupsEvent = Extract<
-  ChatEvent,
-  { eventType: "output.followups" }
->;
 export type ChatUsageEvent = Extract<
   ChatEvent,
   { eventType: "usage.recorded" }

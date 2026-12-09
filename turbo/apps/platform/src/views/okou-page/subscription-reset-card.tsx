@@ -215,12 +215,27 @@ function SubscriptionResetIdentity({
   );
 }
 
+function subscriptionResetProvider(
+  type: ModelProviderResponse["type"] | undefined,
+): string {
+  switch (type) {
+    case "codex-oauth-token": {
+      return "Codex";
+    }
+    case "antigravity": {
+      return "Google AI";
+    }
+    default: {
+      return "Claude Code";
+    }
+  }
+}
+
 function useResetIdentity(account: ModelProviderResponse | null) {
   const { t } = useTranslation();
   const resetDateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
-  const provider =
-    account?.type === "codex-oauth-token" ? "Codex" : "Claude Code";
+  const provider = subscriptionResetProvider(account?.type);
   const identity =
     account?.accountEmail ?? account?.workspaceName ?? account?.id;
   const plan = account?.planType?.trim();

@@ -34,9 +34,11 @@ const CONNECTION_ATTEMPT_FAILED_COUNT_ATTRIBUTE =
 const CONNECTION_ATTEMPT_TIMEOUT_COUNT_ATTRIBUTE =
   "vm0.db.connection.attempt_timeout_count";
 const CONNECTION_ADDRESS_FAMILY_ATTRIBUTE = "vm0.db.connection.address_family";
+const RESULT_COMMAND_ATTRIBUTE = "vm0.db.result.command";
+const RESULT_ROW_COUNT_ATTRIBUTE = "vm0.db.result.row_count";
 
 const scopedRuntimePoolQuerySpan = singleton(() => {
-  return new AsyncLocalStorage<RequestQuerySpan>();
+  return new AsyncLocalStorage<RequestQuerySpan | undefined>();
 });
 
 type AnyArgs = readonly unknown[];
@@ -50,11 +52,34 @@ export interface PgPoolAcquisition {
 
 export interface PgPoolAcquisitionCapture {
   readonly acquisitions: PgPoolAcquisition[];
+  readonly onAcquire?: () => void;
 }
 
 const scopedPgPoolAcquisitionCapture = singleton(() => {
-  return new AsyncLocalStorage<PgPoolAcquisitionCapture>();
+  return new AsyncLocalStorage<PgPoolAcquisitionCapture | undefined>();
 });
+
+export function availableIdlePoolConnections(
+  pool: Pick<Pool, "idleCount" | "waitingCount">,
+): number {
+  return Math.max(0, pool.idleCount - pool.waitingCount);
+}
+
+function runOutsidePoolQueryInstrumentation(onAcquire: () => void): void {
+  // Clear per-query instrumentation scopes before firing onAcquire so work
+  // launched from this hook does not inherit the parent's acquisition capture,
+  // execution capture, or active query span marker.
+  const activeContext = context.active().deleteValue(POOL_QUERY_SPAN_KEY);
+  context.with(activeContext, () => {
+    scopedPgPoolAcquisitionCapture().run(undefined, () => {
+      scopedPgQueryExecutionCapture().run(undefined, () => {
+        scopedRuntimePoolQuerySpan().run(undefined, () => {
+          safeSync(onAcquire);
+        });
+      });
+    });
+  });
+}
 
 export async function withPgPoolAcquisitionCapture<T>(
   capture: PgPoolAcquisitionCapture,
@@ -208,6 +233,27 @@ function extractSql(args: AnyArgs): string {
   return "pg.query";
 }
 
+/**
+ * pg's rowCount is the number of rows affected by INSERT, UPDATE, DELETE and
+ * MERGE, or returned by SELECT. It describes only the top-level command: rows
+ * changed inside a data-modifying CTE are not included.
+ */
+function queryResultAttributes(
+  result: unknown,
+): Record<string, string | number> {
+  const attributes: Record<string, string | number> = {};
+  if (typeof result !== "object" || result === null) {
+    return attributes;
+  }
+  if ("command" in result && typeof result.command === "string") {
+    attributes[RESULT_COMMAND_ATTRIBUTE] = result.command;
+  }
+  if ("rowCount" in result && typeof result.rowCount === "number") {
+    attributes[RESULT_ROW_COUNT_ATTRIBUTE] = result.rowCount;
+  }
+  return attributes;
+}
+
 function acquisitionPath(pool: Pool): PoolAcquirePath {
   // With no idle client, pg-pool either starts a connection immediately or
   // queues solely based on whether the pool is full. This can leapfrog older
@@ -286,13 +332,15 @@ function instrumentQuery(
       // an unrelated Node SDK provider. Callback-style pool internals above
       // remain untraced so each query is counted only once.
       return runtime
-        .traceQuery(spanName, sql, (span) => {
+        .traceQuery(spanName, sql, async (span) => {
           const execute = (): Promise<unknown> => {
             return Reflect.apply(original, target, args) as Promise<unknown>;
           };
-          return markPoolQuery
+          const result = await (markPoolQuery
             ? scopedRuntimePoolQuerySpan().run(span, execute)
-            : execute();
+            : execute());
+          span.setAttributes(queryResultAttributes(result));
+          return result;
         })
         .finally(recordExecution);
     }
@@ -331,6 +379,7 @@ function instrumentQuery(
         return query
           .then(
             (result) => {
+              span.setAttributes(queryResultAttributes(result));
               span.setStatus({ code: SpanStatusCode.OK });
               return result;
             },
@@ -422,6 +471,9 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
         queryCaptureStorage.run(queryCapture, () => {
           callback(error, client, release);
         });
+        if (!error && client && capture?.onAcquire) {
+          runOutsidePoolQueryInstrumentation(capture.onAcquire);
+        }
       };
       const wrappedArgs = [...args.slice(0, -1), wrappedCallback] as const;
       return Reflect.apply(originalConnect, pool, wrappedArgs);
@@ -449,7 +501,11 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
     return promise.then(
       (client) => {
         recordAcquisition();
-        return instrumentClient(client);
+        const instrumented = instrumentClient(client);
+        if (capture?.onAcquire) {
+          runOutsidePoolQueryInstrumentation(capture.onAcquire);
+        }
+        return instrumented;
       },
       (error: unknown) => {
         recordAcquisition();

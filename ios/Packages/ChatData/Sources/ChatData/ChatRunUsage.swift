@@ -15,6 +15,7 @@ public struct ChatRunUsage: Decodable, Equatable, Sendable {
   }
   public struct Provider: Decodable, Equatable, Sendable {
     public let provider: String
+    public let displayName: String?
     public let credits: Int
   }
 

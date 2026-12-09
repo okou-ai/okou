@@ -560,10 +560,6 @@ async fn rejects_unknown_messages_encodings_and_out_of_bounds_rectangles() {
             update_message(&[rectangle(65535, 0, 1, 1, 0, &[])]),
             "rectangle",
         ),
-        (
-            update_message(&[rectangle(0, 0, 2, 1, 0, &[])]),
-            "rectangle",
-        ),
         (update_message(&[copy_rect(0, 0, 1, 1, 1, 0)]), "rectangle"),
         (
             update_message(&[rectangle(0, 0, 8193, 1, -223, &[])]),
@@ -596,6 +592,20 @@ async fn rejects_unknown_messages_encodings_and_out_of_bounds_rectangles() {
                 Error::InvalidFramebuffer | Error::ResourceLimit
             )),
         }
+        disconnected(&mut peer).await;
+    }
+}
+
+#[tokio::test]
+async fn rejects_invalid_desktop_rectangles_before_reading_the_payload() {
+    for encoding in [0, 1, 16] {
+        let (client, mut peer) = initialized(1, 1).await;
+        let header_only = update_message(&[rectangle(0, 0, 2, 1, encoding, &[])]);
+        let failure = error(apply_bytes(client, &mut peer, false, &header_only).await);
+        assert!(
+            matches!(failure, Error::InvalidFramebuffer),
+            "encoding {encoding}: {failure:?}"
+        );
         disconnected(&mut peer).await;
     }
 }
@@ -836,11 +846,12 @@ async fn decodes_high_entropy_6k_zrle_within_the_framebuffer_memory_budget() {
 }
 
 async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usize) {
-    fn color(index: usize) -> u32 {
+    const PIXEL_SALT: u32 = 0x9e37_79b9;
+
+    fn color(mut value: u32) -> u32 {
         // Deterministic avalanche mixing produces incompressible fixture pixels
         // without random seeds or reliance on any production pixel conversion.
         // The low three bytes hold red, green, and blue in wire order.
-        let mut value = (index as u32).wrapping_add(0x9e37_79b9);
         value = (value ^ (value >> 16)).wrapping_mul(0x85eb_ca6b);
         value = (value ^ (value >> 13)).wrapping_mul(0xc2b2_ae35);
         value ^ (value >> 16)
@@ -859,10 +870,11 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
             let tile_width = (width - tile_x).min(64);
             let row = &mut row_pixels[..tile_width];
             for y in tile_y..band_end {
-                let row_start = y * width + tile_x;
-                for (x, pixel) in row.iter_mut().enumerate() {
-                    let [red, green, blue, _] = color(row_start + x).to_le_bytes();
+                let mut seed = ((y * width + tile_x) as u32).wrapping_add(PIXEL_SALT);
+                for pixel in row.iter_mut() {
+                    let [red, green, blue, _] = color(seed).to_le_bytes();
                     *pixel = [red, green, blue];
+                    seed = seed.wrapping_add(1);
                 }
                 tiles.extend_from_slice(row.as_flattened());
             }
@@ -880,7 +892,8 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
     drop(tiles);
     drop(stream);
     compressed.shrink_to_fit();
-    assert!(compressed.len() > 16 * 1024 * 1024);
+    let compressed_len = compressed.len();
+    assert!(compressed_len > 16 * 1024 * 1024);
 
     // Fixture generation and compression precede the operation's real deadline.
     let (client, mut peer) = initialized(width as u16, height as u16).await;
@@ -888,29 +901,30 @@ async fn decode_high_entropy_zrle(width: usize, height: usize, memory_limit: usi
     let server = async {
         read_request(&mut peer, false, width as u16, height as u16).await;
         peer.write_all(&[0, 0, 0, 1]).await?;
-        let length = u32::try_from(compressed.len()).unwrap().to_be_bytes();
+        let length = u32::try_from(compressed_len).unwrap().to_be_bytes();
         let header = rectangle(0, 0, width as u16, height as u16, 16, &length);
         peer.write_all(&header).await?;
         // Stream the existing compressed allocation directly; zrle() and
         // update_message() would each copy this large fixture into another Vec.
         peer.write_all(&compressed).await?;
+        // The peer no longer needs the fixture while the client finishes decoding.
+        drop(compressed);
         peer.flush().await?;
         Ok::<(), std::io::Error>(())
     };
     let (result, sent) = bounded(async { tokio::join!(caller, server) }).await;
     let client = result.unwrap();
     sent.unwrap();
-    let compressed_len = compressed.len();
-    drop(compressed);
     let output = client.pixels().unwrap();
     assert_eq!(output.len(), width * height * 4);
     // Compare every independent RGBA value with one reusable expected row.
     let mut expected_row = vec![0; width * 4];
     for (y, row) in output.chunks_exact(width * 4).enumerate() {
-        let row_start = y * width;
-        for (x, pixel) in expected_row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let mut seed = ((y * width) as u32).wrapping_add(PIXEL_SALT);
+        for pixel in expected_row.as_chunks_mut::<4>().0.iter_mut() {
             // Replace the unused high byte with opaque alpha.
-            *pixel = (color(row_start + x) | 0xff00_0000).to_le_bytes();
+            *pixel = (color(seed) | 0xff00_0000).to_le_bytes();
+            seed = seed.wrapping_add(1);
         }
         assert!(
             row == expected_row.as_slice(),

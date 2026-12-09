@@ -49,6 +49,7 @@ _RESPONSE_INSPECTION = "_response_inspection"
 
 _MODEL_SSE_LOG_PROTOCOLS: dict[usage.ModelUsageProtocol, str] = {
     "anthropic_messages": "anthropic_messages_sse",
+    "google_generate_content": "google_generate_content_sse",
     "openai_chat_completions": "openai_chat_completions_sse",
     "openai_responses": "openai_responses_sse",
 }
@@ -70,16 +71,40 @@ def _log_response_inspection_interruption(
     *,
     usage_protocol: str | None = None,
 ) -> None:
-    log_usage_underbilling(
-        flow_metadata.proxy_log_path(flow.metadata),
-        message,
-        "response_inspection_interrupted",
-        "risk",
-        run_id=flow_metadata.run_id(flow.metadata),
-        firewall_name=flow_metadata.firewall_name(flow.metadata),
-        **({"usage_protocol": usage_protocol} if usage_protocol is not None else {}),
-        parse_error=error,
-    )
+    proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
+    billable = flow_metadata.is_firewall_billable(flow.metadata)
+    fields = {
+        "run_id": flow_metadata.run_id(flow.metadata),
+        "firewall_name": flow_metadata.firewall_name(flow.metadata),
+        "firewall_billable": billable,
+        "parse_error": error,
+    }
+    if usage_protocol is not None:
+        fields["usage_protocol"] = usage_protocol
+    if billable:
+        log_usage_underbilling(
+            proxy_log_path, message, "response_inspection_interrupted", "risk", **fields
+        )
+    else:
+        log_proxy_entry(
+            proxy_log_path,
+            "warn",
+            message,
+            type="usage_event",
+            reason="response_inspection_interrupted",
+            **fields,
+        )
+
+
+def _record_model_inspection_interruption(
+    flow: http.HTTPFlow,
+    message: str,
+    error: str,
+    *,
+    usage_protocol: str,
+) -> None:
+    run_usage.mark_inspection_interrupted(flow)
+    _log_response_inspection_interruption(flow, message, error, usage_protocol=usage_protocol)
 
 
 class _ConnectorResponseFinalizer:
@@ -131,10 +156,17 @@ class _ConnectorResponseFinalizer:
             self._parser.finish()
 
 
-def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol:
+def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol | None:
     """Classify model usage from the observed request and CLI fallback."""
     target = model_usage_request.normalized_target(flow)
-    protocol = model_usage_request.openai_protocol(target)
+    firewall_name = flow_metadata.firewall_name(flow.metadata)
+    if firewall_name == model_usage_request.ANTIGRAVITY_FIREWALL_NAME:
+        if model_usage_request.is_non_inference_antigravity_request(
+            flow, namespace=firewall_name, target=target
+        ):
+            return None
+        return model_usage_request.explicit_protocol(target)
+    protocol = model_usage_request.explicit_protocol(target)
     if protocol is not None:
         return protocol
     if flow_metadata.cli_agent_type(flow.metadata) == "codex":
@@ -266,6 +298,12 @@ def _configure_model_sse_inspection(
             on_usage=observe_usage,
             on_done=observe_done,
         )
+    elif model_protocol == "google_generate_content":
+        parser_fn, usage_dict = usage.create_google_generate_content_sse_usage_extractor(
+            on_parse_error=log_parse_error,
+            on_usage=observe_usage,
+            on_done=observe_done,
+        )
     else:
 
         def observe_anthropic_event(event: str) -> None:
@@ -289,8 +327,7 @@ def _configure_model_sse_inspection(
         nonlocal inspection_failed
         inspection_failed = True
         run_usage.observe(flow, usage_dict)
-        run_usage.mark_inspection_interrupted(flow)
-        _log_response_inspection_interruption(
+        _record_model_inspection_interruption(
             flow,
             "Deferred model SSE response inspection was interrupted",
             error,
@@ -387,8 +424,7 @@ def _configure_model_json_inspection(
         # Do not finish it after closing the pending decoder/parser iterator.
         decode_error = error
         finished = True
-        run_usage.mark_inspection_interrupted(flow)
-        _log_response_inspection_interruption(
+        _record_model_inspection_interruption(
             flow,
             "Deferred model JSON response inspection was interrupted",
             error,
@@ -578,17 +614,18 @@ def _configure_response_inspection_stream(
     )
 
 
-def _discard_uninspectable_response_body(_chunk: bytes) -> bytes:
+def _discard_upstream_response_body(_chunk: bytes) -> bytes:
     return b""
 
 
-def _reject_uninspectable_response(flow: http.HTTPFlow) -> None:
+def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
+    """Replace the response with an empty 502 and discard the upstream body."""
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",
         {"Content-Type": "text/plain"},
     )
-    flow.response.stream = _discard_uninspectable_response_body
+    flow.response.stream = _discard_upstream_response_body
 
 
 def configure_response_stream(
@@ -614,7 +651,7 @@ def configure_response_stream(
     if setup.rejection_reason is not None:
         upstream_status_code = flow.response.status_code
         # Diagnostics must not prevent rejection.
-        _reject_uninspectable_response(flow)
+        replace_with_empty_bad_gateway(flow)
         _log_response_encoding_fail_closed(flow, upstream_status_code, setup.rejection_reason)
         return
 

@@ -44,7 +44,7 @@ import {
 } from "./attachment-chips.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
-const STANDALONE_ACTION_CLASS_NAME =
+export const STANDALONE_ACTION_CLASS_NAME =
   "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed";
 
 interface MailDraftPanelProps {

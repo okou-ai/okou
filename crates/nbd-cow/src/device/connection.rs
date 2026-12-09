@@ -353,6 +353,11 @@ pub(super) enum OwnedDisconnectState {
     Foreign,
 }
 
+pub(super) enum OwnedDisconnectError {
+    Ownership(std::io::Error),
+    Disconnect(error::NbdCowError),
+}
+
 fn observe_detached_disconnect_result(device_index: u32, result: &Result<OwnedDisconnectState>) {
     match result {
         Err(e) => {
@@ -388,25 +393,36 @@ fn device_ownership_from_backend_contents(connection_id: Uuid, contents: &str) -
     }
 }
 
+pub(super) fn disconnect_if_owned(
+    connected: ConnectedDevice,
+    ownership: impl FnOnce(u32, Uuid) -> DeviceOwnership,
+    disconnect: impl FnOnce(u32) -> Result<()>,
+) -> std::result::Result<OwnedDisconnectState, OwnedDisconnectError> {
+    match ownership(connected.index, connected.connection_id) {
+        DeviceOwnership::Ours => {
+            disconnect(connected.index).map_err(OwnedDisconnectError::Disconnect)?;
+            Ok(OwnedDisconnectState::Disconnected)
+        }
+        DeviceOwnership::Foreign => Ok(OwnedDisconnectState::Foreign),
+        DeviceOwnership::Unknown(err) => Err(OwnedDisconnectError::Ownership(err)),
+    }
+}
+
 fn disconnect_connected_if_owned_result_with(
     connected: ConnectedDevice,
     ownership: impl FnOnce(u32, Uuid) -> DeviceOwnership,
     disconnect: impl FnOnce(u32) -> Result<()>,
 ) -> Result<OwnedDisconnectState> {
-    match ownership(connected.index, connected.connection_id) {
-        DeviceOwnership::Ours => {
-            disconnect(connected.index)?;
-            Ok(OwnedDisconnectState::Disconnected)
-        }
-        DeviceOwnership::Foreign => Ok(OwnedDisconnectState::Foreign),
-        DeviceOwnership::Unknown(err) => Err(error::NbdCowError::Io(std::io::Error::new(
+    disconnect_if_owned(connected, ownership, disconnect).map_err(|failure| match failure {
+        OwnedDisconnectError::Ownership(err) => error::NbdCowError::Io(std::io::Error::new(
             err.kind(),
             format!(
                 "cannot read NBD device ownership for nbd{}: {err}",
                 connected.index
             ),
-        ))),
-    }
+        )),
+        OwnedDisconnectError::Disconnect(err) => err,
+    })
 }
 
 fn disconnect_connected_if_owned_with(
@@ -414,27 +430,24 @@ fn disconnect_connected_if_owned_with(
     ownership: impl FnOnce(u32, Uuid) -> DeviceOwnership,
     disconnect: impl FnOnce(u32) -> Result<()>,
 ) -> bool {
-    match ownership(connected.index, connected.connection_id) {
-        DeviceOwnership::Ours => {
-            if let Err(e) = disconnect(connected.index) {
-                tracing::warn!(
-                    device_index = connected.index,
-                    error = %e,
-                    "NBD disconnect failed during cancelled create"
-                );
-                false
-            } else {
-                true
-            }
+    match disconnect_if_owned(connected, ownership, disconnect) {
+        Ok(OwnedDisconnectState::Disconnected) => true,
+        Err(OwnedDisconnectError::Disconnect(e)) => {
+            tracing::warn!(
+                device_index = connected.index,
+                error = %e,
+                "NBD disconnect failed during cancelled create"
+            );
+            false
         }
-        DeviceOwnership::Foreign => {
+        Ok(OwnedDisconnectState::Foreign) => {
             tracing::warn!(
                 device_index = connected.index,
                 "skipping cancelled-create disconnect: device belongs to a different connection"
             );
             false
         }
-        DeviceOwnership::Unknown(err) => {
+        Err(OwnedDisconnectError::Ownership(err)) => {
             tracing::warn!(
                 device_index = connected.index,
                 error = %err,

@@ -29,6 +29,7 @@ import {
 } from "./vnc-fields.tsx";
 import { VncHostWarning } from "./vnc-connection-status.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
+import { RemoteDisclosure } from "./remote-editor-frame.tsx";
 import { VncNativeRoute } from "./vnc-native-route.tsx";
 
 function isX509Security(
@@ -144,7 +145,7 @@ function VncRebindWarning({
     <div className="grid gap-3">
       <p
         role="alert"
-        className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
       >
         {t(($) => {
           return tailscale
@@ -348,17 +349,63 @@ function VncHostSecurity({
 }) {
   const { t } = useTranslation();
   return (
-    <details className="border-t border-divider pt-4">
-      <summary className="cursor-default rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {t(($) => {
-          return $.remoteControlSetup.securityAndPermissions;
-        })}
-      </summary>
-      <div className="grid gap-5 pt-5">
-        <VncHostProfileDetails connection={connection} />
-        <RemoteHostDefaultToggle protocol="vnc" connectionId={connection.id} />
-      </div>
-    </details>
+    <RemoteDisclosure
+      summary={t(($) => {
+        return $.remoteControlSetup.securityAndPermissions;
+      })}
+      bodyClassName="gap-5"
+    >
+      <VncHostProfileDetails connection={connection} />
+      <RemoteHostDefaultToggle protocol="vnc" connectionId={connection.id} />
+    </RemoteDisclosure>
+  );
+}
+
+export function VncHostEditNotices({
+  connection,
+}: {
+  readonly connection: VncConnectionResponse;
+}) {
+  const sshConnections = useLoadable(sshConnections$);
+  const sshConnectionId = vncSshConnectionId(connection);
+  const sshConnection =
+    sshConnectionId !== null && sshConnections.state === "hasData"
+      ? sshConnections.data?.find((candidate) => {
+          return candidate.id === sshConnectionId;
+        })
+      : null;
+  const sshTransport =
+    sshConnection && "transport" in sshConnection
+      ? sshConnection.transport
+      : null;
+  const needsSshRebind =
+    typeof sshTransport === "object" &&
+    sshTransport !== null &&
+    "needsRebind" in sshTransport;
+  const tailscale = usesTailscaleNetwork(sshConnection);
+  return (
+    <>
+      {needsSshRebind && (
+        <VncRebindWarning tailscale={tailscale} sshConnection={sshConnection} />
+      )}
+      <VncHostWarning
+        connectionId={connection.id}
+        generation={connection.generation}
+        createdAt={connection.createdAt}
+      />
+    </>
+  );
+}
+
+export function VncHostEditSecurity({
+  connection,
+}: {
+  readonly connection: VncConnectionResponse;
+}) {
+  return (
+    <div className="border-t border-divider pt-4">
+      <VncHostSecurity connection={connection} />
+    </div>
   );
 }
 

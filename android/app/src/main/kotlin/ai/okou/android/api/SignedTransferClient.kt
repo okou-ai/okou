@@ -15,6 +15,9 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
+internal class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
+    IOException("Signed transfer failed with HTTP $status")
+
 /** Signed assets/storage have no access to API tokens, cookies or client identity. */
 class SignedTransferClient(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -30,22 +33,22 @@ class SignedTransferClient(
             execute(Request.Builder().url(url).build(), maximumBytes)
         }
 
-    /** Stream canonical archives without an Android-only data-size cutoff or byte/string copies. */
-    suspend fun <T> download(url: HttpUrl, read: (InputStream) -> T): T =
+    suspend fun <T> download(url: HttpUrl, read: (InputStream) -> T): T = download(url, null, read)
+
+    /** Stream into the consumer, enforcing the supplied size limit while reading. */
+    suspend fun <T> download(url: HttpUrl, maximumBytes: Long?, read: (InputStream) -> T): T =
         withContext(dispatcher) {
             check(!closed.get()) { "Transfer owner has closed" }
             validateTransportUrl(url)
             currentCoroutineContext().ensureActive()
             try {
-                reads.newCall(Request.Builder().url(url).build()).awaitBody { body ->
-                    body.byteStream().use(read)
+                val client = if (maximumBytes == null) reads else http
+                client.newCall(Request.Builder().url(url).build()).awaitBody { body ->
+                    (maximumBytes?.let { body.bounded(it) } ?: body).byteStream().use(read)
                 }
             } catch (error: IOException) {
                 currentCoroutineContext().ensureActive()
-                error.httpRejection()?.let {
-                    throw ApiFailure.Http(it.status, null, null, retryAfter(it.retryAfter))
-                }
-                throw error
+                throw error.asSignedTransferFailure()
             }
         }
 
@@ -91,10 +94,7 @@ class SignedTransferClient(
             call.awaitBytes(maximumBytes)
         } catch (error: IOException) {
             currentCoroutineContext().ensureActive()
-            error.httpRejection()?.let {
-                throw ApiFailure.Http(it.status, null, null, retryAfter(it.retryAfter))
-            }
-            throw error
+            throw error.asSignedTransferFailure()
         }
     }
 
@@ -102,3 +102,7 @@ class SignedTransferClient(
         if (closed.compareAndSet(false, true)) http.closeTransport()
     }
 }
+
+private fun IOException.asSignedTransferFailure(): IOException =
+    httpRejection()?.let { SignedTransferHttpException(it.status, retryAfter(it.retryAfter)) }
+        ?: this

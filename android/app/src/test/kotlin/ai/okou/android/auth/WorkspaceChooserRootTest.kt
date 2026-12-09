@@ -65,8 +65,7 @@ class WorkspaceChooserRootTest {
             hasContentDescription(currentAvatar) and isEnabled(),
             5_000,
         )
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         val trigger = compose.onNode(hasText(CURRENT_WORKSPACE) and hasText("Current workspace"))
         trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         trigger.performKeyInput { pressKey(Key.Enter) }

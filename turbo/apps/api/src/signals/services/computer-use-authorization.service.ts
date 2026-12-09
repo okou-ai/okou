@@ -2,8 +2,7 @@ import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
 import { createHash, randomBytes } from "node:crypto";
 
 import { command } from "ccstate";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { boolean, object } from "zod";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import type {
   ComputerUseAuthorizationSource,
   ComputerUseHostListResponse,
@@ -17,14 +16,8 @@ import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation"
 import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
 
 import { env } from "../../lib/env";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import {
-  publishDesktopShellAuthorizationChangedSafely,
-  publishThreadListChanged,
-} from "../external/realtime";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import {
   computerUseHostIsOnline$,
   listComputerUseHosts$,
@@ -254,7 +247,6 @@ const loadTeamsChatThread$ = command(
     const [thread] = await get(db$)
       .select({
         id: chatThreads.id,
-        computerUseHostId: chatThreads.computerUseHostId,
       })
       .from(teamsChatThreadRoutes)
       .innerJoin(
@@ -276,46 +268,16 @@ const loadTeamsChatThread$ = command(
 );
 
 const loadAuthorizedComputerUseHostId$ = command(
-  async (
-    { get, set },
-    args: {
+  (
+    _context,
+    _args: {
       readonly request: AuthorizationRequestRow;
       readonly userId: string;
     },
     signal: AbortSignal,
   ): Promise<string | null> => {
-    if (!args.request.completedAt) {
-      return null;
-    }
-
-    if (args.request.source === "chat") {
-      const [thread] = await get(db$)
-        .select({ computerUseHostId: chatThreads.computerUseHostId })
-        .from(chatThreads)
-        .where(
-          and(
-            eq(chatThreads.id, requiredChatThreadId(args.request)),
-            eq(chatThreads.userId, args.userId),
-            eq(chatThreads.orgId, args.request.orgId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      return thread?.computerUseHostId ?? null;
-    }
-
-    if (
-      args.request.source === "teams" &&
-      args.request.teamsConnectionId &&
-      args.request.teamsConversationId &&
-      args.request.teamsThreadId
-    ) {
-      const thread = await set(loadTeamsChatThread$, args, signal);
-      signal.throwIfAborted();
-      return thread?.computerUseHostId ?? null;
-    }
-
-    return null;
+    signal.throwIfAborted();
+    return Promise.resolve(null);
   },
 );
 
@@ -354,7 +316,7 @@ const teamsScopeExists$ = command(
 
 const applyChatAuthorizationScope$ = command(
   async (
-    { set },
+    { get },
     args: {
       readonly request: AuthorizationRequestRow;
       readonly orgId: string;
@@ -364,15 +326,10 @@ const applyChatAuthorizationScope$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const db = set(writeDb$);
     const chatThreadId = requiredChatThreadId(args.request);
-    const updatedThread = db
-      .update(chatThreads)
-      .set({
-        computerUseHostId: args.computerUseHostId,
-        cloudBrowserEnabled: false,
-        updatedAt: args.now,
-      })
+    const [thread] = await get(db$)
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
       .where(
         and(
           eq(chatThreads.id, chatThreadId),
@@ -380,34 +337,9 @@ const applyChatAuthorizationScope$ = command(
           eq(chatThreads.userId, args.userId),
         ),
       )
-      .returning({ id: chatThreads.id });
-    const eligibleThread = sql`EXISTS (SELECT 1 FROM updated_thread)`;
-    const [result] = parseRawRows(
-      object({ applied: boolean() }),
-      await db.execute(
-        chatThreadEventInsertSql(
-          {
-            kind: "computer_use_host_updated",
-            userId: args.userId,
-            orgId: args.orgId,
-            chatThreadId,
-            computerUseHostId: args.computerUseHostId,
-            cloudBrowserEnabled: false,
-            createdAt: args.now,
-          },
-          {
-            cte: sql`updated_thread AS (${updatedThread.getSQL()})`,
-            gate: eligibleThread,
-            result: sql`SELECT ${eligibleThread} AS applied`,
-          },
-        ),
-      ),
-    );
+      .limit(1);
     signal.throwIfAborted();
-    if (!result) {
-      throw new Error("Chat authorization statement returned no outcome");
-    }
-    return result.applied;
+    return thread !== undefined;
   },
 );
 
@@ -443,72 +375,13 @@ const applyTeamsAuthorizationScope$ = command(
       return false;
     }
     signal.throwIfAborted();
-
-    const db = set(writeDb$);
-    const selectedRoute = db
-      .select({
-        id: chatThreads.id,
-        computerUseHostId: chatThreads.computerUseHostId,
-      })
-      .from(teamsChatThreadRoutes)
-      .innerJoin(
-        chatThreads,
-        eq(chatThreads.id, teamsChatThreadRoutes.chatThreadId),
-      )
-      .where(
-        teamsChatThreadCondition({
-          connectionId,
-          conversationId,
-          threadId,
-          userId: args.userId,
-        }),
-      )
-      .limit(1);
-    const updatedThread = db
-      .update(chatThreads)
-      .set({
-        computerUseHostId: args.computerUseHostId,
-        cloudBrowserEnabled: false,
-        updatedAt: args.now,
-      })
-      .where(
-        and(
-          eq(chatThreads.id, sql`(SELECT id FROM selected_route)`),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .returning({
-        id: chatThreads.id,
-      });
-    // Route selection, preference and durable event share one statement.
-    const [result] = parseRawRows(
-      object({ applied: boolean() }),
-      await db.execute(
-        chatThreadEventInsertSql(
-          {
-            kind: "computer_use_host_updated",
-            userId: args.userId,
-            orgId: args.orgId,
-            chatThreadId: sql`(SELECT id FROM updated_thread)`,
-            computerUseHostId: args.computerUseHostId,
-            cloudBrowserEnabled: false,
-            createdAt: args.now,
-          },
-          {
-            cte: sql`selected_route AS (${selectedRoute.getSQL()}),
-            updated_thread AS (${updatedThread.getSQL()})`,
-            gate: sql`EXISTS (SELECT 1 FROM updated_thread)`,
-            result: sql`SELECT EXISTS (SELECT 1 FROM updated_thread) AS applied`,
-          },
-        ),
-      ),
+    const thread = await set(
+      loadTeamsChatThread$,
+      { request: args.request, userId: args.userId },
+      signal,
     );
     signal.throwIfAborted();
-    if (!result) {
-      throw new Error("Teams authorization statement returned no outcome");
-    }
-    return result.applied;
+    return thread !== undefined;
   },
 );
 
@@ -707,14 +580,6 @@ export const applyComputerUseAuthorizationRequest$ = command(
       .update(computerUseAuthorizationRequests)
       .set({ completedAt: now, updatedAt: now })
       .where(eq(computerUseAuthorizationRequests.id, request.id));
-    signal.throwIfAborted();
-
-    await publishThreadListChanged({
-      userId: args.userId,
-      orgId: args.orgId,
-    });
-    signal.throwIfAborted();
-    await publishDesktopShellAuthorizationChangedSafely(args.userId);
     signal.throwIfAborted();
 
     return {

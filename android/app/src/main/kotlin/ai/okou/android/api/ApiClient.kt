@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ActivateModelAccountRequest
 import ai.okou.android.api.generated.AndroidUpgradeRequired
 import ai.okou.android.api.generated.ApiError
 import ai.okou.android.api.generated.ApiHeaders
+import ai.okou.android.api.generated.ApproveRemoteDeviceRequest
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactDetailQuery
 import ai.okou.android.api.generated.CanonicalApi
@@ -12,6 +13,7 @@ import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
@@ -34,7 +36,9 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.RealtimeTokenRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
+import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -47,8 +51,11 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
+import ai.okou.android.api.generated.UpdateForYouSources
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
@@ -224,10 +231,6 @@ class ApiClient(
 
     suspend fun workflow(id: String) = read { workflow(it, id) }
 
-    internal suspend fun workflowRunHistory(id: String, cursor: String?) = read {
-        workflowRunHistory(it, id, cursor)
-    }
-
     suspend fun workspaceWorkflowAutomations() = read {
         workspaceWorkflowAutomations(it)
     }
@@ -281,7 +284,11 @@ class ApiClient(
 
     internal suspend fun chatThreadMetadata(id: String) = read { chatThreadMetadata(it, id) }
 
-    suspend fun realtimeToken() = write { realtimeToken(it, RealtimeTokenRequest) }
+    suspend fun realtimeToken(): String {
+        val token = read { realtimeJwt(it) }.token
+        if (token.isEmpty()) throw ApiFailure.IncompatibleResponse()
+        return token
+    }
 
     suspend fun personalInstructions(): PersonalInstructions = read {
         personalInstructions(it)
@@ -306,6 +313,12 @@ class ApiClient(
 
     suspend fun inputStatus(threadId: String, eventId: String) = read {
         inputStatus(it, threadId, eventId)
+    }
+
+    suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
+
+    suspend fun approveRemoteDevice(threadId: String, deviceId: String) = write {
+        approveRemoteDevice(it, threadId, ApproveRemoteDeviceRequest(deviceId))
     }
 
     suspend fun onboardingStatus() = read { onboardingStatus(it) }
@@ -334,9 +347,7 @@ class ApiClient(
 
     internal suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
 
-    suspend fun recoveryCatalog() = read { recoveryCatalog(it) }
-
-    suspend fun recoveryModels() = read { recoveryModels(it) }
+    suspend fun userModels() = read { userModels(it) }
 
     suspend fun recoverySubscriptions() = read { recoverySubscriptions(it) }
 
@@ -392,6 +403,25 @@ class ApiClient(
 
     internal suspend fun suggestFollowup(threadId: String, userEventId: String) = read {
         suggestFollowup(it, threadId, FollowupSuggestionRequest(userEventId))
+    }
+
+    internal suspend fun createConversationShare(
+        threadId: String,
+        request: CreateConversationShareRequest,
+    ) =
+        write(201) {
+            createConversationShare(it, threadId, request)
+        }
+
+    internal suspend fun conversationShareVisibility(id: String) = read {
+        conversationShareVisibility(it, id)
+    }
+
+    internal suspend fun updateConversationShareVisibility(
+        id: String,
+        request: UpdateConversationShareVisibilityRequest,
+    ) = write {
+        updateConversationShareVisibility(it, id, request)
     }
 
     internal suspend fun relatedCreatedChats(threadId: String) = read {
@@ -451,11 +481,16 @@ class ApiClient(
         writeNoContent { deleteThread(it, threadId, eventId) }
     }
 
-    internal suspend fun createProject(projectId: String, name: String) =
+    internal suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
         write(201) {
             createProject(
                 it,
-                CreateProjectRequest(id = projectId, eventId = projectId, name = name),
+                CreateProjectRequest(
+                    id = projectId,
+                    eventId = projectId,
+                    name = name,
+                    fromThreadId = fromThreadId,
+                ),
             )
         }
 
@@ -508,8 +543,6 @@ class ApiClient(
 
     suspend fun preferences(): UserPreferences = read { preferences(it) }
 
-    suspend fun defaultModelPreference() = read { defaultModelPreference(it) }
-
     suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) = write {
         updateDefaultModelPreference(it, update)
     }
@@ -520,7 +553,18 @@ class ApiClient(
         updateEmailSubscription(it, UpdateEmailSubscriptionRequest(subscribed))
     }
 
-    suspend fun featureSwitches() = read { featureSwitches(it) }
+    suspend fun featureSwitches() = read { enabledFeatureSwitches(it) }
+
+    internal suspend fun labFeatureSwitches() = read { labFeatureSwitches(it) }
+
+    internal suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) = write {
+        updateFeatureSwitches(
+            it,
+            ai.okou.android.api.generated.UpdateFeatureSwitchesRequest(switches),
+        )
+    }
+
+    internal suspend fun resetFeatureSwitches() = write { resetFeatureSwitches(it) }
 
     internal suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
 
@@ -536,7 +580,11 @@ class ApiClient(
         updateProactiveSuggestionsWithFeed(it, SetProactiveSuggestionsPreference(enabled))
     }
 
-    internal suspend fun suggestionFeedSources() = read { suggestionFeedSources(it) }
+    internal suspend fun forYouSources() = read { forYouSources(it) }
+
+    internal suspend fun updateForYouSources(patch: UpdateForYouSources) = write {
+        updateForYouSources(it, patch)
+    }
 
     suspend fun initializePreferences(body: InitializePreferencesRequest): UserPreferences = write {
         initializePreferences(it, body)
@@ -545,6 +593,20 @@ class ApiClient(
     suspend fun updatePreferences(body: UpdatePreferencesRequest): UserPreferences = write {
         updatePreferences(it, body)
     }
+
+    suspend fun registerAndroidPush(body: RegisterAndroidPushRequest) {
+        send(204, renewOnUnauthorized = true) { writes.registerAndroidPush(it, body) }
+    }
+
+    suspend fun unregisterAndroidPush(body: UnregisterAndroidPushRequest) {
+        send(204, renewOnUnauthorized = true) { writes.unregisterAndroidPush(it, body) }
+    }
+
+    suspend fun reconcileAndroidNotifications(
+        body: ReconcileAndroidNotificationsRequest,
+    ): ReconcileAndroidNotificationsResponse =
+        send(200, renewOnUnauthorized = true) { writes.reconcileAndroidNotifications(it, body) }
+            .body() ?: throw ApiFailure.IncompatibleResponse()
 
     private fun checkAccess() {
         check(!closed.get()) { "API owner has closed" }

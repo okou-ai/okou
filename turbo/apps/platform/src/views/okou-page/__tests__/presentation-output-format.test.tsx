@@ -1,6 +1,5 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   billingStatusContract,
   billingUsagePackCatalogContract,
@@ -33,13 +32,13 @@ import {
 } from "./template-submission-fixtures.ts";
 
 const context = testContext();
-const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-function staffAuth() {
+const workspaceId = "org_presentation";
+function workspaceAuth() {
   return {
     user: { id: "test-user-123", fullName: "Test User" },
     organization: {
-      activeOrg: { id: staffOrgId, name: "Lab workspace" },
-      memberships: [{ id: staffOrgId }],
+      activeOrg: { id: workspaceId, name: "Presentation workspace" },
+      memberships: [{ id: workspaceId }],
     },
   };
 }
@@ -93,8 +92,8 @@ async function openChart() {
   return await screen.findByRole("region", { name: "Visualization options" });
 }
 
-test.each(["html", "pptx"] as const)(
-  "A topic-only brief with a saved %s format keeps the Presentation intent and the eight-slide default",
+test.each([null, "html", "pptx"] as const)(
+  "A topic-only brief with member preference %s keeps the Presentation intent and the eight-slide default",
   async (presentationFormat) => {
     context.mocks.data.userPreferences({ presentationFormat });
     const submission = captureTemplateSubmission(context);
@@ -115,6 +114,87 @@ test.each(["html", "pptx"] as const)(
     ]);
   },
 );
+
+test.each([
+  {
+    preference: null,
+    initial: "Web slides",
+    option: "PowerPoint",
+    format: "pptx",
+  },
+  {
+    preference: "pptx",
+    initial: "PowerPoint",
+    option: "Web slides",
+    format: "html",
+  },
+] as const)(
+  "The format dropdown attaches $format to the submitted message",
+  async ({ preference, initial, option, format }) => {
+    context.mocks.data.userPreferences({ presentationFormat: preference });
+    const submission = captureTemplateSubmission(context);
+    await setupPage({
+      context,
+      path: "/",
+    });
+    await selectPresentation();
+    const trigger = await screen.findByRole("combobox", {
+      name: "Output format",
+    });
+    await waitFor(() => {
+      return expect(trigger).toHaveTextContent(initial);
+    });
+    click(trigger);
+    await expect(
+      screen.findByRole("option", { name: initial, selected: true }),
+    ).resolves.toBeInTheDocument();
+    click(screen.getByRole("option", { name: option }));
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent(option);
+    });
+    const prompt = "Prepare the launch deck";
+    await fill(await findComposerEditor(), prompt);
+    click(button("Send"));
+    expect((await submission.promise).userMessage?.parts).toStrictEqual([
+      {
+        type: "additional_info",
+        text: `${presentationMode}\n\nUser-selected presentation format: ${format}`,
+      },
+      { type: "text", text: prompt },
+    ]);
+  },
+);
+
+test("A format switch overrides the saved preference on an attached presentation template", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+  const submission = captureTemplateSubmission(context);
+  await setupPage({ context, path: "/" });
+  await selectPresentation();
+  await fill(await findComposerEditor(), "Prepare a launch deck");
+  click(
+    button(
+      deck.title,
+      screen.getByRole("group", { name: "Presentation templates" }),
+    ),
+  );
+  const trigger = screen.getByRole("combobox", { name: "Output format" });
+  await waitFor(() => {
+    return expect(trigger).toHaveTextContent("PowerPoint");
+  });
+  click(trigger);
+  click(screen.getByRole("option", { name: "Web slides" }));
+  click(button("Send"));
+  expect((await submission.promise).userMessage?.parts).toContainEqual({
+    ...presentationPart(),
+    template: {
+      ...presentationPart().template,
+      selection: {
+        ...presentationPart().template.selection,
+        outputFormat: "html",
+      },
+    },
+  });
+});
 
 test("A template attached to a question keeps the question with mode context instead of a create instruction", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
@@ -145,7 +225,7 @@ test.each([
   async ({ option, setting }) => {
     context.mocks.data.userPreferences({ presentationFormat: "pptx" });
     const submission = captureTemplateSubmission(context);
-    await setupPage({ context, path: "/", auth: staffAuth() });
+    await setupPage({ context, path: "/", auth: workspaceAuth() });
     await selectPresentation();
     click(screen.getByRole("combobox", { name: "Slide count" }));
     click(await screen.findByRole("option", { name: option }));
@@ -180,7 +260,7 @@ test.each([
       context,
       path: "/",
       host: "app.okou.ai",
-      auth: staffAuth(),
+      auth: workspaceAuth(),
     });
     await selectPresentation();
     const editor = await findComposerEditor();
@@ -211,30 +291,11 @@ test.each([
   },
 );
 
-test("A free workspace can select a long range when the paywall switch is off", async () => {
-  mockFreePlan();
-  await setupPage({
-    context,
-    path: "/",
-    auth: staffAuth(),
-    featureSwitches: {
-      [FeatureSwitchKey.PresentationSlideCountPaywall]: false,
-    },
-  });
-  await selectPresentation();
-  const trigger = screen.getByRole("combobox", { name: "Slide count" });
-  click(trigger);
-  click(await screen.findByRole("option", { name: "20–24 slides" }));
-  await waitFor(() => {
-    expect(trigger).toHaveTextContent("20–24 slides");
-  });
-});
-
 test("Returning from the slide count upgrade restores the unsent draft and previous range", async () => {
   mockFreePlan();
   context.mocks.data.org({
-    id: staffOrgId,
-    name: "Lab workspace",
+    id: workspaceId,
+    name: "Presentation workspace",
     role: "admin",
   });
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
@@ -273,7 +334,7 @@ test("Returning from the slide count upgrade restores the unsent draft and previ
   );
   const original = createTestRuntime(context);
   const host = "app.okou.ai";
-  const auth = staffAuth();
+  const auth = workspaceAuth();
   await setupPage({ context: original, path: "/", host, auth });
   await selectPresentation();
   const prompt = "Prepare the product launch deck";

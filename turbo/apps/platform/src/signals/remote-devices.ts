@@ -3,7 +3,7 @@ import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteDeviceAccess,
-  RemoteDeviceConnection,
+  RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
@@ -164,7 +164,43 @@ export const selectedRemoteDeviceId$ = computed((get) => {
   return selected.success ? selected.data : undefined;
 });
 
+export interface LastAddedDeviceConnection {
+  readonly deviceId: string;
+  readonly kind: RemoteDeviceConnectionKind;
+  readonly id: string;
+  readonly displayName: string;
+}
+
+const lastAddedConnection$ = state<LastAddedDeviceConnection | null>(null);
+
+export const lastAddedDeviceConnection$ = computed((get) => {
+  return get(lastAddedConnection$);
+});
+
+export const setLastAddedDeviceConnection$ = command(
+  ({ set }, added: LastAddedDeviceConnection | null) => {
+    set(lastAddedConnection$, added);
+  },
+);
+
+const inlineRenameDraft$ = state<{
+  readonly deviceId: string;
+  readonly name: string;
+} | null>(null);
+
+export const inlineDeviceRenameDraft$ = computed((get) => {
+  return get(inlineRenameDraft$);
+});
+
+export const updateInlineDeviceRename$ = command(
+  ({ set }, deviceId: string, name: string) => {
+    set(inlineRenameDraft$, { deviceId, name });
+  },
+);
+
 export const closeDeviceDetails$ = command(({ get, set }) => {
+  set(lastAddedConnection$, null);
+  set(inlineRenameDraft$, null);
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteDevice");
   params.delete("remoteResource");
@@ -178,10 +214,24 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
+export const subscribeRemoteDevicesChanged$ = command(
+  ({ set }, signal: AbortSignal) => {
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "credential",
+        topic: "remoteDevicesChanged",
+        invalidations: [invalidateRemoteDeviceDirectory$],
+      },
+      signal,
+    );
+  },
+);
+
 export const mountRemoteDeviceDirectory$ = onRef(
   command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+    set(subscribeRemoteDevicesChanged$, signal);
     for (const [scope, topic] of [
-      ["credential", "remoteDevicesChanged"],
       ["credential", phoneUseDevicesChangedEvent],
       ["user", "computerUseHostsChanged"],
     ] as const) {
@@ -201,7 +251,11 @@ export const mountRemoteDeviceDirectory$ = onRef(
 export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(revision$);
-  if (!session || !(await get(remoteDevicesEnabled$))) {
+  if (!session) {
+    return [];
+  }
+  const features = await get(featureSwitches$);
+  if (!features[FeatureSwitchKey.RemoteDevices]) {
     return [];
   }
   const { body } = await accept(
@@ -267,6 +321,30 @@ export const renameRemoteDevice$ = command(
   },
 );
 
+export const renameRemoteDeviceInline$ = command(
+  async ({ get, set }, deviceId: string, name: string, signal: AbortSignal) => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      return;
+    }
+    await accept(
+      get(apiClient$)(remoteDevicesContract).rename({
+        params: { deviceId },
+        body: { displayName: trimmed },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(inlineRenameDraft$)?.deviceId === deviceId) {
+      set(inlineRenameDraft$, null);
+    }
+    set(invalidateRemoteDeviceDirectory$);
+  },
+);
+
 const pendingDeviceAccess$ = state<ReadonlySet<string>>(new Set());
 
 export const deleteRemoteDevice$ = command(
@@ -322,48 +400,5 @@ export const updateRemoteDeviceAccess$ = command(
     });
     signal.throwIfAborted();
     set(invalidateRemoteDeviceDirectory$);
-  },
-);
-
-export const moveRemoteDeviceConnection$ = command(
-  async (
-    { get, set },
-    connection: Pick<RemoteDeviceConnection, "id" | "kind">,
-    sourceId: string,
-    deviceId: string,
-    signal: AbortSignal,
-  ) => {
-    const owner = get(authenticatedSessionKey$);
-    const origin = get(searchParams$).toString();
-    await accept(
-      get(apiClient$)(remoteDevicesContract).moveConnection({
-        params: {
-          deviceId,
-          connectionId: connection.id,
-          kind: connection.kind,
-        },
-        body: undefined,
-        fetchOptions: { signal },
-      }),
-      [204],
-      signal,
-    );
-    signal.throwIfAborted();
-    set(invalidateRemoteDeviceDirectory$);
-    const params = new URLSearchParams(get(searchParams$));
-    if (
-      owner === get(authenticatedSessionKey$) &&
-      params.toString() === origin &&
-      (get(selectedRemoteDeviceId$) === sourceId ||
-        params.get("remoteResource") === `${connection.kind}:${connection.id}`)
-    ) {
-      params.set("remoteDevice", deviceId);
-      params.delete("remoteView");
-      params.delete("remoteCredential");
-      params.delete("remoteResource");
-      params.delete("returnNetwork");
-      params.delete("connectionSearch");
-      set(updateSearchParams$, params);
-    }
   },
 );

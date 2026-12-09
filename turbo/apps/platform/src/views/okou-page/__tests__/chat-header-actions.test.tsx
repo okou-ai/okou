@@ -153,6 +153,7 @@ test("chat-header-loading-005 the previous header keeps all actions focusable wh
     modelSettings: {},
     serviceTier: null,
     selectedModel: null,
+    workspace: null,
     computerUseHostId: null,
     cloudBrowserEnabled: false,
     pinnedAt: null,

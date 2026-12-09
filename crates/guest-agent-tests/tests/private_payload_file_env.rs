@@ -4,7 +4,6 @@
 
 use guest_agent_tests as common;
 
-use base64::Engine as _;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -403,10 +402,8 @@ fn assert_json_validation_preserves_destructive_order(root: &Path) -> TestResult
 fn assert_type_invalid_json_is_private(root: &Path) -> TestResult {
     let private_prompt = "private-prompt-must-not-leak".repeat(1024);
     let private_token = "private-token-must-not-leak";
-    let encoded_token = base64::engine::general_purpose::STANDARD.encode(private_token);
     let payload = guest_contracts::env::RunPayload {
         prompt: private_prompt,
-        secret_values: encoded_token.clone(),
         ..guest_contracts::env::RunPayload::default()
     };
     let user_env = serde_json::json!({ "SERVICE_TOKEN": private_token });
@@ -444,11 +441,7 @@ fn assert_type_invalid_json_is_private(root: &Path) -> TestResult {
             )
         );
         assert!(error.len() < 160);
-        for sentinel in [
-            "private-prompt-must-not-leak",
-            private_token,
-            encoded_token.as_str(),
-        ] {
+        for sentinel in ["private-prompt-must-not-leak", private_token] {
             assert!(!error.contains(sentinel));
         }
         assert!(!files.run_payload_path.exists());

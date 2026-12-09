@@ -2,15 +2,12 @@ import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/mode
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import type { SQL } from "drizzle-orm";
 
-import { command } from "ccstate";
-import { writeDb$ } from "../external/db";
 import { AUTONOMY_BUDGET_CEILING } from "../autonomy-budget-limit";
 
 type StoredRunMetadataValues = Pick<
   typeof agentRuns.$inferSelect,
   | "triggerSource"
   | "autonomyBudget"
-  | "workflowAutomationId"
   | "modelProvider"
   | "modelProviderId"
   | "modelProviderCredentialScope"
@@ -18,16 +15,11 @@ type StoredRunMetadataValues = Pick<
   | "modelRuntimeProvider"
   | "modelRuntimeModel"
   | "modelUsageProvider"
-  | "modelLongContextMinTotalInputTokens"
   | "builtInModelKeyId"
-  | "reasoningEffort"
-  | "codexServiceTier"
   | "selectedImageModel"
   | "chatThreadId"
   | "apiStartedAt"
   | "firstAssistantEventAcknowledgedAt"
-  | "summary"
-  | "triggerBrief"
 >;
 
 export type RunMetadataValues = Readonly<
@@ -47,13 +39,10 @@ type RunMetadataInput = Readonly<
 >;
 
 // Execution/account/usage provenance is captured at launch, never repinned by
-// later display, timing or autonomy updates. Historical repair has its own CAS.
+// later timing or autonomy updates. Historical repair has its own CAS.
 type MutableRunMetadataValues = Pick<
   RunMetadataValues,
-  | "autonomyBudget"
-  | "apiStartedAt"
-  | "firstAssistantEventAcknowledgedAt"
-  | "summary"
+  "autonomyBudget" | "apiStartedAt" | "firstAssistantEventAcknowledgedAt"
 >;
 type RunMetadataPatch = {
   [Key in keyof MutableRunMetadataValues]: Readonly<
@@ -64,11 +53,6 @@ type RunMetadataPatch = {
 interface RunMetadataWriteArgs {
   readonly patch: RunMetadataPatch;
   readonly where: SQL;
-}
-
-interface RunMetadataRow {
-  readonly id: string;
-  readonly apiStartedAt: Date | null;
 }
 
 function normalizeRunModelMetadata(
@@ -82,10 +66,7 @@ function normalizeRunModelMetadata(
   | "modelRuntimeProvider"
   | "modelRuntimeModel"
   | "modelUsageProvider"
-  | "modelLongContextMinTotalInputTokens"
   | "builtInModelKeyId"
-  | "reasoningEffort"
-  | "codexServiceTier"
 > {
   return {
     modelProvider: isBuiltInModelProviderType(input.modelProvider)
@@ -97,11 +78,7 @@ function normalizeRunModelMetadata(
     modelRuntimeProvider: input.modelRuntimeProvider ?? null,
     modelRuntimeModel: input.modelRuntimeModel ?? null,
     modelUsageProvider: input.modelUsageProvider ?? null,
-    modelLongContextMinTotalInputTokens:
-      input.modelLongContextMinTotalInputTokens ?? null,
     builtInModelKeyId: input.builtInModelKeyId ?? null,
-    reasoningEffort: input.reasoningEffort ?? null,
-    codexServiceTier: input.codexServiceTier ?? null,
   };
 }
 
@@ -111,15 +88,12 @@ export function normalizeRunMetadata(
   return {
     triggerSource: input.triggerSource,
     autonomyBudget: input.autonomyBudget ?? AUTONOMY_BUDGET_CEILING,
-    workflowAutomationId: input.workflowAutomationId ?? null,
     ...normalizeRunModelMetadata(input),
     selectedImageModel: input.selectedImageModel ?? null,
     chatThreadId: input.chatThreadId ?? null,
     apiStartedAt: input.apiStartedAt ?? null,
     firstAssistantEventAcknowledgedAt:
       input.firstAssistantEventAcknowledgedAt ?? null,
-    summary: input.summary ?? null,
-    triggerBrief: input.triggerBrief ?? null,
   };
 }
 
@@ -132,21 +106,3 @@ export function runMetadataWritePlan(args: RunMetadataWriteArgs) {
     returning: { id: agentRuns.id, apiStartedAt: agentRuns.apiStartedAt },
   };
 }
-
-export const writeRunMetadata$ = command(
-  async (
-    { set },
-    args: RunMetadataWriteArgs,
-    signal: AbortSignal,
-  ): Promise<readonly RunMetadataRow[]> => {
-    signal.throwIfAborted();
-    const plan = runMetadataWritePlan(args);
-    const rows = await set(writeDb$)
-      .update(agentRuns)
-      .set(plan.patch)
-      .where(plan.where)
-      .returning(plan.returning);
-    signal.throwIfAborted();
-    return rows;
-  },
-);

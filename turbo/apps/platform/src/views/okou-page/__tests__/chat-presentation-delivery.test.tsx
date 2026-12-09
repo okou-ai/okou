@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { presentationDeliveryContentSchema } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import type { PresentationInspection } from "@okouai/api-contracts/contracts/presentation-inspection";
 import {
@@ -84,35 +83,27 @@ async function openPresentation() {
   return screen.findByRole("group", { name: "Keep going" });
 }
 
-test.each([false, true])(
-  "offers one ordered suggestion row from the final PPTX links with placeholder mode %s",
-  async (placeholder) => {
-    setMockFeatureSwitches({
-      [FeatureSwitchKey.PresentationDeliveryActions]: true,
-      [FeatureSwitchKey.FollowupPlaceholder]: placeholder,
-    });
-    const links = placeholder
-      ? `[Download presentation](${publicArtifactUrl("deck.PPTX")}?download=1#slides)\n\n[Alternate presentation](${publicArtifactUrl("alternate.PPTX")})`
-      : `${deckLink}\n\n${deckLink}`;
-    installRunChat({ chatEvents: firstTurn(`${answer}\n\n${links}`) });
-    mockGeneralFollowup();
-    await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
-    const body = await screen.findByText(answer);
-    const footer = await screen.findByRole("group", { name: "Keep going" });
-    expect(body.closest('[data-role="assistant"]')).toContainElement(footer);
-    expect(
-      body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      queryAllByRoleFast("button", footer).map((button) => {
-        return button.textContent?.trim();
-      }),
-    ).toStrictEqual(labels);
-    expect(screen.getAllByRole("group", { name: "Keep going" })).toHaveLength(
-      1,
-    );
-  },
-);
+test("offers one ordered suggestion row from the final PPTX links", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  const links = `[Download presentation](${publicArtifactUrl("deck.PPTX")}?download=1#slides)\n\n[Alternate presentation](${publicArtifactUrl("alternate.PPTX")})`;
+  installRunChat({ chatEvents: firstTurn(`${answer}\n\n${links}`) });
+  mockGeneralFollowup();
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  const body = await screen.findByText(answer);
+  const footer = await screen.findByRole("group", { name: "Keep going" });
+  expect(body.closest('[data-role="assistant"]')).toContainElement(footer);
+  expect(
+    body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    queryAllByRoleFast("button", footer).map((button) => {
+      return button.textContent?.trim();
+    }),
+  ).toStrictEqual(labels);
+  expect(screen.getAllByRole("group", { name: "Keep going" })).toHaveLength(1);
+});
 
 test.each([
   {
@@ -206,6 +197,11 @@ test("shows only the resolved actions after inspection", async () => {
   await screen.findByText(/Keep going/);
   await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  // While the inspection runs, the full default set holds the row's frame.
+  const reserved = (await screen.findByText(labels[0])).closest(
+    '[aria-hidden="true"]',
+  );
+  expect(reserved?.textContent).toBe(labels.join(""));
 
   inspection.resolve();
   const footer = await screen.findByRole("group", { name: "Keep going" });
@@ -214,6 +210,8 @@ test("shows only the resolved actions after inspection", async () => {
       return button.textContent?.trim();
     }),
   ).toStrictEqual([labels[2]]);
+  // The reservation stays mounted, so the row keeps the height it opened with.
+  expect(reserved).toBeInTheDocument();
 });
 
 test("keeps advisory requests editable when the inspection read fails", async () => {
@@ -325,7 +323,6 @@ test("hides suggestions on an unacknowledged user message and offers them for th
 test("uses only the final answer even when the earlier PPTX work is expanded", async () => {
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,
-    [FeatureSwitchKey.FollowupPlaceholder]: false,
   });
   const summary = "I need your feedback before delivering a presentation.";
   installRunChat({
@@ -349,30 +346,11 @@ test("uses only the final answer even when the earlier PPTX work is expanded", a
         text: summary,
       }),
       completedEvent({ id: "done", seqId: 4, runId: firstRunId }),
-      {
-        id: "delivery-receipt",
-        runId: firstRunId,
-        seqId: 5,
-        createdAt: "2026-08-01T10:00:05.000Z",
-        eventType: "output.followups",
-        content: JSON.stringify(
-          presentationDeliveryContentSchema.parse({
-            version: 1,
-            followups: [],
-            presentation: {
-              fileId: "0ef7db48-b268-47df-90d3-d7366978fe40",
-              filename: "deck.pptx",
-              url: publicArtifactUrl("deck.pptx"),
-              completedActions: [],
-            },
-          }),
-        ),
-      },
     ],
   });
   mockGeneralFollowup();
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
-  await findButton("Create a handout");
+  await screen.findByText("Create a handout");
   expect(screen.getByText(summary)).toBeInTheDocument();
   expect(queryButton(labels[0])).toBeNull();
   click(await findWorkHistoryToggle("collapsed"));
@@ -383,7 +361,6 @@ test("uses only the final answer even when the earlier PPTX work is expanded", a
 test("does not retain an older presentation's suggestions after a newer text-only answer", async () => {
   setMockFeatureSwitches({
     [FeatureSwitchKey.PresentationDeliveryActions]: true,
-    [FeatureSwitchKey.FollowupPlaceholder]: false,
   });
   installRunChat({
     chatEvents: [
@@ -405,7 +382,7 @@ test("does not retain an older presentation's suggestions after a newer text-onl
   });
   mockGeneralFollowup(secondAskEventId);
   await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
-  await findButton("Create a handout");
+  await screen.findByText("Create a handout");
   expect(
     screen.getByText("The conclusion is to simplify."),
   ).toBeInTheDocument();
@@ -429,37 +406,34 @@ test.each([
   async ({ body }) => {
     setMockFeatureSwitches({
       [FeatureSwitchKey.PresentationDeliveryActions]: true,
-      [FeatureSwitchKey.FollowupPlaceholder]: false,
     });
     installRunChat({ chatEvents: firstTurn(body) });
     mockGeneralFollowup();
     await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
-    await findButton("Create a handout");
+    await screen.findByText("Create a handout");
     expect(queryButton(labels[0])).toBeNull();
   },
 );
 
-test.each([
-  { enabled: false, isStaff: true },
-  { enabled: true, isStaff: false },
-])(
-  "preserves ordinary suggestions with switch $enabled and staff access $isStaff",
-  async ({ enabled, isStaff }) => {
-    setMockFeatureSwitches({
-      [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
-      [FeatureSwitchKey.FollowupPlaceholder]: false,
-    });
-    installRunChat({ chatEvents: firstTurn() });
-    mockGeneralFollowup();
-    await setupPage({
-      context,
-      path: RUN_PATH,
-      auth: isStaff ? staffAuth() : undefined,
-    });
-    await findButton("Create a handout");
-    expect(queryButton(labels[0])).toBeNull();
-  },
-);
+test("preserves ordinary suggestions when presentation delivery actions are off", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: false,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  mockGeneralFollowup();
+  await setupPage({ context, path: RUN_PATH, auth: staffAuth() });
+  await screen.findByText("Create a handout");
+  expect(queryButton(labels[0])).toBeNull();
+});
+
+test("offers presentation delivery actions to customers who opt in", async () => {
+  setMockFeatureSwitches({
+    [FeatureSwitchKey.PresentationDeliveryActions]: true,
+  });
+  installRunChat({ chatEvents: firstTurn() });
+  await setupPage({ context, path: RUN_PATH });
+  await expect(findButton(labels[0])).resolves.toBeInTheDocument();
+});
 
 test("offers suggestions only after the PPTX response finishes", async () => {
   setMockFeatureSwitches({

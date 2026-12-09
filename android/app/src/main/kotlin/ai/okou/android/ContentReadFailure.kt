@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -116,11 +115,7 @@ private fun ContentIllustration(
     val aspectRatio = bitmap.width.toFloat() / bitmap.height
     val title = stringResource(message)
     val summary = supportingText?.let { stringResource(it) }
-    val titleStyle =
-        MaterialTheme.typography.bodyLarge.copy(
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-        )
+    val titleStyle = MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center)
     val supportingStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Center)
     val colors = MaterialTheme.colorScheme
     val textMeasurer = if (textOnlyIfNeeded) rememberTextMeasurer(cacheSize = 2) else null
@@ -161,11 +156,7 @@ private fun ContentIllustration(
                             },
                             color = colors.onSurface,
                             style =
-                                if (plain)
-                                    titleStyle.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        textAlign = TextAlign.Start,
-                                    )
+                                if (plain) titleStyle.copy(textAlign = TextAlign.Start)
                                 else titleStyle,
                         )
                         if (summary != null) {

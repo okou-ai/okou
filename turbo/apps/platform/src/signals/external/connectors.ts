@@ -15,6 +15,7 @@ import {
 import { builtinConnectorAccountProjectionVersion$ } from "../okou-page/connector-account-projection.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { apiClient$ } from "../api-client";
+import { debounceCommand, detach, Reason, resetSignal } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import { featureSwitches$ } from "./feature-switch.ts";
 import type {
@@ -136,21 +137,28 @@ export const builtinConnectorsReloadVersion$ = computed((get) => {
   );
 });
 
-/**
- * Catalog metadata initialized for UI; account readiness is loaded separately.
- */
-export const connectorCatalogStatus$ = computed(async (get) => {
-  get(builtinConnectorsReloadVersion$);
-  await get(featureSwitches$);
+/** Catalog metadata for display, loaded independently of account readiness. */
+export function connectorCatalogStatusBySlug(slugs?: readonly ConnectorSlug[]) {
+  const query = slugs === undefined ? undefined : { slugs: slugs.join(",") };
+  return computed(async (get) => {
+    get(builtinConnectorsReloadVersion$);
+    await get(featureSwitches$);
 
-  const createClient = get(apiClient$);
-  const client = createClient(connectorCatalogContract);
-  const result = await accept(client.status(), [200]);
-  return {
-    ...result.body,
-    connectors: result.body.connectors.map(withConnectorCompletion),
-  };
-});
+    const createClient = get(apiClient$);
+    const client = createClient(connectorCatalogContract);
+    const result = await accept(
+      client.status(query === undefined ? undefined : { query }),
+      [200],
+    );
+    return new Map(
+      result.body.connectors.map((connector) => {
+        return [connector.slug, withConnectorCompletion(connector)];
+      }),
+    );
+  });
+}
+
+export const connectorCatalogStatusBySlug$ = connectorCatalogStatusBySlug();
 
 /**
  * Every connector that connects in one browser step, each with what its card
@@ -168,14 +176,61 @@ export const oneClickConnectorCatalog$ = withBuiltinConnectorDefaults(
   }),
 );
 
-export const connectorCatalogStatusBySlug$ = computed(async (get) => {
-  const { connectors } = await get(connectorCatalogStatus$);
-  return new Map(
-    connectors.map((connector) => {
-      return [connector.slug, connector];
-    }),
+export const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
+
+/**
+ * Coalesce rapid search input into one discovery lookup after a quiet pause.
+ * Direct URL or state changes that bypass `scheduleKeyword$` resolve without waiting.
+ */
+export function createDebouncedConnectorKeyword(
+  delayMs = CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
+) {
+  const pending$ = state<{
+    readonly keyword: string;
+    readonly promise: Promise<string>;
+  } | null>(null);
+  const reset$ = resetSignal();
+  const resolveKeyword$ = command(
+    (_context, keyword: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return keyword;
+    },
   );
-});
+  const schedule$ = debounceCommand(resolveKeyword$, delayMs);
+
+  const scheduleKeyword$ = command(
+    ({ set }, keyword: string, signal: AbortSignal): void => {
+      const debounceSignal = set(reset$, signal);
+      const promise = set(schedule$, keyword, debounceSignal);
+      detach(promise, Reason.DomCallback);
+      set(pending$, { keyword, promise });
+    },
+  );
+
+  const cancel$ = command(({ set }) => {
+    set(reset$);
+    set(pending$, null);
+  });
+
+  const debouncedFor = (
+    source$: Computed<string>,
+  ): Computed<Promise<string>> => {
+    return computed((get) => {
+      const current = get(source$);
+      const pending = get(pending$);
+      if (pending !== null && pending.keyword === current) {
+        return pending.promise;
+      }
+      return Promise.resolve(current);
+    });
+  };
+
+  return {
+    scheduleKeyword$,
+    cancel$,
+    debouncedFor,
+  };
+}
 
 /**
  * Discovery for a browse surface. A category, when one is chosen, is asked for
@@ -183,14 +238,15 @@ export const connectorCatalogStatusBySlug$ = computed(async (get) => {
  * unfiltered call returns for every category.
  */
 export function relatedConnectorCatalog(
-  keyword$: Computed<string>,
+  keyword$: Computed<string | Promise<string>>,
   category$?: Computed<string | null>,
 ): Computed<Promise<PublicConnectorCatalogDiscoveryResponse>> {
   return computed(async (get) => {
     get(builtinConnectorsReloadVersion$);
-    await get(featureSwitches$);
-    const keyword = get(keyword$).trim();
+    const pendingKeyword = get(keyword$);
     const category = category$ ? get(category$) : null;
+    await get(featureSwitches$);
+    const keyword = (await pendingKeyword).trim();
     const createClient = get(apiClient$);
     const client = createClient(connectorCatalogContract);
     const result = await accept(

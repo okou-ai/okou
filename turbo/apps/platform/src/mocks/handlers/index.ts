@@ -17,7 +17,10 @@ import {
   apiEmailSubscriptionHandlers,
   resetMockEmailSubscription,
 } from "./api-email-subscription.ts";
-import { apiFeatureSwitchesHandlers } from "./api-feature-switches.ts";
+import {
+  apiFeatureSwitchesHandlers,
+  resetMockFeatureSwitches,
+} from "./api-feature-switches.ts";
 import { apiFeatureGuidesHandlers } from "./api-feature-guides.ts";
 import { apiGetStartedHandlers } from "./api-get-started.ts";
 import { apiHostHandlers } from "./api-host.ts";
@@ -26,6 +29,7 @@ import {
   resetMockAgentPhoneIntegration,
 } from "./api-integrations-agentphone.ts";
 import { apiIntegrationsDiscordHandlers } from "./api-integrations-discord.ts";
+import { apiIntegrationsEmailHandlers } from "./api-integrations-email.ts";
 import {
   apiIntegrationsGithubHandlers,
   resetMockGithubIntegration,
@@ -46,9 +50,10 @@ import {
   apiIntegrationsTelegramHandlers,
   resetMockTelegramIntegration,
 } from "./api-integrations-telegram.ts";
-import { appLogsHandlers } from "./api-logs.ts";
 import { apiMarketingEventsHandlers } from "./api-marketing-events.ts";
 import { apiModelCatalogHandlers } from "./api-model-catalog.ts";
+import { apiBuiltinTemplatesHandlers } from "./api-builtin-templates.ts";
+import { apiModelsV2Handlers } from "./api-models.ts";
 import {
   apiMorningBriefPreferenceHandlers,
   resetMockMorningBriefPreference,
@@ -119,16 +124,18 @@ export const handlers = [
   ...apiUsageHandlers,
   ...apiUsageRecordHandlers,
   ...apiModelCatalogHandlers,
+  ...apiModelsV2Handlers,
+  ...apiBuiltinTemplatesHandlers,
   ...apiAvailableRunModelsHandlers,
   ...apiPersonalModelProvidersHandlers,
   ...apiPresentationTemplatesHandlers,
   ...apiProjectsHandlers,
   ...apiUserTemplatesHandlers,
-  ...appLogsHandlers,
   ...apiIntegrationsSlackOrgHandlers,
   ...apiIntegrationsTelegramHandlers,
   ...apiIntegrationsTeamsHandlers,
   ...apiIntegrationsDiscordHandlers,
+  ...apiIntegrationsEmailHandlers,
   ...apiIntegrationsAgentPhoneHandlers,
   ...apiIntegrationsGithubHandlers,
   ...chatThreadHandlers,
@@ -167,6 +174,7 @@ export function resetAllMockHandlers(): void {
   resetMockEmailSubscription();
   resetMockUserModelPreference();
   resetMockAvailableRunModels();
+  resetMockFeatureSwitches();
   resetMockPersonalModelProviders();
   resetMockUserTemplates();
   resetMockBilling();

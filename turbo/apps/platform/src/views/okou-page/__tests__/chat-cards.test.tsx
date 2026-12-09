@@ -952,6 +952,94 @@ test.each([
   expect(writes).toStrictEqual([]);
 });
 
+test("Member approval reflects transcript continuation on load and reloads on connectorAccountAccessChanged", async () => {
+  const account = {
+    ...workAccount(),
+    displayName: "Release team",
+    connectionStatus: "connected" as const,
+  };
+  const continuedRequestId = crypto.randomUUID();
+  const pendingRequestId = crypto.randomUUID();
+  const continuedPath = approvalPath(
+    `/connectors/accounts/${account.id}/member-approval`,
+    "Continue already sent task",
+    { kind: "builtin", connectorSlug: "github", requestId: continuedRequestId },
+  );
+  const pendingPath = approvalPath(
+    `/connectors/accounts/${account.id}/member-approval`,
+    "Continue pending task",
+    { kind: "builtin", connectorSlug: "github", requestId: pendingRequestId },
+  );
+  let allowed = false;
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, account);
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: account.id,
+          allowed,
+          enabled: allowed,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      {
+        id: "user-1",
+        role: "user",
+        content: "Run the release audit",
+        seqId: 1,
+        createdAt: "2026-09-01T12:00:00Z",
+      },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: origin + continuedPath + "\n\n" + origin + pendingPath,
+        runId: crypto.randomUUID(),
+        seqId: 2,
+        createdAt: "2026-09-01T12:01:00Z",
+      },
+      {
+        id: continuedRequestId,
+        role: "user",
+        content: "Continue already sent task",
+        seqId: 3,
+        createdAt: "2026-09-01T12:02:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const cards = await screen.findAllByTestId("connector-account-action-card");
+  expect(cards).toHaveLength(2);
+  const [continuedCard, pendingCard] = cards;
+
+  await expect(
+    within(continuedCard!).findByText("Continuation sent"),
+  ).resolves.toBeVisible();
+  expect(queryButton("Continue", continuedCard!)).toBeNull();
+  expect(queryButton("Allow for 1h", continuedCard!)).toBeNull();
+
+  await findEnabledButton("Allow for 1h", pendingCard!);
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("connectorAccountAccessChanged"),
+    ).toBeTruthy();
+  });
+
+  allowed = true;
+  context.mocks.ably.trigger("connectorAccountAccessChanged");
+  await expect(
+    within(pendingCard!).findByText("Release team allowed"),
+  ).resolves.toBeVisible();
+  await findEnabledButton("Continue", pendingCard!);
+});
+
 test("An old Chat-only approval cannot prompt for member-wide access", async () => {
   const path = approvalPath(
     "/connectors/accounts/" + workId + "/select",

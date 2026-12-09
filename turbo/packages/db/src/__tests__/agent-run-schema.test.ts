@@ -24,15 +24,26 @@ describe("agentRuns ownership", () => {
     const { chatThreads } = await import("../schema/chat-thread");
     const { orgMembersMetadata } =
       await import("../schema/org-members-metadata");
-    const { workflowAutomations } = await import("../schema/workflow");
 
     const { agentRuns: runtimeAgentRuns } =
       await import("../runtime/agent-run");
+    const { billingRunAttribution: runtimeBillingRunAttribution } =
+      await import("../runtime/billing-run-attribution");
     const { chatThreads: runtimeChatThreads } =
       await import("../runtime/chat-thread");
+    const { chatResponseFeedback } =
+      await import("../schema/chat-response-feedback");
     expect(schema.agentRuns).toBe(runtimeAgentRuns);
+    expect(schema.billingRunAttribution).toBe(runtimeBillingRunAttribution);
     expect(schema).not.toHaveProperty("conversations");
     expect(runtimeAgentRuns).not.toHaveProperty("sessionId");
+    expect(
+      getTableConfig(chatResponseFeedback).foreignKeys.map((fk) => {
+        return fk.reference().columns.map((column) => {
+          return column.name;
+        });
+      }),
+    ).toEqual([["thread_id"]]);
     const runtimeThread = foreignKeyReference(
       runtimeAgentRuns,
       "chat_thread_id",
@@ -51,22 +62,6 @@ describe("agentRuns ownership", () => {
     expect(chatThread.reference.foreignTable).toBe(chatThreads);
     expect(chatThread.reference.foreignColumns).toEqual([chatThreads.id]);
 
-    const workflowAutomation = foreignKeyReference(
-      agentRuns,
-      "workflow_automation_id",
-    );
-    expect(workflowAutomation.foreignKey.getName()).toBe(
-      "agent_runs_workflow_automation_id_workflow_automations_id_fk",
-    );
-    expect(workflowAutomation.foreignKey.onDelete).toBe("set null");
-    expect(workflowAutomation.reference.columns).toEqual([
-      agentRuns.workflowAutomationId,
-    ]);
-    expect(workflowAutomation.reference.foreignTable).toBe(workflowAutomations);
-    expect(workflowAutomation.reference.foreignColumns).toEqual([
-      workflowAutomations.id,
-    ]);
-
     const agentRunConfig = getTableConfig(agentRuns);
     expect(agentRuns.triggerSource.notNull).toBe(false);
     expect(agentRuns.triggerSource.hasDefault).toBe(false);
@@ -74,12 +69,6 @@ describe("agentRuns ownership", () => {
     expect(agentRuns.autonomyBudget.hasDefault).toBe(false);
     expect(agentRuns.launchSnapshot.notNull).toBe(false);
     expect(agentRuns.launchSnapshot.hasDefault).toBe(false);
-    expect(agentRuns.officialWorkflowProvenance.name).toBe(
-      "official_workflow_provenance",
-    );
-    expect(agentRuns.officialWorkflowProvenance.notNull).toBe(false);
-    expect(agentRuns.officialWorkflowProvenance.hasDefault).toBe(false);
-    expect(runtimeAgentRuns).not.toHaveProperty("officialWorkflowProvenance");
     expect(agentRuns.builtInModelKeyId.notNull).toBe(false);
     expect(agentRuns.builtInModelKeyId.hasDefault).toBe(false);
     expect(agentRuns.builtInModelKeyId.name).toBe("built_in_model_key_id");
@@ -87,10 +76,6 @@ describe("agentRuns ownership", () => {
     expect(agentRuns.runnerHostname.getSQLType()).toBe("varchar(255)");
     expect(agentRuns.runnerHostname.notNull).toBe(false);
     expect(agentRuns.runnerHostname.hasDefault).toBe(false);
-    expect(agentRuns.runnerVersion.name).toBe("runner_version");
-    expect(agentRuns.runnerVersion.getSQLType()).toBe("varchar(128)");
-    expect(agentRuns.runnerVersion.notNull).toBe(false);
-    expect(agentRuns.runnerVersion.hasDefault).toBe(false);
     for (const column of [
       agentRuns.selectedImageModel,
       orgMembersMetadata.selectedImageModel,
@@ -113,7 +98,6 @@ describe("agentRuns ownership", () => {
     const metadataColumns = [
       "trigger_source",
       "autonomy_budget",
-      "workflow_automation_id",
       "model_provider",
       "model_provider_id",
       "model_provider_credential_scope",
@@ -121,18 +105,15 @@ describe("agentRuns ownership", () => {
       "model_runtime_provider",
       "model_runtime_model",
       "built_in_model_key_id",
-      "codex_service_tier",
       "selected_image_model",
       "chat_thread_id",
       "api_started_at",
       "first_assistant_event_acknowledged_at",
-      "summary",
-      "trigger_brief",
     ] as const;
     for (const column of metadataColumns) {
       expect(metadataPresenceSql).toContain(`"agent_runs"."${column}" IS NULL`);
     }
-    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(17);
+    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(13);
     expect(metadataPresenceSql.match(/ IS NOT NULL/gu)).toHaveLength(2);
     expect(metadataPresenceSql).toContain(
       '"agent_runs"."trigger_source" IS NOT NULL',
@@ -173,41 +154,5 @@ describe("agentRuns ownership", () => {
     expect(launchSnapshotSql).toContain("'pi'");
     expect(launchSnapshotSql).toContain(">= 1");
     expect(launchSnapshotSql).toContain("<= 255");
-
-    const officialWorkflowProvenanceCheck = agentRunConfig.checks.find(
-      (check) => {
-        return check.name === "agent_runs_official_workflow_provenance_check";
-      },
-    );
-    expect(officialWorkflowProvenanceCheck).toBeDefined();
-    if (!officialWorkflowProvenanceCheck) {
-      throw new Error("Missing Official Workflow provenance check");
-    }
-    const officialWorkflowProvenanceSql = new PgDialect().sqlToQuery(
-      officialWorkflowProvenanceCheck.value,
-    ).sql;
-    for (const identity of [
-      "schemaVersion",
-      "definitions",
-      "name",
-      "revision",
-      "artifact",
-      "orgId",
-      "userId",
-      "storageName",
-      "storageId",
-      "storageVersion",
-    ]) {
-      expect(officialWorkflowProvenanceSql).toContain(identity);
-    }
-    expect(officialWorkflowProvenanceSql).toContain(
-      '"agent_runs"."official_workflow_provenance" IS NULL',
-    );
-    expect(officialWorkflowProvenanceSql).toContain("jsonb_array_length");
-    expect(officialWorkflowProvenanceSql).toContain("jsonb_path_exists");
-    expect(officialWorkflowProvenanceSql).toContain("keyvalue()");
-    expect(officialWorkflowProvenanceSql).toContain("__system__");
-    expect(officialWorkflowProvenanceSql).toContain("__org__");
-    expect(officialWorkflowProvenanceSql).toContain("^[0-9a-f]{64}$");
   });
 });

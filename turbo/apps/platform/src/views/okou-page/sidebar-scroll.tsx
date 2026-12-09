@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode, UIEvent } from "react";
-import { ScrollArea } from "@base-ui/react/scroll-area";
-import { cn, ScrollBar } from "@okouai/ui";
+import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import type { SidebarChatThreadScrollSignals } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 
@@ -13,7 +12,6 @@ interface OverlayScrollAreaProps {
   readonly scrollSignals: SidebarChatThreadScrollSignals;
   readonly style?: CSSProperties;
   readonly "data-testid"?: string;
-  readonly tabIndex?: number;
 }
 
 /** Sidebar scroll state with shadcn's Base UI scrollbar styling. */
@@ -26,7 +24,6 @@ export function OverlayScrollArea({
   scrollSignals,
   style,
   "data-testid": dataTestId,
-  tabIndex,
 }: OverlayScrollAreaProps) {
   const setScrollMetrics = useSet(scrollSignals.setScrollMetrics$);
   const setViewportRef = useSet(scrollSignals.setScrollViewport$);
@@ -43,14 +40,12 @@ export function OverlayScrollArea({
     <ScrollArea.Root className={className}>
       <ScrollArea.Viewport
         ref={setViewportRef}
-        data-slot="scroll-area-viewport"
-        className={cn(
-          "h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          viewportClassName,
-        )}
+        className={cn("h-full", viewportClassName)}
         style={style}
         onScroll={handleScroll}
-        tabIndex={tabIndex ?? -1}
+        // Every row is a link or button, so keyboard users move and scroll
+        // through the rows; the list itself never takes focus.
+        focusable={false}
         role={ariaLabel ? "region" : undefined}
         aria-label={ariaLabel}
         data-testid={dataTestId}

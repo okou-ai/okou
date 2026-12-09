@@ -158,6 +158,26 @@ function prepareArtifactMentions(
   return { references, input };
 }
 
+function concurrentRouteEnqueueReads(
+  auth: AuthContext,
+  input: ValidatedChatEventInput,
+): number {
+  const project = referencedProject(input);
+  const document = input.data.userMessage;
+  const hasProjectQuery =
+    Boolean(auth.orgId) &&
+    (project?.kind === "bound" ||
+      Boolean(
+        document &&
+        userMessageReferences(document).projects.length > 0 &&
+        canAccessPersonalProjects(auth),
+      ));
+  const hasSuggestionQuery =
+    auth.tokenType === "session" &&
+    Boolean(document && suggestionFeedbacks(document).length > 0);
+  return (hasProjectQuery ? 1 : 0) + (hasSuggestionQuery ? 1 : 0);
+}
+
 export const sendValidatedChatEvent$ = command(
   async ({ get, set }, input: ValidatedChatEventInput, signal: AbortSignal) => {
     const { data, projectId, firstInputDestination, requireVisibleThread } =
@@ -174,7 +194,13 @@ export const sendValidatedChatEvent$ = command(
     });
     const bootstrap = set(
       startNormalSendBootstrap$,
-      { body: data, auth, requireVisibleThread, enqueueTiming: timing },
+      {
+        body: data,
+        auth,
+        requireVisibleThread,
+        enqueueTiming: timing,
+        concurrentEnqueueReads: concurrentRouteEnqueueReads(auth, input),
+      },
       signal,
     );
     const document = data.userMessage;

@@ -4,10 +4,14 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -18,7 +22,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -139,19 +147,33 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
 
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
         try {
+            compose.activityRule.scenario.recreate()
             openAccess(fixture)
-            compose.onNodeWithText("Save").assertIsNotEnabled()
-            compose.onNodeWithText("Workspace members").performClick()
-            compose.onNodeWithText("Workspace members").assertIsSelected()
+            val save = compose.onNodeWithText("Save").assertIsNotEnabled()
+            val idleBounds = save.getUnclippedBoundsInRoot()
+            val onlyMe = compose.onNodeWithText("Only me")
+            val workspace = compose.onNodeWithText("Workspace members")
+            onlyMe.assertIsSelected().assertIsFocused().performKeyInput {
+                pressKey(Key.DirectionDown)
+            }
+            workspace.assertIsFocused().assertIsNotSelected().performKeyInput {
+                pressKey(Key.Enter)
+            }
+            workspace.assertIsSelected()
+            onlyMe.assertIsNotSelected()
             compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
             assertEquals(emptyList<String>(), writes)
-            compose.onNodeWithText("Save").performClick()
+            save.performClick()
             awaitText("Saving…")
-            compose.onNodeWithText("Saving…").assertIsNotEnabled()
+            val saving = compose.onNodeWithText("Saving…").assertIsNotEnabled()
+            saving.assertWidthIsEqualTo(idleBounds.width).assertHeightIsEqualTo(idleBounds.height)
             compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
         } finally {
             respond.countDown()
+            instrumentation.resetInTouchMode()
         }
         val current = "Current access · Workspace members · Launch team"
         awaitText(current)
@@ -171,17 +193,15 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun ambiguousWriteChecksPolicyBeforeAnotherSaveAndKeepsTheDraft() {
+    fun unknownAccessSaveKeepsTheDraftAndReenablesSave() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val previous = app.fixture.commandResponse
         val calls = CopyOnWriteArrayList<String>()
-        val verify = CountDownLatch(1)
         app.fixture.commandResponse = { request ->
             if (request.path == "/api/artifacts/${fixture.checklist.id}/visibility") {
                 if (request.method == "GET") {
                     calls += "read"
-                    if (calls.size > 1) check(verify.await(15, TimeUnit.SECONDS))
                     policy(fixture.checklist.id)
                 } else {
                     calls += "write"
@@ -191,23 +211,14 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 previous(request)
             }
         }
-        try {
-            openAccess(fixture)
-            compose.onNodeWithText("Anyone with the link").performClick()
-            compose.onNodeWithText("Save").performClick()
-            awaitText("Checking the current access…")
-            compose.onNodeWithText("Checking…").assertIsNotEnabled()
-            compose.onNodeWithText("Anyone with the link").assertIsSelected()
-            compose.waitUntil(5_000) { calls.size == 3 }
-            assertEquals(listOf("read", "write", "read"), calls)
-        } finally {
-            verify.countDown()
-        }
-        awaitText("Couldn’t save access. Try again.")
+        openAccess(fixture)
+        compose.onNodeWithText("Anyone with the link").performClick()
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Couldn’t save access. Your changes are kept.")
         compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
         compose.onNodeWithText("Anyone with the link").assertIsSelected()
         compose.onNodeWithText("Save").assertIsEnabled()
-        assertEquals(listOf("read", "write", "read"), calls)
+        assertEquals(listOf("read", "write"), calls)
     }
 
     @Test
@@ -271,9 +282,15 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         reassigned.set(true)
         awaitFileAction("Share link")
         compose.onNodeWithText("Share link").performClick()
-        awaitText("Couldn’t check link access")
+        awaitText("Couldn’t check link access.")
         compose.onNodeWithText(siteAddress).assertDoesNotExist()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+        reassigned.set(false)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitText(siteAddress)
     }
 
     @Test
@@ -321,7 +338,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private fun openArtifact(fixture: ArtifactApiFixture, title: String) {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(title)
         compose.onNodeWithText(title).performClick()
     }

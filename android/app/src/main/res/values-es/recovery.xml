@@ -3,6 +3,7 @@
     <string name="recovery_loading">Cargando opciones de recuperación…</string>
     <string name="recovery_read_failed">Las opciones de recuperación no están disponibles.</string>
     <string name="recovery_continue">Continuar</string>
+    <string name="recovery_retry">Reintentar</string>
     <string name="recovery_reset">Restablecer el uso y continuar</string>
     <string name="recovery_reset_confirmation">Se usará un crédito de restablecimiento de %1$s.</string>
     <string name="recovery_reset_unknown">El resultado del restablecimiento original sigue sin confirmarse.</string>
@@ -17,4 +18,6 @@
     <string name="recovery_account">Cuenta del modelo</string>
     <string name="recovery_reset_time">Restablecimiento del uso</string>
     <string name="recovery_reset_title">Restablecer el uso</string>
+    <string name="recovery_open_model_accounts">Abrir Cuentas de modelos</string>
+    <string name="recovery_open_claude">Abrir Claude</string>
 </resources>

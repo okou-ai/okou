@@ -34,7 +34,7 @@ fn provider_failure_contract_is_consistent_across_terminal_frameworks() {
 #[test]
 fn new_provider_classification_does_not_match_unowned_output() {
     let cyber_refusal: Value = serde_json::from_str(include_str!(
-        "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-cyber-safety-refusal.json"
+        "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-cyber-safety-refusal.json"
     ))
     .unwrap();
     for framework in [
@@ -133,6 +133,7 @@ fn selected_failure_message(
         message: message.to_string(),
         source,
         failure_reason,
+        stderr_disk_full: false,
     }
 }
 
@@ -160,7 +161,7 @@ fn cli_failure_message_logs_stderr_to_system_log() {
     let long_line = format!("{}tail", "x".repeat(MAX_LOGGED_CLI_STDERR_LINE_BYTES + 1));
     let stderr_lines = ["prefix line 0".to_string(), "prefix line 1".to_string()]
         .into_iter()
-        .chain(std::iter::once("codex stderr includes ***".to_string()))
+        .chain(std::iter::once("codex stderr diagnostic".to_string()))
         .chain(std::iter::once(long_line.clone()))
         .chain((0..(MAX_LOGGED_CLI_STDERR_LINES - 2)).map(|i| format!("extra line {i}")))
         .collect::<Vec<_>>();
@@ -171,7 +172,7 @@ fn cli_failure_message_logs_stderr_to_system_log() {
         "returned error message should omit older stderr lines"
     );
     assert!(
-        msg.message.contains("codex stderr includes ***"),
+        msg.message.contains("codex stderr diagnostic"),
         "returned error message should preserve stderr"
     );
     assert!(
@@ -198,7 +199,7 @@ fn cli_failure_message_logs_stderr_to_system_log() {
         "system log should omit older stderr lines"
     );
     assert!(
-        system_log.contains("CLI stderr: codex stderr includes ***"),
+        system_log.contains("CLI stderr: codex stderr diagnostic"),
         "system log should include CLI stderr, got: {system_log}"
     );
     assert!(
@@ -1837,7 +1838,7 @@ fn cli_failure_reason_classifies_codex_invalid_api_key_code() {
 #[test]
 fn codex_cyber_refusal_credential_link_preserves_unowned_source_rules() {
     let cyber_refusal: Value = serde_json::from_str(include_str!(
-        "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-cyber-safety-refusal.json"
+        "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-cyber-safety-refusal.json"
     ))
     .unwrap();
     let message = cyber_refusal["errorMessage"].as_str().unwrap().replace(
@@ -2650,6 +2651,203 @@ const PI_PREPARATION_DIAGNOSTIC_LINE: &str = concat!(
 );
 
 #[test]
+fn disk_probe_uses_evidence_from_the_selected_failure_source() {
+    use FailureDetailSource::*;
+    for (source, message, private_signal, expected) in [
+        (
+            FallbackExitCode,
+            "Agent exited with code 2",
+            false,
+            DiskEvidence::UnexplainedExit,
+        ),
+        (
+            ClaudeResult,
+            "database or disk is full",
+            false,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
+        (
+            ClaudeResult,
+            "write failed:\\nENOSPC",
+            false,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
+        (
+            ClaudeResult,
+            r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
+            false,
+            DiskEvidence::None,
+        ),
+        (
+            ClaudeResult,
+            "unknown upstream failure",
+            false,
+            DiskEvidence::None,
+        ),
+        (
+            CodexJsonl,
+            "persist turn: SQLITE_FULL",
+            false,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
+        (
+            CodexJsonl,
+            "Unexpected status 400 Bad Request: SQLITE_FULL",
+            false,
+            DiskEvidence::None,
+        ),
+        (
+            CodexJsonl,
+            "OpenAI API error (400): SQLITE_FULL",
+            false,
+            DiskEvidence::None,
+        ),
+        (CodexJsonl, "stream disconnected", false, DiskEvidence::None),
+        (PiResult, "SQLITE_FULL", false, DiskEvidence::None),
+        (
+            PiResult,
+            "SQLITE_FULL",
+            true,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
+        (
+            AntigravityResult,
+            "Antigravity reported an execution error",
+            true,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
+        (
+            AntigravityResult,
+            "Antigravity reported an execution error",
+            false,
+            DiskEvidence::None,
+        ),
+    ] {
+        let failure = CliFailureMessage {
+            message: message.into(),
+            source,
+            failure_reason: None,
+            stderr_disk_full: false,
+        };
+        assert_eq!(
+            failure.disk_evidence(private_signal),
+            expected,
+            "{source:?}: {message}"
+        );
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let payload_path = tmp
+        .path()
+        .join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME)
+        .join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+    paths::ensure_parent_dir(payload_path.to_str().unwrap()).unwrap();
+    paths::write_private(
+        &payload_path,
+        serde_json::to_vec(&guest_contracts::env::RunPayload::default()).unwrap(),
+    )
+    .unwrap();
+    let config = env::GuestConfig::from_raw(env::GuestConfigRaw {
+        run_id: "codex-probe-test".into(),
+        cli_agent_type: "codex".into(),
+        home: Some("/home/user".into()),
+        run_payload_file: payload_path.to_string_lossy().into_owned(),
+        guest_runtime_dir: Some(tmp.path().to_path_buf()),
+        ..env::GuestConfigRaw::default()
+    })
+    .unwrap();
+    let make_codex_result =
+        |message: &str, evidence: guest_contracts::codex_failure::CodexFailureEvidence| {
+            cli::CliExecutionResult {
+                exit_code: 1,
+                cli_observed_exit: None,
+                stderr_lines: Vec::new(),
+                last_event_sequence: None,
+                event_delivery: None,
+                heartbeat: None,
+                jsonl_result: None,
+                post_result_cleanup_jsonl_result: None,
+                failure_diagnostic: Some(cli::CliFailureDiagnostic {
+                    message: message.into(),
+                    source: FailureDetailSource::CodexJsonl,
+                    failure_reason: None,
+                    codex_failure: Some(evidence),
+                }),
+                control_error: None,
+                cli_termination: None,
+                disk_full_signal: false,
+            }
+        };
+    let remote_compaction = cli_nonzero_failure_for_config(
+        &config,
+        None,
+        &make_codex_result(
+            "Error running remote compact task: unexpected status 400 Bad Request: SQLITE_FULL",
+            guest_contracts::codex_failure::CodexFailureEvidence {
+                reported_stage: Some(
+                    guest_contracts::codex_failure::CodexFailureStage::RemoteCompaction,
+                ),
+                native_kind: Some(guest_contracts::codex_failure::CodexNativeFailureKind::Other),
+                http_status: None,
+            },
+        ),
+    );
+    assert_eq!(remote_compaction.disk_evidence, DiskEvidence::None);
+
+    let local_other = cli_nonzero_failure_for_config(
+        &config,
+        None,
+        &make_codex_result(
+            "persist turn: SQLITE_FULL",
+            guest_contracts::codex_failure::CodexFailureEvidence {
+                reported_stage: None,
+                native_kind: Some(guest_contracts::codex_failure::CodexNativeFailureKind::Other),
+                http_status: None,
+            },
+        ),
+    );
+    assert_eq!(
+        local_other.disk_evidence,
+        DiskEvidence::LocalErrorOrDisconnect
+    );
+}
+
+#[test]
+fn stderr_disk_evidence_excludes_upstream_http_responses() {
+    let _system_log_state_guard = crate::lock_system_log_test_state();
+    for (lines, expected) in [
+        (&["write failed: ENOSPC"][..], true),
+        (&["network error"][..], false),
+        (
+            &[
+                "retry failed",
+                "API Error: 400",
+                "  Invalid parameter: SQLITE_FULL",
+            ][..],
+            false,
+        ),
+    ] {
+        let stderr = lines
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect::<Vec<_>>();
+        let failure = cli_failure_message(1, &stderr, None);
+        assert_eq!(failure.source, FailureDetailSource::Stderr);
+        assert_eq!(
+            failure.disk_evidence(true) == DiskEvidence::LocalErrorOrDisconnect,
+            expected,
+            "{lines:?}"
+        );
+    }
+    let mut stderr = vec!["API Error: 400".to_owned()];
+    stderr.extend((0..MAX_LOGGED_CLI_STDERR_LINES).map(|_| "provider response body".to_owned()));
+    stderr.push("Invalid parameter SQLITE_FULL".into());
+    let failure = cli_failure_message(1, &stderr, None);
+    assert!(failure.message.contains("SQLITE_FULL"));
+    assert_eq!(failure.disk_evidence(false), DiskEvidence::None);
+}
+
+#[test]
 fn cli_failure_message_reports_the_termination_line_without_preparation_diagnostics() {
     let _system_log_state_guard = crate::lock_system_log_test_state();
     let tmp = tempfile::tempdir().unwrap();
@@ -2753,4 +2951,53 @@ fn cli_failure_message_drops_a_long_diagnostic_envelope_before_display_truncatio
 
     assert_eq!(msg.source, FailureDetailSource::Stderr);
     assert_eq!(msg.message, "Killed");
+}
+
+#[test]
+fn antigravity_result_preserves_event_owned_failure_reason_over_text_classification() {
+    let base = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult);
+
+    // Even when display prose contains `"usage limit"`, an AntigravityResult
+    // event-owned `ProviderRateLimited` must not be clobbered into `UsageLimit`.
+    let rate_limited = with_cli_failure_reason(
+        base.clone(),
+        &selected_failure_message(
+            "Google reported an Antigravity usage limit",
+            FailureDetailSource::AntigravityResult,
+            Some(FailureReason::ProviderRateLimited),
+        ),
+    );
+    assert_eq!(
+        rate_limited.failure_reason,
+        Some(FailureReason::ProviderRateLimited)
+    );
+
+    let insufficient_credits = with_cli_failure_reason(
+        base.clone(),
+        &selected_failure_message(
+            "Google reported insufficient Antigravity credits",
+            FailureDetailSource::AntigravityResult,
+            Some(FailureReason::ProviderInsufficientCredits),
+        ),
+    );
+    assert_eq!(
+        insufficient_credits.failure_reason,
+        Some(FailureReason::ProviderInsufficientCredits)
+    );
+
+    let generic_error = with_cli_failure_reason(
+        base,
+        &selected_failure_message(
+            "Antigravity reported an execution error",
+            FailureDetailSource::AntigravityResult,
+            None,
+        ),
+    );
+    assert_eq!(generic_error.failure_reason, None);
 }

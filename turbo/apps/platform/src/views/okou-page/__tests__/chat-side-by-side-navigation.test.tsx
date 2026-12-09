@@ -88,8 +88,8 @@ test("chat-navigation-artifact-sidebar-007 the embedded thumbnail transforms the
   expect(source.origin + source.pathname).toBe(url);
   expect(Object.fromEntries(source.searchParams)).toMatchObject({
     thumbnail: "1",
-    width: "800",
-    height: "720",
+    width: "400",
+    height: "360",
     fit: "scale-down",
     quality: "85",
   });
@@ -366,7 +366,6 @@ test("chat-artifact-sidebar-preview-001 reopening a PDF directly restores the si
     chatEvents: [assistantRow("[Estimate](" + url + ")")],
   });
   const open = await findAction("link", "Estimate");
-  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   click(open);
   const side = await screen.findByTestId("artifact-sidebar");
   const frame = await within(side).findByTitle("estimate.pdf preview");

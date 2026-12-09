@@ -88,7 +88,11 @@ architecture from a successful probe before using it.
 ## Stripe listener deployment
 
 `start-stripe-listener.sh` reads the current GitHub workflow run's creation
-time and calls `deploy-stripe-listener.py`. CI sends the Python worker and
+time and calls `deploy-stripe-listener.py`. PR previews require a test-mode
+Stripe key both when obtaining the signing secret and when starting the
+forwarder. The forwarder delivers draft creation, updates, finalization,
+withdrawal and payment to the preview API alongside checkout and subscription
+events. CI sends the Python worker and
 verified Stripe installer through stdin to the selected Runner host. A bounded
 transient systemd service holds the same PR lifecycle flock as Runner and
 closed-PR cleanup. It checks the current operation and PR closure cutoff,

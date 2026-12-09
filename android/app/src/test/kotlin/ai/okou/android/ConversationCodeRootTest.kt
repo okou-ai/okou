@@ -1,18 +1,23 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.SessionOutputDelta
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.RunOutputSignal
 import android.content.ClipboardManager
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -111,6 +116,19 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithTag("chat_list").assertIsDisplayed()
             val viewer = compose.onNodeWithTag("conversation_full_code")
             val pane = viewer.getUnclippedBoundsInRoot()
+            compose
+                .onNodeWithText("Full code")
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            val backTouch =
+                compose.onNodeWithContentDescription("Back").fetchSemanticsNode().touchBoundsInRoot
+            assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
+            val toolbarPixels =
+                compose.onNodeWithTag("conversation_code_toolbar").captureToImage().toPixelMap()
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            assertEquals(
+                colors.outlineVariant.toArgb(),
+                toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
+            )
             compose.onNodeWithContentDescription("Expand code viewer").performClick()
             compose.onNodeWithTag("chat_list").assertDoesNotExist()
             assertTrue(viewer.getUnclippedBoundsInRoot().width > pane.width)

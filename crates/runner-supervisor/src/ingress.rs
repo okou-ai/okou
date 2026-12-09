@@ -1,10 +1,13 @@
 //! Host ingress with startup-only public reachability validation.
 //! Caddy's runtime availability never acquires or cancels Run ownership.
-//! Health, dispatch and ticket issuance share service authentication. Caddy
+//! Health, dispatch, activity, Memory warm and WebSocket ticket issuance use
+//! service authentication. Sandbox routes use scoped credentials. Caddy
 //! terminates TLS and preserves the original URI.
 
-mod app_state;
 pub(crate) mod dispatch;
+mod framing;
+mod memory_warm;
+mod route;
 mod run_activity;
 mod run_wss;
 
@@ -14,14 +17,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use api_contracts::generated::constants::runners::HEARTBEAT_GENERATION_HEADER;
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
+use framing::{
+    ContentEncodingPolicy, read_json_body, validate_empty_control_request,
+    validate_json_control_request,
+};
+use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::HeaderValue;
+use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use route::{ControlRoute, IngressRoute};
 use runner_host::runner_ingress_socket::RunnerIngressSocket;
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_lifecycle::active_runs::ActiveRuns;
@@ -45,11 +54,12 @@ pub struct IngressConfig {
 
 struct IngressHandler {
     identity: RunnerProcessIdentity,
+    runner_prefix: String,
     hostname: String,
     token: String,
     runner_version: &'static str,
     dispatch: OnceLock<dispatch::DispatchIntake>,
-    app_state: OnceLock<runner_remote::app_state::Runtime>,
+    memory_warm: OnceLock<memory_warm::MemoryWarm>,
     active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
 }
@@ -63,11 +73,12 @@ impl IngressHandler {
     ) -> Self {
         Self {
             identity,
+            runner_prefix: format!("/runners/{}/", identity.runner_id()),
             hostname,
             token: token.to_owned(),
             runner_version,
             dispatch: OnceLock::new(),
-            app_state: OnceLock::new(),
+            memory_warm: OnceLock::new(),
             active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
         }
@@ -86,9 +97,8 @@ impl IngressHandler {
 
     fn url(&self) -> String {
         format!(
-            "https://{}/runners/{}/control/health",
-            self.hostname,
-            self.identity.runner_id()
+            "https://{}{}control/health",
+            self.hostname, self.runner_prefix
         )
     }
 
@@ -121,67 +131,50 @@ impl IngressHandler {
     }
 
     async fn handle(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
-        let path = format!("/runners/{}/control/health", self.identity.runner_id());
-        let dispatch_run = request
-            .uri()
-            .path()
-            .strip_prefix(&format!(
-                "/runners/{}/control/runs/",
-                self.identity.runner_id()
-            ))
-            .and_then(|path| path.strip_suffix("/dispatch"))
-            .and_then(|run| run.parse::<RunId>().ok().filter(|id| id.to_string() == run));
-        let activity_run = request
-            .uri()
-            .path()
-            .strip_prefix(&format!(
-                "/runners/{}/control/runs/",
-                self.identity.runner_id()
-            ))
-            .and_then(|path| path.strip_suffix("/activity"))
-            .and_then(|run| run.parse::<RunId>().ok().filter(|id| id.to_string() == run));
-        // Hyper keeps the raw URI: no decoding/rewriting may turn a reserved
-        // sandbox path, traversal or encoded separator into a control request.
-        let upload = app_state::target(self.identity.runner_id(), request.uri().path());
-        if request.uri().query().is_some() {
+        let Some(route) = IngressRoute::classify(request.uri(), &self.runner_prefix) else {
             return response(StatusCode::NOT_FOUND, "");
-        }
-        if request.uri().path() != path
-            && dispatch_run.is_none()
-            && activity_run.is_none()
-            && upload.is_none()
-        {
-            return self.handle_run_wss(request).await;
-        }
+        };
         if !self.matches_host(&request) {
             return response(StatusCode::NOT_FOUND, "");
         }
-        if let Some((run_id, command)) = upload {
-            return self.handle_app_state(request, run_id, command).await;
+        match route {
+            IngressRoute::SandboxWebSocket(run_id) => self.handle_run_wss(request, run_id),
+            IngressRoute::Control(control) => self.handle_control(request, control).await,
+        }
+    }
+
+    async fn handle_control(
+        &self,
+        request: Request<Incoming>,
+        control: ControlRoute,
+    ) -> Response<Full<Bytes>> {
+        if matches!(control, ControlRoute::WssTicket(_)) && self.run_wss.get().is_none() {
+            return response(StatusCode::NOT_FOUND, "");
         }
         if !self.has_service_auth(&request) {
             return response(StatusCode::UNAUTHORIZED, "");
         }
-        if let Some(run_id) = activity_run {
-            return self.handle_run_activity(request, run_id).await;
-        }
-        if let Some(run_id) = dispatch_run {
-            let mut timing = dispatch::DispatchTiming::start(self.runner_version);
-            let mut reply = self.handle_dispatch(request, run_id, &mut timing).await;
-            if let Ok(encoded) = serde_json::to_string(&timing)
-                && let Ok(header) = HeaderValue::try_from(encoded)
-            {
-                reply.headers_mut().insert(DISPATCH_TIMING_HEADER, header);
+        match control {
+            ControlRoute::Health => {
+                if let Err(status) = validate_empty_control_request(&request, Method::GET) {
+                    return response(status, "");
+                }
+                response(StatusCode::OK, "ok")
             }
-            return reply;
+            ControlRoute::MemoryWarm => self.handle_memory_warm(request).await,
+            ControlRoute::Activity(run_id) => self.handle_run_activity(request, run_id).await,
+            ControlRoute::WssTicket(run_id) => self.handle_run_wss_ticket(request, run_id).await,
+            ControlRoute::Dispatch(run_id) => {
+                let mut timing = dispatch::DispatchTiming::start(self.runner_version);
+                let mut reply = self.handle_dispatch(request, run_id, &mut timing).await;
+                if let Ok(encoded) = serde_json::to_string(&timing)
+                    && let Ok(header) = HeaderValue::try_from(encoded)
+                {
+                    reply.headers_mut().insert(DISPATCH_TIMING_HEADER, header);
+                }
+                reply
+            }
         }
-        if request.method() != Method::GET {
-            return response(StatusCode::METHOD_NOT_ALLOWED, "");
-        }
-        if request.headers().contains_key("upgrade") || !has_empty_body(&request) {
-            return response(StatusCode::BAD_REQUEST, "");
-        }
-        response(StatusCode::OK, "ok")
     }
 
     fn matches_host(&self, request: &Request<Incoming>) -> bool {
@@ -204,38 +197,31 @@ impl IngressHandler {
             })
     }
 
+    fn has_current_heartbeat_generation(&self, request: &Request<Incoming>) -> bool {
+        let mut generations = request
+            .headers()
+            .get_all(HEARTBEAT_GENERATION_HEADER)
+            .iter();
+        matches!(
+            (generations.next(), generations.next()),
+            (Some(value), None) if value == &self.identity.heartbeat_generation().to_string()
+        )
+    }
+
     async fn handle_dispatch(
         &self,
-        mut request: Request<Incoming>,
+        request: Request<Incoming>,
         run_id: RunId,
         timing: &mut dispatch::DispatchTiming,
     ) -> Response<Full<Bytes>> {
-        if request.method() != Method::POST {
-            return response(StatusCode::METHOD_NOT_ALLOWED, "");
-        }
-        if request.headers().contains_key("upgrade")
-            || request
-                .headers()
-                .get("content-type")
-                .is_none_or(|v| v != "application/json")
-        {
-            return response(StatusCode::BAD_REQUEST, "");
-        }
-        let mut encodings = request.headers().get_all("content-encoding").iter();
-        let gzip = match (encodings.next(), encodings.next()) {
-            (None, None) => false,
-            (Some(encoding), None) if encoding.as_bytes().eq_ignore_ascii_case(b"gzip") => true,
-            _ => return response(StatusCode::BAD_REQUEST, ""),
+        let gzip = match validate_json_control_request(
+            &request,
+            ContentEncodingPolicy::AllowGzip,
+            dispatch::MAX_BODY,
+        ) {
+            Ok(gzip) => gzip,
+            Err(status) => return response(status, ""),
         };
-        if request
-            .headers()
-            .get("content-length")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok())
-            .is_some_and(|length| length > dispatch::MAX_BODY as u64)
-        {
-            return response(StatusCode::PAYLOAD_TOO_LARGE, "");
-        }
         let Some(intake) = self.dispatch.get() else {
             return self.dispatch_response(run_id, dispatch::Disposition::Unknown);
         };
@@ -245,34 +231,23 @@ impl IngressHandler {
         let read_started = Instant::now();
         let mut first_data_at = None;
         let mut last_data_at = None;
-        let read = async {
-            let mut bytes = Vec::new();
-            while let Some(frame) = request.body_mut().frame().await {
-                let frame = frame.map_err(|_| StatusCode::BAD_REQUEST)?;
-                if let Ok(data) = frame.into_data() {
-                    if bytes.len().saturating_add(data.len()) > dispatch::MAX_BODY {
-                        return Err(StatusCode::PAYLOAD_TOO_LARGE);
-                    }
-                    if !data.is_empty() {
-                        let received_at = Instant::now();
-                        first_data_at.get_or_insert(received_at);
-                        last_data_at = Some(received_at);
-                    }
-                    bytes.extend_from_slice(&data);
-                } else {
-                    return Err(StatusCode::BAD_REQUEST);
-                }
-            }
-            Ok(bytes)
-        };
-        let read = tokio::time::timeout(Duration::from_secs(5), read).await;
+        let read = read_json_body(
+            request.into_body(),
+            dispatch::MAX_BODY,
+            Duration::from_secs(5),
+            || {
+                let received_at = Instant::now();
+                first_data_at.get_or_insert(received_at);
+                last_data_at = Some(received_at);
+            },
+        )
+        .await;
         timing.body_read_ms = Some(read_started.elapsed().as_secs_f64() * 1000.0);
         timing.body_first_frame_ms =
             first_data_at.map(|at| at.duration_since(read_started).as_secs_f64() * 1000.0);
         let bytes = match read {
-            Ok(Ok(bytes)) => bytes,
-            Ok(Err(status)) => return response(status, ""),
-            Err(_) => return response(StatusCode::REQUEST_TIMEOUT, ""),
+            Ok(bytes) => bytes,
+            Err(status) => return response(status, ""),
         };
         timing.body_first_to_last_frame_ms = first_data_at
             .zip(last_data_at)
@@ -318,16 +293,7 @@ impl IngressHandler {
         } else {
             StatusCode::OK
         };
-        let mut result = response(status, &body);
-        result.headers_mut().insert(
-            "content-type",
-            hyper::header::HeaderValue::from_static("application/json"),
-        );
-        result.headers_mut().insert(
-            "cache-control",
-            hyper::header::HeaderValue::from_static("no-store"),
-        );
-        result
+        uncached_json_response(status, &body)
     }
 }
 
@@ -360,12 +326,12 @@ fn response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
     result
 }
 
-fn has_empty_body(request: &Request<Incoming>) -> bool {
-    !request.headers().contains_key("transfer-encoding")
-        && request
-            .headers()
-            .get("content-length")
-            .is_none_or(|value| value == "0")
+fn uncached_json_response(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+    let mut result = response(status, body);
+    let headers = result.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    result
 }
 
 /// Owned by startup and then the running reactor, independently of Caddy.
@@ -415,7 +381,6 @@ impl IngressRuntime {
                     biased;
                     () = cancel.cancelled() => break,
                     _ = expiry_tick.tick() => {
-                        if let Some(receiver) = handler.app_state.get() { receiver.expire(); }
                         if let Some(intake) = handler.dispatch.get() {
                             intake.expire(dispatch::now_ms());
                         }
@@ -462,17 +427,20 @@ impl IngressRuntime {
         self.handler.check_public().await
     }
 
-    pub(crate) fn enable_app_state(&self, receiver: runner_remote::app_state::Runtime) {
-        assert!(
-            self.handler.app_state.set(receiver).is_ok(),
-            "app state receiver configured once"
-        );
-    }
-
     pub(crate) fn enable_dispatch(&self, intake: dispatch::DispatchIntake) {
         assert!(
             self.handler.dispatch.set(intake).is_ok(),
             "dispatch intake configured once"
+        );
+    }
+
+    pub(crate) fn enable_memory_warm(&self, config: &runner_executor::executor::ExecutorConfig) {
+        assert!(
+            self.handler
+                .memory_warm
+                .set(memory_warm::MemoryWarm::new(config))
+                .is_ok(),
+            "memory warm configured once"
         );
     }
 

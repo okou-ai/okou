@@ -1,22 +1,24 @@
 package ai.okou.android.settings
 
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import kotlin.time.TimeSource
+import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -26,13 +28,13 @@ internal val EmailSubscription.canReceive: Boolean
 internal data class EmailSubscriptionState(
     val read: SettingsRead<EmailSubscription> = SettingsRead(),
     val desired: Boolean? = null,
-    val updateFailed: Boolean = false,
+    val saveFailure: FeedbackReceipt<SettingsNotice>? = null,
 ) {
     val checked: Boolean?
         get() = read.value?.let { desired ?: it.subscribed }
 
     val canChange: Boolean
-        get() = read.value?.canReceive == true && desired == null
+        get() = read.value?.canReceive == true
 }
 
 /** The preference belongs to the account. Requests use the active authorized workspace. */
@@ -61,7 +63,7 @@ internal class EmailSubscriptionSettings(
         if (!open) {
             val current = mutable.value
             mutable.value =
-                current.copy(updateFailed = false, read = current.read.copy(refreshFailure = null))
+                current.copy(saveFailure = null, read = current.read.copy(refreshFailure = null))
         }
     }
 
@@ -69,6 +71,11 @@ internal class EmailSubscriptionSettings(
         val current = mutable.value
         if (current.read.refreshFailure === failure)
             mutable.value = current.copy(read = current.read.copy(refreshFailure = null))
+    }
+
+    fun dismissSaveFailure(receipt: FeedbackReceipt<SettingsNotice>) {
+        val current = mutable.value
+        if (current.saveFailure === receipt) mutable.value = current.copy(saveFailure = null)
     }
 
     fun visible(active: Boolean) {
@@ -82,7 +89,7 @@ internal class EmailSubscriptionSettings(
     fun subscribe(subscribed: Boolean) {
         val current = mutable.value
         if (!authorized() || !current.canChange || current.checked == subscribed) return
-        mutable.value = current.copy(desired = subscribed, updateFailed = false)
+        mutable.value = current.copy(desired = subscribed, saveFailure = null)
         if (reading && work?.isActive == true) {
             readRequested = visible
             work?.cancel()
@@ -105,9 +112,11 @@ internal class EmailSubscriptionSettings(
         // A rapid dismiss can cancel a scheduled read before its body starts.
         job.invokeOnCompletion {
             scope.launch {
-                work = null
-                reading = false
-                synchronize()
+                if (work === job) {
+                    work = null
+                    reading = false
+                    synchronize()
+                }
             }
         }
         job.start()
@@ -139,11 +148,11 @@ internal class EmailSubscriptionSettings(
                         refreshing = before.read.isStale(nowMillis()),
                         refreshFailure = null,
                         initialReadStartedAt =
-                            if (before.read.value == null) TimeSource.Monotonic.markNow() else null,
+                            if (before.read.value == null) markContentReadStart() else null,
                     ),
             )
         try {
-            publish(readWithBoundedRetry(authorized, ::fetchOnce), nowMillis())
+            publishRead(readWithBoundedRetry(authorized, ::fetchOnce), nowMillis())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -167,11 +176,13 @@ internal class EmailSubscriptionSettings(
                     )
             }
         } finally {
-            val current = mutable.value
-            mutable.value =
-                current.copy(
-                    read = current.read.copy(refreshing = false, initialReadStartedAt = null),
-                )
+            if (work === currentCoroutineContext()[Job]) {
+                val current = mutable.value
+                mutable.value =
+                    current.copy(
+                        read = current.read.copy(refreshing = false, initialReadStartedAt = null),
+                    )
+            }
         }
     }
 
@@ -181,58 +192,85 @@ internal class EmailSubscriptionSettings(
     }
 
     private suspend fun save() {
-        val current = mutable.value
-        val attempted = checkNotNull(current.desired)
-        val confirmed = checkNotNull(current.read.value)
-        if (attempted == confirmed.subscribed || !confirmed.canReceive) {
-            mutable.value = current.copy(desired = null)
-            return
-        }
-        var retries = 0
+        var hasUnresolvedWrite = false
         while (true) {
             requireOwner()
-            try {
-                val result = service.updateEmailSubscription(attempted)
-                requireOwner()
-                if (result.subscribed == attempted) {
-                    publish(confirmed.copy(subscribed = attempted), current.read.readAt)
-                } else {
-                    reject(mutable.value)
-                }
+            val current = mutable.value
+            val attempted = current.desired ?: return
+            val confirmed = current.read.value
+            if (confirmed == null || !confirmed.canReceive) {
+                mutable.value = current.copy(desired = null)
                 return
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireOwner()
-                onSessionFailure(error)
-                requireOwner()
-                if (error is ApiFailure.Http && error.status == 403) {
-                    clearInaccessible(writeRejected = true)
+            }
+            if (!hasUnresolvedWrite && attempted == confirmed.subscribed) {
+                mutable.value = current.copy(desired = null)
+                return
+            }
+            val attemptOutcome =
+                attemptCoalescedWrite(
+                    canWrite = authorized,
+                    isSuperseded = { mutable.value.desired != attempted },
+                    awaitSuperseded = { state.first { it.desired != attempted } },
+                    onError = onSessionFailure,
+                ) {
+                    service.updateEmailSubscription(attempted).subscribed
+                }
+            if (attemptOutcome == null || !authorized()) {
+                clearPendingDesired()
+                throw CancellationException("Settings owner retired")
+            }
+            when (val outcome = attemptOutcome) {
+                is CoalescedWriteAttempt.Confirmed -> {
+                    hasUnresolvedWrite = false
+                    val latest = mutable.value
+                    val latestConfirmed = latest.read.value ?: return
+                    val updated = latestConfirmed.copy(subscribed = outcome.value)
+                    val keepDesired =
+                        latest.desired?.takeIf { it != attempted && it != updated.subscribed }
+                    val mismatched = latest.desired == attempted && outcome.value != attempted
+                    val nextState =
+                        latest.copy(
+                            read = latest.read.copy(value = updated),
+                            desired = keepDesired,
+                        )
+                    if (mismatched) reportSaveFailure(nextState) else mutable.value = nextState
+                    latest.read.readAt?.let {
+                        cache?.saveEmail(identity, ConfirmedSetting(updated, it))
+                    }
+                }
+                CoalescedWriteAttempt.Superseded -> Unit
+                is CoalescedWriteAttempt.Rejected,
+                is CoalescedWriteAttempt.Unresolved -> {
+                    val error =
+                        when (outcome) {
+                            is CoalescedWriteAttempt.Rejected -> outcome.error
+                            is CoalescedWriteAttempt.Unresolved -> outcome.error
+                        }
+                    if (error is ApiFailure.Http && error.status == 403) {
+                        clearInaccessible(writeRejected = true)
+                        return
+                    }
+                    if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
+                    val latest = mutable.value
+                    val latestConfirmed = latest.read.value
+                    val followUp =
+                        latest.desired?.takeIf {
+                            it != attempted &&
+                                (hasUnresolvedWrite || it != latestConfirmed?.subscribed)
+                        }
+                    if (followUp != null) continue
+                    val settled = latest.copy(desired = null)
+                    if (latest.desired == attempted) reportSaveFailure(settled)
+                    else mutable.value = settled
                     return
                 }
-                val wait =
-                    if (error.canRetryRejectedSettingWrite())
-                        boundedRetryDelayMillis(retries++, error)
-                    else null
-                if (wait != null) {
-                    delay(wait)
-                    continue
-                }
-                reject(mutable.value)
-                return
             }
         }
     }
 
-    private fun publish(value: EmailSubscription, readAt: Long?) {
-        val resolved =
-            mutable.value.copy(
-                read = SettingsRead(value, readAt = readAt),
-                desired = null,
-                updateFailed = false,
-            )
-        mutable.value = resolved
-        if (readAt != null) cache?.saveEmail(identity, ConfirmedSetting(value, readAt))
+    private fun publishRead(value: EmailSubscription, readAt: Long) {
+        mutable.value = mutable.value.copy(read = SettingsRead(value, readAt = readAt))
+        cache?.saveEmail(identity, ConfirmedSetting(value, readAt))
     }
 
     private fun clearInaccessible(writeRejected: Boolean) {
@@ -241,13 +279,49 @@ internal class EmailSubscriptionSettings(
             mutable.value.copy(
                 read = SettingsRead(unavailable = true),
                 desired = null,
+                saveFailure = null,
             )
-        if (writeRejected) reject(cleared) else mutable.value = cleared
+        if (writeRejected) reportSaveFailure(cleared) else mutable.value = cleared
     }
 
-    private fun reject(state: EmailSubscriptionState) {
-        mutable.value = state.copy(desired = null, updateFailed = panelOpen)
-        if (!panelOpen) notice(SettingsNotice.EmailSubscriptionFailed)
+    private fun reportSaveFailure(state: EmailSubscriptionState) {
+        if (panelOpen) {
+            mutable.value =
+                state.copy(saveFailure = FeedbackReceipt(SettingsNotice.EmailSubscriptionFailed))
+        } else {
+            mutable.value = state.copy(saveFailure = null)
+            notice(SettingsNotice.EmailSubscriptionFailed)
+        }
+    }
+
+    internal fun synchronizeAfterSessionFailure() {
+        if (authorized()) return
+        val retiring = work
+        work = null
+        reading = false
+        readRequested = false
+        val current = mutable.value
+        if (
+            current.desired != null ||
+                current.read.refreshing ||
+                current.read.initialReadStartedAt != null
+        ) {
+            mutable.value =
+                current.copy(
+                    desired = null,
+                    read =
+                        current.read.copy(
+                            refreshing = false,
+                            initialReadStartedAt = null,
+                        ),
+                )
+        }
+        retiring?.cancel()
+    }
+
+    private fun clearPendingDesired() {
+        val current = mutable.value
+        if (current.desired != null) mutable.value = current.copy(desired = null)
     }
 
     private suspend fun requireOwner() {

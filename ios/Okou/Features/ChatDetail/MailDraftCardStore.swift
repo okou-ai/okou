@@ -6,6 +6,8 @@ import Foundation
 /// One draft's original read Task and explicit, conversation-owned mail operation.
 @MainActor
 final class MailDraftCardStore {
+  static let rateLimitedCode = "MAIL_RATE_LIMITED"
+
   private enum ReadSource: Equatable, Sendable {
     case remote
     // Authoritative mutation response, not a second copy of read loading/data/error.
@@ -19,7 +21,6 @@ final class MailDraftCardStore {
     var requiresReadback = false
     var error: String?
     var sentCount = 0
-    var failureStatus: Int?
     // A definite non-send rejection still requires a fresh read before explicit retry.
     var sendWasRejected = false
   }
@@ -85,7 +86,6 @@ final class MailDraftCardStore {
   var requiresReadback: Bool { snapshot(of: attempt).requiresReadback }
   var error: String? { snapshot(of: attempt).error }
   var sentCount: Int { snapshot(of: attempt).sentCount }
-  var failureStatus: Int? { snapshot(of: attempt).failureStatus }
 
   init(
     id: String, client: APIClient, graph: CCState.Store,
@@ -281,20 +281,25 @@ final class MailDraftCardStore {
     }
   }
 
-  func send(admission: @escaping @MainActor () -> Bool = { true }) async {
-    await mutate(sending: true, admission: admission)
+  func send(
+    onFailure: (@MainActor (Error) -> Void)? = nil,
+    admission: @escaping @MainActor () -> Bool = { true }
+  ) async {
+    await mutate(sending: true, admission: admission, onFailure: onFailure)
   }
   func discard(admission: @escaping @MainActor () -> Bool = { true }) async {
     await mutate(sending: false, admission: admission)
   }
 
-  private func mutate(sending: Bool, admission: @escaping @MainActor () -> Bool) async {
+  private func mutate(
+    sending: Bool, admission: @escaping @MainActor () -> Bool,
+    onFailure: (@MainActor (Error) -> Void)? = nil
+  ) async {
     guard isActive, !closed, operation == nil, !requiresReadback, !Task.isCancelled, admission()
     else { return }
     update {
       $0.isWorking = true
       $0.error = nil
-      $0.failureStatus = nil
       $0.sendWasRejected = false
     }
     let generation = generation
@@ -346,24 +351,38 @@ final class MailDraftCardStore {
       } catch is CancellationError {
       } catch {
         guard !closed, isActive, self.generation == generation, !Task.isCancelled else { return }
+        // A batch must revoke sibling sends before this failure is presented or read back.
+        onFailure?(error)
+        let apiError = error as? APIClientError
+        let status = apiError?.statusCode
+        let code = apiError?.serverCode
+        let isSendRateLimited =
+          sending && code == Self.rateLimitedCode && (status == 400 || status == 429)
         let message: String
-        if let failure = error as? APIClientError, sending, failure.statusCode == 400 {
+        if isSendRateLimited {
+          message = ChatRequestFailure.message(for: error)
+        } else if let failure = apiError, sending, failure.statusCode == 400 {
           message = String(
             localized: "The mail provider rejected this email. Check the recipients.")
-        } else if let failure = error as? APIClientError, sending, failure.statusCode == 409 {
+        } else if let failure = apiError, sending, failure.statusCode == 409 {
           message = String(localized: "This draft can no longer be sent.")
         } else {
           message = ChatRequestFailure.message(for: error)
         }
-        let status = (error as? APIClientError)?.statusCode
         update {
           $0.error = message
-          $0.failureStatus = status
-          $0.sendWasRejected = sending && [400, 401, 403, 404, 426].contains(status ?? 0)
+          if isSendRateLimited {
+            // Confirmed not accepted by the provider; keep the draft ready for explicit retry
+            // without triggering a GET readback storm while rate-limited.
+            $0.requiresReadback = false
+            $0.sendWasRejected = false
+          } else {
+            $0.sendWasRejected = sending && [400, 401, 403, 404, 426].contains(status ?? 0)
+          }
         }
         didFail(error)
         // Known provider rejection reconciles with a read, never another write.
-        if let failure = error as? APIClientError, sending,
+        if !isSendRateLimited, let failure = apiError, sending,
           failure.statusCode == 400 || failure.statusCode == 409
         {
           do {

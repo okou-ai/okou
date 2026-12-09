@@ -213,3 +213,44 @@ test("subscription-reset-card-013 zero credits expose a single disabled reset ac
   expect(action).toHaveAccessibleName("0 resets");
   expect(action).toBeDisabled();
 });
+test("subscription-reset-card-014 an Antigravity account labels itself Google AI and hides reset controls", async () => {
+  await standalone(
+    account(
+      {
+        type: "antigravity",
+        framework: "claude-code",
+        accountEmail: "pilot@gmail.com",
+        subscriptionResetSupported: false,
+      },
+      "Claude",
+    ),
+  );
+  const main = within(await screen.findByRole("main"));
+  await main.findByText("Google AI · pilot@gmail.com");
+  expect(main.queryByText(/Claude Code/u)).toBeNull();
+  expect(main.getByText(recovery)).toBeInTheDocument();
+  expect(main.queryByLabelText(/resets?$/u, { selector: "button" })).toBeNull();
+  expect(main.queryByText(/Remaining resets:/u)).toBeNull();
+  const icon = main.getByTestId("subscription-reset-card").querySelector("img");
+  expect(icon).toHaveAttribute("src", expect.stringContaining("google-one-"));
+});
+test("subscription-reset-card-015 reloads live credits when runModelsChanged arrives", async () => {
+  const member = account({ subscriptionResetCredits: 3 });
+  await chat(member);
+  const frame = within(
+    await screen.findByTestId("subscription-reset-card-shell"),
+  );
+  await expect(
+    frame.findByLabelText("3 resets", { selector: "button" }),
+  ).resolves.toBeEnabled();
+
+  context.mocks.data.personalModelProviders([
+    { ...member, subscriptionResetCredits: 0 },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+
+  await frame.findByText("No reset credits are available.");
+  await expect(
+    frame.findByLabelText("0 resets", { selector: "button" }),
+  ).resolves.toBeDisabled();
+});

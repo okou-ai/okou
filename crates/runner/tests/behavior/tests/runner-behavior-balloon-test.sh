@@ -4,8 +4,14 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 worker=${1:-"$repo_root/crates/runner/tests/behavior/runner-behavior-balloon-remote.sh"}
 fixture_root=$(mktemp -d)
+case_pids=()
+case_logs=()
 cleanup() {
   local pid_file pid
+  if (( ${#case_pids[@]} > 0 )); then
+    kill "${case_pids[@]}" 2>/dev/null || true
+    wait "${case_pids[@]}" 2>/dev/null || true
+  fi
   # A worker-cleanup regression must fail the assertion without leaving its
   # controlled peers running after this test exits.
   for pid_file in "$fixture_root"/*/allocator-pid "$fixture_root"/*/submit-pid-*; do
@@ -16,6 +22,8 @@ cleanup() {
   rm -rf "$fixture_root"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$fixture_root/bin"
 
 # Exercise the complete worker with controlled external Runner/Firecracker
@@ -208,25 +216,66 @@ PYTHON
   echo "PASS: $scenario"
 }
 
-run_case success 0 '=== Balloon test passed ==='
-for boundary in initial reuse; do
-  run_case "$boundary-late-convergence" 0 '=== Balloon test passed ==='
-  run_case "$boundary-nonconvergence" 1 'active balloon pages did not converge'
-  run_case "$boundary-target" 1 'active balloon target changed'
-done
-for phase in held released; do
-  message='active capacity changed'
-  if [ "$phase" = released ]; then
-    message='runtime reclamation used inflation'
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
   fi
-  run_case "$phase-target" 1 "$message"
-  run_case "$phase-actual" 1 "$message"
-  run_case "$phase-statistics-failure" 1 'balloon statistics unavailable'
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+max_jobs="$(resolve_internal_jobs)"
+
+drain_oldest_case() {
+  local pid="${case_pids[0]}"
+  local log="${case_logs[0]}"
+  case_pids=("${case_pids[@]:1}")
+  case_logs=("${case_logs[@]:1}")
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  cat "$log"
+}
+
+queue_case() {
+  local scenario=$1
+  local log_file="$fixture_root/${scenario}.worker.log"
+  run_case "$@" >"$log_file" 2>&1 &
+  case_pids+=("$!")
+  case_logs+=("$log_file")
+  if (( ${#case_pids[@]} >= max_jobs )); then
+    drain_oldest_case
+  fi
+}
+
+queue_case success 0 '=== Balloon test passed ==='
+queue_case initial-late-convergence 0 '=== Balloon test passed ==='
+queue_case initial-nonconvergence 1 'active balloon pages did not converge'
+queue_case initial-target 1 'active balloon target changed'
+queue_case reuse-nonconvergence 1 'active balloon pages did not converge'
+queue_case held-actual 1 'active capacity changed'
+queue_case held-statistics-failure 1 'balloon statistics unavailable'
+queue_case held-after-rss 1 'active capacity changed'
+queue_case released-target 1 'runtime reclamation used inflation'
+queue_case released-actual 1 'runtime reclamation used inflation'
+queue_case allocator-early-exit 1 'allocator exited before readiness'
+queue_case allocator-not-ready 1 'allocator did not become ready'
+queue_case allocator-failure 1 'bounded allocation failed'
+queue_case reporting-no-return 1 'free-page reporting did not return backing'
+
+while (( ${#case_pids[@]} > 0 )); do
+  drain_oldest_case
 done
-run_case held-after-rss 1 'active capacity changed'
-run_case allocator-early-exit 1 'allocator exited before readiness'
-run_case allocator-not-ready 1 'allocator did not become ready'
-run_case allocator-failure 1 'bounded allocation failed'
-run_case reporting-no-return 1 'free-page reporting did not return backing'
 
 echo 'runner-behavior-balloon-test: ok'

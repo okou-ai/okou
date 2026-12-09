@@ -1,6 +1,6 @@
 {
   "name": "@okouai/connectors",
-  "version": "3.29.1",
+  "version": "3.31.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -111,6 +111,10 @@
     "./auth-providers/oauth/error": {
       "import": "./src/auth-providers/oauth/error.ts",
       "types": "./src/auth-providers/oauth/error.ts"
+    },
+    "./auth-providers/oauth/google": {
+      "import": "./src/auth-providers/oauth/google.ts",
+      "types": "./src/auth-providers/oauth/google.ts"
     }
   },
   "scripts": {

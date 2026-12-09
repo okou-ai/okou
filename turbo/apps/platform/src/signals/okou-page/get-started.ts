@@ -18,7 +18,7 @@ import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { accept } from "../../lib/accept.ts";
 import { onRef, resetSignal, settle } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
-import { setAblyLoop$ } from "../realtime.ts";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { agentPhoneLinkStatus$ } from "./agentphone.ts";
 import { reloadSlackOrg$, slackOrgData$ } from "./slack.ts";
 import { orgPlanCapabilities$ } from "./org-plan-capabilities.ts";
@@ -29,6 +29,7 @@ export interface GetStartedQuest {
   readonly status: GetStartedQuestStatus;
   readonly earnedCredits: number;
   readonly claimedCount: number;
+  readonly completedCount?: number;
   readonly pendingCount: number;
   readonly limit: number | null;
   readonly canEarnMore: boolean;
@@ -64,13 +65,18 @@ const observedCheckin$ = computed(async (get) => {
 export const dailyCheckin$ = computed(async (get) => {
   const observed = await get(observedCheckin$);
   const latest = get(completedCheckin$);
-  if (
-    latest &&
-    latest.userId === (await get(authenticatedIdentity$)).userId &&
-    observed &&
-    latest.receipt.utcDay >= observed.utcDay
-  ) {
-    return latest.receipt;
+  if (latest && latest.userId === (await get(authenticatedIdentity$)).userId) {
+    if (observed) {
+      if (latest.receipt.utcDay >= observed.utcDay) {
+        return latest.receipt;
+      }
+    } else {
+      const status = await get(getStartedStatus$);
+      const currentUtcDay = status?.serverNow.slice(0, 10);
+      if (!currentUtcDay || latest.receipt.utcDay >= currentUtcDay) {
+        return latest.receipt;
+      }
+    }
   }
   return observed;
 });
@@ -182,7 +188,9 @@ export const getStartedQuests$ = computed(
     }
     const mappedQuests = data.quests.map((quest): GetStartedQuest => {
       let status: GetStartedQuestStatus = (
-        quest.key === "checkin" ? data.claimedToday : quest.claimedCount > 0
+        quest.key === "checkin"
+          ? data.claimedToday
+          : (quest.completedCount ?? quest.claimedCount) > 0
       )
         ? "done"
         : "todo";
@@ -201,10 +209,10 @@ export const getStartedQuests$ = computed(
     const hasInviteQuest = mappedQuests.some((quest) => {
       return quest.key === "invite";
     });
-    const canInviteMembers = hasInviteQuest
-      ? (await get(orgPlanCapabilities$)).canInviteMembers
+    const canEarnInviteBonus = hasInviteQuest
+      ? (await get(orgPlanCapabilities$)).canEarnInviteBonus
       : true;
-    const quests = canInviteMembers
+    const quests = canEarnInviteBonus
       ? mappedQuests
       : mappedQuests.filter((quest) => {
           return quest.key !== "invite";
@@ -247,7 +255,9 @@ export const imessageQuestReward$ = computed(
     const quest = (await get(getStartedQuests$)).find((candidate) => {
       return candidate.key === "imessage";
     });
-    return quest?.canEarnMore ? quest.rewardAmount : null;
+    return quest?.canEarnMore && quest.rewardAmount > 0
+      ? quest.rewardAmount
+      : null;
   },
 );
 export interface GetStartedSummary {
@@ -296,8 +306,9 @@ export function withDailyCheckin(
     canEarnMore: !receipt.checkedInToday,
     rewardAmount: receipt.checkedInToday ? 0 : (advertised?.rewardAmount ?? 0),
     rewardTarget: "user",
-    claimedCount: receipt.checkedInToday ? 1 : 0,
-    earnedCredits: 0,
+    completedCount: Number(receipt.checkedInToday),
+    claimedCount: advertised?.claimedCount ?? 0,
+    earnedCredits: advertised?.earnedCredits ?? 0,
     pendingCount: 0,
     limit: null,
   };
@@ -353,7 +364,7 @@ export const setQuestIntroKey$ = command(
 );
 
 const checkinConfirmationState$ = state<{
-  readonly claim: GetStartedClaim;
+  readonly receipt: GetStartedClaim | DailyCheckinStatus;
   readonly pageVersion: number;
   readonly open: boolean;
 } | null>(null);
@@ -361,7 +372,7 @@ export const checkinConfirmation$ = computed((get) => {
   const confirmation = get(checkinConfirmationState$);
   return (
     confirmation && {
-      claim: confirmation.claim,
+      receipt: confirmation.receipt,
       open: confirmation.open && confirmation.pageVersion === get(pageVersion$),
     }
   );
@@ -397,13 +408,25 @@ const claimGetStartedCheckin$ = command(
         userId: identity.userId,
         receipt: result.body.checkin,
       });
+      if (!feedbackSignal.aborted) {
+        set(setGetStartedMenuOpen$, false);
+        set(checkinConfirmationState$, {
+          receipt: result.body.checkin,
+          pageVersion: get(pageVersion$),
+          open: true,
+        });
+      }
+      if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
+        signal.throwIfAborted();
+        set(reloadGetStarted$);
+      }
       return;
     }
     const granted = result.status === 200 && result.body.status === "granted";
     if (granted && !feedbackSignal.aborted) {
       set(setGetStartedMenuOpen$, false);
       set(checkinConfirmationState$, {
-        claim: result.body,
+        receipt: result.body,
         pageVersion: get(pageVersion$),
         open: true,
       });
@@ -427,44 +450,22 @@ export const checkInGetStarted$ = command(
   },
 );
 
-const refreshGetStartedFromRealtime$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
-    set(reloadGetStarted$);
-    const data = await get(getStartedStatus$);
-    signal.throwIfAborted();
-    if (!data) {
-      return true;
-    }
-    await set(reloadAccountMenuCreditBalances$, signal);
-    signal.throwIfAborted();
-    return false;
-  },
-);
-
-const refreshGetStartedFromSlack$ = command(
-  ({ set }, signal: AbortSignal): Promise<boolean> => {
-    signal.throwIfAborted();
-    set(reloadSlackOrg$);
-    return set(refreshGetStartedFromRealtime$, signal);
-  },
-);
-
 /** An authenticated app daemon; reward availability never delays route readiness. */
 export const setupGetStartedRewards$ = command(
   ({ set }, signal: AbortSignal): void => {
     set(
-      setAblyLoop$,
+      setAblyInvalidationLoop$,
       {
         topic: GET_STARTED_REWARDS_CHANGED_EVENT,
-        loopCommand$: refreshGetStartedFromRealtime$,
+        invalidations: [reloadGetStarted$],
       },
       signal,
     );
     set(
-      setAblyLoop$,
+      setAblyInvalidationLoop$,
       {
-        topic: "slack:changed",
-        loopCommand$: refreshGetStartedFromSlack$,
+        topic: "billing:changed",
+        invalidations: [reloadGetStarted$],
       },
       signal,
     );

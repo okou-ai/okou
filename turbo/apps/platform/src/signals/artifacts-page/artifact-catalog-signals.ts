@@ -11,6 +11,7 @@ import type {
   ArtifactCatalogKind,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
+  hash$,
   historyState$,
   pathname$,
   replaceSearchParams$,
@@ -190,7 +191,19 @@ export const setArtifactLibraryCollection$ = command(
   },
 );
 
+export const clearArtifactLibraryFilters$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    set(pageCatalog.setCollection$, "all");
+    set(pageCatalog.setCategory$, null);
+    const update = set(pageCatalog.setSearch$, "", signal);
+    set(writeArtifactCatalogQueryToRoute$, true);
+    await update;
+  },
+);
+
 export const artifactCatalogSearch$ = pageCatalog.search$;
+export const artifactCatalogIsSearchQuery$ = pageCatalog.isSearchQuery$;
+export const artifactCatalogFirstPage$ = pageCatalog.firstPage$;
 
 export const setArtifactCatalogSearch$ = command(
   async ({ set }, search: string, signal: AbortSignal): Promise<void> => {
@@ -339,6 +352,23 @@ export function artifactCatalogScrollTargetFromHistoryState(
     ARTIFACT_SCROLL_HISTORY_STATE_KEY,
   );
 }
+
+export const rememberArtifactCatalogScrollTarget$ = command(
+  ({ get, set }, artifactId: string) => {
+    const historyState = get(historyState$);
+    set(
+      replaceSearchParams$,
+      get(searchParams$),
+      {
+        ...(typeof historyState === "object" && historyState !== null
+          ? historyState
+          : {}),
+        [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
+      },
+      get(hash$),
+    );
+  },
+);
 
 /**
  * Give a routed preview its own entry above the catalog. Browser Back can then

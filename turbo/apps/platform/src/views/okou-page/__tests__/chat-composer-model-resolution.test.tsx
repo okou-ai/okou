@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -28,9 +28,6 @@ test("chat-composer-model-resolution-001 choosing Sonnet updates the existing ch
   const panel = await openModelPanel("Claude Opus 5");
   click(await findModelOption("Claude Sonnet 5", panel));
   await composerModelTrigger("Claude Sonnet 5");
-  expect(
-    within(panel).queryByRole("group", { name: /model for this chat/i }),
-  ).toBeNull();
   await expect(
     findModelOption("Claude Sonnet 5", panel),
   ).resolves.toBeChecked();
@@ -50,7 +47,7 @@ test("chat-composer-model-resolution-003 an unavailable saved model is repaired 
     },
   });
   await setupPage({ context, path: RUN_PATH });
-  const panel = await openModelPanel("Auto");
+  const panel = await openModelPanel("Okou");
   await findModelOption("GPT 6 Sol", panel);
   expect(queryModelOption(/DeepSeek/i, panel)).toBeNull();
   await closeModelPanel();
@@ -77,7 +74,7 @@ test.each([
       },
     });
     await setupPage({ context, path: RUN_PATH });
-    await composerModelTrigger("Auto");
+    await composerModelTrigger("Okou");
     await fill(await findComposerEditor(), "Sort these notes");
     click(await findFastControl("button", "Send"));
     await expect(

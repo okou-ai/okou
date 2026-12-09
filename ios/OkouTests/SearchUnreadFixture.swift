@@ -22,11 +22,21 @@ func query(_ request: URLRequest, _ name: String) -> String? {
 
 /// Search also lists workflows and asks the artifact catalog; the fixtures answer both with
 /// nothing, so each test exercises only the message search it is about.
-func emptySearchResources(_ request: URLRequest) -> ChatHTTPResponse? {
+func emptySearchResources(_ request: URLRequest) throws -> ChatHTTPResponse? {
   switch request.url?.path {
-  case "/api/workflows": ChatHTTPResponse(body: "[]")
-  case "/api/artifacts/catalog": ChatHTTPResponse(body: "{\"artifacts\":[],\"nextCursor\":null}")
-  default: nil
+  case "/api/workflows":
+    guard matchesChatRequest(request, method: "GET", path: "/api/workflows") else {
+      throw URLError(.unsupportedURL)
+    }
+    return ChatHTTPResponse(body: "[]")
+  case "/api/artifacts/catalog":
+    guard let keyword = query(request, "keyword"), !keyword.isEmpty,
+      matchesChatRequest(
+        request, method: "GET", path: "/api/artifacts/catalog",
+        query: ["keyword": keyword, "limit": "25"])
+    else { throw URLError(.unsupportedURL) }
+    return ChatHTTPResponse(body: #"{"artifacts":[],"nextCursor":null}"#)
+  default: return nil
   }
 }
 
@@ -74,21 +84,21 @@ final class SearchUnreadFixture: Sendable {
     var readFinished: (@Sendable () -> Void)?
     var indicatorsGate: SearchResponseGate?
     var indicatorsStarted: (@Sendable () -> Void)?
-    var recoveryGate: SearchResponseGate?
-    var recoveryStarted: (@Sendable () -> Void)?
+    var historyGate: SearchResponseGate?
+    var historyStarted: (@Sendable () -> Void)?
   }
   final class LockedState: Sendable { let value = Mutex(State()) }
   let state: LockedState
   let http: ChatHTTPFixture
-  init() {
+  init(onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) }) {
     let state = LockedState()
     self.state = state
-    http = ChatHTTPFixture { [state] request in
-      if request.httpMethod == "GET", let empty = emptySearchResources(request) { return empty }
+    http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { [state] request in
+      if let empty = try emptySearchResources(request) { return empty }
       let path = request.url?.path ?? ""
       switch (request.httpMethod, path) {
-      case ("GET", "/api/feature-switches"):
-        return ChatHTTPResponse(body: "{\"effectiveSwitches\":{}}")
+      case ("GET", "/api/feature-switches/enabled"):
+        return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case ("GET", "/api/chat/search"):
         return searchResponse(content: "A matching needle in another conversation")
       case ("GET", "/api/chat-threads/snapshot"):
@@ -125,6 +135,8 @@ final class SearchUnreadFixture: Sendable {
           )
         }
       case ("POST", "/api/chat-thread-unreads/mark-read"):
+        guard (try? JSONSerialization.jsonObject(with: chatRequestBody(request))) is [String: Any]
+        else { throw URLError(.unsupportedURL) }
         let gate = state.value.withLock { value -> SearchResponseGate? in
           let gate = value.bulkReadGate
           value.bulkReadGate = nil
@@ -201,8 +213,18 @@ final class SearchUnreadFixture: Sendable {
           "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
       )
     case ("GET", threadPath + "/event-rows"):
-      let after = Int(query(request, "sinceSeqId") ?? "0") ?? 0
-      let last = min(161, after + 50)
+      let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
+        (1...161).contains(sequence) ? Self.rowID(sequence) : nil
+      }
+      let gate = state.value.withLock { value -> SearchResponseGate? in
+        let gate = value.historyGate
+        value.historyGate = nil
+        value.historyStarted?()
+        value.historyStarted = nil
+        return gate
+      }
+      if let gate { await gate.wait() }
+      let last = min(161, after + limit)
       let rows =
         after < last
         ? ((after + 1)...last).map { sequence in
@@ -216,15 +238,7 @@ final class SearchUnreadFixture: Sendable {
           "{\"rows\":[\(rows)],\"cursor\":{\"lastEventId\":\"\(Self.rowID(last))\",\"lastSeqId\":\(last)},\"hasMore\":\(last < 161)}"
       )
     case ("GET", threadPath):
-      let gate = state.value.withLock { value -> SearchResponseGate? in
-        let gate = value.recoveryGate
-        value.recoveryGate = nil
-        value.recoveryStarted?()
-        value.recoveryStarted = nil
-        return gate
-      }
-      if let gate { await gate.wait() }
-      return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+      return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
     default: throw URLError(.unsupportedURL)
     }
   }

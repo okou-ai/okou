@@ -4,6 +4,7 @@ import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
+import { initSentry } from "../../../lib/sentry.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -163,6 +164,134 @@ test.each([
       expect(location.pathname).toBe(chatPath);
       expect(navigation.calls).toStrictEqual([]);
     }
+  },
+);
+
+async function downloadAfterManagedMiss(
+  fallback:
+    { status: 200 } | { status: 404 | 500; code: string; message: string },
+) {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const browser = context.mocks.browser.blobDownload();
+  const file = attachment(
+    "report.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  serveReference(context, file);
+  const viewer = await openMessageFile(
+    context,
+    artifactFile(file.filename, {
+      url: file.path,
+      id: file.id,
+      contentType: file.contentType,
+    }),
+    { host: "app.okou.ai" },
+  );
+  await within(viewer).findByTitle(file.filename + " preview");
+
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Artifact unavailable" },
+    });
+  });
+  const grant = "https://download.example.test/public-grant";
+  const publicRequests: { from?: string; authenticated: boolean }[] = [];
+  context.mocks.api(
+    artifactReferencesContract.publicUrl,
+    ({ query, request, respond }) => {
+      publicRequests.push({
+        from: query.downloadFallbackFrom,
+        authenticated: request.headers.has("Authorization"),
+      });
+      if (fallback.status === 200) {
+        return respond(200, {
+          url: file.url,
+          downloadUrl: grant,
+          preview: { filename: file.filename, contentType: file.contentType },
+        });
+      }
+      return respond(fallback.status, {
+        error: { code: fallback.code, message: fallback.message },
+      });
+    },
+  );
+  const existingToasts = new Set(
+    document.querySelectorAll("[data-sonner-toast]"),
+  );
+  const reportsBefore = sentry.reports.length;
+  await chooseDownload(viewer);
+  await waitFor(() => {
+    expect(publicRequests).toStrictEqual([
+      { from: "404", authenticated: false },
+    ]);
+  });
+  return {
+    browser,
+    grant,
+    filename: file.filename,
+    sentry,
+    reportsBefore,
+    existingToasts,
+  };
+}
+
+test("downloads with the fresh public grant after a managed lookup miss", async () => {
+  const { browser, grant, filename } = await downloadAfterManagedMiss({
+    status: 200,
+  });
+  await waitFor(() => {
+    expect(browser.downloads).toStrictEqual([
+      { url: grant, filename, blob: null },
+    ]);
+  });
+});
+
+test("an unavailable attachment shows one notice and finishes without an error report", async () => {
+  const { browser, sentry, reportsBefore, existingToasts } =
+    await downloadAfterManagedMiss({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Artifact unavailable",
+    });
+  const notice = "This attachment is currently unavailable.";
+  await screen.findByText(notice);
+  const newToasts = Array.from(
+    document.querySelectorAll("[data-sonner-toast]"),
+  ).filter((item) => {
+    return !existingToasts.has(item);
+  });
+  expect(
+    newToasts.map((item) => {
+      return item.textContent;
+    }),
+  ).toStrictEqual([notice]);
+  expect(browser.downloads).toStrictEqual([]);
+  expect(sentry.reports.slice(reportsBefore)).toStrictEqual([]);
+});
+
+test.each([
+  { status: 404, code: "ROUTE_NOT_FOUND", message: "Download route missing" },
+  {
+    status: 500,
+    code: "INTERNAL_SERVER_ERROR",
+    message: "Storage lookup failed",
+  },
+] as const)(
+  "an unexpected $status ($code) on download remains observable",
+  async (failure) => {
+    const { browser, sentry, reportsBefore } =
+      await downloadAfterManagedMiss(failure);
+    await screen.findByText(failure.message);
+    await waitFor(() => {
+      expect(sentry.reports.slice(reportsBefore)).toContainEqual(
+        expect.objectContaining({
+          type: "exception",
+          error: expect.objectContaining({ status: failure.status }),
+        }),
+      );
+    });
+    expect(browser.downloads).toStrictEqual([]);
   },
 );
 

@@ -62,6 +62,7 @@ function freeBilling() {
 }
 
 function prepareBilling(paid = false) {
+  context.mocks.data.org({ tier: paid ? "pro" : "limited-free-1" });
   context.mocks.api(billingFeedbackRewardContract.get, ({ respond }) => {
     return respond(200, { rewardCredits: 200, token: "signed-offer-from-api" });
   });

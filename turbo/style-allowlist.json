@@ -69,7 +69,7 @@
     {
       "file": "apps/platform/src/views/css/index.css",
       "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
-      "selector": ".wmde-markdown blockquote,.wmde-markdown table,.wmde-markdown pre,.wmde-markdown details",
+      "selector": ".wmde-markdown blockquote,.wmde-markdown pre,.wmde-markdown details",
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
       "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",
@@ -369,71 +369,6 @@
       "file": "apps/platform/src/views/css/index.css",
       "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
       "selector": ".wmde-markdown mark",
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",
-      "upstream": "@uiw/react-markdown-preview generated DOM",
-      "removal": "Remove when the renderer is replaced or its generated DOM can be styled through supported attributes.",
-      "parentSelectors": [
-        "@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"
-      ]
-    },
-    {
-      "file": "apps/platform/src/views/css/index.css",
-      "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
-      "selector": ".wmde-markdown table",
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",
-      "upstream": "@uiw/react-markdown-preview generated DOM",
-      "removal": "Remove when the renderer is replaced or its generated DOM can be styled through supported attributes.",
-      "parentSelectors": [
-        "@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"
-      ]
-    },
-    {
-      "file": "apps/platform/src/views/css/index.css",
-      "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
-      "selector": ".wmde-markdown table th,.wmde-markdown table td",
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",
-      "upstream": "@uiw/react-markdown-preview generated DOM",
-      "removal": "Remove when the renderer is replaced or its generated DOM can be styled through supported attributes.",
-      "parentSelectors": [
-        "@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"
-      ]
-    },
-    {
-      "file": "apps/platform/src/views/css/index.css",
-      "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
-      "selector": ".wmde-markdown table th",
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",
-      "upstream": "@uiw/react-markdown-preview generated DOM",
-      "removal": "Remove when the renderer is replaced or its generated DOM can be styled through supported attributes.",
-      "parentSelectors": [
-        "@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"
-      ]
-    },
-    {
-      "file": "apps/platform/src/views/css/index.css",
-      "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
-      "selector": ".wmde-markdown table tr",
-      "kind": "third-party-dom-adapter",
-      "owner": "frontend-platform",
-      "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",
-      "upstream": "@uiw/react-markdown-preview generated DOM",
-      "removal": "Remove when the renderer is replaced or its generated DOM can be styled through supported attributes.",
-      "parentSelectors": [
-        "@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"
-      ]
-    },
-    {
-      "file": "apps/platform/src/views/css/index.css",
-      "atRules": ["@scope ([data-slot=\"markdown\"]) to ([data-markdown-ui])"],
-      "selector": ".wmde-markdown table tr:nth-child(2n)",
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
       "rationale": "The Markdown renderer owns these classes; the adapter applies app design tokens to generated content.",

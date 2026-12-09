@@ -2,6 +2,7 @@ import type { ArtifactSignals } from "./artifact-card-signals.ts";
 import type { BrowserSessionSignals } from "./browser-session-block.ts";
 import type { BrowserAuthorizationSignals } from "./browser-authorization-block.ts";
 import type { BrowserUserActionSignals } from "./browser-user-action-block.ts";
+import type { ElicitationActionSignals } from "./elicitation-action-block.ts";
 import type { BankingSignals } from "./banking-action-block.ts";
 import type { ConnectorSignals } from "./connector-action-block.ts";
 import type { ConnectorAccountActionSignals } from "./connector-account-action-block.ts";
@@ -10,7 +11,7 @@ import type { ComputerUseAuthorizationSignals } from "./computer-use-authorizati
 import type { HostAuthorizationSignals } from "./host-authorization-block.ts";
 import type { DesktopShellAuthorizationSignals } from "./desktop-shell-authorization-block.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
-import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
+import type { MailDraftBatchLinkSignals } from "./mail-draft-batch.ts";
 import type { PermissionSignals } from "./permission-card-signals.ts";
 import type { PermissionBatchSignals } from "./permission-batch-signals.ts";
 import type { PlanUpgradeSignals } from "./plan-upgrade-block.ts";
@@ -76,7 +77,7 @@ export type MarkdownCardRef =
   | { readonly kind: "plan-upgrade"; readonly signals: PlanUpgradeSignals }
   | {
       readonly kind: "mail-draft-batch";
-      readonly signals: MailDraftBatchSignals;
+      readonly signals: MailDraftBatchLinkSignals;
     }
   | { readonly kind: "mail-draft"; readonly signals: MailDraftSignals }
   | {
@@ -86,6 +87,10 @@ export type MarkdownCardRef =
   | {
       readonly kind: "browser-user-action";
       readonly signals: BrowserUserActionSignals;
+    }
+  | {
+      readonly kind: "elicitation-action";
+      readonly signals: ElicitationActionSignals;
     };
 
 declare module "hast" {

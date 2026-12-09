@@ -1,14 +1,12 @@
 import { command, computed, state } from "ccstate";
 import { emailConnectBodySchema } from "@okouai/api-contracts/validators/integrations-email";
 import { integrationsEmailContract } from "@okouai/api-contracts/client/integrations-email";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import { searchParams$ } from "../route.ts";
 import { setAblyLoop$ } from "../realtime.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef } from "../utils.ts";
 
 const reload$ = state(0);
@@ -131,12 +129,9 @@ const connectOriginalEmail$ = command(async ({ get }, signal: AbortSignal) => {
   return response.body;
 });
 export const connectEmailFromLink$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const enabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.EmailIntegration
-    ];
+  ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (!enabled || !get(emailConnectParams$)?.success) {
+    if (!get(emailConnectParams$)?.success) {
       return;
     }
     const request = set(connectOriginalEmail$, signal);
@@ -170,30 +165,22 @@ const refreshEmailFromChange$ = command(({ set }) => {
   set(reloadEmailLinkStatus$);
   return false;
 });
-export const watchEmailConnection$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const enabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.EmailIntegration
-    ];
-    signal.throwIfAborted();
-    if (!enabled) {
-      return;
-    }
-    set(
-      setAblyLoop$,
-      {
-        topic: "email:changed",
-        loopCommand$: refreshEmailFromChange$,
-      },
-      signal,
-    );
-    set(
-      setAblyLoop$,
-      {
-        topic: "connector:changed",
-        loopCommand$: refreshEmailFromChange$,
-      },
-      signal,
-    );
-  },
-);
+export const watchEmailConnection$ = command(({ set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  set(
+    setAblyLoop$,
+    {
+      topic: "email:changed",
+      loopCommand$: refreshEmailFromChange$,
+    },
+    signal,
+  );
+  set(
+    setAblyLoop$,
+    {
+      topic: "connector:changed",
+      loopCommand$: refreshEmailFromChange$,
+    },
+    signal,
+  );
+});

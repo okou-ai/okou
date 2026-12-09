@@ -131,7 +131,7 @@ async fn coordinate_systemd_reload_with_ops(
     requirement: SystemdReloadRequirement,
     lock_timeout: Option<Duration>,
     ops: &mut impl SystemdReloadOps,
-) -> RunnerResult<bool> {
+) -> RunnerResult<()> {
     let _reload_lock = acquire_systemd_reload_lock(home, unit, lock_timeout).await?;
 
     let should_reload = match ops.read_state(unit).await {
@@ -146,20 +146,18 @@ async fn coordinate_systemd_reload_with_ops(
         }
     };
 
-    if !should_reload {
-        return Ok(false);
+    if should_reload {
+        ops.daemon_reload().await?;
+        info!(unit = %unit.unit_name(), "systemd daemon reloaded");
     }
-
-    ops.daemon_reload().await?;
-    info!(unit = %unit.unit_name(), "systemd daemon reloaded");
-    Ok(true)
+    Ok(())
 }
 
 pub(super) async fn coordinate_systemd_reload(
     unit: &RunnerServiceUnit,
     requirement: SystemdReloadRequirement,
     policy: SystemdReloadPolicy,
-) -> RunnerResult<bool> {
+) -> RunnerResult<()> {
     let home = HomePaths::new()?;
     let (lock_timeout, command_timeout) = match policy {
         SystemdReloadPolicy::Unbounded => (None, None),

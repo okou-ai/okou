@@ -11,7 +11,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_contracts::diagnostics::CliTerminationReason;
@@ -157,11 +156,7 @@ fi
 
     let result = tokio::time::timeout(
         Duration::from_secs(30),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "Pi CLI process timed out"))??;

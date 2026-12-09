@@ -1,19 +1,20 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListRowShape
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
-import ai.okou.android.updates.updateFocusOutline
-import android.os.Build
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -47,14 +49,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -65,6 +66,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -76,18 +78,15 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -95,16 +94,21 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.roundToInt
 
 private val searchFieldEdge = 12.dp
 private val searchIconSize = 20.dp
 private val searchIconGap = 8.dp
 private val menuIconSlot = 24.dp
+private val toolbarSearchGap = 8.dp
+private val toolbarActionWidth = 100.dp
 
 @Composable internal fun workspaceSearchTextStyle() = MaterialTheme.typography.bodyLarge
 
@@ -119,12 +123,19 @@ internal fun workspaceSearchControlHeight(): Dp {
 }
 
 @Composable
+private fun workspaceIntegratedSearchControlHeight(): Dp {
+    val lineHeight = workspaceSearchTextStyle().lineHeight
+    return with(LocalDensity.current) { maxOf(56.dp, lineHeight.toDp() + 16.dp) }
+}
+
+@Composable
 internal fun WorkspaceSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
+    expansion: () -> Float = { 1f },
     leading: @Composable () -> Unit,
     field: @Composable (Modifier) -> Unit,
-    actions: (@Composable () -> Unit)? = null,
+    actions: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val inset =
         when {
@@ -133,24 +144,24 @@ internal fun WorkspaceSearchToolbar(
             widthDp < 360 -> 8.dp
             else -> 12.dp
         }
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
-            .padding(horizontal = inset, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading()
-        field(Modifier.weight(1f))
-        if (actions != null) {
-            Row(
-                Modifier.widthIn(min = 100.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                actions()
-            }
+    val homeEndSpace = toolbarSearchGap + toolbarActionWidth + inset
+    val endSpace = lerp(homeEndSpace, 16.dp, expansion())
+    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
+                .padding(start = inset, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Spacer(Modifier.width(toolbarSearchGap))
+            field(Modifier.weight(1f))
+            Spacer(Modifier.width(endSpace))
         }
+        // Anchor action bounds to the end of the frame as the field's reserve changes.
+        actions?.invoke(
+            Modifier.width(homeEndSpace).padding(start = toolbarSearchGap, end = inset),
+        )
     }
 }
 
@@ -161,211 +172,170 @@ internal fun WorkspaceSearchField(
     hasTrailingAction: Boolean = false,
     iconOnly: Boolean = false,
     shape: Shape = CircleShape,
+    leadingAction: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val integrated = leadingAction != null
+    val height =
+        if (integrated) workspaceIntegratedSearchControlHeight() else workspaceSearchControlHeight()
+    val startPadding =
+        when {
+            iconOnly -> 0.dp
+            integrated -> 4.dp
+            else -> searchFieldEdge
+        }
+    val endPadding =
+        when {
+            iconOnly -> 0.dp
+            integrated -> 4.dp
+            hasTrailingAction -> 0.dp
+            else -> searchFieldEdge
+        }
+    val gap = if (integrated) 0.dp else searchIconGap
     Row(
         modifier
-            .height(workspaceSearchControlHeight())
+            .height(height)
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .then(
                 if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
                 else Modifier,
             )
-            .padding(
-                start = if (iconOnly) 0.dp else searchFieldEdge,
-                end = if (iconOnly || hasTrailingAction) 0.dp else searchFieldEdge,
-            ),
-        horizontalArrangement =
-            if (iconOnly) Arrangement.Center else Arrangement.spacedBy(searchIconGap),
+            .padding(start = startPadding, end = endPadding),
+        horizontalArrangement = if (iconOnly) Arrangement.Center else Arrangement.spacedBy(gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_search),
-            contentDescription = null,
-            modifier = Modifier.size(searchIconSize),
-            tint = colors.onSurface,
-        )
+        if (leadingAction != null) {
+            leadingAction()
+        } else {
+            Icon(
+                painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                modifier = Modifier.size(searchIconSize),
+                tint = colors.onSurface,
+            )
+        }
         content()
     }
 }
 
 @Composable
-internal fun WorkspaceListToolbar(
+internal fun WorkspaceListSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
+    transition: Transition<Boolean>,
     avatar: (@Composable () -> Unit)?,
-    searchFocus: FocusRequester,
-    onSearchFocusChanged: (Boolean) -> Unit,
-    openSearch: (() -> Unit)?,
+    searchBack: @Composable () -> Unit,
+    field: @Composable (Modifier, Boolean) -> Unit,
     actions: @Composable () -> Unit,
 ) {
-    val label = stringResource(R.string.chat_search_workspace)
+    val expansion =
+        transition.animateFloat(
+            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = OkouMotion.Standard) },
+            label = "Search field width",
+        ) { search ->
+            if (search) 1f else 0f
+        }
     WorkspaceSearchToolbar(
-        widthDp,
-        listWidth,
+        widthDp = widthDp,
+        listWidth = listWidth,
+        expansion = { expansion.value },
         leading = {
-            Box(Modifier.size(workspaceSearchControlHeight()).testTag("workspace_search_leading")) {
-                if (avatar == null) {
-                    Box(
-                        Modifier.matchParentSize()
-                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+            transition.AnimatedContent(
+                Modifier.size(workspaceSearchControlHeight()).testTag("workspace_search_leading"),
+                transitionSpec = {
+                    (workspaceSearchFadeIn(150, 60) togetherWith workspaceSearchFadeOut()).using(
+                        null,
                     )
-                } else avatar()
+                },
+                contentAlignment = Alignment.Center,
+            ) { search ->
+                WorkspacePaneLayer(search == transition.targetState, Modifier.fillMaxSize()) {
+                    if (search) searchBack()
+                    else if (avatar != null) avatar()
+                    else
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    CircleShape,
+                                ),
+                        )
+                }
             }
         },
         field = { modifier ->
-            BoxWithConstraints(modifier) {
-                val style = workspaceSearchTextStyle()
-                val em = with(LocalDensity.current) { style.fontSize.toDp() }
-                val textWidth = maxWidth - searchFieldEdge * 2 - searchIconSize - searchIconGap
-                val iconOnly = textWidth < em * 2
-                WorkspaceSearchField(
-                    Modifier.fillMaxWidth()
-                        .focusRequester(searchFocus)
-                        .focusProperties { canFocus = openSearch != null }
-                        .onFocusChanged { onSearchFocusChanged(it.isFocused) }
-                        .workspaceSearchFocusOutline(CircleShape)
-                        .testTag("workspace_search_entry")
-                        .semantics { if (openSearch != null) contentDescription = label },
-                    onClick = openSearch,
-                    iconOnly = iconOnly,
-                ) {
-                    if (!iconOnly) {
-                        Text(
-                            if (textWidth < em * 5) stringResource(R.string.chat_search_short)
-                            else label,
-                            Modifier.padding(vertical = 8.dp).clearAndSetSemantics {},
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = style,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            transition.AnimatedContent(
+                modifier
+                    .height(workspaceSearchControlHeight())
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                transitionSpec = {
+                    (workspaceSearchFadeIn(150, 60) togetherWith workspaceSearchFadeOut()).using(
+                        null,
+                    )
+                },
+                contentAlignment = Alignment.Center,
+            ) { search ->
+                WorkspacePaneLayer(search == transition.targetState, Modifier.fillMaxWidth()) {
+                    field(Modifier.fillMaxWidth(), search)
+                }
+            }
+        },
+        actions = { modifier ->
+            transition.AnimatedVisibility(
+                visible = { !it },
+                modifier = modifier,
+                enter = workspaceSearchFadeIn(150, 100),
+                exit = workspaceSearchFadeOut(),
+            ) {
+                WorkspacePaneLayer(interactive = !transition.targetState) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actions()
                     }
                 }
             }
         },
-        actions = actions,
     )
 }
 
 @Composable
-internal fun WorkspaceToolEntries(
-    openWorkflows: (() -> Unit)?,
-    workflowsFocus: FocusRequester,
-    onWorkflowsFocusChanged: (Boolean) -> Unit,
-    openArtifacts: (() -> Unit)?,
-    artifactFocus: FocusRequester,
-    connectorFocus: FocusRequester,
-    onConnectorFocusChanged: (Boolean) -> Unit,
-    openConnectors: (() -> Unit)?,
-) {
-    val stackBelow = with(LocalDensity.current) { 16.sp.toDp() * 19 }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth <= stackBelow
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WorkspaceToolEntry(
-                R.drawable.ic_account_tree,
-                R.string.workspace_workflows,
-                stacked,
-                Modifier.weight(1f).focusRequester(workflowsFocus).onFocusChanged {
-                    onWorkflowsFocusChanged(it.isFocused)
-                },
-                onClick = openWorkflows,
-            )
-            WorkspaceToolEntry(
-                R.drawable.ic_extension,
-                R.string.workspace_connectors,
-                stacked,
-                Modifier.weight(1f).focusRequester(connectorFocus).onFocusChanged {
-                    onConnectorFocusChanged(it.isFocused)
-                },
-                onClick = openConnectors,
-            )
-            WorkspaceToolEntry(
-                R.drawable.ic_inventory_2,
-                R.string.workspace_artifacts,
-                stacked,
-                Modifier.weight(1f).focusRequester(artifactFocus),
-                onClick = openArtifacts,
-            )
-        }
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
-private fun WorkspaceToolEntry(
-    @DrawableRes icon: Int,
-    @StringRes label: Int,
-    stacked: Boolean,
+internal fun WorkspaceSearchEntry(
     modifier: Modifier,
-    onClick: (() -> Unit)? = null,
+    searchFocus: FocusRequester,
+    onSearchFocusChanged: (Boolean) -> Unit,
+    openSearch: () -> Unit,
 ) {
-    val title = stringResource(label)
-    val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (onClick == null) 0.4f else 1f)
-    val interaction =
-        if (onClick != null) {
-            Modifier.updateFocusOutline(ChatListRowShape, MaterialTheme.colorScheme.onSurface)
-                .clickable(role = Role.Button, onClick = onClick)
-                .clearAndSetSemantics { contentDescription = title }
-        } else {
-            Modifier.clearAndSetSemantics {
-                contentDescription = title
-                role = Role.Button
-                disabled()
-            }
-        }
-    val iconContent: @Composable () -> Unit = {
-        Icon(painterResource(icon), null, Modifier.size(18.dp), tint = color)
-    }
-    val titleContent: @Composable (Modifier) -> Unit = { titleModifier ->
-        Text(
-            title,
-            modifier = titleModifier,
-            color = color,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style =
-                MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                ),
-        )
-    }
-    Box(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(ChatListRowShape)
-            .then(interaction)
-            .padding(
-                horizontal = if (stacked) 0.dp else 6.dp,
-                vertical = if (stacked) 4.dp else 2.dp,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (stacked) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                iconContent()
-                titleContent(Modifier)
-            }
-        } else {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                iconContent()
-                titleContent(Modifier.weight(1f, fill = false))
+    val label = stringResource(R.string.chat_search_workspace)
+    BoxWithConstraints(modifier) {
+        val style = workspaceSearchTextStyle()
+        val em = with(LocalDensity.current) { style.fontSize.toDp() }
+        val textWidth = maxWidth - searchFieldEdge * 2 - searchIconSize - searchIconGap
+        val iconOnly = textWidth < em * 2
+        WorkspaceSearchField(
+            Modifier.fillMaxWidth()
+                .focusRequester(searchFocus)
+                .focusProperties { canFocus = true }
+                .onFocusChanged { onSearchFocusChanged(it.isFocused) }
+                .workspaceSearchFocusOutline(CircleShape)
+                .testTag("workspace_search_entry")
+                .semantics { contentDescription = label },
+            onClick = openSearch,
+            iconOnly = iconOnly,
+        ) {
+            if (!iconOnly) {
+                Text(
+                    if (textWidth < em * 5) stringResource(R.string.chat_search_short) else label,
+                    Modifier.padding(vertical = 8.dp).clearAndSetSemantics {},
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -378,39 +348,61 @@ internal fun WorkspaceToolbarActions(
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
     update: UpdateToolbarAction?,
+    filterFocus: FocusRequester,
     settingsFocus: FocusRequester,
     openSettings: ((restoreFocus: Boolean) -> Unit)?,
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
-    var menu by remember(showFilter, hasUpdate) { mutableStateOf<WorkspaceMenuPage?>(null) }
-    val filterFocus = remember { FocusRequester() }
-    var restoreMenuFocus by
-        remember(showFilter, hasUpdate) { mutableStateOf<FocusRequester?>(null) }
+    val interactive = LocalWorkspacePaneInteractive.current
+    val canOpenFilter = selectFilter != null || openProjectCreation != null
+    var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
+    var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var filterFocused by remember { mutableStateOf(false) }
     var anchorFocused by remember { mutableStateOf(false) }
-    var restoreSettingsAnchor by remember { mutableStateOf(false) }
+    var restoreMenuAnchor by remember { mutableStateOf(false) }
     val settingsAnchor =
         Modifier.size(48.dp).focusRequester(settingsFocus).onFocusChanged {
             anchorFocused = it.isFocused
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
+    val activeMenu =
+        menu
+            ?.takeIf { interactive }
+            ?.takeIf {
+                when (it) {
+                    WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
+                    WorkspaceMenuPage.Overflow -> hasUpdate
+                }
+            }
 
     fun closeMenu() {
         restoreMenuFocus =
-            if (hasUpdate || menu == WorkspaceMenuPage.Overflow) settingsFocus else filterFocus
+            if (hasUpdate || activeMenu == WorkspaceMenuPage.Overflow) settingsFocus
+            else filterFocus
         menu = null
     }
-    LaunchedEffect(menu, showFilter, hasUpdate) {
-        if (menu == null) {
-            restoreMenuFocus?.requestFocus()
+    LaunchedEffect(menu, activeMenu, interactive, showFilter, hasUpdate) {
+        if (!interactive) {
+            menu = null
+            restoreMenuFocus = null
+        } else if (menu != null && activeMenu == null) {
+            if (menu == WorkspaceMenuPage.Overflow && restoreMenuAnchor)
+                restoreMenuFocus = settingsFocus
+            menu = null
+        } else if (menu == null && restoreMenuFocus != null) {
+            val target =
+                if (restoreMenuFocus === filterFocus && (!showFilter || hasUpdate)) settingsFocus
+                else restoreMenuFocus
+            target?.requestFocus()
             restoreMenuFocus = null
         }
     }
 
     val menuContent =
         @Composable {
-            menu?.let { page ->
+            activeMenu?.let { page ->
                 val items = buildList {
                     if (page == WorkspaceMenuPage.Overflow) {
                         if (hasUpdate && showFilter) {
@@ -418,22 +410,9 @@ internal fun WorkspaceToolbarActions(
                                 WorkspaceMenuItem(
                                     stringResource(R.string.chat_filter),
                                     R.drawable.ic_filter_list,
-                                    enabled = selectFilter != null,
+                                    enabled = canOpenFilter,
                                 ) {
                                     menu = WorkspaceMenuPage.Filter
-                                },
-                            )
-                        }
-                        if (showFilter) {
-                            add(
-                                WorkspaceMenuItem(
-                                    stringResource(R.string.chat_project_create),
-                                    R.drawable.ic_create_new_folder,
-                                    enabled = openProjectCreation != null,
-                                    iconSize = 18.dp,
-                                ) {
-                                    menu = null
-                                    openProjectCreation?.invoke(restoreSettingsAnchor)
                                 },
                             )
                         }
@@ -444,7 +423,7 @@ internal fun WorkspaceToolbarActions(
                                 enabled = openSettings != null,
                             ) {
                                 menu = null
-                                openSettings?.invoke(restoreSettingsAnchor)
+                                openSettings?.invoke(restoreMenuAnchor)
                             },
                         )
                     } else {
@@ -465,12 +444,23 @@ internal fun WorkspaceToolbarActions(
                                     stringResource(choice.label()),
                                     icon = choice.icon(),
                                     selected = list.filter == choice,
+                                    enabled = selectFilter != null,
                                 ) {
                                     selectFilter?.invoke(choice)
                                     closeMenu()
                                 },
                             )
                         }
+                        add(
+                            WorkspaceMenuItem(
+                                stringResource(R.string.chat_project_create),
+                                R.drawable.ic_create_new_folder,
+                                enabled = openProjectCreation != null,
+                            ) {
+                                menu = null
+                                openProjectCreation?.invoke(restoreMenuAnchor)
+                            },
+                        )
                     }
                 }
                 WorkspaceMenu(
@@ -478,7 +468,7 @@ internal fun WorkspaceToolbarActions(
                     close = ::closeMenu,
                     filter = page == WorkspaceMenuPage.Filter,
                 ) {
-                    if (hasUpdate && menu == WorkspaceMenuPage.Filter) {
+                    if (hasUpdate && activeMenu == WorkspaceMenuPage.Filter) {
                         menu = WorkspaceMenuPage.Overflow
                     } else {
                         closeMenu()
@@ -491,14 +481,18 @@ internal fun WorkspaceToolbarActions(
             Box {
                 WithButtonFocusOutline(colors.onSurface) {
                     IconButton(
-                        onClick = { menu = WorkspaceMenuPage.Filter },
-                        enabled = selectFilter != null,
+                        onClick = {
+                            restoreMenuAnchor = filterFocused
+                            menu = WorkspaceMenuPage.Filter
+                        },
+                        enabled = canOpenFilter,
                         colors =
                             IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
-                            Modifier.size(48.dp).focusRequester(filterFocus).semantics {
-                                stateDescription = currentFilter
-                            },
+                            Modifier.size(48.dp)
+                                .focusRequester(filterFocus)
+                                .onFocusChanged { filterFocused = it.isFocused }
+                                .semantics { stateDescription = currentFilter },
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_filter_list),
@@ -506,24 +500,23 @@ internal fun WorkspaceToolbarActions(
                         )
                     }
                 }
-                if (menu == WorkspaceMenuPage.Filter) menuContent()
+                if (activeMenu == WorkspaceMenuPage.Filter) menuContent()
             }
         }
     } else {
         UpdateToolbarButton(update, height = workspaceSearchControlHeight())
     }
-    if (showFilter || hasUpdate) {
+    if (hasUpdate) {
         Box {
             WithButtonFocusOutline(colors.onSurface) {
                 IconButton(
                     modifier =
                         settingsAnchor.semantics {
-                            if (hasUpdate && showFilter) stateDescription = currentFilter
+                            if (showFilter) stateDescription = currentFilter
                         },
                     colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-                    enabled = hasUpdate || openSettings != null || openProjectCreation != null,
                     onClick = {
-                        restoreSettingsAnchor = anchorFocused
+                        restoreMenuAnchor = anchorFocused
                         menu = WorkspaceMenuPage.Overflow
                     },
                 ) {
@@ -533,16 +526,18 @@ internal fun WorkspaceToolbarActions(
                     )
                 }
             }
-            if (hasUpdate || menu == WorkspaceMenuPage.Overflow) menuContent()
+            menuContent()
         }
     } else {
-        IconButton(
-            modifier = settingsAnchor,
-            onClick = { openSettings?.invoke(anchorFocused) },
-            enabled = openSettings != null,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-        ) {
-            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+        WithButtonFocusOutline(colors.onSurface) {
+            IconButton(
+                modifier = settingsAnchor,
+                onClick = { openSettings?.invoke(anchorFocused) },
+                enabled = openSettings != null,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
+            ) {
+                Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+            }
         }
     }
 }
@@ -558,9 +553,78 @@ internal data class WorkspaceMenuItem(
     val selected: Boolean? = null,
     val enabled: Boolean = true,
     val destructive: Boolean = false,
-    val iconSize: Dp = menuIconSlot,
+    val key: Any = label,
     val onClick: () -> Unit,
 )
+
+@Composable
+internal fun WorkspaceToolFilterButton(
+    active: Boolean,
+    stateDescription: String,
+    @StringRes contentDescription: Int,
+    testTag: String,
+    onMenuOpened: () -> Unit,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    enabled: Boolean = true,
+    separatorBefore: Int? = null,
+    menuItems: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
+) {
+    var menu by remember { mutableStateOf(false) }
+    var restoreFocus by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            menu = false
+            restoreFocus = false
+        }
+    }
+    Box {
+        WithButtonFocusOutline(
+            if (active) colors.onSecondaryContainer else colors.onSurface,
+        ) {
+            IconButton(
+                onClick = {
+                    onMenuOpened()
+                    menu = true
+                },
+                enabled = enabled,
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        containerColor =
+                            if (active) colors.secondaryContainer else Color.Transparent,
+                        contentColor =
+                            if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    ),
+                modifier =
+                    Modifier.focusRequester(focusRequester).testTag(testTag).semantics {
+                        this.stateDescription = stateDescription
+                    },
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_filter_list),
+                    stringResource(contentDescription),
+                )
+            }
+        }
+        if (menu && enabled) {
+            fun close() {
+                menu = false
+                restoreFocus = true
+            }
+            WorkspaceMenu(
+                menuItems(::close),
+                close = ::close,
+                separatorBefore = separatorBefore,
+            )
+        }
+    }
+    LaunchedEffect(menu, restoreFocus, enabled) {
+        if (!menu && restoreFocus) {
+            restoreFocus = false
+            if (enabled) focusRequester.requestFocus()
+        }
+    }
+}
 
 @Composable
 internal fun WorkspaceMenu(
@@ -571,6 +635,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
+    if (items.isEmpty() || !LocalWorkspacePaneInteractive.current) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =
@@ -582,9 +647,12 @@ internal fun WorkspaceMenu(
     Popup(
         popupPositionProvider = position,
         onDismissRequest = close,
-        properties = PopupProperties(focusable = true, dismissOnBackPress = false),
+        properties = PopupProperties(focusable = true),
     ) {
-        WorkspacePopupBackHandler(back)
+        NavigationBackHandler(
+            rememberNavigationEventState(NavigationEventInfo.None),
+            onBackCompleted = back,
+        )
         Surface(
             modifier =
                 Modifier.width((window.width - 24).coerceIn(1, 244).dp)
@@ -613,17 +681,37 @@ private fun WorkspaceMenuItems(
 ) {
     val inputMode = LocalInputModeManager.current.inputMode
     val popupFocus = remember { FocusRequester() }
-    val itemFocus = remember(items.size) { List(items.size) { FocusRequester() } }
+    val itemKeys =
+        remember(items) {
+            val counts = HashMap<Any, Int>(items.size)
+            items.map { item ->
+                val count = counts.getOrDefault(item.key, 0)
+                counts[item.key] = count + 1
+                item.key to count
+            }
+        }
+    val requesters = remember { HashMap<Pair<Any, Int>, FocusRequester>() }
+    val itemFocus =
+        remember(itemKeys) {
+            itemKeys.map { key -> requesters.getOrPut(key) { FocusRequester() } }
+        }
+    SideEffect { requesters.keys.retainAll(itemKeys.toHashSet()) }
     val enabled = items.indices.filter { items[it].enabled }
-    var focusedIndex by remember { mutableIntStateOf(-1) }
-    val openingIndex = remember {
-        if (showSelectedOnOpen) items.indexOfFirst { it.selected == true } else -1
+    var focusedKey by remember { mutableStateOf<Pair<Any, Int>?>(null) }
+    val focusedIndex = focusedKey?.let(itemKeys::indexOf) ?: -1
+    var appliedOpeningFocus by remember { mutableStateOf(false) }
+    val openingKey = remember {
+        if (showSelectedOnOpen)
+            items.indexOfFirst { it.selected == true }.takeIf { it >= 0 }?.let(itemKeys::get)
+        else null
     }
+    val openingIndex = openingKey?.let(itemKeys::indexOf) ?: -1
     val scroll = rememberScrollState()
     var selectedTop by remember { mutableIntStateOf(-1) }
-    var selectionPositioned by remember { mutableStateOf(openingIndex < 0) }
+    var selectionPositioned by remember { mutableStateOf(openingKey == null) }
+    val waitingForOpeningPlacement = !selectionPositioned && openingIndex >= 0
     val containerFocusable =
-        inputMode == InputMode.Touch || enabled.isEmpty() || !selectionPositioned
+        inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement
     LaunchedEffect(selectedTop) {
         if (selectedTop >= 0) {
             // Position a long menu before asking its selected item to take keyboard focus.
@@ -631,15 +719,17 @@ private fun WorkspaceMenuItems(
             selectionPositioned = true
         }
     }
-    LaunchedEffect(containerFocusable, enabled) {
+    LaunchedEffect(containerFocusable, itemKeys, enabled) {
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
-        } else if (openingIndex in enabled) {
+        } else if (!appliedOpeningFocus && openingIndex in enabled) {
             // The selected option may start outside the popup's viewport.
             withFrameNanos {}
+            appliedOpeningFocus = true
             itemFocus[openingIndex].requestFocus()
         } else if (focusedIndex !in enabled) {
+            appliedOpeningFocus = true
             itemFocus[enabled.first()].requestFocus()
         }
     }
@@ -647,7 +737,6 @@ private fun WorkspaceMenuItems(
     Column(
         Modifier.onPreviewKeyEvent { event ->
                 when (event.key) {
-                    Key.Back,
                     Key.Escape -> {
                         if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled)
                             back()
@@ -686,8 +775,9 @@ private fun WorkspaceMenuItems(
             .padding(vertical = 8.dp),
     ) {
         val row: @Composable (Int) -> Unit = { index ->
+            val itemKey = itemKeys[index]
             val openAtItem =
-                if (index == openingIndex) {
+                if (itemKey == openingKey) {
                     Modifier.onPlaced {
                         if (selectedTop < 0) {
                             selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
@@ -697,47 +787,33 @@ private fun WorkspaceMenuItems(
             WorkspaceMenuRow(
                 items[index],
                 openAtItem.focusRequester(itemFocus[index]).onFocusChanged {
-                    if (it.isFocused) focusedIndex = index
-                    else if (focusedIndex == index) focusedIndex = -1
+                    if (it.isFocused) focusedKey = itemKey
+                    else if (focusedKey == itemKey) focusedKey = null
                 },
-                focused = inputMode == InputMode.Keyboard && focusedIndex == index,
+                focused = inputMode == InputMode.Keyboard && focusedKey == itemKey,
             )
         }
         if (filter) {
-            row(0)
+            key(itemKeys[0]) { row(0) }
             HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-            Column(Modifier.selectableGroup()) { for (index in 1..items.lastIndex) row(index) }
+            Column(Modifier.selectableGroup()) {
+                for (index in 1 until items.lastIndex) key(itemKeys[index]) { row(index) }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+            key(itemKeys.last()) { row(items.lastIndex) }
         } else {
             for (index in items.indices) {
                 if (index == separatorBefore)
                     HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-                row(index)
+                key(itemKeys[index]) { row(index) }
             }
         }
     }
 }
 
 @Composable
-private fun WorkspacePopupBackHandler(back: () -> Unit) {
-    if (Build.VERSION.SDK_INT >= 33) {
-        val view = LocalView.current
-        val onBack by rememberUpdatedState(back)
-        // Popup's default callback merges outside taps and system Back into one dismissal.
-        DisposableEffect(view) {
-            val dispatcher = view.findOnBackInvokedDispatcher()
-            val callback = OnBackInvokedCallback { onBack() }
-            dispatcher?.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                callback,
-            )
-            onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
-        }
-    }
-}
-
-@Composable
 private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
-    val (label, icon, selected, enabled, destructive, iconSize, onClick) = item
+    val (label, icon, selected, enabled, destructive, _, onClick) = item
     val gesture =
         if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
@@ -759,10 +835,7 @@ private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focuse
             Icon(
                 painterResource(icon),
                 null,
-                Modifier.size(menuIconSlot)
-                    .wrapContentSize()
-                    .size(iconSize)
-                    .testTag("workspace_menu_leading_icon"),
+                Modifier.size(menuIconSlot).testTag("workspace_menu_leading_icon"),
                 tint = if (enabled) foreground else disabledColors.disabledLeadingIconColor,
             )
         }

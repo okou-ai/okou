@@ -67,6 +67,12 @@ export const memoryVersions = pgTable(
     message: text("message"),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    /**
+     * Set while version retention deletes this non-HEAD version's objects.
+     * Publication must not reuse or re-register a retiring version, because
+     * its content-addressed objects may already be gone.
+     */
+    retiringAt: timestamp("retiring_at"),
   },
   (table) => {
     return [

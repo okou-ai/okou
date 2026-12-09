@@ -483,3 +483,102 @@ class TestResponseHeadersSseParser:
         assert "model_sse_usage_finish" not in flow.metadata
         assert "_connector_response_finalizer" not in flow.metadata
         assert metadata_keys.X_NDJSON_STATE not in flow.metadata
+
+    def test_antigravity_stream_generate_content_sets_up_google_sse_parser(self, real_flow):
+        flow = real_flow(
+            with_response=False,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:streamGenerateContent?alt=sse",
+            method="POST",
+        )
+        flow.response = tutils.tresp(
+            status_code=200,
+            headers=header_map(
+                {
+                    "content-type": "text/event-stream; charset=utf-8",
+                    "content-encoding": "gzip",
+                }
+            ),
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = "model-provider:antigravity"
+        flow.metadata[metadata_keys.CLI_AGENT_TYPE] = "antigravity"
+        flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+
+        mitm_addon.responseheaders(flow)
+
+        assert "model_sse_usage_finish" in flow.metadata
+        assert "model_json_usage_finish" not in flow.metadata
+        compressed = gzip.compress(
+            b'data: {"response":{"modelVersion":"gemini-4-neon","usageMetadata":'
+            b'{"promptTokenCount":50,"cachedContentTokenCount":20,'
+            b'"candidatesTokenCount":7,"thoughtsTokenCount":3}}}\n\n'
+        )
+        assert response_stream(flow)(compressed) == compressed
+        assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE] == {
+            "model": "gemini-4-neon",
+            "tokens.input": 30,
+            "tokens.cache_read": 20,
+            "tokens.output": 10,
+        }
+
+    def test_antigravity_generate_content_sets_up_google_json_parser(self, real_flow):
+        flow = real_flow(
+            with_response=False,
+            host="daily-cloudcode-pa.googleapis.com",
+            path="/v1internal:generateContent",
+            method="POST",
+        )
+        flow.response = tutils.tresp(
+            status_code=200,
+            headers=header_map({"content-type": "application/json"}),
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = "model-provider:antigravity"
+        flow.metadata[metadata_keys.CLI_AGENT_TYPE] = "antigravity"
+        flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+
+        mitm_addon.responseheaders(flow)
+
+        assert "model_json_usage_finish" in flow.metadata
+        assert "model_sse_usage_finish" not in flow.metadata
+        body = (
+            b'{"response":{"modelVersion":"gemini-4-neon","usageMetadata":'
+            b'{"promptTokenCount":12,"candidatesTokenCount":4}}}'
+        )
+        assert response_stream(flow)(body) == body
+        response_streaming.finalize_model_json_usage(flow, "")
+        assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE] == {
+            "model": "gemini-4-neon",
+            "tokens.input": 12,
+            "tokens.output": 4,
+        }
+
+    @pytest.mark.parametrize(
+        ("method", "host", "path"),
+        [
+            ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:loadCodeAssist"),
+            ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:retrieveUserQuotaSummary"),
+            ("POST", "daily-cloudcode-pa.googleapis.com", "/v1internal:streamGenerateChat"),
+            ("GET", "www.googleapis.com", "/oauth2/v2/userinfo"),
+            ("GET", "aicode.googleapis.com", "/v1alpha:fetchConfig"),
+        ],
+    )
+    def test_antigravity_non_generate_content_paths_skip_usage_parsers(
+        self, real_flow, method, host, path
+    ):
+        flow = real_flow(with_response=False, host=host, path=path, method=method)
+        flow.response = tutils.tresp(
+            status_code=200,
+            headers=header_map({"content-type": "application/json"}),
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = "model-provider:antigravity"
+        flow.metadata[metadata_keys.CLI_AGENT_TYPE] = "antigravity"
+        flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+
+        mitm_addon.responseheaders(flow)
+
+        assert "model_json_usage_finish" not in flow.metadata
+        assert "model_sse_usage_finish" not in flow.metadata
+        assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
+        wire = b'{"ok":true}'
+        assert response_stream(flow)(wire) == wire
+        assert flow.metadata[metadata_keys.RESPONSE_STREAM_STATE]["total_bytes"] == len(wire)

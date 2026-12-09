@@ -12,6 +12,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -38,7 +39,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -133,6 +133,7 @@ class OkouAppTest {
         chatService: ChatListService = TestChatService(),
         inputModeManager: InputModeManager? = null,
         defaultModel: DefaultModelSettings? = null,
+        namePresentation: WorkspaceNamePresentation? = null,
     ): MemberPreferencesModel {
         val models = compose.runOnIdle {
             val provider =
@@ -264,6 +265,7 @@ class OkouAppTest {
                                 models.first.second,
                                 controls,
                                 projectExpansion = null,
+                                namePresentation = namePresentation,
                                 defaultModel = defaultModel,
                                 snackbar = snackbar,
                                 feedbackInOverlay = feedbackInOverlay,
@@ -299,7 +301,6 @@ class OkouAppTest {
                                                     },
                                                 )
                                         },
-                                        tools = {},
                                         myOkou = {},
                                         workspacePreferences = {
                                             MemberPreferencesSettings(models.second)
@@ -450,24 +451,13 @@ class OkouAppTest {
     fun chatFilterSurvivesSettingsAndBack() {
         render()
         compose.onNodeWithContentDescription("Chats").assertExists()
-        compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
-        compose
-            .onNodeWithTag("workspace_popup")
-            .assertWidthIsEqualTo(244.dp)
-            .assertHeightIsEqualTo(267.dp)
-        compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
-        val bulkActionLabel = compose.onNodeWithText("Mark all as read", useUnmergedTree = true)
-        val labelStart = bulkActionLabel.getUnclippedBoundsInRoot().left
-        for (label in listOf("Inbox", "Unread", "Archived", "Muted")) {
-            val option = compose.onNodeWithText(label, useUnmergedTree = true)
-            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
-        }
+        assertProjectFilterMenu()
         compose.onNodeWithText("Archived").performClick()
-        compose.onNodeWithContentDescription("More actions").performClick()
-        assertNewProjectMenuAlignment(iconIndex = 0)
-        compose.onNodeWithText("Settings").performClick()
+        compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose
@@ -490,17 +480,39 @@ class OkouAppTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun updateOverflowOpensTheSameFilterMenu() {
-        render(updateState = { availableUpdate })
-        compose.onNodeWithContentDescription("More actions").performClick()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            render(
+                updateState = { availableUpdate },
+                namePresentation = WorkspaceNamePresentation(),
+            )
+            assertUpdateOverflowFilterMenu()
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    private fun assertUpdateOverflowFilterMenu() {
+        val more = compose.onNodeWithContentDescription("More actions")
+        more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        more.performClick()
         compose
             .onNodeWithTag("workspace_popup")
             .assertWidthIsEqualTo(244.dp)
-            .assertHeightIsEqualTo(160.dp)
+            .assertHeightIsEqualTo(112.dp)
         val filter = compose.onNodeWithText("Filter").getUnclippedBoundsInRoot()
-        val project = compose.onNodeWithText("New project").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithText("Settings").getUnclippedBoundsInRoot()
-        assertTrue(filter.top < project.top && project.top < settings.top)
-        assertNewProjectMenuAlignment(iconIndex = 1)
+        assertTrue(filter.top < settings.top)
+        compose.onNodeWithText("New Project").assertDoesNotExist()
+        compose.onNodeWithText("Filter").performClick()
+        assertProjectFilterMenu()
+        compose.onNodeWithText("New Project").performClick()
+        compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        more.assertIsFocused()
+        more.performClick()
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected()
         compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
@@ -516,16 +528,33 @@ class OkouAppTest {
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
     }
 
-    private fun assertNewProjectMenuAlignment(iconIndex: Int) {
-        val leadingIcons =
-            compose.onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)
+    private fun assertProjectFilterMenu() {
+        compose
+            .onNodeWithTag("workspace_popup")
+            .assertWidthIsEqualTo(244.dp)
+            .assertHeightIsEqualTo(326.dp)
+        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
+        val bulk =
+            compose
+                .onNodeWithText("Mark all as read")
+                .assertIsNotEnabled()
+                .getUnclippedBoundsInRoot()
+        val inbox = compose.onNodeWithText("Inbox").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, inbox.top - bulk.bottom)
+        val muted = compose.onNodeWithText("Muted").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, project.top - muted.bottom)
         val projectIcon =
-            leadingIcons[iconIndex].assertWidthIsEqualTo(18.dp).assertHeightIsEqualTo(18.dp)
-        val projectText = compose.onNodeWithText("New project", useUnmergedTree = true)
-        val settingsText = compose.onNodeWithText("Settings", useUnmergedTree = true)
+            compose
+                .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
+                .assertWidthIsEqualTo(24.dp)
+                .assertHeightIsEqualTo(24.dp)
+        val projectText = compose.onNodeWithText("New Project", useUnmergedTree = true)
         val labelStart = projectText.getUnclippedBoundsInRoot().left
-        assertEquals(settingsText.getUnclippedBoundsInRoot().left, labelStart)
-        assertEquals(15.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
+        for (label in listOf("Mark all as read", "Inbox", "Unread", "Archived", "Muted")) {
+            val option = compose.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
+        }
+        assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 
     @Test
@@ -586,9 +615,7 @@ class OkouAppTest {
                 val defaultResponse = api.commandResponse
                 val failCatalog = AtomicBoolean(false)
                 api.commandResponse = { request ->
-                    if (
-                        failCatalog.get() && request.requestUrl?.encodedPath == "/api/model-catalog"
-                    )
+                    if (failCatalog.get() && request.requestUrl?.encodedPath == "/api/v2/models")
                         MockResponse().setResponseCode(400)
                     else defaultResponse(request)
                 }
@@ -623,7 +650,7 @@ class OkouAppTest {
                     compose.mainClock.advanceTimeByFrame()
                     compose.waitForIdle()
                     compose.mainClock.advanceTimeBy(450)
-                    compose.onNode(hasText("Auto") and isSelectable()).assertIsDisplayed()
+                    compose.onNode(hasText("Okou") and isSelectable()).assertIsDisplayed()
                     notice.assertIsDisplayed()
 
                     compose.mainClock.advanceTimeBy(2_100)
@@ -767,7 +794,7 @@ class OkouAppTest {
         val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
         input.performTextReplacement("First line\nSecond line")
 
-        val scaledLineHeight = with(Density(density, fontScale = 2f)) { 26.sp.toDp() }
+        val scaledLineHeight = with(Density(density, fontScale = 2f)) { 24.sp.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layouts = mutableListOf<TextLayoutResult>()
         input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -838,72 +865,19 @@ class OkouAppTest {
     @Test
     @Config(qualifiers = "b+zh+Hans-w280dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun workspaceToolEntriesStackWithoutTruncatingChineseAtLargeFontScale() {
+    fun narrowLocalizedHubKeepsAllCategoryChipsReachableAtLargeFontScale() {
         render(fontScale = 2f)
-        for (label in listOf("工作流", "连接器", "成果")) {
-            val entry = compose.onNodeWithContentDescription(label).assertIsDisplayed()
-            val title = compose.onNodeWithText(label, useUnmergedTree = true)
-            val layouts = mutableListOf<TextLayoutResult>()
-            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            assertEquals(1, layout.lineCount)
-            assertFalse(layout.isLineEllipsized(0))
-            assertTrue(
-                title.getUnclippedBoundsInRoot().top > entry.getUnclippedBoundsInRoot().top + 18.dp,
-            )
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun workspaceToolEntryKeepsFocusWhenWidthOrFontScaleChangesItsLayout() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            val width = mutableStateOf(320.dp)
-            val fontScale = mutableStateOf(1f)
-            val requestFocus = FocusRequester()
-            val workflowFocus = FocusRequester()
-            val connectorFocus = FocusRequester()
-            compose.setContent {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale.value),
-                ) {
-                    OkouTheme(dark = false) {
-                        Box(Modifier.width(width.value)) {
-                            WorkspaceToolEntries(
-                                openWorkflows = {},
-                                workflowsFocus = workflowFocus,
-                                onWorkflowsFocusChanged = {},
-                                openArtifacts = {},
-                                artifactFocus = requestFocus,
-                                connectorFocus = connectorFocus,
-                                onConnectorFocusChanged = {},
-                                openConnectors = {},
-                            )
-                        }
-                    }
-                }
-            }
-            val entry = compose.onNodeWithContentDescription("Artifacts")
-            val title = compose.onNodeWithText("Artifacts", useUnmergedTree = true)
-            fun titleOffset() =
-                title.getUnclippedBoundsInRoot().top - entry.getUnclippedBoundsInRoot().top
-
-            entry.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            assertTrue(titleOffset() < 18.dp)
-            compose.runOnIdle { width.value = 300.dp }
-            assertTrue(titleOffset() > 18.dp)
-            entry.assertIsFocused()
-            compose.runOnIdle { width.value = 320.dp }
-            assertTrue(titleOffset() < 18.dp)
-            entry.assertIsFocused()
-            compose.runOnIdle { fontScale.value = 2f }
-            assertTrue(titleOffset() > 18.dp)
-            entry.assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
+        compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed().performClick()
+        for (tag in
+            listOf(
+                "search_type_All",
+                "search_type_Chats",
+                "search_type_Messages",
+                "search_type_Artifacts",
+                "search_type_Workflows",
+                "search_type_Connectors",
+            )) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -920,7 +894,7 @@ class OkouAppTest {
                 }
             }
         render(fontScale = 2f, chatService = chatService)
-        compose.openChatListSettings(more = "Weitere Aktionen", settings = "Einstellungen")
+        compose.openChatListSettings(settings = "Einstellungen")
         selectAppearance("Dunkel", row = "Anzeigemodus")
         compose.onNodeWithText("Dunkel").assertIsDisplayed()
         compose.onNodeWithText("Region").performScrollTo().assertIsDisplayed()

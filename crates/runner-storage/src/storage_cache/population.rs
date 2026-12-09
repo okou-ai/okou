@@ -39,19 +39,20 @@ pub(super) async fn prepare_mixed(
         let mut complete = false;
         let mut early = early;
         let mut warm_archives = PendingGuestArchives::default();
+        let retain_warm = early
+            .as_ref()
+            .is_some_and(|early| early.application.can_retain_warm_archives());
         async {
             let ordinary = async {
                 if concurrency > 0 {
-                    let retain_warm = early
-                        .as_ref()
-                        .is_some_and(|early| early.application.can_retain_warm_archives());
                     return prepare_ordinary(
                         groups,
                         home,
                         concurrency,
                         Some(&cancel_ordinary),
                         stage,
-                        retain_warm.then_some(&mut warm_archives),
+                        retain_warm
+                            .then_some((&mut warm_archives, PendingRetentionLimit::SingleBatch)),
                     )
                     .await
                     .map(OrdinaryPreparation::Staged);
@@ -113,7 +114,10 @@ pub(super) async fn prepare_mixed(
                             concurrency,
                             Some(&cancel_fresh),
                             stage,
-                            None,
+                            retain_warm.then_some((
+                                &mut warm_archives,
+                                PendingRetentionLimit::SingleBatch,
+                            )),
                         ),
                     )
                     .await?;
@@ -158,7 +162,7 @@ pub(super) async fn prepare_mixed(
             };
             if !warm_archives.is_empty() {
                 check_cancel(Some(&cancel_fresh))?;
-                flush_guest_stage_batch(&mut warm_archives.batch, stage).await?;
+                flush_guest_stage_batch_chunked(&mut warm_archives.batch, stage).await?;
             }
             if incremental
                 && !fresh.is_empty()
@@ -193,11 +197,11 @@ pub(super) async fn prepare_mixed(
                         && fresh.is_empty()
                         && matches!(&ordinary, OrdinaryPreparation::Staged(_))
                         && let Some(early) = early.as_mut()
-                        && let Some(outcome) = early
+                        && let Some(retained) = early
                             .application
-                            .retain_small_fresh_artifact(&mut ready, stage.metrics)
+                            .retain_fresh_archives(&mut ready, stage.metrics)
                     {
-                        fresh.push(outcome);
+                        fresh.extend(retained);
                     } else {
                         let staged =
                             stage_fresh_archives(std::mem::take(&mut ready), stage).await?;
@@ -350,11 +354,12 @@ pub(super) async fn prepare_ordinary(
     concurrency: usize,
     cancel: Option<&CancellationToken>,
     stage: &mut GuestStageRecorder<'_>,
-    pending_archives: Option<&mut PendingGuestArchives>,
+    pending_archives: Option<(&mut PendingGuestArchives, PendingRetentionLimit)>,
 ) -> RunnerResult<Vec<(CacheTargetGroup, TargetOutcome)>> {
     let mut groups = JoinSet::new();
     let mut outcomes = Vec::new();
     let mut batch = GuestStageBatch::default();
+    let mut retention = pending_archives.as_ref().map(|(_, limit)| *limit);
     let result = async {
         for group in targets {
             check_cancel(cancel)?;
@@ -362,8 +367,15 @@ pub(super) async fn prepare_ordinary(
                 let Some(task) = next_group(&mut groups, cancel).await? else {
                     break;
                 };
-                stage_joined_processed_group(&mut groups, task, &mut outcomes, &mut batch, stage)
-                    .await?;
+                stage_joined_processed_group(
+                    &mut groups,
+                    task,
+                    &mut outcomes,
+                    &mut batch,
+                    stage,
+                    &mut retention,
+                )
+                .await?;
                 check_cancel(cancel)?;
             }
             let home = home.clone();
@@ -386,19 +398,25 @@ pub(super) async fn prepare_ordinary(
             });
         }
         while let Some(task) = next_group(&mut groups, cancel).await? {
-            stage_joined_processed_group(&mut groups, task, &mut outcomes, &mut batch, stage)
-                .await?;
+            stage_joined_processed_group(
+                &mut groups,
+                task,
+                &mut outcomes,
+                &mut batch,
+                stage,
+                &mut retention,
+            )
+            .await?;
         }
         check_cancel(cancel)?;
-        // Only a complete warm batch can replace the sole staging call. Use
-        // the sealed receive path for the attachment and leave small writes alone.
-        if let Some(pending) = pending_archives
-            && !stage.metrics.attempted
-            && batch.content_bytes >= 1024 * 1024
+        // An overflow in this batch clears retention before flushing.
+        if let Some((pending, _)) = pending_archives
+            && retention.is_some()
+            && !batch.is_empty()
         {
             pending.batch = batch;
         } else {
-            flush_guest_stage_batch(&mut batch, stage).await?;
+            flush_guest_stage_batch_chunked(&mut batch, stage).await?;
         }
         Ok(outcomes)
     }

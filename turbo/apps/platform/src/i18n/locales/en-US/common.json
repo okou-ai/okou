@@ -44,38 +44,47 @@
     },
     "context": {
       "access": "Access",
+      "cleanupPaths": "Cleanup Paths",
       "environmentMapping": "Environment Mapping",
       "featureFlags": "Feature Flags",
+      "filterSkills": "Filter skills by name or path",
       "firewalls": "Firewalls",
-      "modelProvider": "Model Provider",
-      "modelRoute": "Model Route",
+      "mountKind": {
+        "instructions": "Instructions",
+        "memory": "Memory",
+        "skill": "Skill",
+        "template": "Template"
+      },
+      "mountOutcome": {
+        "applied": "Applied",
+        "empty": "Empty",
+        "failed": "Failed",
+        "reused": "Reused",
+        "skipped": "Skipped"
+      },
       "mountPath": "Mount Path",
       "name": "Name",
       "networkPolicies": "Network Policies",
+      "noMatchingSkills": "No matching skills",
       "none": "None",
       "prompt": "Prompt",
       "readOnly": "Read only",
       "readWrite": "Read/write",
       "runId": "Run ID",
-      "runtimeModel": "Runtime Model",
-      "runtimeProvider": "Runtime Provider",
       "secrets": "Secrets",
-      "selectedModel": "Selected Model",
       "session": "Session",
+      "skillsCount": "Skills ({{total}})",
+      "status": "Status",
       "storageMounts": "Storage Mounts",
       "storageName": "Storage Name",
       "systemPrompt": "System Prompt",
+      "type": "Type",
       "value": "Value",
       "variables": "Variables",
       "version": "Version"
     },
     "detail": {
       "activity": "Activity",
-      "contextUnavailable": {
-        "description": "Execution context is not available for this run. It may be an older run created before context snapshots were enabled.",
-        "title": "Context not available"
-      },
-      "downloadRawData": "Download raw data",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Wait for your current run to complete before starting a new one.",
@@ -96,38 +105,7 @@
         "status": "Status",
         "time": "Time"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} provided by {{provider}}",
-      "networkEmpty": {
-        "description": "No network traffic was recorded for this run.",
-        "title": "No network logs"
-      },
-      "notFound": {
-        "back": "Back to chats",
-        "description": "This log doesn't exist or you don't have permission to view it in the current workspace.",
-        "title": "Log not found"
-      },
-      "runner": {
-        "environment": "Environment",
-        "framework": "Framework",
-        "generation": "Generation",
-        "hostname": "Hostname",
-        "provisioning": "Provisioning",
-        "runnerId": "Runner ID",
-        "startup": "Startup",
-        "startupBlank": "Blank start",
-        "startupBlankDescription": "A prepared sandbox started with a fresh home directory.",
-        "startupCold": "Cold start",
-        "startupColdDescription": "A fresh sandbox and workspace were prepared.",
-        "startupHome": "Home reuse",
-        "startupHomeDescription": "A fresh sandbox restored a cached home directory.",
-        "startupSandbox": "Sandbox reuse",
-        "startupSandboxDescription": "The sandbox and its workspace were reused.",
-        "startupUnknown": "Unknown",
-        "startupUnknownDescription": "Startup reuse details are unavailable.",
-        "unavailable": "Unavailable",
-        "version": "Version"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} matched)",
         "noEvents": "No events available",
@@ -140,11 +118,9 @@
       "tabs": {
         "context": "Context",
         "network": "Network",
-        "runner": "Runner",
         "steps": "Steps"
       }
     },
-    "documentTitle": "Activity",
     "events": {
       "agents_one": "agent",
       "agents_other": "agents",
@@ -573,7 +549,6 @@
     "favorites": {
       "add": "Add to favorites",
       "added": "Added to favorites",
-      "collections": "Artifact collections",
       "continueBrowsing": "Load more to keep browsing your favorites.",
       "emptyDescription": "Save artifacts from their more menu to find them here.",
       "emptyTitle": "No favorites yet",
@@ -582,8 +557,7 @@
       "removed": "Removed from favorites",
       "title": "Favorites",
       "unavailable": "Unavailable artifact",
-      "view": "View favorites",
-      "yourArtifacts": "Your artifacts"
+      "view": "View favorites"
     },
     "fileBadges": {
       "artwork": "ART",
@@ -825,213 +799,11 @@
       "visibility": {
         "changeLabel": "Change template visibility"
       },
-      "website": "Website",
-      "workflowCatalog": {
-        "auto-inbox-label": {
-          "description": "Create a workflow that runs when a Gmail label is applied and handles the labeled inbox item.",
-          "shortDescription": "Run a workflow when you apply a Gmail label.",
-          "title": "Auto-inbox label"
-        },
-        "auto-merge-github-prs": {
-          "description": "Review PRs labeled ready-to-merge, wait for CI, then merge and post to Slack.",
-          "shortDescription": "Merge ready-to-merge PRs once CI passes.",
-          "title": "Auto-merge GitHub PRs"
-        },
-        "catch-calendar-conflicts": {
-          "description": "Scan your calendar for double-bookings and alert you early.",
-          "shortDescription": "Catch double-bookings in your calendar early.",
-          "title": "Catch Google Calendar conflicts"
-        },
-        "catch-leads-gmail": {
-          "description": "Spot buying signals in new email and log the qualified leads.",
-          "shortDescription": "Spot buying signals and log qualified leads.",
-          "title": "Catch leads from Gmail"
-        },
-        "chase-overdue-asana-tasks": {
-          "description": "Find overdue Asana tasks and nudge their owners on Slack.",
-          "shortDescription": "Nudge the owners of overdue Asana tasks.",
-          "title": "Chase overdue Asana tasks"
-        },
-        "check-posthog-signup-funnel": {
-          "description": "Track the signup funnel and post the biggest drop-off to Slack.",
-          "shortDescription": "Post the signup funnel's biggest drop-off.",
-          "title": "Check the PostHog signup funnel"
-        },
-        "compare-google-ads-last-month": {
-          "description": "Compare ad spend and ROAS to last month and flag anomalies in Slack.",
-          "shortDescription": "Compare ad spend and ROAS to last month.",
-          "title": "Compare Google Ads vs last month"
-        },
-        "creator-shortlist-to-sheets": {
-          "description": "Score the creators you are considering on reach and engagement, ranked in one sheet.",
-          "shortDescription": "Rank creators by reach and engagement in a sheet.",
-          "title": "Build a creator shortlist in Google Sheets"
-        },
-        "daily-standup-report": {
-          "description": "Pull product and engineering signals each morning, create a short report, and post it to Slack.",
-          "shortDescription": "Post a morning product and engineering brief.",
-          "title": "Daily standup report"
-        },
-        "draft-github-release-notes-notion": {
-          "description": "Turn the PRs merged since the last release into clean notes in Notion.",
-          "shortDescription": "Turn merged PRs into release notes in Notion.",
-          "title": "Draft GitHub release notes in Notion"
-        },
-        "draft-newsletter-mailchimp": {
-          "description": "Assemble recent updates into a newsletter draft in Mailchimp.",
-          "shortDescription": "Assemble recent updates into a newsletter.",
-          "title": "Draft the newsletter in Mailchimp"
-        },
-        "feedback-router": {
-          "description": "Watch a Slack channel and route product feedback into Notion with labels and owners.",
-          "shortDescription": "Route product feedback from Slack into Notion.",
-          "title": "Feedback router"
-        },
-        "file-gmail-invoices-drive": {
-          "description": "File invoice emails to Drive and log each one in a Sheet.",
-          "shortDescription": "File invoice emails to Drive and log them.",
-          "title": "File Gmail invoices to Google Drive"
-        },
-        "file-sentry-crashes-github": {
-          "description": "Rank new Sentry errors by user impact and file the worst as GitHub issues.",
-          "shortDescription": "File the worst Sentry errors as GitHub issues.",
-          "title": "File Sentry crashes as GitHub issues"
-        },
-        "flagged-gmail-todoist-tasks": {
-          "description": "Turn the emails you flag into Todoist tasks automatically.",
-          "shortDescription": "Turn flagged emails into Todoist tasks.",
-          "title": "Turn flagged Gmail into Todoist tasks"
-        },
-        "github-idea-to-notion-spec": {
-          "description": "Expand a labeled GitHub issue into a structured product spec in Notion.",
-          "shortDescription": "Expand a GitHub issue into a Notion spec.",
-          "title": "Turn a GitHub idea into a Notion spec"
-        },
-        "github-pr-summarizer": {
-          "description": "Collect merged pull requests, save a structured report in Notion, and optionally post to Slack.",
-          "shortDescription": "Collect merged pull requests into a report.",
-          "title": "GitHub PR summarizer"
-        },
-        "gmail-reconnect-reminders": {
-          "description": "Surface important contacts you haven't emailed in a while.",
-          "shortDescription": "Surface contacts you haven't emailed lately.",
-          "title": "Get Gmail reconnect reminders"
-        },
-        "highlight-key-emails-gmail": {
-          "description": "Surface the few emails that actually need your attention.",
-          "shortDescription": "Surface the emails that need your attention.",
-          "title": "Highlight key emails in Gmail"
-        },
-        "keyword-ranks-to-sheets": {
-          "description": "Check where your pages rank for the keywords you care about and log the movers.",
-          "shortDescription": "Log weekly keyword rank movement to a sheet.",
-          "title": "Track keyword rankings in Google Sheets"
-        },
-        "morning-brief": {
-          "description": "Turn Gmail, Calendar, and Notion updates into a short daily plan in Slack.",
-          "shortDescription": "Turn mail and meetings into a short daily plan.",
-          "title": "Morning brief"
-        },
-        "new-gmail-contacts-hubspot": {
-          "description": "Add and enrich unknown email senders as HubSpot contacts.",
-          "shortDescription": "Add unknown email senders to HubSpot.",
-          "title": "Add new Gmail contacts to HubSpot"
-        },
-        "personal-weekly-digest": {
-          "description": "Summarize GitHub, Gmail, and Calendar activity into one weekly Slack update.",
-          "shortDescription": "Summarize your week across GitHub and Gmail.",
-          "title": "Personal weekly digest"
-        },
-        "post-release-notes-slack": {
-          "description": "Draft a changelog from recently shipped work and post it to Slack.",
-          "shortDescription": "Draft a changelog and post it to Slack.",
-          "title": "Post release notes to Slack"
-        },
-        "prep-google-calendar-meetings": {
-          "description": "Research external attendees and send a prep brief before meetings.",
-          "shortDescription": "Send a prep brief before external meetings.",
-          "title": "Prep for Google Calendar meetings"
-        },
-        "research-calendar-meetings": {
-          "description": "Research the people you're meeting before each calendar event.",
-          "shortDescription": "Research the people you meet before each event.",
-          "title": "Research your calendar meetings"
-        },
-        "send-bugs-github-slack": {
-          "description": "File bug-tagged reports as GitHub issues and alert the team on Slack.",
-          "shortDescription": "File bug reports as GitHub issues.",
-          "title": "Send bugs to GitHub and Slack"
-        },
-        "sentry-issue-digest": {
-          "description": "Send a daily digest of critical and high-severity Sentry issues to Slack.",
-          "shortDescription": "Send a daily digest of critical Sentry issues.",
-          "title": "Sentry issue digest"
-        },
-        "social-posts-to-sheets": {
-          "description": "Gather public posts and engagement from the accounts you track into one sheet.",
-          "shortDescription": "Gather public social posts into one sheet.",
-          "title": "Collect social posts into Google Sheets"
-        },
-        "sort-gmail-draft-replies": {
-          "description": "Sort your inbox and draft replies to the emails that need them.",
-          "shortDescription": "Sort your inbox and draft the replies needed.",
-          "title": "Sort Gmail and draft replies"
-        },
-        "summarize-gmail-newsletters": {
-          "description": "Digest the newsletters in your inbox into one short summary.",
-          "shortDescription": "Digest your newsletters into one summary.",
-          "title": "Summarize Gmail newsletters"
-        },
-        "support-ticket-router": {
-          "description": "Classify support emails, create Notion records, and alert Slack for critical tickets.",
-          "shortDescription": "Classify support email and flag critical ones.",
-          "title": "Support ticket router"
-        },
-        "sync-asana-projects-notion": {
-          "description": "Roll up Asana project status into a single board in Notion.",
-          "shortDescription": "Roll up Asana project status into Notion.",
-          "title": "Sync Asana projects to Notion"
-        },
-        "sync-linear-roadmap-notion": {
-          "description": "Keep a Notion roadmap in sync with your Linear issue status.",
-          "shortDescription": "Keep a Notion roadmap in sync with Linear.",
-          "title": "Sync the Linear roadmap to Notion"
-        },
-        "track-feature-usage-posthog": {
-          "description": "Surface the biggest weekly shifts in feature usage from PostHog.",
-          "shortDescription": "Surface the week's biggest usage shifts.",
-          "title": "Track feature usage with PostHog"
-        },
-        "vercel-deploy-digest": {
-          "description": "Monitor Vercel deployments, link them to GitHub commits, and alert Slack on failures.",
-          "shortDescription": "Alert Slack when a Vercel deploy fails.",
-          "title": "Vercel deploy digest"
-        },
-        "web-data-to-sheets": {
-          "description": "Pull the same fields from a list of pages on a schedule and keep the history in one sheet.",
-          "shortDescription": "Pull fields from a page list into one sheet.",
-          "title": "Collect web page data into a spreadsheet"
-        },
-        "x-brand-monitor": {
-          "description": "Track brand mentions on X, save relevant posts in Notion, and alert Slack on high-signal mentions.",
-          "shortDescription": "Alert Slack on strong brand mentions on X.",
-          "title": "X brand monitor"
-        }
-      },
-      "workflowCategories": {
-        "CEO": "CEO",
-        "Data": "Data",
-        "Engineering": "Engineering",
-        "Everyone": "Everyone",
-        "Marketing": "Marketing",
-        "Operations": "Operations",
-        "Product": "Product",
-        "Sales": "Sales",
-        "Support": "Support"
-      }
+      "website": "Website"
     },
     "title": "Artifacts",
     "toasts": {
+      "attachmentUnavailable": "This attachment is currently unavailable.",
       "copyLinkFailed": "Failed to copy link",
       "downloadFailed": "Download failed",
       "linkCopied": "Link copied"
@@ -1298,9 +1070,9 @@
         "advancedTools": "Dozens of advanced tools, built in",
         "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
-        "concurrentAgents": "{{slots}} tasks running at once",
+        "cloudComputers": "{{slots}} cloud computers for you",
         "connectedAutomations": "Scheduled & app automations",
-        "create": "Slides, docs, images, sites & charts",
+        "create": "Slides, docs, images, sites & charts · Download & export",
         "everythingInBuiltForTeams": "Everything in {{plan}}, built for teamwork",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Member roles & usage packages",
@@ -1309,6 +1081,7 @@
         "research": "People search & research",
         "sharedWorkflows": "Reusable team workflows",
         "supportPriority": "Priority support",
+        "teamCloudComputers": "{{slots}} cloud computers",
         "teamCompliance": "SOC 2 Type II in progress · GDPR & CCPA/CPRA compliant",
         "templates": "Ready-made & custom templates",
         "voiceInput": "Voice: {{requests}} requests, {{minutes}} min/day",
@@ -1364,6 +1137,7 @@
           "today": "Today"
         },
         "memberExclusive": "Member packages are optional. Any overage uses pay-as-you-go credits.",
+        "memberPackageRange": "Member packages {{lowest}}–{{highest}} each",
         "memberPackages": "Member packages",
         "memberUsage": "Member usage",
         "migration": {
@@ -1391,13 +1165,14 @@
         "packOption": "{{price}} · {{credits}} credits · {{discount}}% off",
         "paidPackageRequired": "Select a paid package for at least one member to continue.",
         "planChangeError": "Could not prepare the subscription change.",
-        "planPlusPackages": "Plan {{plan}} · member packages {{lowest}}–{{highest}} each",
         "planStep": "Plan",
         "priceFrom": "from",
         "purchasedCredits": "Purchased credits",
         "selectPlan": "Start with {{plan}}",
         "selectUsage": "Usage for {{name}}",
         "stepOfTotal": "Step {{current}} of {{total}}",
+        "taskEstimate": "≈ {{everyday}} everyday tasks or ≈ {{research}} research tasks",
+        "teamCapacitySummary": "Everything in {{plan}}, with more cloud computers for parallel runs.",
         "totalCreditsWithBonus": "{{credits}} credits · {{bonus}} bonus"
       }
     },
@@ -1473,6 +1248,7 @@
     }
   },
   "browserSession": {
+    "addressPlaceholder": "Enter an address or search",
     "authorizationRequired": "Cloud browser is not enabled for this chat",
     "blankPage": {
       "description": "{{assistantName}} opens pages here as it works. Enter a URL above to browse yourself.",
@@ -1516,7 +1292,6 @@
     "address": "Address",
     "addressOpening": "A page is still opening. Try again shortly.",
     "addressPreparing": "The browser is not ready. Try again shortly.",
-    "addressSearchPlaceholder": "Enter an address or search",
     "allTabs": "All tabs",
     "automatic": "Automatic",
     "back": "Back",
@@ -1541,7 +1316,6 @@
     "liveView": "Live browser view",
     "newTab": "New tab",
     "noTabs": "No tabs open",
-    "openAddress": "Open address",
     "operationFailed": "The browser action could not be completed. Check the browser before trying again.",
     "paused": "Viewing paused",
     "quality": "Image quality",
@@ -1556,7 +1330,6 @@
     "remoteInput": "Remote browser input",
     "resolution": "Resolution",
     "retryImage": "Retry live image",
-    "searchGoogle": "Search Google",
     "settings": "Browser settings",
     "sharedTransport": "Shared connection",
     "sizeInitial": "On connection",
@@ -1661,7 +1434,9 @@
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
       "googleDrivePicker": {
         "action": "Upload from Google Drive",
-        "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
+        "authorizationError": "Couldn't open Google Drive. Check that pop-ups are allowed, then try again.",
+        "chooseAccount": "Choose a Google account",
+        "downloadFailed": "Couldn't get {{filename}} from Google Drive.",
         "otherAccount": "Use another Google account",
         "switchAccount": "Switch account"
       },
@@ -1820,6 +1595,17 @@
       "customAmountError": "Enter between $1 and $10,000",
       "customDollarAmount": "Custom dollar amount",
       "outOfCredits": "You're out of credits",
+      "payAsYouGo": {
+        "continue": "Continue with {{amount}}",
+        "description": "A one-time credit purchase to keep going. No plan to commit to.",
+        "flexibleTitle": "Top up anytime",
+        "neverExpireTitle": "Credits never expire",
+        "noSubscriptionTitle": "No subscription",
+        "oneTime": "One-time payment",
+        "proHint": "Volume discounts on monthly credit packages, plus Pro-only features.",
+        "proTitle": "Save with Pro",
+        "title": "Pay as you go"
+      },
       "upgradeToContinue": "Upgrade to Pro to keep chatting with {{assistantName}}.",
       "upgradeToPro": "Upgrade to Pro",
       "upgradeToRun": "Upgrade to Pro to run {{assistantName}}",
@@ -1882,7 +1668,752 @@
       "explore": "Explore",
       "exploreWhatsNew": "Explore what's new",
       "quickActions": {
-        "title": "Quick actions"
+        "automate": "Automate",
+        "catalog": {
+          "actions": {
+            "ad-auto-alert": {
+              "prompt": "Check ad spend daily and alert me if campaign spend spikes or conversions drop sharply. Show me the setup for approval before enabling it.",
+              "title": "Ad spend alerts"
+            },
+            "ad-auto-weekly": {
+              "prompt": "Every Monday morning, summarize last week’s Google Ads spend, conversions, cost changes, and anomalies. Show me the setup for approval before enabling it.",
+              "title": "Weekly Google Ads report"
+            },
+            "ad-best": {
+              "prompt": "Find my best Google Ads campaigns and keywords over the last 30 days and explain what worked.",
+              "title": "Find top ads"
+            },
+            "ad-budget": {
+              "prompt": "Use 30 days of campaign cost per conversion to recommend budget changes. Explain your reasoning and wait for approval before applying them.",
+              "title": "Rebalance ad budgets"
+            },
+            "ad-copy": {
+              "prompt": "Use my top-performing ads to write five headline and description sets for [product or campaign]. Follow the Google Ads character limits.",
+              "title": "Write ad copy"
+            },
+            "ad-perf": {
+              "prompt": "Compare my Google Ads performance over the last 7 days with the previous week. Cover spend, clicks, conversions, and cost per conversion.",
+              "title": "Check ad performance"
+            },
+            "ad-terms": {
+              "prompt": "Review the search terms that triggered my ads over the last 30 days. Flag the ones that converted and the ones that were irrelevant.",
+              "title": "Review search terms"
+            },
+            "ad-waste": {
+              "prompt": "Find Google Ads keywords, search terms, and ad groups that spent heavily without converting in the last 30 days. Estimate monthly savings and suggest negative keywords and budget changes for approval.",
+              "title": "Spot wasted ad spend"
+            },
+            "an-auto": {
+              "prompt": "Every Monday, update the same dashboard link with site traffic, sources, conversions, and anomalies. Show me the setup for approval before enabling it.",
+              "title": "Weekly traffic dashboard"
+            },
+            "an-optimize": {
+              "prompt": "Find high-traffic pages with low conversion rates or high bounce rates. Give specific suggestions to improve them.",
+              "title": "Find pages to improve"
+            },
+            "an-overview": {
+              "prompt": "Compare my website’s last 7 days with the previous week. Include visits, users, bounce rate, and conversions.",
+              "title": "Review site traffic"
+            },
+            "an-pages": {
+              "prompt": "List the most visited pages over the past 30 days. Also show which pages lead on time spent and conversions.",
+              "title": "Find top pages"
+            },
+            "an-source": {
+              "prompt": "Show my main traffic sources and which channels bring in users who are most likely to convert.",
+              "title": "Find traffic sources"
+            },
+            "an-why": {
+              "prompt": "Explain what drove recent changes in site traffic. Break the change down by channel, page, and region.",
+              "title": "Explain traffic changes"
+            },
+            "ca-add": {
+              "prompt": "Add a calendar event for [what, when, and who]. Show me the event before sending invites.",
+              "title": "Add a calendar event"
+            },
+            "ca-auto-brief": {
+              "prompt": "When a new external meeting lands on my calendar, give me a brief a day ahead with attendee backgrounds, relevant emails, and questions to ask. Show me the setup for approval before enabling it.",
+              "title": "Auto-prep meeting briefs"
+            },
+            "ca-brief": {
+              "prompt": "Create a one-page brief for my [next] external meeting. Use public sources for attendee backgrounds, recap our emails, link relevant docs, and include the goal and three questions to ask.",
+              "title": "Prep a meeting brief"
+            },
+            "ca-conflict": {
+              "prompt": "Find conflicts and overloaded days on my calendar this week. Suggest changes and draft rescheduling messages. Wait for approval before editing events.",
+              "title": "Resolve conflicts"
+            },
+            "ca-focus": {
+              "prompt": "Find two hours of focus time per day this week around my existing meetings. Show me the plan before adding the blocks.",
+              "title": "Block focus time"
+            },
+            "ca-free": {
+              "prompt": "Find three 45-minute openings [next week], avoiding lunchtime. Include dates and time zones.",
+              "title": "Find time slots"
+            },
+            "ca-review": {
+              "prompt": "Review the last two weeks of my calendar. Break down time in meetings and short gaps, suggest recurring meetings to shorten or cancel, and recommend changes for next week.",
+              "title": "Review my time"
+            },
+            "ca-schedule": {
+              "prompt": "Read [email] to understand the meeting request. Check my calendar and draft a reply with three options. I’ll ask you to send the invite once they pick a time.",
+              "title": "Find a meeting time"
+            },
+            "ca-today": {
+              "prompt": "List today’s meetings in order with their attendees. Flag conflicts and meetings that need prep.",
+              "title": "See today’s schedule"
+            },
+            "ct-build": {
+              "prompt": "Find people I emailed in the last three months who aren’t in my contacts. Group them and ask before adding them.",
+              "title": "Find contacts in email"
+            },
+            "ct-dedupe": {
+              "prompt": "Find duplicate or incomplete contacts. Propose merges and wait for approval before applying them.",
+              "title": "Merge duplicate contacts"
+            },
+            "ct-fill": {
+              "prompt": "Use email signatures to fill gaps in company, title, and phone number for my contacts. Show me the proposed changes first.",
+              "title": "Fill in contact details"
+            },
+            "ct-find": {
+              "prompt": "Find contact details for [person] and summarize our recent interactions.",
+              "title": "Find a contact"
+            },
+            "ct-group": {
+              "prompt": "Group my contacts by [customers, coworkers, suppliers]. Show me the proposed groups first.",
+              "title": "Group contacts"
+            },
+            "dc-auto-weekly": {
+              "prompt": "Every Friday at 5 p.m., write a Google Docs status report from my sent emails, meetings, and edited docs that week. Show me the setup for approval before enabling it.",
+              "title": "Weekly status report"
+            },
+            "dc-diff": {
+              "prompt": "Compare [doc A] and [doc B]. List material changes to amounts, scope, dates, or responsibilities and flag anything unfavorable to us.",
+              "title": "Compare two drafts"
+            },
+            "dc-format": {
+              "prompt": "Clean up the heading levels and list styles in [doc link] and add a table of contents. Tell me what will change before editing.",
+              "title": "Format a doc"
+            },
+            "dc-polish": {
+              "prompt": "Rewrite [doc link] for clarity and brevity while preserving the meaning. Save the revision as a new doc.",
+              "title": "Polish a doc"
+            },
+            "dc-ppt": {
+              "prompt": "Make an 8–10-slide deck from [doc link]. Keep the key figures and add speaker notes to each slide.",
+              "title": "Turn a doc into slides"
+            },
+            "dc-review": {
+              "prompt": "Review [doc link] for gaps in logic, unclear passages, and missing data. Leave your feedback as comments in the doc.",
+              "title": "Review a doc"
+            },
+            "dc-sum": {
+              "prompt": "Summarize [doc link]. Lead with the takeaway in one sentence, then list key points and next steps.",
+              "title": "Summarize a doc"
+            },
+            "dc-translate": {
+              "prompt": "Translate [doc link] into [target language]. Keep the headings, lists, and table formatting, and save it as a new doc.",
+              "title": "Translate a doc"
+            },
+            "dc-write": {
+              "prompt": "Use [paste notes] to write a [proposal, explainer, or summary] in Google Docs.",
+              "title": "Write from notes"
+            },
+            "dr-ask": {
+              "prompt": "Use my Drive files to answer [your question]. Cite the files you used.",
+              "title": "Find answers in files"
+            },
+            "dr-auto-tidy": {
+              "prompt": "Every Friday, file new Drive items from that week in the right folders using the filing rules and tell me what moved. Show me the setup for approval before enabling it.",
+              "title": "File new docs weekly"
+            },
+            "dr-find": {
+              "prompt": "Find [describe the file, e.g. last quarter’s quote for a client] in Drive. List the closest matches with links and last modified dates.",
+              "title": "Find a file"
+            },
+            "dr-organize": {
+              "prompt": "Review [folder] and propose a folder structure and naming convention. Show me the plan before moving or renaming files.",
+              "title": "Organize a folder"
+            },
+            "dr-ppt": {
+              "prompt": "Make an approximately 10-slide deck from [folder or file links]. Lead with the conclusion and cite sources for key figures.",
+              "title": "Turn files into slides"
+            },
+            "dr-recent": {
+              "prompt": "List files updated in Drive or newly shared with me in the last week. Say who changed each file and summarize the changes.",
+              "title": "See recent file changes"
+            },
+            "dr-report": {
+              "prompt": "Combine [file links] into one report. Remove repetition, flag conflicting details, and end with decisions still to make.",
+              "title": "Make a report from files"
+            },
+            "dr-share": {
+              "prompt": "Find Drive files shared with anyone who has the link or with people outside my company. List them and recommend which permissions to revoke.",
+              "title": "Review file access"
+            },
+            "dr-space": {
+              "prompt": "Find large files, duplicates, and large files I rarely open. Estimate storage savings and show me the list before deleting anything.",
+              "title": "Free up Drive space"
+            },
+            "dr-sum": {
+              "prompt": "Summarize [Drive link]. Lead with the takeaway in one sentence, then give 3–5 key points.",
+              "title": "Summarize a file"
+            },
+            "fm-auto": {
+              "prompt": "When [form] gets a new response, send me a short summary and draft a reply if follow-up is needed. Show me the setup for approval before enabling it.",
+              "title": "Auto-review new responses"
+            },
+            "fm-follow": {
+              "prompt": "Draft a personalized email for each respondent to [form]. Save the drafts for review.",
+              "title": "Draft follow-up emails"
+            },
+            "fm-make": {
+              "prompt": "Create a [signup, survey, or feedback] form that collects [fields]. Give me a link to review it.",
+              "title": "Create a form"
+            },
+            "fm-sheet": {
+              "prompt": "Put responses from [form] into Google Sheets and summarize them by [question].",
+              "title": "Export to Sheets"
+            },
+            "fm-sum": {
+              "prompt": "Summarize responses to [form link]. Include the main findings, response percentages, and representative quotes.",
+              "title": "Summarize form responses"
+            },
+            "gh-auto-ci": {
+              "prompt": "When CI fails in [repo], read the logs, identify the code issue or flaky test if possible, and suggest a fix. Show me the setup for approval before enabling it.",
+              "title": "Auto-diagnose CI failures"
+            },
+            "gh-auto-review": {
+              "prompt": "Review new PRs in [repo] automatically and send me the findings. Ask before posting comments. Show me the setup for approval before enabling it.",
+              "title": "Auto-review new PRs"
+            },
+            "gh-auto-weekly": {
+              "prompt": "Every Friday, write a report on this week’s merged PRs and closed issues in [repo]. Show me the setup for approval before enabling it.",
+              "title": "Weekly engineering report"
+            },
+            "gh-ci": {
+              "prompt": "Read the latest failed CI logs for [repo or PR]. Check whether the failure came from the code or a flaky test and suggest a fix.",
+              "title": "Diagnose a CI failure"
+            },
+            "gh-issues": {
+              "prompt": "Review open issues in [repo]. Flag duplicates, stale items, and urgent issues. Suggest labels and priorities for approval.",
+              "title": "Triage issues"
+            },
+            "gh-pr-sum": {
+              "prompt": "Summarize [PR link], including what changed, why, and what risks to check.",
+              "title": "Summarize a PR"
+            },
+            "gh-release": {
+              "prompt": "Write customer-facing release notes from PRs merged in [repo] since the last release. Include features, improvements, fixes, and upgrade notes.",
+              "title": "Write release notes"
+            },
+            "gh-review": {
+              "prompt": "Review [PR link] for bugs, security issues, and missing tests. List findings by severity and ask before posting comments.",
+              "title": "Review a PR"
+            },
+            "gh-review-q": {
+              "prompt": "List PRs awaiting my review, oldest first. Summarize each change in one line.",
+              "title": "See PRs awaiting review"
+            },
+            "gh-week": {
+              "prompt": "Summarize PRs merged in [repo] this week. Group them into features, improvements, and fixes.",
+              "title": "See this week’s merges"
+            },
+            "gm-auto-alert": {
+              "prompt": "Set up an alert for emails from [senders] or containing [keywords]. Include a one-line summary in each alert. Show me the setup for approval before enabling it.",
+              "title": "Important email alerts"
+            },
+            "gm-auto-draft": {
+              "prompt": "Set up a workflow that drafts replies in my tone when a new email needs an answer. Save each reply as a draft for review. Show me the setup for approval before enabling it.",
+              "title": "Auto-draft replies"
+            },
+            "gm-auto-invoice": {
+              "prompt": "When an invoice or receipt arrives by email, save the attachment to [Drive folder] and add a row to [spreadsheet]. Show me the setup for approval before enabling it.",
+              "title": "Auto-file invoices"
+            },
+            "gm-auto-morning": {
+              "prompt": "Set up an 8:30 a.m. daily brief with today’s meetings, important emails, replies I owe, and anything due today. Show me the setup for approval before enabling it.",
+              "title": "Daily work brief"
+            },
+            "gm-batch": {
+              "prompt": "Find all emails waiting for my reply. Draft each response in my tone and group the drafts for review before sending.",
+              "title": "Draft replies in bulk"
+            },
+            "gm-client": {
+              "prompt": "Create a one-page brief on [client] using emails, meetings, and docs. Include a timeline, our commitments, open issues, and next steps. Save a follow-up email as a draft.",
+              "title": "Create a client brief"
+            },
+            "gm-find": {
+              "prompt": "Find [describe the email, e.g. last month’s Stripe invoice]. Link to it and summarize the key points.",
+              "title": "Find an email"
+            },
+            "gm-followup": {
+              "prompt": "Find emails I sent in the past two weeks that still have no reply. Pick the ones worth following up on and save polite follow-up drafts.",
+              "title": "Draft follow-ups"
+            },
+            "gm-invoice": {
+              "prompt": "Find invoices and receipts in my email from the past month. Log the date, vendor, amount, and currency in Google Sheets. Save the attachments to [Drive folder].",
+              "title": "Log invoices & receipts"
+            },
+            "gm-promo": {
+              "prompt": "Find my top senders of promotional emails and notifications over the past 30 days. Include unsubscribe links and suggest older emails to archive. Wait for approval before archiving.",
+              "title": "Tidy promo emails"
+            },
+            "gm-reply": {
+              "prompt": "Summarize what the sender wants in [this email or someone’s latest email]. Draft a reply in my tone and save it for review.",
+              "title": "Draft a reply"
+            },
+            "gm-space": {
+              "prompt": "Find what’s using my inbox storage, including large attachments and piles of promo emails or notifications. Estimate the space I could free up. Back up important attachments to Drive and ask before deleting anything.",
+              "title": "Free up inbox space"
+            },
+            "gm-thread": {
+              "prompt": "Review my email history with [person or company]. List key events, commitments on both sides, and open issues in order.",
+              "title": "Review email history"
+            },
+            "gm-toreply": {
+              "prompt": "Find emails from the past 7 days that still need my reply. Sort them by urgency and say what each sender is waiting for.",
+              "title": "Find emails to reply to"
+            },
+            "gm-unread": {
+              "prompt": "Summarize my unread emails from the past 24 hours. Rank them by importance, use one line per email, and flag anything that needs my attention.",
+              "title": "Summarize unread mail"
+            },
+            "gm-write": {
+              "prompt": "Write a friendly, professional email to [recipient] about [key points]. Save it as a draft for review.",
+              "title": "Write an email"
+            },
+            "ma-auto": {
+              "prompt": "Every Monday, make a weekly report for my Facebook and Instagram ads. Show me the setup for approval before enabling it.",
+              "title": "Weekly Meta Ads report"
+            },
+            "ma-copy": {
+              "prompt": "Use my best-performing ads as inspiration for five new copy options for [product or campaign].",
+              "title": "Write ad copy"
+            },
+            "ma-creative": {
+              "prompt": "Find the best and worst ad creatives from the past 30 days. Explain what sets them apart.",
+              "title": "Find top ad creatives"
+            },
+            "ma-cut": {
+              "prompt": "Find high-spend ads and audiences that underperform. Estimate possible savings and suggest changes for approval.",
+              "title": "Find ads to pause"
+            },
+            "ma-perf": {
+              "prompt": "Compare the last 7 days of my Meta ads with the previous week. Include spend, reach, clicks, conversions, and cost.",
+              "title": "Check ad performance"
+            },
+            "ma-vs": {
+              "prompt": "Compare 30 days of spend and cost per conversion across my Google and Meta ads. Identify which channel delivers better value.",
+              "title": "Compare Google & Meta ads"
+            },
+            "mp-compare": {
+              "prompt": "Compare [addresses] by nearby amenities, transport, and commute time to [destination]. Recommend the best option.",
+              "title": "Compare locations"
+            },
+            "mp-day": {
+              "prompt": "Plan a day in [city] covering [places to visit]. Organize the stops and times around the most efficient route.",
+              "title": "Plan a day trip"
+            },
+            "mp-meet": {
+              "prompt": "I’m meeting [person] in [area] [tomorrow]. Suggest three good places to talk and factor travel time into the schedule.",
+              "title": "Pick a meeting spot"
+            },
+            "mp-near": {
+              "prompt": "Find [cafés, restaurants, or coworking spaces] near [location]. Sort by rating and include hours and distance.",
+              "title": "Find places nearby"
+            },
+            "mp-time": {
+              "prompt": "Compare driving, transit, and walking times from [start] to [destination]. Check traffic for [departure time].",
+              "title": "Check travel times"
+            },
+            "mt-auto": {
+              "prompt": "When a meeting transcript is ready, summarize the notes and action items and send them to me. Show me the setup for approval before enabling it.",
+              "title": "Auto-send meeting notes"
+            },
+            "mt-common": {
+              "prompt": "Review [recent customer meetings]. Rank recurring needs and concerns by frequency and include representative quotes.",
+              "title": "Find common themes"
+            },
+            "mt-pack": {
+              "prompt": "Use [meeting transcript] to make a Google Doc with notes, decisions, and action items. Save a follow-up email as a draft.",
+              "title": "Prep meeting follow-up"
+            },
+            "mt-quote": {
+              "prompt": "Search recent transcripts for what [person] said about [topic]. Include the exact quote.",
+              "title": "Find a meeting quote"
+            },
+            "mt-sum": {
+              "prompt": "Summarize [meeting name or time], including takeaways, decisions, and what’s still open.",
+              "title": "Summarize a meeting"
+            },
+            "mt-todo": {
+              "prompt": "Pull action items from [meeting transcript]. Include owners and due dates and flag anything that needs confirmation.",
+              "title": "List meeting action items"
+            },
+            "no-ask": {
+              "prompt": "Search my Notion for [your question]. Include links to the pages you used.",
+              "title": "Find answers in Notion"
+            },
+            "no-auto-enrich": {
+              "prompt": "When a new entry such as a company or candidate is added to [Notion database], use public information to fill in the missing fields. Show me the setup for approval before enabling it.",
+              "title": "Auto-fill new entries"
+            },
+            "no-auto-meet": {
+              "prompt": "When a meeting transcript is ready, summarize it and save the notes under [Notion page]. Show me the setup for approval before enabling it.",
+              "title": "Auto-file meeting notes"
+            },
+            "no-db": {
+              "prompt": "Turn [materials] into a Notion database. Choose useful fields and populate them from the source.",
+              "title": "Build a Notion database"
+            },
+            "no-notes": {
+              "prompt": "Organize [paste notes] into a Notion page under [parent page] with a summary, key points, and action items.",
+              "title": "Turn notes into a page"
+            },
+            "no-stale": {
+              "prompt": "Review the content under [space or page]. Flag outdated, duplicate, or conflicting pages and suggest updates or merges.",
+              "title": "Find outdated pages"
+            },
+            "no-sum": {
+              "prompt": "Summarize [Notion page link], including key points and action items.",
+              "title": "Summarize a page"
+            },
+            "oc-brief": {
+              "prompt": "Make a one-page brief for my [next] external meeting with attendee backgrounds, a recap of prior emails, the goal, and three questions to ask.",
+              "title": "Prep a meeting brief"
+            },
+            "oc-focus": {
+              "prompt": "Find two hours of focus time per day around my Outlook meetings this week. Show me the plan before adding the blocks.",
+              "title": "Block focus time"
+            },
+            "oc-free": {
+              "prompt": "Find three 45-minute openings in my Outlook calendar [next week]. Include dates and time zones.",
+              "title": "Find time slots"
+            },
+            "oc-today": {
+              "prompt": "Review today’s Outlook calendar and flag conflicts and meetings that need prep.",
+              "title": "See today’s schedule"
+            },
+            "ol-auto": {
+              "prompt": "Set up an 8:30 a.m. daily brief with today’s meetings, important Outlook emails, and replies I owe. Show me the setup for approval before enabling it.",
+              "title": "Daily work brief"
+            },
+            "ol-batch": {
+              "prompt": "Find all Outlook emails waiting for my reply. Draft a response to each and group the drafts for review before sending.",
+              "title": "Draft replies in bulk"
+            },
+            "ol-followup": {
+              "prompt": "Find Outlook emails I sent in the past two weeks that still have no reply. Save polite follow-up drafts.",
+              "title": "Draft follow-ups"
+            },
+            "ol-reply": {
+              "prompt": "Summarize what the sender wants in [Outlook email]. Draft a reply in my tone and save it for review.",
+              "title": "Draft a reply"
+            },
+            "ol-toreply": {
+              "prompt": "Find Outlook emails from the past 7 days that still need my reply. Sort them by urgency and say what each sender is waiting for.",
+              "title": "Find emails to reply to"
+            },
+            "ol-unread": {
+              "prompt": "Summarize my unread Outlook emails from the past 24 hours. Rank them by importance, use one line per email, and flag what needs my attention.",
+              "title": "Summarize unread mail"
+            },
+            "sc-auto": {
+              "prompt": "Every Monday, summarize changes in my site’s search performance and flag new issues. Show me the setup for approval before enabling it.",
+              "title": "Weekly SEO report"
+            },
+            "sc-grow": {
+              "prompt": "Find pages ranking 5–20 with high impressions and low clicks. Suggest title, description, and content changes for each page.",
+              "title": "Find SEO opportunities"
+            },
+            "sc-index": {
+              "prompt": "Find pages Google hasn’t indexed or that have indexing errors. Explain what happened and how to fix it.",
+              "title": "Check indexing issues"
+            },
+            "sc-perf": {
+              "prompt": "Review my site’s Google Search performance over the past 28 days. Compare impressions, clicks, click-through rate, and average position with the previous period.",
+              "title": "Review search performance"
+            },
+            "sc-queries": {
+              "prompt": "List the queries that drove the most clicks and those with high impressions but few clicks.",
+              "title": "Find top search queries"
+            },
+            "sh-auto-enrich": {
+              "prompt": "Check [sheet link] daily for new rows and use public information to fill in missing fields. Show me the setup for approval before enabling it.",
+              "title": "Auto-fill new rows"
+            },
+            "sh-auto-report": {
+              "prompt": "Every Monday morning, use the latest data from [sheet link] to make a weekly report. Compare it with the previous week and send it to me. Show me the setup for approval before enabling it.",
+              "title": "Weekly sheet report"
+            },
+            "sh-chart": {
+              "prompt": "Choose a chart that best explains the data in [sheet link]. Add a one-line takeaway.",
+              "title": "Create a chart"
+            },
+            "sh-clean": {
+              "prompt": "Find duplicate rows, missing values, and inconsistent dates or currency formats in [sheet link]. List the changes for approval before editing.",
+              "title": "Clean up a sheet"
+            },
+            "sh-dash": {
+              "prompt": "Turn [sheet link] into a shareable web dashboard with 4–6 charts, three takeaways, and flags for anomalies.",
+              "title": "Build a dashboard"
+            },
+            "sh-enrich": {
+              "prompt": "Use public sources to fill in the website, industry, size, and recent news for [company or name column] in [sheet link]. Start with the first 20 rows for review.",
+              "title": "Fill in missing data"
+            },
+            "sh-formula": {
+              "prompt": "Write a formula in [sheet link] to calculate [what to calculate]. Explain how to use it.",
+              "title": "Write a formula"
+            },
+            "sh-insight": {
+              "prompt": "Analyze [sheet link]. Give me the three main findings, any outliers, and what data is missing.",
+              "title": "Find insights in a sheet"
+            },
+            "sh-mailmerge": {
+              "prompt": "Use the names and details in [sheet link] to personalize one email per person. Save all emails as drafts for review before sending.",
+              "title": "Draft emails from a sheet"
+            },
+            "sh-reconcile": {
+              "prompt": "Reconcile [sheet A] with [sheet B], such as orders and payments. List missing records, duplicates, and amount mismatches. Highlight them in the source sheets.",
+              "title": "Reconcile two sheets"
+            },
+            "sh-sum": {
+              "prompt": "In [sheet link], group [values] by [column]. Make a summary table with totals, averages, and shares of the total.",
+              "title": "Summarize by group"
+            },
+            "sl-announce": {
+              "prompt": "Write a short, friendly Slack announcement for [channel] about [key points]. Show it to me before posting.",
+              "title": "Draft an announcement"
+            },
+            "sl-auto-mail": {
+              "prompt": "Send me a Slack DM with a one-line summary when an email arrives from [senders] or contains [keywords]. Show me the setup for approval before enabling it.",
+              "title": "Email alerts in Slack"
+            },
+            "sl-auto-weekly": {
+              "prompt": "Every Friday afternoon, summarize the week’s progress from emails, meetings, and docs and post the update in [Slack channel]. Show me the setup for approval before enabling it.",
+              "title": "Weekly Slack update"
+            },
+            "sl-dm": {
+              "prompt": "Write a Slack DM to [teammate] about [key points]. Show it to me before sending.",
+              "title": "Draft a Slack message"
+            },
+            "sl-later": {
+              "prompt": "Schedule [message] for [channel or teammate] at [time]. Show me the details before scheduling it.",
+              "title": "Schedule a message"
+            },
+            "sl-share": {
+              "prompt": "Format [summary or results] for Slack and show me the draft before posting to [channel].",
+              "title": "Share results in Slack"
+            },
+            "tt-auto": {
+              "prompt": "Every Monday, summarize last week’s TikTok metrics and top videos. Show me the setup for approval before enabling it.",
+              "title": "Weekly TikTok report"
+            },
+            "tt-next": {
+              "prompt": "Use my recent performance to suggest five TikTok ideas for next week. Include a script for the first three seconds of each.",
+              "title": "Brainstorm video ideas"
+            },
+            "tt-perf": {
+              "prompt": "Review views, likes, comments, and shares on my 20 latest TikTok videos. Identify the top performers.",
+              "title": "Review video performance"
+            },
+            "tt-why": {
+              "prompt": "Compare my top TikTok videos for common topics, hooks, lengths, and posting times.",
+              "title": "Analyze top videos"
+            },
+            "x-auto": {
+              "prompt": "Check X every day for posts mentioning [brand] and alert me to any that need a response. Show me the setup for approval before enabling it.",
+              "title": "Daily mention roundup"
+            },
+            "x-buzz": {
+              "prompt": "Review what people on X said about [brand or product] over the past week. Summarize sentiment and flag posts worth responding to.",
+              "title": "Track brand mentions"
+            },
+            "x-perf": {
+              "prompt": "Review views, likes, and reposts on my 20 latest X posts. Explain which did best and why.",
+              "title": "Review post performance"
+            },
+            "x-thread": {
+              "prompt": "Turn [article link] into a thread of 5–8 posts. Show me the draft before posting.",
+              "title": "Draft a thread"
+            },
+            "x-write": {
+              "prompt": "Write three X posts based on [topic or link] in a [casual or professional] tone. Show me the drafts before posting.",
+              "title": "Draft X posts"
+            },
+            "yt-auto": {
+              "prompt": "Summarize new channel comments every day, flag ones that need a reply, and draft responses. Show me the setup for approval before enabling it.",
+              "title": "Daily comment roundup"
+            },
+            "yt-comments": {
+              "prompt": "Summarize comments on [video link or my latest video]. Include what viewers liked, questions they asked, and common critiques.",
+              "title": "Summarize video comments"
+            },
+            "yt-next": {
+              "prompt": "Use my channel metrics and questions from comments to suggest five topics for my next video.",
+              "title": "Brainstorm video ideas"
+            },
+            "yt-perf": {
+              "prompt": "Review my YouTube views, subscriber changes, and top videos over the past 30 days.",
+              "title": "Review channel stats"
+            },
+            "yt-reply": {
+              "prompt": "Draft replies to unanswered comments on [video]. Show me the drafts before posting.",
+              "title": "Draft comment replies"
+            },
+            "yt-title": {
+              "prompt": "Use my best-performing videos to write three title and description options for [video]. Suggest tags too.",
+              "title": "Edit title & description"
+            }
+          },
+          "aliases": {
+            "github": "pr, code, repo",
+            "gmail": "google mail, email, mail, inbox",
+            "google-ads": "adwords, ads, advertising",
+            "google-analytics": "google analytics, ga4, traffic",
+            "google-calendar": "google calendar, schedule, agenda",
+            "google-contacts": "google contacts, address book",
+            "google-docs": "google docs, document, doc",
+            "google-drive": "google drive, cloud storage, files, folders",
+            "google-forms": "google forms, survey, questionnaire",
+            "google-maps": "google maps, maps, route",
+            "google-meet": "google meet, meeting, transcript",
+            "google-search-console": "seo, indexing",
+            "google-sheets": "google sheets, spreadsheet, excel",
+            "meta-ads": "facebook, instagram, ads, advertising",
+            "notion": "notes, wiki",
+            "outlook-calendar": "calendar, schedule, agenda",
+            "outlook-mail": "email, mail, inbox",
+            "x": "twitter"
+          },
+          "tools": {
+            "github": {
+              "intro": "Review PRs, triage issues, and debug CI. Approve comments before posting.",
+              "name": "GitHub",
+              "pitch": "Connect GitHub to review PRs, debug CI, and write release notes."
+            },
+            "gmail": {
+              "intro": "Read, draft, and organize email. You approve every send.",
+              "name": "Gmail",
+              "pitch": "Connect Gmail to catch up on email and draft replies."
+            },
+            "google-ads": {
+              "intro": "See what works and spot wasted spend. You approve budget and bid changes.",
+              "name": "Google Ads",
+              "pitch": "Connect Google Ads to review performance and spot wasted spend."
+            },
+            "google-analytics": {
+              "intro": "See what drives changes in traffic and conversions.",
+              "name": "Analytics",
+              "pitch": "Connect Analytics to review traffic, channels, and conversions."
+            },
+            "google-calendar": {
+              "intro": "Check your schedule and prep for meetings. You approve calendar changes.",
+              "name": "Calendar",
+              "pitch": "Connect Calendar to find time and prep for meetings."
+            },
+            "google-contacts": {
+              "intro": "Organize contacts and fill in missing details. You review changes first.",
+              "name": "Contacts",
+              "pitch": "Connect Contacts to organize and update your contacts."
+            },
+            "google-docs": {
+              "intro": "Read, write, and edit docs. Review changes before editing the original.",
+              "name": "Docs",
+              "pitch": "Connect Docs to summarize, rewrite, or translate documents."
+            },
+            "google-drive": {
+              "intro": "Find and organize files, or turn them into reports and slides.",
+              "name": "Drive",
+              "pitch": "Connect Drive to find files and turn them into reports or slides."
+            },
+            "google-forms": {
+              "intro": "Create forms, review responses, and draft follow-ups.",
+              "name": "Forms",
+              "pitch": "Connect Forms to create forms and summarize responses."
+            },
+            "google-maps": {
+              "intro": "Find places, compare travel times, and plan routes.",
+              "name": "Maps",
+              "pitch": "Connect Maps to find places and plan trips."
+            },
+            "google-meet": {
+              "intro": "Turn meeting transcripts into notes and action items.",
+              "name": "Meet",
+              "pitch": "Connect Meet to summarize meetings with transcripts."
+            },
+            "google-search-console": {
+              "intro": "Track search performance and spot indexing issues.",
+              "name": "Search Console",
+              "pitch": "Connect Search Console to find ways to grow search traffic."
+            },
+            "google-sheets": {
+              "intro": "Analyze data and build charts or shareable dashboards.",
+              "name": "Sheets",
+              "pitch": "Connect Sheets to clean up and visualize your data."
+            },
+            "meta-ads": {
+              "intro": "Review Facebook and Instagram ad results. You approve changes.",
+              "name": "Meta Ads",
+              "pitch": "Connect Meta Ads to compare Facebook and Instagram ad performance."
+            },
+            "notion": {
+              "intro": "Find answers, write pages, and keep databases up to date.",
+              "name": "Notion",
+              "pitch": "Connect Notion to find answers, write pages, and manage databases."
+            },
+            "outlook-calendar": {
+              "intro": "Review your schedule, find time, and prep for meetings.",
+              "name": "Outlook Calendar",
+              "pitch": "Connect Outlook Calendar to check your schedule and find time."
+            },
+            "outlook-mail": {
+              "intro": "Read email and draft replies. You approve every send.",
+              "name": "Outlook",
+              "pitch": "Connect Outlook to catch up on email and draft replies."
+            },
+            "slack": {
+              "intro": "Share updates in channels or DMs. Review messages before sending.",
+              "name": "Slack",
+              "pitch": "Connect Slack to share your work in channels or DMs."
+            },
+            "tiktok": {
+              "intro": "See which videos perform best and what they have in common.",
+              "name": "TikTok",
+              "pitch": "Connect TikTok to review videos and get ideas for your next post."
+            },
+            "x": {
+              "intro": "Track performance and draft posts. Review drafts before posting.",
+              "name": "X",
+              "pitch": "Connect X to review post performance and draft new posts."
+            },
+            "youtube": {
+              "intro": "Review your channel and draft replies. You approve every reply.",
+              "name": "YouTube",
+              "pitch": "Connect YouTube to review channel performance and comments."
+            }
+          },
+          "topics": {
+            "billing": "billing",
+            "budget": "budget",
+            "expense": "expense",
+            "minutes": "minutes",
+            "morning": "morning",
+            "report": "report",
+            "retrospective": "retrospective",
+            "topics": "topics"
+          }
+        },
+        "connect": "Connect",
+        "do": "Get it done",
+        "explore": "Explore",
+        "scrollLeft": "Scroll tools left",
+        "scrollRight": "Scroll tools right",
+        "title": "Quick actions",
+        "tools": "Tools",
+        "viewActions": "View actions"
       },
       "research": {
         "description": "Traffic, ads, products, topics",
@@ -1984,28 +2515,25 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
-        "documentPlaceholder": "What would you like to include in your document?",
-        "imagePlaceholder": "Describe the image you want to create…",
-        "presentationPlaceholder": "What is your presentation about?",
+        "reportPrompt": "Describe the topic, audience, and sources for your report.",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
       },
+      "emptyPrompt": "Give Okou a task. Use / for actions and @ for context.",
+      "emptyPromptCompact": "What can I help with?",
       "followupAcceptLabel": "Accept",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Search chats or projects…",
+      "mentionArtifactHint": "Search chats, projects, and artifacts…",
+      "mentionHint": "Search chats and projects…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
-      "placeholder": "Ask me to automate workflows, manage tasks...",
-      "presentationFormatSetup": {
-        "htmlLabel": "Web slides",
-        "openSettings": "Open settings",
-        "pptxLabel": "PowerPoint",
-        "savedDefault": "Default presentation format saved.",
-        "saveFailed": "Could not save your default format. Try again.",
-        "saving": "Saving…",
-        "title": "Choose your default presentation format"
+      "presentationFormat": {
+        "html": "Web slides",
+        "htmlDescription": "Fast, flexible web slides.",
+        "pptx": "PowerPoint",
+        "pptxDescription": "Native slides your team can edit and reuse."
       },
       "selectedModelUnavailable": "The selected model is not available. Configure it before sending.",
       "selectedModelUnavailableToast": "The selected model is not available",
@@ -2036,11 +2564,10 @@
         "unpin": "Unpin chat"
       },
       "slashPanel": {
-        "hint": "choose an action",
+        "hint": "Search actions and workflows…",
         "useTemplate": "Use template {{title}}"
       },
       "temporarilySwitchTo": "Temporarily switch to",
-      "threadSuggestions": "Chat threads",
       "useForFutureChats": "Use this for future chats",
       "useSuggestion": "Use this suggestion",
       "workflows": {
@@ -2054,12 +2581,9 @@
     "computerUse": {
       "authorization": "Computer Use authorization",
       "checkingCompatibility": "Checking compatibility",
-      "cloudBrowser": "Cloud browser",
       "connectMyComputer": "Connect my computer",
       "downloadMacos": "Download for macOS",
-      "hosts": "Computer Use hosts",
       "macosRequirement": "Requires an Apple silicon Mac with macOS 14 or newer. Intel Macs aren't supported.",
-      "noOnlineComputers": "No online computers",
       "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Open Connectors in the chat message box and turn on your device under Your computer.",
@@ -2126,6 +2650,36 @@
       "title": "Connectors"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Decline",
+      "defaultTitle": "Action required",
+      "loadFailed": "Could not load this request.",
+      "openConversation": "Open conversation",
+      "selectPlaceholder": "Select an option",
+      "submit": "Submit",
+      "submitFailed": "Could not submit your response. Please try again.",
+      "submitted": "Response submitted",
+      "submitting": "Submitting…",
+      "validation": {
+        "invalidDate": "Must be a valid date",
+        "invalidDateTime": "Must be a valid date and time",
+        "invalidEmail": "Must be a valid email address",
+        "invalidInteger": "Must be a whole number",
+        "invalidNumber": "Must be a valid number",
+        "invalidOption": "Select a valid option",
+        "invalidUrl": "Must be a valid URL",
+        "invalidValue": "Enter a valid value",
+        "maxItems": "Select at most {{max}}",
+        "maxLength": "Must be at most {{max}} characters",
+        "maxNumber": "Must be at most {{max}}",
+        "minItems": "Select at least {{min}}",
+        "minLength": "Must be at least {{min}} characters",
+        "minNumber": "Must be at least {{min}}",
+        "required": "This field is required",
+        "selectAtLeastOne": "Select at least one option"
+      }
+    },
     "errors": {
       "genericTitle": "This run couldn't finish",
       "noModelProviderAction": "Manage subscriptions",
@@ -2242,6 +2796,7 @@
             "amount": "+{{amount}} credits",
             "confirm": "Back to work",
             "description": "Credits pay for the work itself: every run, every artifact, every workflow that runs on a schedule.",
+            "pendingDescription": "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
             "title": "Checked in for today"
           },
           "connector": {
@@ -2278,7 +2833,7 @@
           "unit": "per member"
         },
         "pendingState": "{{amount}} pending",
-        "rewardsNote": "Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
+        "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
           "description": "Where your team already works",
@@ -2293,14 +2848,6 @@
           "description": "Turn a repeat task into a reusable skill",
           "name": "Build a workflow"
         }
-      },
-      "growth": {
-        "addInSlack": "Add {{assistantName}} in Slack",
-        "connect": "Connect",
-        "credits": "Credits",
-        "inSlack": "{{assistantName}} is in Slack",
-        "inviteMember": "Invite humans 🤝",
-        "otherChannels": "Telegram and phone"
       },
       "taglines": {
         "anonymous": {
@@ -2337,7 +2884,8 @@
         "discard": "Discard",
         "discarded": "Discarded",
         "discarding": "Discarding…",
-        "discardTitle": "Discard {{quantity}} drafts?",
+        "discardTitle_one": "Discard this draft?",
+        "discardTitle_other": "Discard {{count}} drafts?",
         "draftCount_one": "{{count}} draft",
         "draftCount_other": "{{count}} drafts",
         "emailCount_one": "{{count}} email",
@@ -2346,12 +2894,15 @@
         "expandEmail": "Expand {{subject}}",
         "failed": "Failed",
         "fromSender": "From: {{sender}}",
+        "moreEmails_one": "+{{count}} more",
+        "moreEmails_other": "+{{count}} more",
         "noDrafts": "No drafts left",
         "review": "Review batch emails",
         "selectEmail": "Select {{subject}}",
         "selectReady": "Select all ready emails",
         "sendEmails_one": "Send {{count}} email",
         "sendEmails_other": "Send {{count}} emails",
+        "sendProgress": "Sending {{done}} of {{total}}…",
         "sendTitle_one": "Send {{count}} email?",
         "sendTitle_other": "Send {{count}} emails?",
         "sentCount_one": "{{count}} sent",
@@ -2388,6 +2939,9 @@
         "openEmail": "Open email: {{subject}}",
         "result": "{{succeeded}} completed · {{failed}} failed",
         "resultAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed",
+        "resultStopped": "{{succeeded}} completed · {{remaining}} not sent",
+        "resultStoppedAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed · {{remaining}} not sent",
+        "resultStoppedFailed": "{{succeeded}} completed · {{failed}} failed · {{remaining}} not sent",
         "search": "Search by subject or sender",
         "selectAll": "Select all",
         "selected": "{{quantity}} selected",
@@ -2502,7 +3056,6 @@
       "aboutQueuedMessage": "About this queued message",
       "automationEvent": "Automation event",
       "automationEventDescription": "Waits in line and runs automatically when it can start.",
-      "cancellationRecoveryPending": "Finalizing the cancelled run before queued work continues.",
       "event_one": "{{count}} event",
       "event_other": "{{count}} events",
       "itemsWaiting": "{{items}} waiting",
@@ -2638,7 +3191,6 @@
         "default": "Thinking..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "View activity logs",
       "viewLogs": "View run logs",
       "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
@@ -2749,6 +3301,7 @@
         "document": "Document",
         "image": "Image",
         "presentation": "Presentation",
+        "report": "Report",
         "visualization": "Chart",
         "website": "Website",
         "workflow": "Workflow"
@@ -2885,16 +3438,19 @@
           "inbox": {
             "description": "Sort incoming email and prepare replies for you to review.",
             "prompt": "Help me organize incoming Gmail by urgency and prepare reply drafts for messages that need a response. I will review and send the replies myself. Help me choose the inbox scope and sorting rules before turning it on.",
+            "templateTitle": "Sort Gmail and draft replies",
             "title": "Keep important emails moving"
           },
           "invoices": {
             "description": "File labeled invoice emails to Drive and keep a clear record.",
             "prompt": "Help me file Gmail invoices in Google Drive when I apply an invoice label, with an optional Google Sheets log. Help me choose the label, destination folder, and file naming rules before turning it on.",
+            "templateTitle": "File Gmail invoices to Google Drive",
             "title": "Keep your invoices organized"
           },
           "meetings": {
             "description": "Know who you’re meeting, their context, and what to ask.",
             "prompt": "Help me prepare for upcoming external meetings. Research the people and companies I am meeting, include source links, and suggest useful discussion points. Help me choose which calendar and meetings to include, and when to send each brief.",
+            "templateTitle": "Research your calendar meetings",
             "title": "Walk into meetings prepared"
           },
           "metrics": {
@@ -2905,6 +3461,7 @@
           "morning": {
             "description": "Important emails, meetings, and priorities in one morning brief.",
             "prompt": "Help me set up a morning brief with important emails, today’s meetings, priorities, and follow-ups. I would like a short daily plan in Slack. Help me choose the sources and morning delivery time before turning it on.",
+            "templateTitle": "Morning brief",
             "title": "Start your day with a clear plan"
           },
           "recap": {
@@ -2920,6 +3477,7 @@
           "weekly": {
             "description": "Completed work, open decisions, and next week’s priorities.",
             "prompt": "Help me create a weekly work recap with accomplishments, pending decisions, follow-ups, and upcoming commitments. Use the work sources I choose and prepare a concise Slack update. Help me choose the sources, weekly delivery time, and destination.",
+            "templateTitle": "Personal weekly digest",
             "title": "Wrap up your week clearly"
           }
         }
@@ -2979,12 +3537,12 @@
       "unmuted": "Chat unmuted"
     },
     "voice": {
-      "checkingLimit": "Checking voice input limit",
       "cleanupFailed": "Text was added, but the saved recording could not be removed.",
       "confirmRecording": "Done",
       "createRecordingFailed": "Could not create the voice draft.",
       "detectionFailed": "Speech detection is unavailable. Your recording is kept.",
       "discarding": "Removing voice draft...",
+      "discardRecording": "Discard recording",
       "discardRecordingFailed": "Could not discard the voice draft.",
       "finishRecordingFailed": "Could not finish recording.",
       "input": "Voice input",
@@ -2993,7 +3551,7 @@
       "inputLimitReachedPro": "Voice input limit reached. Upgrade to Team for higher limits.",
       "inputLimitReachedProMember": "Voice input limit reached. Ask a workspace admin to upgrade to Team for higher limits.",
       "inputLimitReachedReset": "Voice input limit reached. Please wait for your limit to reset.",
-      "insertVoiceRecording": "Insert voice recording",
+      "insertVoiceRecording": "Attach to your message as audio",
       "microphoneAccessDenied": "Microphone access was denied. Allow microphone access and try again.",
       "noSpeechDetected": "No speech detected. Please record again.",
       "openingMicrophone": "Opening microphone...",
@@ -3004,13 +3562,13 @@
       "startRecordingFailed": "Could not start recording.",
       "stopRecording": "Stop recording",
       "storageFailed": "Audio could not be saved. Only audio already saved on this device is available.",
-      "textOption": "Text",
-      "textTakingShape": "Text is taking shape",
-      "transcribeToText": "Transcribe to text",
+      "textOption": "Transcribe",
+      "timeLeft": "{{time}} left",
+      "transcribeToText": "Turn into editable text",
       "transcribing": "Transcribing",
       "uploadingRecording": "Uploading recording…",
       "useRecording": "Use recording",
-      "voiceOption": "Voice"
+      "voiceOption": "Attach audio"
     },
     "walletAction": {
       "approvalApproved": "Approved; waiting to continue",
@@ -3036,6 +3594,40 @@
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Open workflow {{title}}"
+    },
+    "workspace": {
+      "allowAccessPrompt": "Allow access for 1 hour to browse folders.",
+      "allowForOneHour": "Allow for 1 hour",
+      "allowingAccess": "Allowing…",
+      "back": "Back",
+      "browseFailed": "Couldn’t load folders.",
+      "browseTimeout": "Timed out reading folders.",
+      "changeFolder": "Change folder…",
+      "chooseComputer": "Choose computer",
+      "computerOffline": "Computer is offline.",
+      "confirm": "Done",
+      "connectComputer": "Connect a computer",
+      "enterPath": "Enter path",
+      "folderNotFound": "Folder not found.",
+      "folders": "Folders",
+      "goHome": "Home",
+      "label": "Workspace",
+      "loadingFolders": "Loading folders…",
+      "needsAccess": "Needs device access",
+      "noComputers": "No Desktop computers connected",
+      "noSubfolders": "No subfolders",
+      "pathLabel": "Folder path",
+      "pathPlaceholder": "~/Downloads/project",
+      "permissionDenied": "Permission denied for this folder.",
+      "recent": "Recent",
+      "remove": "Remove workspace",
+      "retry": "Retry",
+      "selectedLabel": "Workspace: {{name}}",
+      "switchComputer": "Switch computer…",
+      "truncatedFolders": "Showing first {{limit}} folders.",
+      "updateDesktopToBrowse": "Update Okou Desktop to browse folders.",
+      "upOneLevel": "Parent folder",
+      "useThisFolder": "Use this folder"
     }
   },
   "cloudflareAccess": {
@@ -3668,14 +4260,14 @@
       "errors": {
         "githubAuthorizationWindow": "Failed to open authorization window"
       },
-      "feishu": {
+      "feishuLark": {
         "addBot": "Add bot",
-        "addDialogDescription": "Create an enterprise app with the Agent type, then complete these steps in the Feishu developer console.",
-        "addDialogTitle": "Add a Feishu bot",
+        "addDialogDescription": "Create an enterprise app with the Agent type, then complete these steps in the {{provider}} developer console.",
+        "addDialogTitle": "Add a {{provider}} bot",
         "backToIntegrations": "Back to integrations",
-        "botFallback": "Feishu bot",
+        "botFallback": "{{provider}} bot",
         "botIconAlt": "{{bot}} bot icon",
-        "bots": "Feishu bots",
+        "bots": "{{provider}} bots",
         "callbackStatusVerified": "Callback verified",
         "callbackStatusWaiting": "Waiting for callback",
         "configured": "Configured",
@@ -3688,7 +4280,7 @@
           "iconAlt": "Optional {{brandName}} app icon",
           "iconHint": ", or use any icon you prefer.",
           "iconTitle": "Optional {{brandName}} app icon",
-          "imageAlt": "Feishu app creation form with the app name, icon, and Create button highlighted",
+          "imageAlt": "{{provider}} app creation form with the app name, icon, and Create button highlighted",
           "title": "Create an Agent app"
         },
         "credentials": {
@@ -3698,15 +4290,14 @@
           "imageAlt": "Feishu app creation result showing where to find the App ID and App Secret",
           "title": "Add the app credentials"
         },
-        "developerConsole": "Feishu developer console",
-        "dialogAdminRequired": "An organization admin must configure the app. You can connect your own account from the Feishu bot list after setup is complete.",
-        "documentTitle": "Feishu",
-        "emptyMember": "Ask an organization admin to add a Feishu bot.",
-        "emptyTitle": "No Feishu bots yet",
+        "developerConsole": "{{provider}} developer console",
+        "dialogAdminRequired": "An organization admin must configure the app. You can connect your own account from the {{provider}} bot list after setup is complete.",
+        "emptyMember": "Ask an organization admin to add a {{provider}} bot.",
+        "emptyTitle": "No {{provider}} bots yet",
         "events": {
           "callbackLabel": "Callback URL",
-          "continue": "Continue after Feishu verifies the callback URL and the message event is subscribed.",
-          "description": "Open Event Configuration. Under Subscription mode, select “Send notifications to developer's server”. Then open Callback Configuration and paste the callback URL. After Feishu verifies it, add the “Receive message v1” event.",
+          "continue": "Continue after {{provider}} verifies the callback URL and the message event is subscribed.",
+          "description": "Open Event Configuration. Under Subscription mode, select “Send notifications to developer's server”. Then open Callback Configuration and paste the callback URL. After {{provider}} verifies it, add the “Receive message v1” event.",
           "requestAlt": "Feishu Event Configuration screen with the Request URL field highlighted",
           "requestLabel": "Add the callback request URL",
           "subscriptionAlt": "Feishu Event Configuration screen with the subscription mode edit control highlighted",
@@ -3714,23 +4305,23 @@
           "title": "Configure event delivery"
         },
         "faq": {
-          "approvalAnswer": "If availability is set to All members, a Feishu administrator must approve the release. Feishu sends the approval request to an administrator in a direct message, and the app remains pending until an administrator completes the review.",
+          "approvalAnswer": "If availability is set to All members, a {{provider}} administrator must approve the release. {{provider}} sends the approval request to an administrator in a direct message, and the app remains pending until an administrator completes the review.",
           "approvalQuestion": "Why is publishing the app waiting for approval?",
-          "botFeatureAnswer": "Open Features → Add Features in the Feishu developer console. Under By Feature, add the Bot capability, then continue this guide and publish the app. Agent apps include the Bot capability by default.",
+          "botFeatureAnswer": "Open Features → Add Features in the {{provider}} developer console. Under By Feature, add the Bot capability, then continue this guide and publish the app. Agent apps include the Bot capability by default.",
           "botFeatureImageAlt": "Lark developer console showing the Bot capability under Add Features",
           "botFeatureQuestion": "What if I chose Custom App instead of Agent?",
           "challengeAnswer": "This usually means the Encrypt Key or Verification Token saved during the Tokens step is incorrect. Return to the Tokens step, enter both values from Event Configuration → Encryption Strategy again, save them, and retry the Request URL.",
-          "challengeQuestion": "Why does Feishu show \"Challenge code didn't get a response\"?",
+          "challengeQuestion": "Why does {{provider}} show \"Challenge code didn't get a response\"?",
           "title": "Setup FAQ"
         },
-        "loadError": "Couldn't load Feishu settings.",
+        "loadError": "Couldn't load {{provider}} settings.",
         "manage": "Manage",
-        "manageDialogTitle": "Manage Feishu bot",
+        "manageDialogTitle": "Manage {{provider}} bot",
         "moreOptions": "More options for {{bot}}",
         "pageDescription": "Manage bot routing for this workspace",
         "permissions": {
-          "description": "In the Feishu developer console, open Permissions & Scopes, choose Batch Import/Export > Import, and paste the JSON below. It includes App identity permissions for the bot and User identity permissions for your connected account.",
-          "hint": "Keep all imported permissions under both identities, then create and publish a new app version. Feishu administrator approval may be required.",
+          "description": "In the {{provider}} developer console, open Permissions & Scopes, choose Batch Import/Export > Import, and paste the JSON below. It includes App identity permissions for the bot and User identity permissions for your connected account.",
+          "hint": "Keep all imported permissions under both identities, then create and publish a new app version. {{provider}} administrator approval may be required.",
           "label": "App and user scope JSON",
           "menuAlt": "Feishu Permissions & Scopes page with the Batch import/export scopes menu highlighted",
           "menuLabel": "Open Batch import/export scopes",
@@ -3749,15 +4340,15 @@
           "title": "Publish the app"
         },
         "redirect": {
-          "descriptionAfter": ", open Development Configuration → Security Settings. Add the URL below under Redirect URLs so workspace members can connect their Feishu account to {{brandName}}.",
+          "descriptionAfter": ", open Development Configuration → Security Settings. Add the URL below under Redirect URLs so workspace members can connect their {{provider}} account to {{brandName}}.",
           "descriptionBefore": "In the ",
           "imageAlt": "Feishu Security Settings page showing where to add an OAuth redirect URL",
           "label": "OAuth redirect URL",
           "title": "Configure the OAuth redirect URL"
         },
         "reviewGuide": "Review guide",
-        "reviewGuideDescription": "Review the completed setup steps for this Feishu bot.",
-        "reviewGuideTitle": "Feishu review guide",
+        "reviewGuideDescription": "Review the completed setup steps for this {{provider}} bot.",
+        "reviewGuideTitle": "{{provider}} review guide",
         "setupIncomplete": "Setup incomplete",
         "steps": {
           "back": "Back",
@@ -3777,10 +4368,10 @@
           "waiting": "Waiting for callback"
         },
         "toasts": {
-          "botInstalled": "Feishu bot installed successfully",
-          "botUninstalled": "Feishu bot uninstalled",
-          "connected": "Feishu connected successfully",
-          "disconnected": "Disconnected from Feishu"
+          "botInstalled": "{{provider}} bot installed successfully",
+          "botUninstalled": "{{provider}} bot uninstalled",
+          "connected": "{{provider}} connected successfully",
+          "disconnected": "Disconnected from {{provider}}"
         },
         "tokens": {
           "descriptionAfter": ", select the app you just created, and enter its configuration page. Open Event Configuration → Encryption Strategy, then copy the Encrypt Key and Verification Token.",
@@ -3792,138 +4383,14 @@
         },
         "uninstallDescription": "This uninstalls {{bot}} from the workspace and disconnects every {{brandName}} account using it. This action cannot be undone.",
         "uninstallTargetFallback": "this bot",
-        "uninstallTitle": "Uninstall Feishu bot?"
+        "uninstallTitle": "Uninstall {{provider}} bot?"
       },
       "lark": {
-        "addBot": "Add bot",
-        "addDialogDescription": "Create an enterprise app with the Agent type, then complete these steps in the Lark developer console.",
-        "addDialogTitle": "Add a Lark bot",
-        "backToIntegrations": "Back to integrations",
-        "botFallback": "Lark bot",
-        "botIconAlt": "{{bot}} bot icon",
-        "bots": "Lark bots",
-        "callbackStatusVerified": "Callback verified",
-        "callbackStatusWaiting": "Waiting for callback",
-        "configured": "Configured",
-        "copied": "{{label}} copied",
-        "copy": "Copy",
-        "create": {
-          "descriptionAfter": ", create an enterprise app and select the Agent type. Choose the name and icon you want; the Agent template includes the Bot capability.",
-          "descriptionBefore": "In the ",
-          "downloadIcon": "Download the optional {{brandName}} icon",
-          "iconAlt": "Optional {{brandName}} app icon",
-          "iconHint": ", or use any icon you prefer.",
-          "iconTitle": "Optional {{brandName}} app icon",
-          "imageAlt": "Lark app creation form with the app name, icon, and Create button highlighted",
-          "title": "Create an Agent app"
-        },
-        "credentials": {
-          "appId": "App ID",
-          "appSecret": "App Secret",
-          "description": "Copy the App ID and App Secret from Credentials & Basic Information.",
-          "imageAlt": "Feishu app creation result showing where to find the App ID and App Secret",
-          "title": "Add the app credentials"
-        },
-        "developerConsole": "Lark developer console",
-        "dialogAdminRequired": "An organization admin must configure the app. You can connect your own account from the Lark bot list after setup is complete.",
-        "documentTitle": "Lark",
-        "emptyMember": "Ask an organization admin to add a Lark bot.",
-        "emptyTitle": "No Lark bots yet",
-        "events": {
-          "callbackLabel": "Callback URL",
-          "continue": "Continue after Lark verifies the callback URL and the message event is subscribed.",
-          "description": "Open Event Configuration. Under Subscription mode, select “Send notifications to developer's server”. Then open Callback Configuration and paste the callback URL. After Lark verifies it, add the “Receive message v1” event.",
-          "requestAlt": "Feishu Event Configuration screen with the Request URL field highlighted",
-          "requestLabel": "Add the callback request URL",
-          "subscriptionAlt": "Feishu Event Configuration screen with the subscription mode edit control highlighted",
-          "subscriptionLabel": "Select the event subscription mode",
-          "title": "Configure event delivery"
-        },
-        "faq": {
-          "approvalAnswer": "If availability is set to All members, a Lark administrator must approve the release. Lark sends the approval request to an administrator in a direct message, and the app remains pending until an administrator completes the review.",
-          "approvalQuestion": "Why is publishing the app waiting for approval?",
-          "botFeatureAnswer": "Open Features → Add Features in the Lark developer console. Under By Feature, add the Bot capability, then continue this guide and publish the app. Agent apps include the Bot capability by default.",
-          "botFeatureImageAlt": "Lark developer console showing the Bot capability under Add Features",
-          "botFeatureQuestion": "What if I chose Custom App instead of Agent?",
-          "challengeAnswer": "This usually means the Encrypt Key or Verification Token saved during the Tokens step is incorrect. Return to the Tokens step, enter both values from Event Configuration → Encryption Strategy again, save them, and retry the Request URL.",
-          "challengeQuestion": "Why does Lark show \"Challenge code didn't get a response\"?",
-          "title": "Setup FAQ"
-        },
         "guideReference": "The screenshots use the Feishu console as a reference. Follow these steps in the Lark Developer Console.",
-        "loadError": "Couldn't load Lark settings.",
-        "manage": "Manage",
-        "manageDialogTitle": "Manage Lark bot",
-        "moreOptions": "More options for {{bot}}",
         "official": {
           "name": "Okou",
           "popupBlocked": "Allow pop-ups to connect your Lark account."
-        },
-        "pageDescription": "Manage bot routing for this workspace",
-        "permissions": {
-          "description": "In the Lark developer console, open Permissions & Scopes, choose Batch Import/Export > Import, and paste the JSON below. It includes App identity permissions for the bot and User identity permissions for your connected account.",
-          "hint": "Keep all imported permissions under both identities, then create and publish a new app version. Lark administrator approval may be required.",
-          "label": "App and user scope JSON",
-          "menuAlt": "Feishu Permissions & Scopes page with the Batch import/export scopes menu highlighted",
-          "menuLabel": "Open Batch import/export scopes",
-          "reviewAlt": "Feishu Batch import/export scopes dialog with the imported JSON and review button highlighted",
-          "reviewLabel": "Paste the JSON and review new scopes",
-          "title": "Import app and user scopes"
-        },
-        "publish": {
-          "allMembersAlt": "Feishu availability settings with All members selected",
-          "allMembersLabel": "Make the app available to all members",
-          "createVersionAlt": "Feishu Version Management page with the Create a version button highlighted",
-          "createVersionLabel": "Create an app version",
-          "description": "Create and publish an app version, then edit its availability settings and select All members. The app can only be used by other members of your organization after you grant them access.",
-          "editAvailabilityAlt": "Feishu version details page with the availability settings edit action highlighted",
-          "editAvailabilityLabel": "Edit the availability settings",
-          "title": "Publish the app"
-        },
-        "redirect": {
-          "descriptionAfter": ", open Development Configuration → Security Settings. Add the URL below under Redirect URLs so workspace members can connect their Lark account to {{brandName}}.",
-          "descriptionBefore": "In the ",
-          "imageAlt": "Feishu Security Settings page showing where to add an OAuth redirect URL",
-          "label": "OAuth redirect URL",
-          "title": "Configure the OAuth redirect URL"
-        },
-        "reviewGuide": "Review guide",
-        "reviewGuideDescription": "Review the completed setup steps for this Lark bot.",
-        "reviewGuideTitle": "Lark review guide",
-        "setupIncomplete": "Setup incomplete",
-        "steps": {
-          "back": "Back",
-          "checking": "Checking…",
-          "close": "Close",
-          "create": "Create app",
-          "credentials": "App credentials",
-          "done": "Done",
-          "events": "Events",
-          "next": "Next",
-          "permissions": "Permissions",
-          "publish": "Publish",
-          "redirect": "Redirect URL",
-          "tokens": "Event tokens",
-          "verify": "Verify and continue",
-          "verifying": "Verifying…",
-          "waiting": "Waiting for callback"
-        },
-        "toasts": {
-          "botInstalled": "Lark bot installed successfully",
-          "botUninstalled": "Lark bot uninstalled",
-          "connected": "Lark connected successfully",
-          "disconnected": "Disconnected from Lark"
-        },
-        "tokens": {
-          "descriptionAfter": ", select the app you just created, and enter its configuration page. Open Event Configuration → Encryption Strategy, then copy the Encrypt Key and Verification Token.",
-          "descriptionBefore": "Open the ",
-          "encryptKey": "Encrypt Key",
-          "imageAlt": "Feishu Encryption Strategy screen showing the Encrypt Key and Verification Token",
-          "title": "Add the event verification tokens",
-          "verificationToken": "Verification Token"
-        },
-        "uninstallDescription": "This uninstalls {{bot}} from the workspace and disconnects every {{brandName}} account using it. This action cannot be undone.",
-        "uninstallTargetFallback": "this bot",
-        "uninstallTitle": "Uninstall Lark bot?"
+        }
       },
       "telegram": {
         "loadError": "Couldn't load Telegram settings.",
@@ -3982,10 +4449,7 @@
     "allowedTitle": "Shell access allowed",
     "approved": "Allowed",
     "blocked": {
-      "chatBusy": "Wait for the current Run in this chat to finish before approving.",
-      "computerChanged": "Select {{computer}} again before approving.",
-      "runActive": "Wait for the requesting Run to finish before approving.",
-      "runUnavailable": "The requesting Run is unavailable. Ask for a new request in this chat."
+      "computerChanged": "Select {{computer}} again before approving."
     },
     "checkFailed": "Couldn’t check access. Try again later.",
     "denied": "Request denied",
@@ -4064,7 +4528,6 @@
     "navigation": "Features in this update",
     "next": "Next",
     "nextFeature": "Next feature",
-    "preview": "Preview",
     "previous": "Previous",
     "previousFeature": "Previous feature",
     "tryPrompt": "Try this task"
@@ -4122,6 +4585,36 @@
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
     }
+  },
+  "hostAuthorization": {
+    "allow": "Allow in this chat",
+    "blocked": {
+      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
+      "host_changed": "The host configuration changed. Ask for a new request.",
+      "permissions_required": "Approve the accompanying connector permissions first.",
+      "run_active": "Wait for the requesting Run to finish before approving.",
+      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
+      "ssh_access_required": "Approve the required SSH hosts first."
+    },
+    "continue": "Continue task",
+    "dependencies": "Required SSH hosts (approved separately)",
+    "details": "Access details",
+    "effect": {
+      "ssh": "Allows commands and file transfers as this remote user until access is disabled.",
+      "vnc": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval."
+    },
+    "failed": "Could not complete the action. Retry to check access and continue.",
+    "retry": "Retry",
+    "scope": "This host · This chat only",
+    "status": {
+      "approved": "{{protocol}} access allowed",
+      "denied": "{{protocol}} access denied",
+      "expired": "{{protocol}} request expired",
+      "pending": "{{protocol}} access",
+      "revoked": "{{protocol}} access revoked",
+      "stale": "{{protocol}} request changed"
+    },
+    "unavailable": "This request is unavailable. Ask for a new request."
   },
   "ideation": {
     "all": "All",
@@ -4514,48 +5007,6 @@
       "stepThree": "Confirm the name is {{assistantName}} and tap Add.",
       "stepTwo": "Choose Add to Home Screen.",
       "title": "Install {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Back to {{brandName}}",
-        "redeem": "Redeem credits"
-      },
-      "documentTitle": "Claim your credits",
-      "organizationFallback": "your organization",
-      "states": {
-        "adminRequired": {
-          "body": "Only organization admins can redeem campaign credits for {{orgName}}. Ask an admin in your org to open the link instead.",
-          "title": "Admin access required"
-        },
-        "alreadyGranted": {
-          "body": "Your credits are already in {{orgName}}'s account. Head back to the app to start using them.",
-          "title": "You've already redeemed this offer"
-        },
-        "billingUnavailable": {
-          "body": "Our payment system isn't available right now.",
-          "title": "Billing is temporarily unavailable"
-        },
-        "broken": {
-          "body": "We couldn't complete your redemption. Please contact support.",
-          "title": "Something went wrong"
-        },
-        "campaignUnavailable": {
-          "body": "The promo code may have expired, reached its redemption limit, or been removed. If you believe this is a mistake, contact support.",
-          "title": "This offer isn't available"
-        },
-        "paymentSuccessful": {
-          "body": "Your credits are on the way to {{orgName}}. Open the dashboard to see your new balance.",
-          "title": "Payment successful"
-        },
-        "processing": {
-          "body": "We're applying your credits to {{orgName}} now. This usually takes a few seconds.",
-          "title": "Payment received"
-        },
-        "ready": {
-          "body": "Complete checkout to add these credits to {{orgName}}'s balance.",
-          "title": "Claim your credits"
-        }
-      }
     }
   },
   "markdown": {
@@ -5343,6 +5794,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Add a device",
+    "description": "Save a network to use when connecting your devices.",
+    "discard": "Discard changes",
+    "discardHelp": "Your unsaved credentials and changes will be cleared.",
+    "discardTitle": "Discard this setup?",
+    "done": "Done",
+    "getCredentials": "Get credentials",
+    "hideGuide": "Hide guide",
+    "notTested": "Device connectivity has not been tested.",
+    "oauthCredentials": "OAuth credentials",
+    "pasteHelp": "You can paste both CF-Access headers into either field.",
+    "saved": "Network saved",
+    "savedHelp": "Use this network when adding a device."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancel replacement",
+    "discard": "Discard changes",
+    "discardDescription": "Your changes have not been saved.",
+    "discardTitle": "Discard changes?",
+    "noConnections": "No connections yet",
+    "replace": "Replace",
+    "saveChanges": "Save changes"
+  },
   "projects": {
     "archiveProject": "Archive",
     "back": "Back",
@@ -5438,39 +5913,12 @@
   },
   "remoteAccessDirectory": {
     "devices": "Devices",
-    "devicesDescription": "Manage your devices and their connections.",
-    "networksDescription": "Manage private networks for device connections and custom connectors.",
     "noCredentials": "No saved credentials yet.",
     "noMatchingCredentials": "No matching credentials",
     "searchCredentials": "Search credentials"
   },
   "remoteAccessGuide": {
-    "accessHelp": "Access applies to every connection on a device. Choose “{{always}}” for ongoing access. When access is “{{off}}”, you can approve a one-hour request in chat.",
-    "addDevice": "Add your device",
-    "addDeviceHelp": "In {{devices}}, choose “{{add}}” and give your device a name you’ll recognize in chat.",
-    "askInChat": "Ask Okou in chat",
-    "bannerTitle": "How to use remote access",
-    "chatHelp": "Set access on the device, then name it in your request. If Okou asks for access, choose “{{allow}}”.",
-    "chooseConnection": "Choose a connection",
-    "connectionHelp": "Open the device and choose “{{add}}”. Use SSH to run commands or VNC to control the screen.",
-    "connectionTypes": "Connection types",
-    "credentialHelp": "Enter your SSH or VNC login in the setup form. You can reuse it when adding a compatible connection. Edits to a saved login apply to every connection that uses it.",
-    "deviceAccess": "Device access",
-    "done": "Done",
-    "draftSaveFailed": "Your draft is open, but it couldn’t be saved.",
-    "example": "Check free disk space on {{device}}.",
-    "exampleDevice": "my computer",
-    "exampleLabel": "Try asking",
-    "intro": "Tell Okou what you want to connect. It can help you set up your device, its connections, and any private network or credentials you need.",
-    "networkHelp": "For a device behind Tailscale or Cloudflare Access, choose “{{add}}” in {{networks}}, then select the saved network in the connection settings. For a directly reachable host, choose “{{direct}}”.",
-    "openChatFailed": "Couldn’t open a new chat. Try again.",
-    "openInNewChat": "Open in new chat",
-    "quickStart": "Quick start",
-    "reference": "Reference",
-    "seeConnections": "See all connection types",
-    "setupPrompt": "Help me connect my work computer over SSH. It’s on a private network.",
-    "setupPromptLabel": "Ask for setup help",
-    "title": "Remote access guide"
+    "bannerTitle": "How to use remote access"
   },
   "remoteComputerSetup": {
     "addNetwork": "Set up Tailscale",
@@ -5567,11 +6015,9 @@
     "connectionDetails": "Connection details",
     "connectionMethod": "Connection method",
     "connectionSettings": "Connection settings",
-    "credentialsDescription": "Manage reusable login information for your remote connections.",
     "deleteConnection": "Delete connection",
     "deleteNetwork": "Delete network",
     "deviceAddress": "Device address",
-    "deviceHeading": "Device",
     "direct": "Direct connection",
     "directDescription": "Enter the device address and login information.",
     "directHelp": "Use the internet connection address provided by your server provider or administrator.",
@@ -5658,6 +6104,8 @@
     "usedBy": "Connections using this credential"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Applies immediately to every connection on this device.",
+    "accessUntil": "until {{time}}",
     "add": "Add device",
     "addConnection": "Add connection",
     "addConnectionTo": "Add a connection to {{device}}",
@@ -5666,10 +6114,10 @@
     "approval": "Remote device access",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
-    "attachPairedHelp": "The selected connection will move to {{device}} and use its access setting.",
     "authorizedCount": "{{value}} authorized",
     "cancel": "Cancel",
-    "choosePaired": "Choose a paired connection",
+    "connectionAddedAccessNudge": "{{connection}} saved. Change access above when you want Okou to use this device.",
+    "connectionAddedBadge": "Added",
     "connectionCount_one": "{{count}} connection",
     "connectionCount_other": "{{count}} connections",
     "connections": "Connections",
@@ -5678,7 +6126,6 @@
     "deleteDescription": "This permanently deletes the device and all its connections.",
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",
-    "destination": "Destination device",
     "empty": "No remote devices yet.",
     "find": "Search devices",
     "findConnections": "Find connections",
@@ -5687,16 +6134,12 @@
     "loadFailed": "Could not load remote devices.",
     "manage": "Manage devices",
     "moreOptions": "More options for {{name}}",
-    "move": "Move connection",
-    "moveConnection": "Move {{connection}} to another device",
-    "moveHelp": "This connection belongs to {{device}}. Moving it applies the destination device’s access setting.",
-    "moveToDevice": "Move to device",
     "name": "Device name",
     "noConnections": "No connections",
+    "noConnectionsHelp": "Add a connection to reach this device.",
     "noMatches": "No matching devices",
     "noMatchingConnections": "No matching connections",
     "off": "Off",
-    "pairDesktopHelp": "Sign in to Okou Desktop on your Mac. Its Computer Use connection will appear here when you can add it to this device.",
     "policy": "Access for {{device}}, {{status}}",
     "rename": "Rename",
     "renameDevice": "Rename device",
@@ -5725,15 +6168,14 @@
     "cfBlocker": "Ask the device administrator to create an application for the device’s hostname, then continue setup.",
     "cfBlockerTitle": "Can’t find the application?",
     "clientId": "Client ID",
+    "clientIdHelp": "Copy the Client ID from your {{provider}} credential.",
     "clientSecret": "Client Secret",
-    "cloudflareCredentialSource": "Enter the Client ID and Client Secret from your Cloudflare Service Token.",
+    "clientSecretHelp": "Copy the Client secret from the same {{provider}} credential.",
     "cloudflareTitle": "Cloudflare connection setup",
     "createdToken": "The Okou token you just created",
-    "credentialsTitle": "Connection credentials",
     "downloadTailscale": "Download Tailscale",
     "existingCredentials": "Enter existing credentials",
     "fieldName": "Name",
-    "helpLink": "How to get them?",
     "installedContinue": "Installed, continue",
     "installTailscaleHelp": "Install Tailscale on the computer you want to connect, sign in, and keep it connected.",
     "missingTags": "Enter Allowed tags in the form, then select them under Tags here.",
@@ -5748,7 +6190,6 @@
     "serviceAuth": "Service Auth",
     "serviceToken": "Service Token",
     "tags": "Tags",
-    "tailscaleCredentialSource": "Enter the Client ID and Client secret created in Tailscale.",
     "tailscaleTitle": "Tailscale connection setup",
     "ts2a": "On the Trust credentials page, click “+ Credential” and choose “OAuth”.",
     "ts2Title": "Create an OAuth credential",
@@ -5803,7 +6244,8 @@
     "actions": {
       "addCredits": "Add credits",
       "openModelSettings": "Open model settings",
-      "reconnectClaude": "Reconnect Claude Code"
+      "reconnectClaude": "Reconnect Claude Code",
+      "reconnectGoogleAi": "Reconnect Google AI"
     },
     "askAdmin": "Ask a workspace admin to add credits or upgrade the workspace plan.",
     "claudeReconnect": "Claude Code subscription authentication failed. Reconnect Claude Code in Settings > Models, then retry.",
@@ -5813,6 +6255,7 @@
     "contentPolicyRejected": "The model provider rejected this request under its content safety policy. Retrying the same input will fail again. Try rephrasing the request, starting a new chat, or switching to a different model.",
     "executionTimeout": "This run reached its execution time limit.",
     "failed": "Run failed",
+    "googleAiReconnect": "Google AI session needs reconnection. Reconnect Google AI in Settings > Models, then retry.",
     "modelRoutesUnavailable": "Every built-in model route for this model is temporarily unavailable.",
     "modelTemporarilyUnavailable": "Model temporarily unavailable",
     "modelUnavailable": "The current model is unavailable.",
@@ -6089,7 +6532,7 @@
         "useAccount": "Use"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "Chat models",
         "effort": "Effort",
         "effortScale": {
@@ -6110,7 +6553,7 @@
           "lowest": "Lowest cost per generation",
           "typical": "Typical cost per generation"
         },
-        "inheritDefault": "Default (Auto)",
+        "inheritDefault": "Default (Okou)",
         "loadError": "Unable to load models.",
         "loading": "Loading models...",
         "models": "Models",
@@ -6159,6 +6602,18 @@
       "imageModel": {
         "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
+        "modelDescriptions": {
+          "flux31Image": "Realistic 4K product shots",
+          "gptImage2": "Text and image layouts",
+          "gptImage25Flare": "Quick everyday images",
+          "gptImage25Sunburst": "Precise edits to part of an image",
+          "gptImage26Sunburst": "Detailed, complex compositions",
+          "nanoBanana21": "Keep subjects consistent across scenes",
+          "nanoBanana2Lite": "Drafts for fewer credits",
+          "qwenImage3": "Chinese and multilingual text",
+          "recraft41Vector": "Editable vector graphics",
+          "seedream55": "Images with transparent backgrounds"
+        },
         "saveError": "Your image model was not saved."
       },
       "loadError": "Your tool settings could not be loaded.",
@@ -6211,25 +6666,11 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "Enable Cloud browser by default in new chats. You can still change it in any chat.",
-          "title": "Cloud browser"
-        },
         "defaultModel": {
           "description": "Used unless a chat or run chooses another model.",
           "title": "Default model"
         },
         "description": "Choose defaults for new chats and how messages are sent.",
-        "presentationFormat": {
-          "html": "Web slides",
-          "htmlDescription": "Use Web slides unless you request another format.",
-          "pptx": "PowerPoint",
-          "pptxDescription": "Use PowerPoint unless you request another format.",
-          "saveFailed": "Could not save your default format. Try again.",
-          "title": "Default presentation format",
-          "unavailable": "Your presentation format preference is unavailable.",
-          "unsetDescription": "Choose a default for your presentations in this workspace."
-        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6704,33 +7145,6 @@
     "unavailable": "SSH access is not available for this account.",
     "username": "SSH username"
   },
-  "sshAuthorization": {
-    "allow": "Allow in this chat",
-    "blocked": {
-      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
-      "host_changed": "The host configuration changed. Ask for a new request.",
-      "permissions_required": "Approve the accompanying connector permissions first.",
-      "run_active": "Wait for the requesting Run to finish before approving.",
-      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
-      "ssh_access_required": "Approve the required SSH hosts first."
-    },
-    "continue": "Continue task",
-    "details": "Access details",
-    "effect": "Allows commands and file transfers as this remote user until access is disabled.",
-    "failed": "Could not complete the action. Retry to check access and continue.",
-    "retry": "Retry",
-    "scope": "This host · This chat only",
-    "status": {
-      "approved": "SSH access allowed",
-      "denied": "SSH access denied",
-      "expired": "SSH request expired",
-      "pending": "SSH access",
-      "revoked": "SSH access revoked",
-      "stale": "SSH request changed"
-    },
-    "title": "SSH access",
-    "unavailable": "This request is unavailable. Ask for a new request."
-  },
   "status": {
     "unread": "Unread"
   },
@@ -7015,34 +7429,6 @@
       "via": "SSH host:"
     },
     "unavailable": "VNC is not available in this workspace."
-  },
-  "vncAuthorization": {
-    "allow": "Allow in this chat",
-    "blocked": {
-      "chat_busy": "Wait for the current Run in this chat to finish before approving.",
-      "host_changed": "The host configuration changed. Ask for a new request.",
-      "permissions_required": "Approve the accompanying connector permissions first.",
-      "run_active": "Wait for the requesting Run to finish before approving.",
-      "run_unavailable": "The requesting Run is unavailable. Ask for a new request in this chat.",
-      "ssh_access_required": "Approve the required SSH hosts first."
-    },
-    "continue": "Continue task",
-    "dependencies": "Required SSH hosts (approved separately)",
-    "details": "Access details",
-    "effect": "Allows viewing and controlling this desktop until access is disabled. SSH hosts require separate approval.",
-    "failed": "Could not complete the action. Retry to check access and continue.",
-    "retry": "Retry",
-    "scope": "This host · This chat only",
-    "status": {
-      "approved": "VNC access allowed",
-      "denied": "VNC access denied",
-      "expired": "VNC request expired",
-      "pending": "VNC access",
-      "revoked": "VNC access revoked",
-      "stale": "VNC request changed"
-    },
-    "title": "VNC access",
-    "unavailable": "This request is unavailable. Ask for a new request."
   },
   "workflows": {
     "automations": {
@@ -7494,10 +7880,6 @@
       "settings": "Settings",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Type your next message…",
-      "placeholder": "Ask me to automate workflows, manage tasks..."
     },
     "createDialog": {
       "addAutomation": "Add automation",

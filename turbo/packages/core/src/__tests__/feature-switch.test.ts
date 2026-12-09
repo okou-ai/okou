@@ -17,7 +17,6 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
-    expect(FeatureSwitchKey.CodexExecution).toBe("_codexExecution");
   });
 });
 
@@ -25,8 +24,6 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ArtifactLinkHoverCard,
     FeatureSwitchKey.ChatListAllFilter,
-    FeatureSwitchKey.PresentationDeliveryActions,
-    FeatureSwitchKey.PresentationSlideCountPaywall,
   ])("limits %s and its Lab overrides to staff workspaces", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     const customer = { orgId: "external-org" };
@@ -57,6 +54,7 @@ describe("isFeatureEnabled", () => {
     ).toBe(false);
   });
   it.each([
+    FeatureSwitchKey.ComposerQuickActions,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.ProjectArtifactMentions,
   ])("enables %s for staff and the pilot account", (key) => {
@@ -78,15 +76,12 @@ describe("isFeatureEnabled", () => {
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
     }
   });
-  it.each([
-    FeatureSwitchKey.MailBatchSend,
-    FeatureSwitchKey.ProjectArtifactMentions,
-  ])("rejects %s overrides outside the rollout audience", (key) => {
+  it("rejects ProjectArtifactMentions overrides outside the rollout audience", () => {
+    const key = FeatureSwitchKey.ProjectArtifactMentions;
     for (const identity of [
       {},
       {
         userId: "another-user",
-        email: "bingjie@okou.ai",
         orgId: "external-org",
       },
     ]) {
@@ -98,14 +93,20 @@ describe("isFeatureEnabled", () => {
     }
   });
   it.each([
-    FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.IosChatImageStacks,
-    FeatureSwitchKey.IosLiveActivities,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
+    FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
-    FeatureSwitchKey.FollowupPlaceholder,
+    FeatureSwitchKey.ComposerPlaceholder,
+    FeatureSwitchKey.ComposerImageModelPicker,
+    FeatureSwitchKey.ComposerReport,
+    FeatureSwitchKey.ExpandedImageModels,
+    FeatureSwitchKey.ComposerQuickActions,
+    FeatureSwitchKey.MailBatchSend,
+    FeatureSwitchKey.PresentationDeliveryActions,
+    FeatureSwitchKey.ToolsSettingsCards,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -117,8 +118,41 @@ describe("isFeatureEnabled", () => {
       [staff, true],
       [{ ...staff, overrides: { [key]: false } }, false],
     ] as const) {
+      expect(isFeatureSwitchAvailable(key, context)).toBe(true);
       expect(isFeatureEnabled(key, context)).toBe(enabled);
       expect(getAllFeatureStates(context)[key]).toBe(enabled);
+    }
+  });
+
+  it("enables Marketing prefill by default before and after workspace selection", () => {
+    const key = FeatureSwitchKey.MarketingPrefill;
+    for (const identity of [
+      { userId: "new-user" },
+      { userId: "existing-user", orgId: "external-org" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+    }
+  });
+
+  it("enables remoteDevices for everyone and honors Lab overrides", () => {
+    const key = FeatureSwitchKey.RemoteDevices;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
+    for (const identity of [
+      {},
+      { userId: "external-user" },
+      { orgId: "external-org" },
+      { userId: "external-user", orgId: "external-org" },
+      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+      for (const enabled of [false, true]) {
+        const context = { ...identity, overrides: { [key]: enabled } };
+        expect(isFeatureEnabled(key, context)).toBe(enabled);
+        expect(getAllFeatureStates(context)[key]).toBe(enabled);
+      }
     }
   });
 
@@ -144,61 +178,27 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    FeatureSwitchKey.GeminiAntigravity,
-    FeatureSwitchKey.ComputerUseAppStateDirectTransfer,
-  ])(
-    "allows staff to opt into %s individually, with no default access",
-    (key) => {
-      const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
-      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
-      expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
-      expect(getAllFeatureStates(staff)[key]).toBe(false);
-      expect(isFeatureEnabled(key, staff)).toBe(false);
-      for (const enabled of [true, false]) {
-        const context = { ...staff, overrides: { [key]: enabled } };
-        expect(isFeatureEnabled(key, context)).toBe(enabled);
-        expect(getAllFeatureStates(context)[key]).toBe(enabled);
-      }
-    },
-  );
-
-  it.each([
-    FeatureSwitchKey.GeminiAntigravity,
-    FeatureSwitchKey.ComputerUseAppStateDirectTransfer,
-  ])(
-    "ignores %s overrides outside staff workspaces, including stale opt-ins",
-    (key) => {
-      for (const identity of [
-        {},
-        { orgId: "external-org", email: "lancy@okou.ai" },
-      ]) {
-        const context = { ...identity, overrides: { [key]: true } };
-        expect(isFeatureSwitchAvailable(key, context)).toBe(false);
-        expect(isFeatureEnabled(key, context)).toBe(false);
-        expect(getAllFeatureStates(context)[key]).toBe(false);
-      }
-    },
-  );
-
-  it("keeps Codex execution test-only and off for everyone without an override", () => {
-    const key = FeatureSwitchKey.CodexExecution;
+  it("allows staff to opt into Gemini Antigravity individually, with no default access", () => {
+    const key = FeatureSwitchKey.GeminiAntigravity;
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
-    for (const context of [
-      {},
-      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-      { userId: "external-user", orgId: "external-org" },
-      { email: "liangyou@okou.ai", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-    ]) {
+    expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
+    expect(getAllFeatureStates(staff)[key]).toBe(false);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    for (const enabled of [true, false]) {
+      const context = { ...staff, overrides: { [key]: enabled } };
+      expect(isFeatureEnabled(key, context)).toBe(enabled);
+      expect(getAllFeatureStates(context)[key]).toBe(enabled);
+    }
+  });
+
+  it("ignores Gemini Antigravity overrides outside staff workspaces, including stale opt-ins", () => {
+    const key = FeatureSwitchKey.GeminiAntigravity;
+    for (const identity of [{}, { orgId: "external-org" }]) {
+      const context = { ...identity, overrides: { [key]: true } };
+      expect(isFeatureSwitchAvailable(key, context)).toBe(false);
+      expect(isFeatureEnabled(key, context)).toBe(false);
       expect(getAllFeatureStates(context)[key]).toBe(false);
-      for (const enabled of [true, false]) {
-        expect(
-          isFeatureEnabled(key, {
-            ...context,
-            overrides: { [key]: enabled },
-          }),
-        ).toBe(enabled);
-      }
     }
   });
 

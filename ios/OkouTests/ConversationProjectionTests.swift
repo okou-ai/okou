@@ -1,6 +1,7 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -280,50 +281,24 @@ final class ConversationProjectionTests: XCTestCase {
     XCTAssertEqual(answeredRows.filter(\.animatesAvatar).map(\.id), [secondWork])
   }
 
-  func testActiveFooterKeepsStableMeasuredHeightAcrossQueuedRunningAndDynamicType() {
-    let standard = UITraitCollection(preferredContentSizeCategory: .large)
-    let accessible = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
-    for traits in [standard, accessible] {
-      XCTAssertEqual(
-        ConversationFooterView.measuredHeight(for: .queued, showsAvatar: true, traits: traits),
-        ConversationFooterView.measuredHeight(for: .running, showsAvatar: true, traits: traits))
-      XCTAssertEqual(
-        ConversationFooterView.measuredHeight(for: .queued, showsAvatar: false, traits: traits),
-        ConversationFooterView.measuredHeight(for: .running, showsAvatar: false, traits: traits))
-    }
-    let standardWithAvatar = ConversationFooterView.measuredHeight(
-      for: .running, showsAvatar: true, traits: standard)
-    let standardWithoutAvatar = ConversationFooterView.measuredHeight(
-      for: .running, showsAvatar: false, traits: standard)
-    XCTAssertEqual(
-      ConversationFooterView.topPadding(for: .running, showsAvatar: true),
-      ConversationFooterView.topPadding)
-    XCTAssertEqual(
-      ConversationFooterView.topPadding(for: .running, showsAvatar: false), OkouSpace.md)
-    XCTAssertGreaterThan(standardWithAvatar, standardWithoutAvatar)
-    let accessibleWithAvatar = ConversationFooterView.measuredHeight(
-      for: .running, showsAvatar: true, traits: accessible)
-    XCTAssertGreaterThan(accessibleWithAvatar, standardWithAvatar)
-
-    let inactiveExpected =
-      ConversationFooterView.topPadding + ConversationFooterView.anchorHeight
-      + ConversationFooterView.bottomPadding
-    for state in [
-      ChatExecutionState.idle, .completed, .failed, .cancelled, .stopping, .recovering
-    ] {
-      XCTAssertEqual(
-        ConversationFooterView.measuredHeight(for: state, showsAvatar: true, traits: standard),
-        inactiveExpected)
-    }
-
+  func testCachedFooterMeasurementServesAvatarMotionButRequiresTheSameExecutionState() {
     let animatedFooter = ConversationCollectionRow(
       content: .footer(.running, showsAvatar: true), animatesAvatar: true)
     let stillFooter = ConversationCollectionRow(
       content: .footer(.running, showsAvatar: true), animatesAvatar: false)
     let queuedFooter = ConversationCollectionRow(
       content: .footer(.queued, showsAvatar: true), animatesAvatar: true)
-    XCTAssertTrue(animatedFooter.hasSameMeasuredLayout(as: stillFooter))
-    XCTAssertFalse(animatedFooter.hasSameMeasuredLayout(as: queuedFooter))
+    let cache = ConversationMeasurementCache()
+    let traits = UITraitCollection(preferredContentSizeCategory: .large)
+    let layout = ConversationRowMeasurer<EmptyView>.diskLayout(width: 393, traits: traits)
+    cache.store(
+      .init(row: animatedFooter, width: 393, category: .large, environment: layout, height: 42))
+    let reused = cache.measurement(
+      for: stillFooter, width: 393, category: .large, environment: layout)
+    XCTAssertEqual(reused?.row, stillFooter)
+    XCTAssertEqual(reused?.height, 42)
+    XCTAssertNil(
+      cache.measurement(for: queuedFooter, width: 393, category: .large, environment: layout))
   }
 
   func testQueuedOnlyConversationCanBeStoppedAndRevokesQueuedInput() async throws {

@@ -1,4 +1,3 @@
-import { atomWorkflowEventDestination } from "./marketing-reward-event-delivery.service";
 import { waitUntil } from "../context/wait-until";
 import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import {
@@ -17,20 +16,21 @@ import {
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/schema/agent-run-callback";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { command, computed } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import {
-  publishChatThreadDetailChangedSafely,
-  publishDesktopShellAuthorizationChangedSafely,
-} from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
+import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
@@ -101,8 +101,8 @@ interface CompletionSuccessResponse {
     readonly success: true;
     readonly status: TerminalStatus;
   };
-  /** Slots the completion transaction released. The caller schedules
-   * `scheduleReleasedSlotPicks$` for them before any side effect. */
+  /** Slots the completion transaction released. Terminal completions persist
+   * their terminal chat event before scheduling `scheduleReleasedSlotPicks$`. */
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly sideEffects?: CompleteSideEffectsInput;
   readonly workflowCompletionEventId?: string | null;
@@ -290,10 +290,10 @@ function completionPublicationCommit(
 function completionResponse(
   runId: string,
   commit: ReleasedCompletionCommit,
-  redriveTerminalChatCallback: boolean,
+  dispatchUnattemptedChatCallback: boolean,
 ): CompletionResponse {
   let sideEffects: CompleteSideEffectsInput | undefined;
-  if (commit.transitioned || redriveTerminalChatCallback) {
+  if (commit.transitioned || dispatchUnattemptedChatCallback) {
     sideEffects = {
       kind: "terminal",
       firstTerminalTransition: commit.transitioned,
@@ -392,7 +392,9 @@ const dispatchTerminalCompleteSideEffects$ = command(
         dispatchRunCallbacks$,
         {
           runId: input.runId,
+          status: input.status,
           skipChatCallback: input.skipChatCallback,
+          settleWorkflowAutomation: input.firstTerminalTransition,
         },
         signal,
       ),
@@ -464,35 +466,28 @@ export const dispatchCompleteSideEffectsCore$ = command(
       signal.throwIfAborted();
     }
     if (input.kind === "cancellation-recovery") {
-      if (input.chatThreadId !== null) {
-        await publishChatThreadDetailChangedSafely(
-          input.userId,
-          input.chatThreadId,
-        );
-        signal.throwIfAborted();
-        if (input.chatEventsAppended) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: input.userId,
-                orgId: input.orgId,
-                threadId: input.chatThreadId,
-              },
-              signal,
-            ),
-          );
-          await set(
-            publishChatThreadMessageCreated$,
+      if (input.chatThreadId !== null && input.chatEventsAppended) {
+        waitUntil(
+          set(
+            projectCommittedChatThreadSearch$,
             {
               userId: input.userId,
               orgId: input.orgId,
               threadId: input.chatThreadId,
             },
             signal,
-          );
-          signal.throwIfAborted();
-        }
+          ),
+        );
+        await set(
+          publishChatThreadMessageCreated$,
+          {
+            userId: input.userId,
+            orgId: input.orgId,
+            threadId: input.chatThreadId,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
       }
       return;
     }
@@ -556,10 +551,35 @@ const expireCommittedRunTimeBudget$ = command(
   },
 );
 
-/**
- * Record telemetry for the committed completion: terminal-transition metrics
- * for the first commit, a debug log for a duplicate terminal completion.
- */
+function recordWebhookCompletionSnapshot(
+  input: CompleteAgentRunInput,
+  commit: CompletionCommit,
+  startedAt: Date | null,
+): void {
+  if (!commit.transitioned) {
+    return;
+  }
+  const { run } = commit;
+  recordRunCompletionSnapshot(
+    {
+      runId: run.id,
+      userId: run.userId,
+      orgId: run.orgId,
+      chatThreadId: run.chatThreadId,
+      status: commit.responseStatus,
+      failureReason: commit.transitionFailureReason ?? null,
+      sessionId: input.body.completion?.cliAgentSessionId ?? null,
+      modelProvider: run.modelProvider,
+      modelRuntimeProvider: run.modelRuntimeProvider,
+      modelRuntimeModel: run.modelRuntimeModel,
+      selectedModel: run.selectedModel,
+      startedAt,
+    },
+    nowDate(),
+  );
+}
+
+/** Record terminal-transition metrics and duplicate completion diagnostics. */
 function recordCompletionCommitOutcome(
   input: CompleteAgentRunInput,
   commit: ReleasedCompletionCommit,
@@ -588,29 +608,28 @@ function recordCompletionCommitOutcome(
   }
 }
 
-function createCompletionTerminalRedrive(runId: string) {
-  return computed(async (get): Promise<string | undefined> => {
+/** A retried completion only dispatches terminal chat work if no terminal event landed yet. */
+function createTerminalChatEventExists(runId: string) {
+  return computed(async (get): Promise<boolean> => {
     const db = get(db$);
-    const [callback] = await db
-      .select({ id: agentRunCallbacks.id })
-      .from(agentRunCallbacks)
+    const [marker] = await db
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
       .where(
         and(
-          eq(agentRunCallbacks.runId, runId),
-          eq(agentRunCallbacks.internalKind, "chat"),
-          inArray(agentRunCallbacks.status, ["pending", "failed"]),
+          eq(chatEvents.runId, runId),
+          chatEventTerminalPredicate(chatEvents.eventType),
         ),
       )
       .limit(1);
-    return callback?.id;
+    return marker !== undefined;
   });
 }
 
 /** One validated completion request owns this graph and its lazy post-commit read. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
-  const undeliveredTerminalChatCallback$ =
-    createCompletionTerminalRedrive(runId);
+  const terminalChatEventExists$ = createTerminalChatEventExists(runId);
   const complete$ = command(
     async (
       { get, set },
@@ -636,7 +655,6 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           expectedChatThreadId,
           at: nowDate(),
           environment: env("ENV"),
-          publishAtomWorkflowEvents: Boolean(atomWorkflowEventDestination()),
         });
         const result = await (async () => {
           const rows = await db
@@ -669,6 +687,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             row.outputResult ?? undefined,
             releasedSlots,
           );
+          recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
           // Credential collection needs a fresh post-publication snapshot.
           // Completed/failed retries repair a previously failed collection too.
           if (
@@ -717,15 +736,16 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       );
 
       recordCompletionCommitOutcome(input, commit);
-      const redriveTerminalChatCallback =
+      const dispatchUnattemptedChatCallback =
         !commit.transitioned &&
+        commit.run.chatThreadId !== null &&
         (commit.run.status === "completed" || commit.run.status === "failed") &&
-        (await get(undeliveredTerminalChatCallback$)) !== undefined;
+        !(await get(terminalChatEventExists$));
       signal.throwIfAborted();
       return completionResponse(
         input.body.runId,
         commit,
-        redriveTerminalChatCallback,
+        dispatchUnattemptedChatCallback,
       );
     },
   );

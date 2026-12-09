@@ -1,18 +1,21 @@
 import { command } from "ccstate";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import { emailChannelMessages } from "@okouai/db/schema/email-integration";
 import { conflict } from "../../lib/error";
 import { writeDb$ } from "../external/db";
-import { emailChannelOutboxValues } from "./email-channel-delivery.service";
-import { emailTemplateSchema } from "./email-common.service";
+import { buildEmailChannelOutbound } from "./email-channel-delivery.service";
+import type { OutboundEmail } from "./email-common.service";
 
 import type { EmailRunSource } from "./email-run-source.service";
 
 const EMAIL_FILE_NAMESPACE = "e53641d0-d394-4fc5-858c-d5cfc557c60c";
-/** The receipt and outbox publish atomically. An expired outbox is never recreated. */
-export const enqueueEmailFile$ = command(
+
+/**
+ * Record the deterministic outbound receipt once; only the winning insert
+ * returns an outbound email to fire-and-forget via Resend.
+ */
+export const prepareEmailFile$ = command(
   async (
     { set },
     args: {
@@ -33,20 +36,8 @@ export const enqueueEmailFile$ = command(
       `${source.routeId}:${args.uploadId}`,
       EMAIL_FILE_NAMESPACE,
     );
-    const values = emailChannelOutboxValues({
-      id,
-      to: source.emailAddress,
-      subject: /^re:/iu.test(source.subject)
-        ? source.subject
-        : `Re: ${source.subject}`,
-      text: args.text ?? `Attached file: ${args.file.filename}`,
-      messageId: `<${id}@okou.io>`,
-      inReplyTo: source.messageId,
-      references: source.references,
-      userLinkId: source.userLinkId,
-      attachment: args.file,
-    });
-    const insertReceipt = db
+    const caption = args.text ?? `Attached file: ${args.file.filename}`;
+    const [inserted] = await db
       .insert(emailChannelMessages)
       .values({
         id,
@@ -54,94 +45,52 @@ export const enqueueEmailFile$ = command(
         sender: source.emailAddress,
         messageId: `<${id}@okou.io>`,
         subject: source.subject,
-        text: "",
+        text: caption,
         authenticated: true,
         routeId: source.routeId,
         inReplyTo: source.messageId,
         references: [...source.references, source.messageId],
       })
-      // All three unique keys above identify this same deterministic receipt.
-      // A concurrent insert can encounter any of them before the primary key.
       .onConflictDoNothing()
       .returning({ id: emailChannelMessages.id });
-    const fields = [
-      { column: emailOutbox.id, value: values.id },
-      { column: emailOutbox.fromAddress, value: values.fromAddress },
-      { column: emailOutbox.toAddresses, value: values.toAddresses },
-      { column: emailOutbox.subject, value: values.subject },
-      { column: emailOutbox.replyTo, value: values.replyTo },
-      { column: emailOutbox.headers, value: values.headers },
-      { column: emailOutbox.template, value: values.template },
-    ];
-    await db.execute(sql`
-      WITH new_email_file_receipt AS (${insertReceipt.getSQL()})
-      INSERT INTO ${emailOutbox} (${sql.join(
-        fields.map(({ column }) => {
-          return sql.identifier(column.name);
-        }),
-        sql`, `,
-      )})
-      SELECT ${sql.join(
-        fields.map(({ column, value }) => {
-          return sql.param(value, column);
-        }),
-        sql`, `,
-      )} FROM new_email_file_receipt
-    `);
     signal.throwIfAborted();
-    const [outbox] = await db
-      .select({
-        status: emailOutbox.status,
-        resendId: emailOutbox.resendId,
-        error: emailOutbox.lastError,
-        template: emailOutbox.template,
-      })
-      .from(emailOutbox)
-      .where(eq(emailOutbox.id, id))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!outbox) {
-      return conflict(
-        "The delivery receipt has expired. Its outcome is unknown; do not resend automatically.",
-      );
+
+    if (!inserted) {
+      const [existing] = await db
+        .select({ text: emailChannelMessages.text })
+        .from(emailChannelMessages)
+        .where(eq(emailChannelMessages.id, id))
+        .limit(1);
+      signal.throwIfAborted();
+      if (existing && args.text !== undefined && args.text !== existing.text) {
+        return conflict(
+          "This upload already has a different caption. Resume it without changing --text.",
+        );
+      }
+      return {
+        operationId: id,
+        delivery: { status: "accepted" as const, providerId: id },
+        outbound: null as OutboundEmail | null,
+      };
     }
-    const template = emailTemplateSchema.parse(outbox.template);
-    if (template.template !== "email-channel") {
-      throw new Error("Email file receipt has an invalid template");
-    }
-    if (args.text !== undefined && args.text !== template.props.text) {
-      return conflict(
-        "This upload already has a different caption. Resume it without changing --text.",
-      );
-    }
-    return { operationId: id, delivery: emailFileDelivery(outbox) };
+
+    const outbound = buildEmailChannelOutbound({
+      id,
+      to: source.emailAddress,
+      subject: /^re:/iu.test(source.subject)
+        ? source.subject
+        : `Re: ${source.subject}`,
+      text: caption,
+      messageId: `<${id}@okou.io>`,
+      inReplyTo: source.messageId,
+      references: source.references,
+      userLinkId: source.userLinkId,
+      attachment: args.file,
+    });
+    return {
+      operationId: id,
+      delivery: { status: "accepted" as const, providerId: id },
+      outbound,
+    };
   },
 );
-
-function emailFileDelivery(outbox: {
-  readonly status: string;
-  readonly resendId: string | null;
-  readonly error: string | null;
-}) {
-  switch (outbox.status) {
-    case "sent": {
-      if (!outbox.resendId) {
-        throw new Error("Accepted email is missing its provider receipt");
-      }
-      return { status: "accepted", providerId: outbox.resendId } as const;
-    }
-    case "pending":
-    case "sending": {
-      return { status: "pending" } as const;
-    }
-    case "failed": {
-      if (!outbox.error) {
-        throw new Error("Failed email is missing its failure reason");
-      }
-      return { status: "failed", message: outbox.error } as const;
-    }
-    default: {
-      throw new Error(`Unsupported Email outbox status: ${outbox.status}`);
-    }
-  }
-}

@@ -1,28 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import {
-  and,
-  count,
-  eq,
-  gte,
-  inArray,
-  isNull,
-  sql,
-  type SQLWrapper,
-} from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import {
   emailChannelMessages,
   emailChatThreadRoutes,
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
-import { emailOutbox } from "@okouai/db/runtime/email-outbox";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
-import { emailChannelOutboxValues } from "./email-channel-delivery.service";
+import { buildEmailChannelOutbound } from "./email-channel-delivery.service";
+import type { OutboundEmail } from "./email-common.service";
 import type { EmailRunSource } from "./email-run-source.service";
 
-/** Retire this exact binding and queue a fixed confirmation in one statement. */
+/** Retire this exact binding and return its confirmation email to fire-and-forget. */
 export const changeEmailSession$ = command(
   async (
     { set },
@@ -33,7 +24,7 @@ export const changeEmailSession$ = command(
       readonly workspace?: { readonly id: string; readonly name: string };
     },
     signal: AbortSignal,
-  ) => {
+  ): Promise<OutboundEmail | null> => {
     const db = set(writeDb$);
     const source = args.source;
     const scope = and(
@@ -95,9 +86,23 @@ export const changeEmailSession$ = command(
           FROM ${retired} RETURNING id
         `)
       : null;
-    const changed: SQLWrapper = replacement ?? retired;
+    const [result] = replacement
+      ? await db
+          .with(receipts, retired, replacement)
+          .select({ id: replacement.id })
+          .from(replacement)
+      : await db
+          .with(receipts, retired)
+          .select({ id: retired.id })
+          .from(retired);
+    signal.throwIfAborted();
+    if (!result) {
+      return null;
+    }
+    await publishUserSignal([args.userId], "email:changed");
+    signal.throwIfAborted();
     const id = randomUUID();
-    const values = emailChannelOutboxValues({
+    return buildEmailChannelOutbound({
       id,
       to: source.emailAddress,
       subject: /^re:/iu.test(source.subject)
@@ -111,35 +116,5 @@ export const changeEmailSession$ = command(
       references: source.references,
       // This fixed control receipt must survive revocation of the old binding.
     });
-    const confirmation = db.$with("email_session_confirmation", {
-      id: emailOutbox.id,
-    }).as(sql`
-      INSERT INTO ${emailOutbox}
-        (id, from_address, to_addresses, subject, reply_to, headers, template)
-      SELECT ${sql.param(values.id, emailOutbox.id)},
-        ${sql.param(values.fromAddress, emailOutbox.fromAddress)},
-        ${sql.param(values.toAddresses, emailOutbox.toAddresses)},
-        ${sql.param(values.subject, emailOutbox.subject)},
-        ${sql.param(values.replyTo, emailOutbox.replyTo)},
-        ${sql.param(values.headers, emailOutbox.headers)},
-        ${sql.param(values.template, emailOutbox.template)}
-      FROM ${changed} RETURNING id
-    `);
-    const [result] = await db
-      .with(
-        receipts,
-        retired,
-        ...(replacement ? [replacement] : []),
-        confirmation,
-      )
-      .select({ id: confirmation.id })
-      .from(confirmation);
-    signal.throwIfAborted();
-    if (!result) {
-      return null;
-    }
-    await publishUserSignal([args.userId], "email:changed");
-    signal.throwIfAborted();
-    return result.id;
   },
 );

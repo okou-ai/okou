@@ -225,8 +225,7 @@ export function createWebhookCallbackApi(context: TestContext) {
     },
 
     /**
-     * Full Stripe billing Given for webhook chains: price map, one-time
-     * campaign registry, webhook secret, and the mocked Stripe SDK client.
+     * Configure prices, the webhook secret, and the Stripe SDK mock.
      * Uses the same price ids as `grantProEntitlement`, so the two can be
      * combined in any order within a test.
      */
@@ -235,15 +234,6 @@ export function createWebhookCallbackApi(context: TestContext) {
       mockEnv("OKOU_PRICE_PRO", "price_bdd_pro");
       mockEnv("OKOU_PRICE_TEAM", "price_bdd_team");
       mockEnv("OKOU_PRICE_CONCURRENCY", "price_bdd_concurrency");
-      mockEnv(
-        "OKOU_ONE_TIME_CAMPAIGN",
-        JSON.stringify({
-          ZERO100: {
-            priceId: "price_bdd_campaign",
-            couponId: "coupon_bdd_campaign",
-          },
-        }),
-      );
       mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_bdd_stripe");
     },
 
@@ -339,6 +329,28 @@ export function createWebhookCallbackApi(context: TestContext) {
     },
 
     verifyNextClerkWebhook(event: ClerkWebhookEvent): void {
+      const getOrganization = context.mocks.clerk.organizations.getOrganization;
+      if (
+        event.type === "organization.created" &&
+        !getOrganization.getMockImplementation() &&
+        typeof event.data === "object" &&
+        event.data !== null
+      ) {
+        const id =
+          "id" in event.data && typeof event.data.id === "string"
+            ? event.data.id
+            : "";
+        const createdBy =
+          "created_by" in event.data &&
+          typeof event.data.created_by === "string"
+            ? event.data.created_by
+            : null;
+        getOrganization.mockResolvedValue({
+          id,
+          createdBy,
+          maxAllowedMemberships: 3,
+        });
+      }
       context.mocks.clerk.verifyWebhook.mockResolvedValueOnce(event);
     },
 
@@ -628,15 +640,28 @@ export function createWebhookCallbackApi(context: TestContext) {
 export async function deliverOrganizationCreated(
   context: TestContext,
   creator: { readonly orgId: string | null; readonly userId: string },
+  createdAt = now(),
 ): Promise<void> {
   if (!creator.orgId) {
     throw new Error("Expected a workspace creator");
+  }
+  const getOrganization = context.mocks.clerk.organizations.getOrganization;
+  if (!getOrganization.getMockImplementation()) {
+    getOrganization.mockResolvedValue({
+      id: creator.orgId,
+      createdBy: creator.userId,
+      maxAllowedMemberships: 3,
+    });
   }
   const webhooks = createWebhookCallbackApi(context);
   webhooks.configureClerkWebhookSecret();
   webhooks.verifyNextClerkWebhook({
     type: "organization.created",
-    data: { id: creator.orgId, created_by: creator.userId, created_at: now() },
+    data: {
+      id: creator.orgId,
+      created_by: creator.userId,
+      created_at: createdAt,
+    },
   });
   await webhooks.requestClerkWebhook("{}", {}, [200]);
   await flushWaitUntilForTest();

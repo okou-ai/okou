@@ -75,6 +75,7 @@ internal class ChatRowMutationOwner(
         action: ChatRowAction,
         edits: List<ChatRowEdit>,
         optimistic: Boolean,
+        publishOptimistic: () -> Unit = publishRows,
         acknowledgeRead: suspend () -> Unit,
     ): Submission {
         var submittedCount = 0
@@ -88,7 +89,7 @@ internal class ChatRowMutationOwner(
             requireCurrent()
             if (edits.isNotEmpty()) {
                 projection.addEdits(edits, optimistic)
-                if (optimistic) publishRows()
+                if (optimistic) publishOptimistic()
             }
             if (action == ChatRowAction.Unmute) acknowledgeRead()
             // Submit the tied suffix first so it keeps its order on partial failure.
@@ -105,7 +106,9 @@ internal class ChatRowMutationOwner(
                 } else
                     retries.run { retrying ->
                         requireCurrent()
-                        if (retrying && projection.settleConfirmedTargets(listOf(edit))) {
+                        if (retrying && !projection.hasUnsettledEdits(listOf(edit))) {
+                            alreadySatisfied = true
+                        } else if (retrying && projection.settleConfirmedTargets(listOf(edit))) {
                             alreadySatisfied = true
                             publishRows()
                         } else write(edit)
@@ -166,6 +169,7 @@ internal class ChatRowMutationOwner(
         rollback: Rollback?,
         conversationId: String?,
         feedbackWorkflowId: String?,
+        feedbackInSearch: Boolean,
     ): Confirmation {
         requireCurrent()
         val edits = submission.edits.takeLast(submission.submittedCount)
@@ -187,9 +191,9 @@ internal class ChatRowMutationOwner(
                 if (projection.hasConfirmedThread(missingDeleteTarget))
                     ChatRowActionFailure(
                         submission.action,
-                        rejected = true,
                         conversationId = conversationId,
                         feedbackWorkflowId = feedbackWorkflowId,
+                        feedbackInSearch = feedbackInSearch,
                     )
                 else null,
                 false,
@@ -207,9 +211,9 @@ internal class ChatRowMutationOwner(
             Confirmation(
                 ChatRowActionFailure(
                     submission.action,
-                    rejected = true,
                     conversationId = conversationId,
                     feedbackWorkflowId = feedbackWorkflowId,
+                    feedbackInSearch = feedbackInSearch,
                 ),
                 false,
             )
@@ -257,11 +261,13 @@ internal class ChatRowMutationOwner(
             is ApiFailure.Unauthenticated -> true
             is ApiFailure.Http ->
                 when (status) {
-                    // Validation, authorization and unsuccessful target lookup precede the write.
+                    // Validation, authorization, target lookup, and rate limiting precede the
+                    // write.
                     400,
                     401,
                     403,
-                    404 -> true
+                    404,
+                    429 -> true
                     402 -> action == ChatRowAction.Delete
                     409 -> action == ChatRowAction.MoveProject
                     else -> false

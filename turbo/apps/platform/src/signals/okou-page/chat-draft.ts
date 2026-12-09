@@ -585,11 +585,20 @@ export interface ChatAttachment {
   cancelAnnotationUpload$: Command<void, []>;
 }
 
+// 3x target for the h-9 w-9 (36x36) composer media chip thumbnail.
+const COMPOSER_THUMBNAIL_SIZE = { width: 120, height: 120 } as const;
+
 function createComposerAttachmentPreview(
   url: string,
   contentType: string,
 ): ComposerAttachmentPreview {
-  return { url, ...createAttachmentPreviewSignals(url, { contentType }) };
+  return {
+    url,
+    ...createAttachmentPreviewSignals(url, {
+      contentType,
+      thumbnailSize: COMPOSER_THUMBNAIL_SIZE,
+    }),
+  };
 }
 
 function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
@@ -837,6 +846,7 @@ export function createRestoredAttachment(
             canonicalUserMessageFileUrl(persisted.id),
             {
               contentType: persisted.contentType,
+              thumbnailSize: COMPOSER_THUMBNAIL_SIZE,
               resolvedToken: {
                 token: resolved.body.url,
                 expiresAt: resolved.body.expiresAt,

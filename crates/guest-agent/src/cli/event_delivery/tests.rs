@@ -6,9 +6,7 @@ use serde_json::json;
 use tokio::time::{self, Instant};
 
 #[tokio::test]
-async fn direct_debug_delivery_keeps_masked_diagnostics_off_http() {
-    use base64::Engine as _;
-
+async fn direct_debug_delivery_keeps_diagnostics_off_http() {
     let server = MockServer::start_async().await;
     let webhook = server
         .mock_async(|when, then| {
@@ -30,22 +28,19 @@ async fn direct_debug_delivery_keeps_masked_diagnostics_off_http() {
     .unwrap();
     let (capture, captured) = crate::cli::debug_events::Sender::capture_event();
     runtime.sender.debug_events = Some(capture);
-    let secret = "fake-debug-event-secret";
     runtime
         .sender()
         .try_send_for_framework(
             3,
             json!({"type": "item.completed", "item": {
-                "type": "command_execution", "aggregated_output": secret
+                "type": "command_execution", "aggregated_output": "debug output"
             }}),
             Framework::Codex,
-            &SecretMasker::from_raw(&base64::engine::general_purpose::STANDARD.encode(secret)),
         )
         .unwrap();
     let captured = time::timeout(IO_TIMEOUT, captured).await.unwrap();
     let captured: serde_json::Value = serde_json::from_slice(&captured).unwrap();
     assert_eq!(captured["sequenceNumber"], 3);
-    assert!(!captured.to_string().contains(secret));
     assert_eq!(runtime.pressure.pending_events(), 0);
 
     send(&runtime, 4);
@@ -80,7 +75,7 @@ async fn diagnostic_event_can_fill_rpc_batch_without_http_envelope() {
     event["item"]["aggregated_output"] = "x".repeat(max_event_bytes - empty_bytes).into();
     runtime
         .sender()
-        .try_send_for_framework(1, event, Framework::Codex, &SecretMasker::from_raw(""))
+        .try_send_for_framework(1, event, Framework::Codex)
         .unwrap();
 
     let captured = time::timeout(IO_TIMEOUT, captured).await.unwrap();
@@ -105,7 +100,6 @@ fn send(runtime: &EventDeliveryRuntime, sequence: u32) {
                 "item": {"id": "message", "type": "agent_message", "text": "output"}
             }),
             Framework::Codex,
-            &SecretMasker::from_raw(""),
         )
         .unwrap();
 }
@@ -334,7 +328,6 @@ async fn http_filters_tool_events_while_updating_local_activity() {
         },
     )
     .unwrap();
-    let masker = SecretMasker::from_raw("");
 
     // Filtered out from HTTP, but captured in local activity-snapshot.json.
     runtime
@@ -353,7 +346,6 @@ async fn http_filters_tool_events_while_updating_local_activity() {
                 }
             }),
             Framework::ClaudeCode,
-            &masker,
         )
         .unwrap();
     // Delivered over HTTP AND captured in local activity-snapshot.json.
@@ -366,7 +358,6 @@ async fn http_filters_tool_events_while_updating_local_activity() {
                 "message": { "content": [{ "type": "text", "text": "visible reply" }] }
             }),
             Framework::ClaudeCode,
-            &masker,
         )
         .unwrap();
 

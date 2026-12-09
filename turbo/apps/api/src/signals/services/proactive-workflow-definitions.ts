@@ -1,6 +1,8 @@
 import { MORNING_BRIEF_OFFICIAL_DEFINITION_NAMES } from "@okouai/api-contracts/contracts/morning-brief-preference";
-import { PROACTIVE_SUGGESTIONS_DEFINITION_NAME } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import { PROACTIVE_LEARNING_DEFINITION_NAME } from "@okouai/api-contracts/contracts/proactive";
+import {
+  PROACTIVE_LEARNING_DEFINITION_NAME,
+  PROACTIVE_SUGGESTIONS_DEFINITION_NAME,
+} from "../../lib/proactive-constants";
 
 // Retained identities stop installed schedules without deleting their history.
 const RETIRED_PROACTIVE_DEFINITION_NAMES = [

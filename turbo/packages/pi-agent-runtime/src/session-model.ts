@@ -10,8 +10,8 @@ import { resolvePiAgentModel } from "./model-catalog";
 import type { PiAgentModelConfig, PiAgentStreamConfig } from "./types";
 
 export function initializePiSessionResourceRegistry(): void {
-  // Vite's SSR bundle otherwise keeps Pi's registry behind only the lazy
-  // Codex adapter initializer, while AgentSession.dispose() remains eager.
+  // Vite's SSR bundle otherwise keeps Pi's registry behind only a lazy
+  // provider adapter initializer, while AgentSession.dispose() remains eager.
   // Registering and immediately removing a no-op makes the shared registry's
   // initialization explicit without changing its cleanup policy.
   const unregister = registerSessionResourceCleanup(() => {

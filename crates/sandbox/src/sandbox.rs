@@ -7,13 +7,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::sync::Notify;
 
-use crate::StorageManifestTiming;
 use crate::error::{Result, SandboxError, SandboxIdleTransition};
 use crate::types::{
     AgentInstructionsRequest, CopyFileOptions, CopyFileResult, ExecRequest, ExecResult,
     GuestAgentProcessHandle, GuestProcessHandle, GuestStateRestoreRequest, ProcessExit,
     StartAgentProcessRequest, StartProcessRequest, StorageManifestRequest, WriteFileEntry,
 };
+use crate::{GuestMemorySnapshot, StorageManifestTiming};
 
 /// Home mount status after a successful fresh sandbox start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,6 +82,24 @@ pub enum SandboxFinalExecParkTransitionOutcome {
         /// Provider boundary where the request shortened physical park.
         point: SandboxFinalExecParkHandoffPoint,
     },
+}
+
+impl SandboxFinalExecParkTransitionOutcome {
+    /// Require the completed result of a parked-only final exec.
+    ///
+    /// # Errors
+    ///
+    /// Returns a Park transition error with the supplied message if the
+    /// sandbox still needs handoff or terminal cleanup.
+    pub fn into_parked(self, unexpected_outcome: &str) -> Result<SandboxFinalExecParkOutcome> {
+        match self {
+            Self::Parked(outcome) => Ok(outcome),
+            Self::Handoff { .. } | Self::Terminal { .. } => Err(SandboxError::IdleTransition {
+                transition: SandboxIdleTransition::Park,
+                message: unexpected_outcome.into(),
+            }),
+        }
+    }
 }
 
 const HANDOFF_OPEN: u8 = 0;
@@ -242,50 +260,6 @@ impl SandboxParkNonReusableReason {
             Self::SevereMemoryRetention(_) => "severe_memory_retention",
         }
     }
-}
-
-/// Aggregate guest memory counters captured after severe balloon retention.
-///
-/// Values are content-free byte counts from Linux `/proc/meminfo` at the
-/// quiesced lifecycle boundary immediately before the VM is paused.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct GuestMemorySnapshot {
-    /// Total memory visible to the guest.
-    pub mem_total_bytes: u64,
-    /// Completely unused memory.
-    pub mem_free_bytes: u64,
-    /// Estimated memory available for starting new applications.
-    pub mem_available_bytes: u64,
-    /// Block-device buffer memory.
-    pub buffers_bytes: u64,
-    /// Filesystem page-cache memory.
-    pub cached_bytes: u64,
-    /// Anonymous userspace pages.
-    pub anon_pages_bytes: u64,
-    /// File-backed pages mapped into processes.
-    pub mapped_bytes: u64,
-    /// Dirty pages waiting to be written.
-    pub dirty_bytes: u64,
-    /// Pages actively being written back.
-    pub writeback_bytes: u64,
-    /// Shared-memory pages.
-    pub shmem_bytes: u64,
-    /// Total kernel slab memory.
-    pub slab_bytes: u64,
-    /// Reclaimable kernel slab memory.
-    pub slab_reclaimable_bytes: u64,
-    /// Unreclaimable kernel slab memory.
-    pub slab_unreclaimable_bytes: u64,
-    /// Memory that cannot be reclaimed or swapped.
-    pub unevictable_bytes: u64,
-    /// Kernel stack memory.
-    pub kernel_stack_bytes: u64,
-    /// Page-table memory.
-    pub page_tables_bytes: u64,
-    /// Total configured swap.
-    pub swap_total_bytes: u64,
-    /// Unused configured swap.
-    pub swap_free_bytes: u64,
 }
 
 /// Terminal evidence attached to a severe memory-retention park result.

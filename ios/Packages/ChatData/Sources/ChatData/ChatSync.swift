@@ -21,7 +21,7 @@ public actor ChatSync {
   }
 
   let client: APIClient
-  private let chatEventSchemaVersion = 8
+  private let chatEventSchemaVersion = 9
   private typealias CachedHistory = ChatHistoryIO.State
   private var historyIO: ChatHistoryIO {
     ChatHistoryIO(client: client, cache: cache, schemaVersion: chatEventSchemaVersion)
@@ -78,7 +78,7 @@ public actor ChatSync {
 
   public func cachedHistory(threadID: String) async -> ChatHistory? {
     guard let cached = await readCachedHistory(threadID: threadID) else { return nil }
-    return try? ChatEventProjection.history(rows: cached.rows.map(\.event), recovering: false)
+    return try? ChatEventProjection.history(rows: cached.rows.map(\.event))
   }
 
 }
@@ -401,23 +401,16 @@ extension ChatSync {
     try await client.recommendedFollowup(threadID: threadID, userEventID: userEventID)
   }
 
-  public func history(threadID: String) async throws -> ChatHistory {
-    let history = try await eventHistory(threadID: threadID)
-    return try await history.withCancellationRecoveryPending(
-      cancellationRecoveryPending(threadID: threadID))
-  }
-
-  /// Durable messages do not depend on the separate cancellation-recovery read.
   public func eventHistory(threadID: String) async throws -> ChatHistory {
     let history = try await readHistory(threadID: threadID, requirePersistence: false)
-    return try ChatEventProjection.history(rows: history.rows.map(\.event), recovering: false)
+    return try ChatEventProjection.history(rows: history.rows.map(\.event))
   }
 
-  public func cancellationRecoveryPending(threadID: String) async throws -> Bool {
-    let detail: ThreadDetail = try await withExistingChatThread(threadID, at: .detail) {
+  /// Reads the chat itself; a confirmed missing chat throws `UnavailableChatThread`.
+  public func confirmThreadAvailable(threadID: String) async throws {
+    let _: ThreadDetail = try await withExistingChatThread(threadID, at: .detail) {
       try await self.client.request("/api/chat-threads/\(threadID)")
     }
-    return detail.cancellationRecoveryPending
   }
 
   public struct PrefetchReceipt: Sendable {

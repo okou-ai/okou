@@ -1,8 +1,14 @@
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "@okouai/api-contracts/contracts/model-provider-firewalls";
+import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../lib/model-provider-firewalls";
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
+import {
+  IMAGE_MODEL_CONFIGS,
+  type ImageModel,
+} from "@okouai/core/image-model-catalog";
 import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
 import { monotonicNow } from "../../lib/time";
@@ -15,8 +21,7 @@ import {
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "./chat-session-continuity.service";
 import { dataRouterEnvironment } from "./data-router-environment";
-import type { ExecutionMemoryMount } from "./execution-storage.service";
-import type { ExecutionPackageMounts } from "./execution-workflow-selection";
+import type { ExecutionMemoryInput } from "./execution-storage.service";
 import type { ModelFirstPin } from "./model-selection.service";
 import {
   emptyEnvironment,
@@ -36,17 +41,15 @@ import {
 /** Captured inputs for one admitted Thread Run. */
 export type ExecutionContextRun = Pick<
   typeof agentRuns.$inferSelect,
-  | "id"
-  | "orgId"
-  | "userId"
-  | "triggerSource"
-  | "modelUsageProvider"
-  | "modelLongContextMinTotalInputTokens"
-  | "reasoningEffort"
-  | "codexServiceTier"
+  "id" | "orgId" | "userId" | "triggerSource" | "modelUsageProvider"
 > & {
+  readonly modelLongContextMinTotalInputTokens: number | null;
+  readonly reasoningEffort: ReasoningEffort | null;
+  readonly codexServiceTier: CodexServiceTier | null;
   readonly modelProvider: ModelFirstPin["modelProviderType"];
   readonly selectedModel: string;
+  readonly selectedImageModel: ImageModel | null;
+  readonly codexImageModelChanged: boolean;
   readonly chatThreadId: string;
   readonly framework: "claude-code" | "codex" | "pi" | "antigravity";
   readonly vars: Record<string, string>;
@@ -58,7 +61,7 @@ type ExecutionInput = {
 };
 
 export interface ExecutionRuntimeResources {
-  readonly memory: Promise<ExecutionMemoryMount>;
+  readonly memory: Promise<ExecutionMemoryInput>;
   readonly networkPolicyInputs: ReturnType<
     (typeof prepareExecutionNetworkPolicy$)["write"]
   >;
@@ -91,6 +94,15 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
         : {}),
+      ...(run.codexImageModelChanged
+        ? { OKOU_CODEX_IMAGE_MODEL_CHANGED: "1" }
+        : {}),
+      ...(run.selectedImageModel === null
+        ? {}
+        : {
+            OKOU_RUN_IMAGE_MODEL:
+              IMAGE_MODEL_CONFIGS[run.selectedImageModel].alias,
+          }),
     },
   };
 }
@@ -175,7 +187,6 @@ export const prepareExecutionRuntimeContext$ = command(
   async (
     _context,
     input: ExecutionInput,
-    packages: ExecutionPackageMounts,
     resources: ExecutionRuntimeResources,
     signal: AbortSignal,
   ) => {
@@ -186,7 +197,7 @@ export const prepareExecutionRuntimeContext$ = command(
     };
     const { environment, untrustedEnvironment } = executionEnvironment(input);
     const connectorRuntimeTargets = [...environment.runtimeTargets];
-    const [prepared, networkPolicyInputs] = await joinAllInOrder(
+    const [prepared, networkPolicy] = await joinAllInOrder(
       [
         (async () => {
           const memory = await resources.memory;
@@ -200,7 +211,7 @@ export const prepareExecutionRuntimeContext$ = command(
             featureFlags: facts.featureFlags,
             realAgentInPreview: facts.realAgentInPreview,
             apiStartTime: facts.apiStartTime,
-            storageMounts: [memory.mount],
+            memory: memory.memory,
             nativeContinuation: {
               ...facts.nativeContinuation,
               recoveryPrompt:
@@ -229,10 +240,6 @@ export const prepareExecutionRuntimeContext$ = command(
             captureNetworkBodies: facts.captureNetworkBodies ? true : undefined,
             debugRun: facts.debugRun,
             integrationHeartbeat: facts.integrationHeartbeat,
-            seedSkillBundles: packages.seedSkillBundles.map(({ mount }) => {
-              return mount;
-            }),
-            templateGuidanceBundles: packages.templateGuidanceBundles,
           };
           return {
             context: preparedExecutionContextSchema.parse(prepared),
@@ -245,7 +252,11 @@ export const prepareExecutionRuntimeContext$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return { ...prepared, networkPolicyInputs };
+    return {
+      ...prepared,
+      networkPolicyInputs: networkPolicy.inputs,
+      networkPolicyTiming: networkPolicy.timing,
+    };
   },
 );
 

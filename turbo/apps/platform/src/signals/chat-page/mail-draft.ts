@@ -6,6 +6,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
+import pLimit, { type LimitFunction } from "p-limit";
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailAttachment,
@@ -13,11 +14,12 @@ import type {
   MailDraftStatus,
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
+import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
@@ -30,6 +32,8 @@ import {
 import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+
+const MAX_CONCURRENT_DRAFT_READS = 8;
 
 export interface MailDraftDescriptor {
   readonly mailDraftId: string;
@@ -67,9 +71,32 @@ export type MailDraftAttempt = "idle" | "sending" | "deleting" | "unknown";
 
 export interface MailDraftMutationResult {
   readonly action: "send" | "delete";
-  readonly outcome: "sent" | "deleted" | "failed" | "unknown" | "skipped";
+  readonly outcome:
+    | "sent"
+    | "deleted"
+    | "failed"
+    | "rate_limited"
+    | "not_started"
+    | "unknown"
+    | "skipped";
   readonly error?: unknown;
 }
+
+function isMailRateLimitedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === MAIL_RATE_LIMITED_CODE &&
+    (error.status === 400 || error.status === 409 || error.status === 429)
+  );
+}
+
+type MailDraftMutationRequest =
+  | "send"
+  | "delete"
+  | {
+      readonly action: "send" | "delete";
+      readonly canProceed: () => boolean;
+    };
 
 export interface MailDraftSignals extends MailDraftDescriptor {
   /** Present only when the mail is displayed inside a chat. */
@@ -82,6 +109,13 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [HTMLDivElement | null]
   >;
   readonly reloadDraft$: Command<void, []>;
+  /**
+   * What this tab's last write returned (null after a discard) until a reload
+   * replaces it; undefined when there is none. Reading it never fetches.
+   */
+  readonly writtenDraft$: Computed<MailDraft | null | undefined>;
+  /** Advances each time this draft is marked for a fresh read. */
+  readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
   readonly subscribeChanges$: Command<void, [AbortSignal]>;
   /** Shared across single cards, batch rows and their panels. */
@@ -90,7 +124,7 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   readonly mutation$: Computed<Promise<MailDraftMutationResult> | null>;
   readonly mutate$: Command<
     Promise<MailDraftMutationResult>,
-    ["send" | "delete", AbortSignal]
+    [MailDraftMutationRequest, AbortSignal]
   >;
   readonly delete$: Command<Promise<void>, [AbortSignal]>;
   readonly send$: Command<Promise<MailDraftStatus>, [AbortSignal]>;
@@ -241,7 +275,11 @@ function createAttachmentPreviews(
 
 interface MailDraftResourceSignals extends Pick<
   MailDraftSignals,
-  "draft$" | "sidebarDraft$" | "reloadDraft$" | "subscribeChanges$"
+  | "draft$"
+  | "sidebarDraft$"
+  | "reloadDraft$"
+  | "reloadVersion$"
+  | "subscribeChanges$"
 > {
   readonly draftOverride$: State<MailDraft | null | undefined>;
   readonly attempt$: State<MailDraftAttempt>;
@@ -250,24 +288,26 @@ interface MailDraftResourceSignals extends Pick<
 
 function createMailDraftResourceSignals(
   descriptor: MailDraftDescriptor,
+  limitReads: LimitFunction,
 ): MailDraftResourceSignals {
   const draftOverride$ = state<MailDraft | null | undefined>(undefined);
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
   const draftReloadVersion$ = state(0);
+  const readRemote$ = state<
+    ((client: ApiClientFactory) => Promise<MailDraft | null>) | null
+  >(null);
   const draft$ = computed(async (get): Promise<MailDraft | null> => {
     get(draftReloadVersion$);
     const override = get(draftOverride$);
     if (override !== undefined) {
       return override;
     }
-    const response = await accept(
-      get(apiClient$)(mailContract).getDraft({
-        params: { mailDraftId: descriptor.mailDraftId },
-      }),
-      [200, 404],
-    );
-    return response.status === 200 ? response.body.mailDraft : null;
+    const read = get(readRemote$);
+    if (!read) {
+      throw new Error("Mail draft read owner is not initialized");
+    }
+    return await read(get(apiClient$));
   });
   const sidebarDraft$ = draft$;
   const reloadDraft$ = command(({ get, set }) => {
@@ -300,6 +340,24 @@ function createMailDraftResourceSignals(
     },
   );
   const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
+    // Registration owns both realtime updates and all reads for this card.
+    const read = (client: ApiClientFactory) => {
+      return limitReads(async () => {
+        signal.throwIfAborted();
+        const response = await accept(
+          client(mailContract).getDraft({
+            params: { mailDraftId: descriptor.mailDraftId },
+            fetchOptions: { signal },
+          }),
+          [200, 404],
+          signal,
+        );
+        return response.status === 200 ? response.body.mailDraft : null;
+      });
+    };
+    set(readRemote$, () => {
+      return read;
+    });
     set(
       setAblyInvalidationLoop$,
       {
@@ -325,6 +383,9 @@ function createMailDraftResourceSignals(
     draft$,
     sidebarDraft$,
     reloadDraft$,
+    reloadVersion$: computed((get) => {
+      return get(draftReloadVersion$);
+    }),
     subscribeChanges$,
   };
 }
@@ -337,6 +398,50 @@ function isMailDraftReady(draft: MailDraft | null): draft is MailDraft {
     draft.accessStatus !== "reconnect" &&
     draft.to.length + draft.cc.length + draft.bcc.length > 0
   );
+}
+
+function canMutateDraft(
+  draft: MailDraft | null,
+  action: "send" | "delete",
+): boolean {
+  return (
+    draft !== null &&
+    draft.status === "draft" &&
+    draft.detailAvailable &&
+    draft.accessStatus !== "reconnect" &&
+    (action !== "send" || isMailDraftReady(draft))
+  );
+}
+
+function classifyMutationRejection(
+  action: "send" | "delete",
+  error: unknown,
+): {
+  readonly attempt: MailDraftAttempt;
+  readonly outcome: "rate_limited" | "failed" | "unknown";
+  readonly reload: boolean;
+} {
+  if (action === "send" && isMailRateLimitedError(error)) {
+    // Confirmed not accepted by the provider; keep retryable and skip
+    // immediate GET reload to avoid amplifying rate limits.
+    return { attempt: "idle", outcome: "rate_limited", reload: false };
+  }
+  const confirmedFailure =
+    error instanceof ApiError && [400, 401, 403, 404].includes(error.status);
+  return {
+    attempt: confirmedFailure ? "idle" : "unknown",
+    outcome: confirmedFailure ? "failed" : "unknown",
+    reload: true,
+  };
+}
+
+function unpackMutationRequest(request: MailDraftMutationRequest): {
+  readonly action: "send" | "delete";
+  readonly canProceed: (() => boolean) | undefined;
+} {
+  return typeof request === "string"
+    ? { action: request, canProceed: undefined }
+    : { action: request.action, canProceed: request.canProceed };
 }
 
 function createMailDraftMutationOperation(
@@ -353,26 +458,28 @@ function createMailDraftMutationOperation(
   const perform$ = command(
     async (
       { get, set },
-      action: "send" | "delete",
+      request: MailDraftMutationRequest,
       signal: AbortSignal,
     ): Promise<MailDraftMutationResult> => {
+      const { action, canProceed } = unpackMutationRequest(request);
       const [read] = await Promise.allSettled([get(resources.draft$)]);
       if (signal.aborted) {
         set(finish$, "idle");
         signal.throwIfAborted();
       }
+      if (canProceed && !canProceed()) {
+        set(finish$, "idle");
+        return { action, outcome: "not_started" };
+      }
       if (read.status === "rejected") {
         set(finish$, "idle");
-        return { action, outcome: "failed", error: read.reason };
+        const outcome =
+          action === "send" && isMailRateLimitedError(read.reason)
+            ? "rate_limited"
+            : "failed";
+        return { action, outcome, error: read.reason };
       }
-      const draft = read.value;
-      if (
-        !draft ||
-        draft.status !== "draft" ||
-        !draft.detailAvailable ||
-        draft.accessStatus === "reconnect" ||
-        (action === "send" && !isMailDraftReady(draft))
-      ) {
+      if (!canMutateDraft(read.value, action)) {
         set(finish$, "idle");
         return { action, outcome: "skipped" };
       }
@@ -402,17 +509,13 @@ function createMailDraftMutationOperation(
       signal.removeEventListener("abort", markInterrupted);
       if (write.status === "rejected") {
         const error: unknown = write.reason;
-        const confirmedFailure =
-          error instanceof ApiError &&
-          [400, 401, 403, 404].includes(error.status);
-        set(finish$, confirmedFailure ? "idle" : "unknown");
-        set(resources.reloadDraft$);
+        const classified = classifyMutationRejection(action, error);
+        set(finish$, classified.attempt);
+        if (classified.reload) {
+          set(resources.reloadDraft$);
+        }
         signal.throwIfAborted();
-        return {
-          action,
-          outcome: confirmedFailure ? "failed" : "unknown",
-          error,
-        };
+        return { action, outcome: classified.outcome, error };
       }
       if (write.value.status === 204) {
         set(resources.draftOverride$, null);
@@ -448,18 +551,22 @@ function createMailDraftMutationSignals(
   const mutate$ = command(
     (
       { get, set },
-      action: "send" | "delete",
+      request: MailDraftMutationRequest,
       signal: AbortSignal,
     ): Promise<MailDraftMutationResult> => {
       signal.throwIfAborted();
+      const { action, canProceed } = unpackMutationRequest(request);
+      if (canProceed && !canProceed()) {
+        return Promise.resolve({ action, outcome: "not_started" });
+      }
       if (get(resources.attempt$) !== "idle") {
         return Promise.resolve({ action, outcome: "skipped" });
       }
       // Acquire before the first await: all cards/panels for this ID share it.
       set(resources.attempt$, action === "send" ? "sending" : "deleting");
-      const request = set(perform$, action, signal);
-      set(mutation$, request);
-      return request;
+      const pending = set(perform$, request, signal);
+      set(mutation$, pending);
+      return pending;
     },
   );
   const delete$ = command(
@@ -504,8 +611,9 @@ function createMailDraftMutationSignals(
 export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
+  limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS),
 ): MailDraftSignals {
-  const resources = createMailDraftResourceSignals(descriptor);
+  const resources = createMailDraftResourceSignals(descriptor, limitReads);
   const mutations = createMailDraftMutationSignals(descriptor, resources);
   const attachmentPreviews = createAttachmentPreviews(
     descriptor,
@@ -520,6 +628,10 @@ export function createMailDraftSignals(
     sidebarDraft$: resources.sidebarDraft$,
     ...attachmentPreviews,
     reloadDraft$: resources.reloadDraft$,
+    writtenDraft$: computed((get) => {
+      return get(resources.draftOverride$);
+    }),
+    reloadVersion$: resources.reloadVersion$,
     subscribeChanges$: resources.subscribeChanges$,
     ...mutations,
   };
@@ -528,12 +640,14 @@ export function createMailDraftSignals(
 export function createMailDraftCardSignalsRegistry(
   threadId?: string,
 ): MailDraftCardSignalsRegistry {
+  // All cards in a review share a mailbox read budget, including off-page drafts.
+  const limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS);
   return createCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
       return descriptor.mailDraftId.toLowerCase();
     },
     (descriptor) => {
-      return createMailDraftSignals(descriptor, threadId);
+      return createMailDraftSignals(descriptor, threadId, limitReads);
     },
     (signals) => {
       return signals.subscribeChanges$;

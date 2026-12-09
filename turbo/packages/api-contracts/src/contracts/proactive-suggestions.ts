@@ -4,9 +4,6 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { proactivePreferenceSchema } from "./proactive";
 
-export const PROACTIVE_SUGGESTIONS_DEFINITION_NAME = "agent-suggestions";
-export const PROACTIVE_SUGGESTIONS_BLUEPRINT_KEY = "hourly-check";
-
 const preferenceSchema = proactivePreferenceSchema;
 export type ProactiveSuggestionsPreference = zInfer<typeof preferenceSchema>;
 

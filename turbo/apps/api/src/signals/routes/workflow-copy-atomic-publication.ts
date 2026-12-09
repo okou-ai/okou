@@ -142,8 +142,6 @@ function copiedThreadClauses(
       serviceTier: chatThreadServiceTierFromCodex(
         thread.values.codexServiceTier,
       ),
-      computerUseHostId: thread.values.computerUseHostId,
-      cloudBrowserEnabled: args.threadPreparation.cloudBrowserEnabled,
       createdAt: args.currentTime,
     },
     {

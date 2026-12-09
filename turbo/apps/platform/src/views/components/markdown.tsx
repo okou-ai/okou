@@ -17,13 +17,10 @@ import {
  * The Markdown treatment a chat bubble asks for: 8px block spacing so the
  * bubble's 15px text does not read cramped, and no horizontal rules.
  *
- * Every declaration is important because its competitors are unlayered rules
- * that a utility in `@layer utilities` cannot outrank — the App's own
- * `.wmde-markdown p` spacing for the paragraphs, and the vendored
- * `.wmde-markdown > *:first-child` / `:last-child` resets, which are themselves
- * important. Stating those two at the same tier is what keeps the frame's own
- * edge paragraphs flush. The card slot carries its own `my-1.5`, which this
- * important declaration outranks from inside the same layer.
+ * The bubble's important spacing utilities override the App's unlayered
+ * Markdown spacing. The direct-child resets also flush embedded cards at the
+ * edges, where the vendor scope ends. Within the scope, the vendor's important
+ * direct-child resets take precedence because its layer precedes utilities.
  *
  * A quote's own edges are padding, not margin. A blockquote here declares no
  * block padding and no block border, so an inner paragraph's margin collapses

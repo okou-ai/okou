@@ -254,6 +254,118 @@ signal.alarm(0)
     )
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn injected_tool_controller_wakes_when_sigint_arrives_before_select()
+-> Result<(), Box<dyn std::error::Error>> {
+    run_protocol(
+        r#"
+import os, pathlib, re, select, signal, subprocess, tempfile, time
+
+def bounded_wait(signum, frame):
+    raise TimeoutError("pre-select SIGINT regression did not complete")
+
+signal.signal(signal.SIGALRM, bounded_wait)
+signal.alarm(15)
+
+with tempfile.TemporaryDirectory() as directory:
+    marker = pathlib.Path(directory) / "resident.cgroup"
+    armed = pathlib.Path(directory) / "armed.cgroup"
+    gate_read, gate_write = os.pipe()
+    environment = dict(os.environ,
+        VM0_TEST_TASK_DEADLINE=str(time.monotonic() + 15),
+        VM0_TEST_OOM_ALLOCATOR_BYTES=str(4 * 1024 * 1024),
+        VM0_TEST_TOOL_OOM_CGROUP_MARKER=str(marker),
+        VM0_TEST_TOOL_OOM_ARMED_MARKER=str(armed),
+        VM0_TEST_SELECT_GATE_FD=str(gate_read))
+    # Deliver a real SIGINT right before native select(2) on the stdin handoff
+    # wait so CPython's C handler runs before the syscall without producing EINTR.
+    # A wakeup-fd-backed controller wakes immediately at timeout=0, drains the
+    # wakeup pipe, and unwinds via KeyboardInterrupt; without one, select times out.
+    wrapper = '''
+import os, pathlib, select, signal, sys
+pathlib.Path('/proc/self/oom_score_adj').write_text('1000')
+gate_fd = int(os.environ['VM0_TEST_SELECT_GATE_FD'])
+native_select = select.select
+pending_interrupt = None
+injected = False
+def select_with_pre_syscall_sigint(readers, writers, errors, timeout=None):
+    global pending_interrupt, injected
+    if sys.stdin in readers:
+        if not injected:
+            injected = True
+            assert os.read(gate_fd, 1) == b"G"
+            os.close(gate_fd)
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+            except KeyboardInterrupt as error:
+                pending_interrupt = error
+            else:
+                raise AssertionError("SIGINT did not invoke Python's interrupt handler")
+            result = native_select(readers, writers, errors, 0)
+            assert result[0], "select did not wake immediately after pre-syscall SIGINT"
+            return result
+        assert native_select(readers, writers, errors, 0) == ([], [], []), (
+            "controller did not drain wakeup fd before re-entering select"
+        )
+        raise pending_interrupt
+    return native_select(readers, writers, errors, timeout)
+select.select = select_with_pre_syscall_sigint
+exec(os.environ['VM0_TEST_TOOL_OOM_PROGRAM'])
+'''
+    controller = subprocess.Popen(["python3", "-u", "-c", wrapper], env=environment,
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE, pass_fds=(gate_read,), start_new_session=True)
+    os.close(gate_read)
+    try:
+        worker_pids = set()
+        evidence = []
+        for raw in controller.stderr:
+            line = raw.decode()
+            evidence.append(line)
+            match = re.search(r"tool worker resident pid=(\d+) bytes=(\d+)", line)
+            if match:
+                assert int(match[2]) == 1024 * 1024, line
+                worker_pids.add(int(match[1]))
+            if "all four tool allocators resident" in line:
+                break
+        assert len(worker_pids) == 4, evidence
+        expected_group = pathlib.Path(f"/proc/{controller.pid}/cgroup").read_text().strip().removeprefix("0::")
+        assert marker.read_text() == expected_group
+        identities = {
+            pid: pathlib.Path(f"/proc/{pid}/stat").read_text().split()[21]
+            for pid in worker_pids
+        }
+        pidfd = os.pidfd_open(controller.pid)
+        try:
+            os.write(gate_write, b"G")
+            os.close(gate_write)
+            gate_write = None
+            assert select.select([pidfd], [], [], 5)[0], (controller.pid, evidence)
+        finally:
+            os.close(pidfd)
+        _, remaining = controller.communicate(timeout=5)
+        assert controller.returncode != 0, remaining
+        assert b"KeyboardInterrupt" in remaining, remaining
+        assert not armed.exists(), remaining
+        for pid, start_time in identities.items():
+            stat = pathlib.Path(f"/proc/{pid}/stat")
+            try:
+                actual = stat.read_text().split()[21]
+            except FileNotFoundError:
+                continue
+            assert actual != start_time, (pid, remaining)
+    finally:
+        if gate_write is not None:
+            os.close(gate_write)
+        if controller.returncode is None:
+            os.killpg(controller.pid, signal.SIGKILL)
+            controller.wait(timeout=5)
+signal.alarm(0)
+"#,
+    )
+}
+
 #[test]
 fn task_diagnostics_include_only_the_bounded_tail() -> Result<(), Box<dyn std::error::Error>> {
     let mut file = tempfile::tempfile()?;

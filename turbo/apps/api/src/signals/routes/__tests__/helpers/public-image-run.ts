@@ -122,39 +122,6 @@ export async function postFalWebhookEnvelope(
   expect(response.status).toBe(200);
 }
 
-export function readAcceptedGenerationId(
-  body: unknown,
-  type: "image",
-  userId: string,
-): string {
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("generationId" in body) ||
-    typeof body.generationId !== "string"
-  ) {
-    throw new Error("Expected accepted generation response");
-  }
-  expect(body).toMatchObject({
-    generationId: body.generationId,
-    type,
-    status: "queued",
-    realtime: {
-      channelName: `user:${userId}`,
-      eventName: `built-in-generation:${body.generationId}`,
-      tokenRequest,
-    },
-  });
-  return body.generationId;
-}
-
-export function readGenerationResult(body: unknown): unknown {
-  if (typeof body === "object" && body !== null && "result" in body) {
-    return body.result;
-  }
-  throw new Error("Expected completed generation result");
-}
-
 // These selected callers use real personal-model Runs and the existing image tariffs.
 export async function createImageRun(
   context: TestContext,

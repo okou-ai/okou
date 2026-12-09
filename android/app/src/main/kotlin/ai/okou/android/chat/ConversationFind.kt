@@ -1,39 +1,35 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.WorkspaceSearchToolbar
-import ai.okou.android.committedSearchText
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
-import ai.okou.android.workspaceSearchControlHeight
+import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSearchTextStyle
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import ai.okou.android.workspaceSegmentedListItemColors
+import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -52,24 +47,23 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -86,26 +80,64 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 /** The snapshot and native search state live for one visit in the current conversation. */
 internal class ConversationFindVisit(
     transcript: HistoryTranscript?,
-    private val rows: List<HistoryEvent>,
-    private val artifactCards: Boolean,
+    rows: List<HistoryEvent>,
+    artifactCards: Boolean,
     val restoreActionsFocus: Boolean,
-    private val imageNames: Flow<Map<String, String>>? = null,
+    imageNames: Flow<Map<String, String>>? = null,
+    val threadId: String = rows.firstOrNull()?.threadId.orEmpty(),
+    actionOrgId: String? = null,
+    actionUserId: String? = null,
+    initialQuery: String = "",
+    initialSelection: TextRange = TextRange(initialQuery.length),
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+    initialFocusedResult: String? = null,
+    initialOpeningRow: DirectoryOpeningRow? = null,
+    initialTarget: ConversationFindTarget? = null,
+    initialFocusOnEntry: Boolean = true,
+    awaitingSnapshot: Boolean = false,
 ) {
-    private val messages = transcript?.messages.orEmpty()
-    private val pendingInputIds = transcript?.pendingInputIds.orEmpty()
+    private class Snapshot(
+        val messages: List<HistoryMessage>,
+        val rows: List<HistoryEvent>,
+        val artifactCards: Boolean,
+        val imageNames: Flow<Map<String, String>>?,
+        val actionContext: ConversationActionContext?,
+    )
+
+    private var snapshot by
+        mutableStateOf<Snapshot?>(
+            if (awaitingSnapshot) null
+            else
+                Snapshot(
+                    transcript?.messages.orEmpty(),
+                    rows,
+                    artifactCards,
+                    imageNames,
+                    threadId
+                        .takeIf { it.isNotEmpty() }
+                        ?.let {
+                            ConversationActionContext(it, actionOrgId, actionUserId)
+                        },
+                ),
+        )
     private var resultImageNames: Map<String, String>? = null
+    private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
+
+    val needsSnapshot: Boolean
+        get() = snapshot == null
 
     val hasLoadedMessages: Boolean
-        get() = messages.isNotEmpty()
+        get() = snapshot?.messages?.isNotEmpty() == true
 
-    val position = LazyListState()
-    val input = TextFieldState()
+    val position = LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
+    val input: TextFieldState
+        get() = queryInput.state
+
     var inputFocused by mutableStateOf(false)
         private set
 
@@ -114,19 +146,49 @@ internal class ConversationFindVisit(
 
     private class Query(val keyword: String)
 
-    private var query by mutableStateOf(Query(""))
+    private var query by mutableStateOf(Query(normalizeFindText(initialQuery)))
     val keyword: String
         get() = query.keyword
 
-    var target by mutableStateOf<ConversationFindTarget?>(null)
+    var target by mutableStateOf(initialTarget)
         private set
 
-    var focusedResult by mutableStateOf<String?>(null)
+    var focusedResult by mutableStateOf(initialFocusedResult)
+        private set
+
+    var openingRow: DirectoryOpeningRow? = initialOpeningRow
         private set
 
     val returnFocus = DirectoryReturnFocus()
-    var focusOnEntry = true
+    var focusOnEntry = initialFocusOnEntry
         private set
+
+    fun hydrateSnapshot(
+        transcript: HistoryTranscript?,
+        rows: List<HistoryEvent>,
+        artifactCards: Boolean,
+        imageNames: Flow<Map<String, String>>?,
+        actionOrgId: String? = null,
+        actionUserId: String? = null,
+    ) {
+        if (snapshot != null) return
+        snapshot =
+            Snapshot(
+                transcript?.messages.orEmpty(),
+                rows,
+                artifactCards,
+                imageNames,
+                threadId
+                    .takeIf { it.isNotEmpty() }
+                    ?.let {
+                        ConversationActionContext(it, actionOrgId, actionUserId)
+                    },
+            )
+    }
+
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
+
+    fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 
     fun entryFocused() {
         focusOnEntry = false
@@ -153,8 +215,9 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
     ) {
+        val loaded = snapshotFlow { snapshot }.filterNotNull().first()
         snapshotFlow { query }
-            .combine(imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
+            .combine(loaded.imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
             .collectLatest { (request, names) ->
                 if (request !== query) return@collectLatest
                 if (resultImageNames.orEmpty().any { (source, name) -> names[source] != name }) {
@@ -166,13 +229,13 @@ internal class ConversationFindVisit(
                 val matches =
                     withContext(dispatcher) {
                         conversationFindResults(
-                            messages,
-                            rows,
-                            pendingInputIds,
-                            artifactCards,
+                            loaded.messages,
+                            loaded.rows,
+                            loaded.artifactCards,
                             names,
                             request.keyword,
                             textCache,
+                            loaded.actionContext,
                         )
                     }
                 if (input.composition != null) {
@@ -190,18 +253,30 @@ internal class ConversationFindVisit(
     }
 
     fun commitQuery(value: String) {
+        queryInput.commit(value)
         val normalized = normalizeFindText(value)
         if (normalized == keyword) return
         results = null
         // Snapshot observation may conflate intermediate edits, including A → B → A.
         query = Query(normalized)
         focusedResult = null
+        openingRow = null
         returnFocus.cancel()
         position.requestScrollToItem(0)
     }
 
+    fun clearQuery() {
+        queryInput.clear()
+        commitQuery("")
+    }
+
+    fun cancelComposition() = queryInput.cancelComposition()
+
     fun open(result: FindResult) {
+        cancelComposition()
         returnFocus.cancel()
+        val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == result.id }
+        openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
         focusedResult = result.id
         target =
             ConversationFindTarget(
@@ -213,7 +288,14 @@ internal class ConversationFindVisit(
     }
 
     fun returnToResults(inputMode: InputMode) {
-        returnFocus.returningFrom(focusedResult, inputMode, keyboardOnly = false)
+        returnFocus.returningFrom(
+            focusedResult,
+            inputMode,
+            keyboardOnly = false,
+            previousIndex = openingRow?.index,
+            rowOffset = openingRow?.offset,
+        )
+        openingRow = null
         target = null
     }
 }
@@ -224,11 +306,13 @@ internal class ConversationFindTarget(
     val isRun: Boolean = false,
     val bodyIndex: Int? = null,
     val markdownImage: String? = null,
+    initiallyPositioned: Boolean = false,
+    initiallyHighlighted: Boolean = !initiallyPositioned,
 ) {
-    var positioned by mutableStateOf(false)
+    var positioned by mutableStateOf(initiallyPositioned)
         private set
 
-    var highlighted by mutableStateOf(true)
+    var highlighted by mutableStateOf(initiallyHighlighted)
         private set
 
     fun finishPositioning() {
@@ -337,11 +421,11 @@ internal data class FindText(val value: String, val passages: List<FindPassage>)
 internal suspend fun conversationFindResults(
     messages: List<HistoryMessage>,
     rows: List<HistoryEvent>,
-    pendingInputIds: Set<String>,
     artifactCards: Boolean,
     imageNames: Map<String, String>,
     keyword: String,
     cache: ConversationFindTextCache = ConversationFindTextCache(),
+    actionContext: ConversationActionContext? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
     cache.forImageNames(imageNames)
@@ -349,13 +433,19 @@ internal suspend fun conversationFindResults(
     return rows.asReversed().mapNotNull { row ->
         context.ensureActive()
         val message = byId[row.id] ?: return@mapNotNull null
-        if (message.role == HistoryRole.System || message.rejected || row.id in pendingInputIds)
+        if (message.role == HistoryRole.System || message.rejected || message.queued)
             return@mapNotNull null
         if (keyword.isEmpty() && message.role != HistoryRole.User) return@mapNotNull null
 
         val indexed =
             if (keyword.isEmpty()) {
-                message.findText(artifactCards, imageNames, withPassages = false, context = context)
+                message.findText(
+                    artifactCards,
+                    imageNames,
+                    withPassages = false,
+                    context = context,
+                    actionContext = actionContext,
+                )
             } else {
                 cache.text(message.id) {
                     message.findText(
@@ -363,6 +453,7 @@ internal suspend fun conversationFindResults(
                         imageNames,
                         withPassages = true,
                         context = context,
+                        actionContext = actionContext,
                     )
                 }
             }
@@ -380,7 +471,9 @@ internal suspend fun conversationFindResults(
         if (message.role != HistoryRole.User) return@mapNotNull null
         val references =
             message.blocks.filter {
-                it.kind == HistoryBlockKind.Attachment || it.kind == HistoryBlockKind.Reference
+                it.kind == HistoryBlockKind.Attachment ||
+                    it.kind == HistoryBlockKind.Reference ||
+                    it.kind == HistoryBlockKind.Feedback
             }
         if (keyword.isEmpty()) {
             if (text.isEmpty() && references.isEmpty()) return@mapNotNull null
@@ -390,11 +483,11 @@ internal suspend fun conversationFindResults(
                 message.id,
                 message.role,
                 preview,
-                attachmentOnly = text.isEmpty() && references.all { it.isFindAttachment() },
+                attachmentOnly = text.isEmpty() && references.all { it.isAttachmentBlock() },
             )
         }
         for (reference in references) {
-            if (!reference.isFindAttachment()) continue
+            if (!reference.isAttachmentBlock()) continue
             val filename = (reference.attachment?.filename ?: reference.title) ?: continue
             val normalized = normalizeFindText(filename)
             val match = normalized.indexOf(keyword, ignoreCase = true)
@@ -410,28 +503,100 @@ private fun HistoryMessage.findText(
     imageNames: Map<String, String>,
     withPassages: Boolean,
     context: CoroutineContext,
+    actionContext: ConversationActionContext? = null,
 ): FindText {
     val buffer = StringBuilder()
     val passages = buildList {
-        for ((bodyIndex, block) in blocks.withIndex()) {
-            if (block.kind != HistoryBlockKind.Text) continue
-            context.ensureActive()
-            val parts =
-                if (role == HistoryRole.Assistant)
-                    conversationMarkdownFindPassages(block.text, artifactCards, imageNames)
-                else listOf(MarkdownFindPassage(0, block.text))
-            for (part in parts) {
-                val normalized = normalizeFindText(part.text)
-                if (normalized.isEmpty()) continue
-                if (buffer.isNotEmpty()) buffer.append(' ')
-                val start = buffer.length
-                buffer.append(normalized)
-                if (withPassages)
-                    add(FindPassage(part.block, start, buffer.length, bodyIndex, part.imagePath))
+        if (role == HistoryRole.Assistant) {
+            for ((bodyIndex, block) in blocks.withIndex()) {
+                if (block.kind != HistoryBlockKind.Text) continue
+                context.ensureActive()
+                val parts =
+                    conversationMarkdownFindPassages(
+                        block.text,
+                        artifactCards,
+                        imageNames,
+                        requireUrlTerminator = streaming,
+                        actionContext = actionContext,
+                    )
+                for (part in parts) {
+                    val normalized = normalizeFindText(part.text)
+                    if (normalized.isEmpty()) continue
+                    if (buffer.isNotEmpty()) buffer.append(' ')
+                    val start = buffer.length
+                    buffer.append(normalized)
+                    if (withPassages)
+                        add(
+                            FindPassage(
+                                part.block,
+                                start,
+                                buffer.length,
+                                bodyIndex,
+                                part.imagePath,
+                            ),
+                        )
+                }
             }
+        } else {
+            appendUserFindPassages(blocks, buffer, withPassages, context)
         }
     }
     return FindText(buffer.toString(), passages)
+}
+
+private fun MutableList<FindPassage>.appendUserFindPassages(
+    blocks: List<HistoryBlock>,
+    buffer: StringBuilder,
+    withPassages: Boolean,
+    context: CoroutineContext,
+    bodyIndexOverride: Int? = null,
+) {
+    val inline = StringBuilder()
+    var inlineBodyIndex = -1
+
+    fun appendNormalized(raw: String, bodyIndex: Int) {
+        val normalized = normalizeFindText(raw)
+        if (normalized.isEmpty()) return
+        if (buffer.isNotEmpty()) buffer.append(' ')
+        val start = buffer.length
+        buffer.append(normalized)
+        if (withPassages) add(FindPassage(0, start, buffer.length, bodyIndex, null))
+    }
+
+    fun flushInline() {
+        if (inline.isEmpty()) return
+        appendNormalized(inline.toString(), inlineBodyIndex)
+        inline.clear()
+        inlineBodyIndex = -1
+    }
+
+    for ((index, block) in blocks.withIndex()) {
+        context.ensureActive()
+        val bodyIndex = bodyIndexOverride ?: index
+        when {
+            block.kind == HistoryBlockKind.Attachment -> Unit
+            block.isInlineUserContent() -> {
+                if (inlineBodyIndex < 0) inlineBodyIndex = bodyIndex
+                inline.append(
+                    if (block.kind == HistoryBlockKind.Text) block.text else block.title.orEmpty(),
+                )
+            }
+            block.kind == HistoryBlockKind.Feedback -> {
+                flushInline()
+                val feedback = checkNotNull(block.feedback)
+                appendNormalized(feedback.displayQuote, bodyIndex)
+                appendUserFindPassages(
+                    feedback.note,
+                    buffer,
+                    withPassages,
+                    context,
+                    bodyIndexOverride = bodyIndex,
+                )
+            }
+            else -> flushInline()
+        }
+    }
+    flushInline()
 }
 
 private const val FindPromptPreviewChars = 512
@@ -463,39 +628,27 @@ private fun HistoryMessage.excerpt(
     )
 }
 
-private fun HistoryBlock.isFindAttachment(): Boolean {
-    if (kind == HistoryBlockKind.Attachment) return true
-    val part = Json.parseToJsonElement(text) as? JsonObject
-    return when (part?.text("type")) {
-        "attachment",
-        "file",
-        "image" -> true
-        else -> false
-    }
-}
-
 @Composable
 internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit) {
     val cacheDirectory = LocalContext.current.cacheDir
     val colors = MaterialTheme.colorScheme
-    val titleStyle = workspaceSearchTextStyle().copy(fontSize = 16.sp, lineHeight = 24.sp)
-    val summaryStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp)
     val label = stringResource(R.string.conversation_find)
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
-    val focusColor = colors.onSurface
-    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val rowShape = RoundedCornerShape(8.dp)
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
-    LaunchedEffect(visit) {
-        snapshotFlow { visit.input.committedSearchText() }
-            .filterNotNull()
-            .collect(visit::commitQuery)
-    }
+    ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results
-    val returnRow = visit.returnFocus.pending?.rowKey
+    val returnRequest = visit.returnFocus.pending
+    val returnRowKey = returnRequest?.rowKey
+    val returnRow = returnRowKey?.let { key ->
+        val index = results?.indexOfFirst { it.id == key } ?: -1
+        // The summary heading precedes the result rows.
+        if (index < 0) null else DirectoryReturnFocus.RowPosition(key, index + 1)
+    }
+    val canChooseAlternative =
+        returnRequest != null && returnRow == null && !results.isNullOrEmpty()
     LaunchedEffect(visit) {
         if (visit.focusOnEntry && inputFocus.requestFocus()) {
             visit.entryFocused()
@@ -510,71 +663,66 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                 position = visit.position,
                 row = resultFocus,
                 fallback = inputFocus,
-                rowEnabled = returnRow != null && results?.any { it.id == returnRow } == true,
+                rowEnabled = returnRow != null,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        visit.returnFocus.requestNearestVisibleRow(
+                            visit.position,
+                            request.previousIndex,
+                        )
+                },
+                revealRow = returnRow,
             )
             .testTag("conversation_find"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.widthIn(max = 720.dp)) {
-            WorkspaceSearchToolbar(
-                currentWindowSizeDp().width,
-                null,
-                leading = {
-                    IconButton(
-                        onClick = onClose,
-                        modifier =
-                            Modifier.size(workspaceSearchControlHeight())
-                                .workspaceSearchFocusOutline(CircleShape),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            stringResource(R.string.back),
-                        )
-                    }
-                },
-                field = { modifier ->
-                    WorkspaceSearchInput(
-                        state = visit.input,
-                        label = label,
-                        onClear = searchClearAction(inputFocus) { visit.input.clearText() },
-                        modifier =
-                            modifier
-                                .focusRequester(inputFocus)
-                                .onFocusChanged { visit.onInputFocusChanged(it.isFocused) }
-                                .testTag("conversation_find_query"),
-                    )
-                },
+        Box(
+            Modifier.widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp),
+        ) {
+            WorkspaceSearchInput(
+                state = visit.input,
+                label = label,
+                onClear = searchClearAction(inputFocus, visit::clearQuery),
+                leadingAction = { WorkspaceSearchBackButton(onClose) },
+                containerModifier = Modifier.testTag("conversation_find_bar"),
+                modifier =
+                    Modifier.focusRequester(inputFocus)
+                        .onFocusChanged { visit.onInputFocusChanged(it.isFocused) }
+                        .testTag("conversation_find_query"),
             )
         }
         if (results != null) {
             BoxWithConstraints(
-                Modifier.widthIn(max = 720.dp)
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f),
             ) {
-                val viewport = maxHeight
-                LazyColumn(Modifier.fillMaxSize(), state = visit.position) {
-                    if (keyword.isNotEmpty() && results.isEmpty() && visit.hasLoadedMessages) {
+                val viewport = (maxHeight - 24.dp).coerceAtLeast(0.dp)
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = visit.position,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    if (results.isEmpty()) {
                         item(key = "find_empty") {
                             ContentEmpty(
-                                R.string.conversation_find_no_match,
+                                if (keyword.isEmpty()) R.string.conversation_find_empty
+                                else R.string.conversation_find_no_match,
                                 viewport,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                                 supportingText = R.string.conversation_find_loaded_scope,
                             )
                         }
                         return@LazyColumn
                     }
                     item {
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Column(
+                            Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp),
+                        ) {
                             Text(
                                 when {
-                                    keyword.isEmpty() && results.isEmpty() ->
-                                        stringResource(R.string.conversation_find_empty)
                                     keyword.isEmpty() ->
                                         stringResource(R.string.conversation_find_turns)
-                                    results.isEmpty() ->
-                                        stringResource(R.string.conversation_find_no_match)
                                     else ->
                                         pluralStringResource(
                                             R.plurals.conversation_find_matches,
@@ -583,44 +731,50 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                         )
                                 },
                                 Modifier.semantics { heading() },
-                                style = summaryStyle.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleSmall,
                                 color = colors.onSurfaceVariant,
                             )
                             Text(
                                 stringResource(R.string.conversation_find_loaded_scope),
-                                style = summaryStyle,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                             )
                         }
                     }
-                    items(results, key = { it.id }) { result ->
-                        var rowFocused by remember { mutableStateOf(false) }
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .clip(rowShape)
-                                .then(
-                                    if (rowFocused && keyboardMode)
-                                        Modifier.border(2.dp, focusColor, rowShape)
-                                    else Modifier,
-                                )
-                                .onFocusChanged { rowFocused = it.isFocused }
-                                .then(
-                                    if (visit.focusedResult == result.id)
-                                        Modifier.focusProperties { canFocus = true }
-                                    else Modifier,
-                                )
-                                .then(
-                                    if (returnRow == result.id) Modifier.focusRequester(resultFocus)
-                                    else Modifier,
-                                )
-                                .clickable(role = Role.Button) {
-                                    keyboard?.hide()
-                                    visit.open(result)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement =
-                                Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    itemsIndexed(results, key = { _, it -> it.id }) { index, result ->
+                        val focusModifier =
+                            when {
+                                returnRow?.key == result.id ->
+                                    Modifier.then(PreserveReturnRowPosition)
+                                        .focusRequester(resultFocus)
+                                canChooseAlternative ->
+                                    with(visit.returnFocus) {
+                                        PreserveReturnRowPosition.alternativeRow(result.id)
+                                    }
+                                else -> Modifier
+                            }
+                        val position = SegmentedRowPosition(index, results.size)
+                        val rowShapes =
+                            ListItemDefaults.segmentedShapes(position.index, position.count)
+                        SegmentedListItem(
+                            onClick = {
+                                keyboard?.hide()
+                                visit.open(result)
+                            },
+                            shapes = rowShapes,
+                            colors = workspaceSegmentedListItemColors(),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .workspaceSegmentedRowPadding(position)
+                                    .then(focusModifier)
+                                    .focusProperties { canFocus = true }
+                                    .workspaceSearchFocusOutline(rowShapes.focusedShape)
+                                    .semantics { role = Role.Button },
+                            supportingContent =
+                                if (keyword.isEmpty()) null
+                                else {
+                                    { FindExcerpt(result) }
+                                },
                         ) {
                             if (keyword.isEmpty()) {
                                 Text(
@@ -633,7 +787,6 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                     },
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    style = titleStyle,
                                 )
                             } else {
                                 Text(
@@ -642,9 +795,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                             R.string.conversation_find_you
                                         else R.string.app_name,
                                     ),
-                                    style = titleStyle,
                                 )
-                                FindExcerpt(result, summaryStyle)
                             }
                         }
                     }
@@ -655,7 +806,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
 }
 
 @Composable
-private fun FindExcerpt(result: FindResult, style: TextStyle) {
+private fun FindExcerpt(result: FindResult) {
     val colors = MaterialTheme.colorScheme
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
@@ -675,8 +826,6 @@ private fun FindExcerpt(result: FindResult, style: TextStyle) {
         snippet,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        style = style,
-        color = colors.onSurfaceVariant,
         onTextLayout = { layout ->
             if (
                 !startAtMatch &&

@@ -5,8 +5,8 @@ import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.R
 import ai.okou.android.SettingsIcon
-import ai.okou.android.SettingsModal
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
@@ -16,11 +16,10 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.keyboardReadingScroll
 import ai.okou.android.measureEntryBrandHeight
 import ai.okou.android.state.rememberUpdateWorkspaceState
+import ai.okou.android.updateFocusOutline
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +30,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,7 +37,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -59,32 +56,20 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -106,7 +91,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
-import kotlinx.coroutines.launch
 
 internal data class UpdateToolbarAction(
     val label: String,
@@ -318,34 +302,31 @@ internal fun AppUpdateSettings(
             focus.requestFocus()
         }
     }
-    BoxWithConstraints {
-        SettingsRow(
-            stringResource(R.string.updates_title),
-            leading = { SettingsIcon(R.drawable.ic_update) },
-            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
-            value = status?.let { stringResource(it) },
-            valueMaxLines = 1,
-            reserveValueSpace = true,
-            valueBelowTitle = maxWidth <= with(LocalDensity.current) { 16.sp.toDp() * 17 },
-            onClick = {
-                restoreFocus = focused
-                open()
-            },
-            valueLeading =
-                if (status == R.string.updates_needed) {
-                    {
-                        Box(
-                            Modifier.size(8.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape),
-                        )
-                    }
-                } else null,
-        )
-    }
+    SettingsRow(
+        stringResource(R.string.updates_title),
+        leading = { SettingsIcon(R.drawable.ic_update) },
+        modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+        value = status?.let { stringResource(it) },
+        valueMaxLines = 1,
+        reserveValueSpace = true,
+        onClick = {
+            restoreFocus = focused
+            open()
+        },
+        valueLeading =
+            if (status == R.string.updates_needed) {
+                {
+                    Box(
+                        Modifier.size(8.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    )
+                }
+            } else null,
+    )
 }
 
 @Composable
-private fun UpdateSheet(
+internal fun UpdateSheet(
     state: UpdateUiState,
     check: () -> Unit,
     download: (AndroidUpdatesRelease) -> Unit,
@@ -353,113 +334,23 @@ private fun UpdateSheet(
     @StringRes installProgress: Int?,
     close: () -> Unit,
 ) {
-    val window = currentWindowSizeDp()
-    val bars = WindowInsets.systemBars
-    val windowHeight =
+    val compactHeight = isShortWindowHeight(currentWindowSizeDp().height)
+    val release = state.offeredRelease
+    val measureActions = updateActionSizer(required = false)
+    val resultSpacing = 4.dp
+    // Match the rounding of each text row and the gap.
+    val resultMinHeight =
         with(LocalDensity.current) {
-            window.height.dp - (bars.getTop(this) + bars.getBottom(this)).toDp()
+            val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight.toDp()
+            (bodyLineHeight.roundToPx() * 2 + resultSpacing.roundToPx()).toDp()
         }
-    val base = with(LocalDensity.current) { 16.sp.toDp() }
-    val compact = windowHeight < base * 13
-    val short = windowHeight < base * 9
-    SettingsModal(close, showDragHandle = !compact) { centered ->
-        val release = state.offeredRelease
-        val inset = if (compact) 16.dp else 24.dp
-        val verticalInset = if (short) 8.dp else if (compact) 12.dp else 24.dp
-        BoxWithConstraints(
-            Modifier.fillMaxWidth()
-                .heightIn(max = if (compact) windowHeight else windowHeight * 0.8f)
-                .padding(horizontal = inset)
-                .padding(
-                    top = if (compact || centered) verticalInset else 0.dp,
-                    bottom = verticalInset,
-                ),
-        ) {
-            val actions = measureUpdateActions(maxWidth, required = false)
-            val title = stringResource(R.string.updates_title)
-            val headingStyle =
-                (if (compact)
-                        MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            lineHeight = 28.sp,
-                        )
-                    else MaterialTheme.typography.headlineSmall)
-                    .copy(fontWeight = FontWeight.SemiBold)
-            val measurer = rememberTextMeasurer(cacheSize = 1)
-            val titleHeight =
-                with(LocalDensity.current) {
-                    measurer
-                        .measure(
-                            title,
-                            headingStyle,
-                            constraints = Constraints(maxWidth = maxWidth.roundToPx()),
-                        )
-                        .size
-                        .height
-                        .toDp()
-                }
-            val bodyLineHeight =
-                with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
-            val resultSpacing = 4.dp
-            // Match the rounding of each text row and the gap.
-            val resultMinHeight =
-                with(LocalDensity.current) {
-                    (bodyLineHeight.roundToPx() * 2 + resultSpacing.roundToPx()).toDp()
-                }
-            val scroll = rememberScrollState()
-            val contentSpacing = if (short) 8.dp else if (compact) 12.dp else 16.dp
-            val headingGap = if (short) 4.dp else 8.dp
-            val scrollHeading =
-                maxHeight <
-                    actions.height + headingGap + contentSpacing + titleHeight + bodyLineHeight
-            val heading: @Composable () -> Unit = {
-                Text(
-                    title,
-                    style = headingStyle,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(headingGap))
-            }
-            val pageKeys = if (centered) Modifier else Modifier.updateSheetPageKeys(scroll)
-            Column(Modifier.fillMaxWidth()) {
-                if (!scrollHeading) heading()
-                Column(
-                    Modifier.fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .then(pageKeys)
-                        .keyboardReadingScroll(scroll),
-                ) {
-                    if (scrollHeading) heading()
-                    UpdateCopy(
-                        stringResource(R.string.updates_installed, state.installedVersion),
-                        muted = true,
-                    )
-                    Spacer(Modifier.height(if (short) 4.dp else 8.dp))
-                    Column(
-                        Modifier.heightIn(min = resultMinHeight),
-                        verticalArrangement = Arrangement.spacedBy(resultSpacing),
-                    ) {
-                        if (release != null) {
-                            FlowRow(
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                UpdateMetadata(release, compact = compact)
-                            }
-                        } else if (state.check == UpdateCheck.Checked) {
-                            UpdateStatusText(R.string.updates_current)
-                        }
-                        val requiresNewerAndroid = state.requiresNewerAndroid
-                        if (requiresNewerAndroid) {
-                            UpdateStatusText(R.string.updates_android_unsupported)
-                        }
-                        state.updateProblemMessage(requiresNewerAndroid)?.let {
-                            UpdateStatusText(it)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(contentSpacing))
+    SettingsSheet(
+        title = stringResource(R.string.updates_title),
+        onDismiss = close,
+        modifier = Modifier.testTag("update-sheet"),
+        actions = {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val actions = measureActions(maxWidth)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(updateSheetActionGap),
@@ -480,26 +371,39 @@ private fun UpdateSheet(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun Modifier.updateSheetPageKeys(scroll: ScrollState): Modifier {
-    val scope = rememberCoroutineScope()
-    return onPreviewKeyEvent { event ->
-        if (event.type != KeyEventType.KeyDown || event.isCtrlPressed)
-            return@onPreviewKeyEvent false
-        val page = scroll.viewportSize.toFloat()
-        val distance =
-            when (event.key) {
-                Key.PageUp -> -page
-                Key.PageDown -> page
-                else -> return@onPreviewKeyEvent false
+        },
+        pinActions = true,
+        actionSpacing = if (compactHeight) 12.dp else 16.dp,
+        keyboardReadingBody = true,
+        compactActionHeight = { measureActions(it).height },
+    ) {
+        UpdateCopy(
+            stringResource(R.string.updates_installed, state.installedVersion),
+            muted = true,
+        )
+        Column(
+            Modifier.heightIn(min = resultMinHeight),
+            verticalArrangement = Arrangement.spacedBy(resultSpacing),
+        ) {
+            if (release != null) {
+                FlowRow(
+                    horizontalArrangement =
+                        Arrangement.spacedBy(if (compactHeight) 12.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    UpdateMetadata(release, compact = compactHeight)
+                }
+            } else if (state.check == UpdateCheck.Checked) {
+                UpdateStatusText(R.string.updates_current)
             }
-        // The built-in Page keys send unused scroll to the draggable sheet at the content edge.
-        scope.launch { scroll.scroll(MutatePriority.UserInput) { scrollBy(distance) } }
-        true
+            val requiresNewerAndroid = state.requiresNewerAndroid
+            if (requiresNewerAndroid) {
+                UpdateStatusText(R.string.updates_android_unsupported)
+            }
+            state.updateProblemMessage(requiresNewerAndroid)?.let {
+                UpdateStatusText(it)
+            }
+        }
     }
 }
 
@@ -523,7 +427,7 @@ private fun RequiredUpdateScreen(
         ) {
             val shortTitle = maxHeight < base * 13
             val actionWidth = (maxWidth - EntryContentGutter * 2).coerceIn(0.dp, EntryContentWidth)
-            val actionHeight = measureUpdateActions(actionWidth, required = true).height
+            val actionHeight = updateActionSizer(required = true)(actionWidth).height
             Column(
                 Modifier.padding(horizontal = EntryContentGutter)
                     .widthIn(max = EntryContentWidth)
@@ -923,7 +827,7 @@ private data class UpdateActionSize(val dismissWidth: Dp, val height: Dp)
 
 // Reserve room for both buttons and progress so localized wrapping cannot move the footer.
 @Composable
-private fun measureUpdateActions(width: Dp, required: Boolean): UpdateActionSize {
+private fun updateActionSizer(required: Boolean): (Dp) -> UpdateActionSize {
     val measurer = rememberTextMeasurer(cacheSize = 16)
     val dismissLabel = if (required) null else stringResource(R.string.updates_close)
     val horizontalPadding =
@@ -947,61 +851,35 @@ private fun measureUpdateActions(width: Dp, required: Boolean): UpdateActionSize
         )
     val labelStyle = MaterialTheme.typography.labelLarge
     val progressStyle = updateProgressStyle()
-    return with(LocalDensity.current) {
-        val dismissWidth =
-            dismissLabel?.let {
-                (measurer.measure(it, labelStyle, softWrap = false).size.width.toDp() +
-                        horizontalPadding * 2)
-                    .coerceAtLeast(72.dp)
-                    .coerceAtMost((width - updateSheetActionGap - 48.dp).coerceAtLeast(0.dp))
-            } ?: 0.dp
-        val mainWidth = if (required) width else width - dismissWidth - updateSheetActionGap
-        fun textHeight(label: String, style: TextStyle, slotWidth: Dp): Dp {
-            val available = (slotWidth - horizontalPadding * 2).roundToPx().coerceAtLeast(0)
-            return measurer
-                .measure(label, style, constraints = Constraints(maxWidth = available))
-                .size
-                .height
-                .toDp()
-        }
-        val textHeight =
-            maxOf(
-                dismissLabel?.let { textHeight(it, labelStyle, dismissWidth) } ?: 0.dp,
-                mainLabels.maxOf { textHeight(it, labelStyle, mainWidth) },
-                progressLabels.maxOf { textHeight(it, progressStyle, mainWidth) },
-            )
-        UpdateActionSize(
-            dismissWidth,
-            (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
-        )
-    }
-}
-
-@Composable
-internal fun Modifier.updateFocusOutline(
-    shape: Shape,
-    color: Color,
-    keyboardOnly: Boolean = false,
-    outlineInset: Dp = 2.dp,
-    includeDescendantFocus: Boolean = false,
-): Modifier {
-    val focused = remember { mutableStateOf(false) }
-    val showOutline = !keyboardOnly || LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    return onFocusChanged {
-        // The scroll container has a non-focusable target above its keyboard stop.
-        focused.value = if (includeDescendantFocus) it.hasFocus else it.isFocused
-    }
-        .drawWithContent {
-            drawContent()
-            if (focused.value && showOutline) {
-                val width = 2.dp.toPx()
-                inset(outlineInset.toPx()) {
-                    drawOutline(
-                        shape.createOutline(size, layoutDirection, this),
-                        color,
-                        style = Stroke(width),
-                    )
-                }
+    val density = LocalDensity.current
+    return { width ->
+        with(density) {
+            val dismissWidth =
+                dismissLabel?.let {
+                    (measurer.measure(it, labelStyle, softWrap = false).size.width.toDp() +
+                            horizontalPadding * 2)
+                        .coerceAtLeast(72.dp)
+                        .coerceAtMost((width - updateSheetActionGap - 48.dp).coerceAtLeast(0.dp))
+                } ?: 0.dp
+            val mainWidth = if (required) width else width - dismissWidth - updateSheetActionGap
+            fun textHeight(label: String, style: TextStyle, slotWidth: Dp): Dp {
+                val available = (slotWidth - horizontalPadding * 2).roundToPx().coerceAtLeast(0)
+                return measurer
+                    .measure(label, style, constraints = Constraints(maxWidth = available))
+                    .size
+                    .height
+                    .toDp()
             }
+            val textHeight =
+                maxOf(
+                    dismissLabel?.let { textHeight(it, labelStyle, dismissWidth) } ?: 0.dp,
+                    mainLabels.maxOf { textHeight(it, labelStyle, mainWidth) },
+                    progressLabels.maxOf { textHeight(it, progressStyle, mainWidth) },
+                )
+            UpdateActionSize(
+                dismissWidth,
+                (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
+            )
         }
+    }
 }

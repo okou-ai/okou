@@ -64,7 +64,7 @@
                   OkouComposerModelMark(mark: sample.mark)
                 }
                 .buttonStyle(.plain).accessibilityLabel("Model settings")
-                .accessibilityValue(sample.draft.isEmpty ? "Auto" : "GPT 6.1 Sol · Fast mode")
+                .accessibilityValue(sample.draft.isEmpty ? "Okou" : "GPT 6.1 Sol · Fast mode")
                 Button {
                 } label: {
                   OkouToolbarIcon("mic")
