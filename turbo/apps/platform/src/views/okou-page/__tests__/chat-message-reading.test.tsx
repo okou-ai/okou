@@ -209,6 +209,29 @@ test.each([false, true])(
   },
 );
 
+test("Tab accepts a follow-up that Enter can immediately send", async () => {
+  const sent = context.mocks.deferred<string>();
+  mockAttachmentChat(context, {
+    chatEvents: answered("The outline is ready"),
+    onSendRequest: (body) => {
+      return sent.resolve(body.prompt);
+    },
+  });
+  mockThreadFollowups(context, {
+    [launchRequest]: { kind: "talk", prompt: PRESENTATION_PROMPT },
+  });
+  await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
+  const user = userEvent.setup({ delay: null });
+  const editor = await findComposer();
+  await findFastControl("button", "Use this suggestion");
+  await user.click(editor);
+  await user.keyboard("{Tab}");
+  expect(editor).toHaveTextContent(PRESENTATION_PROMPT);
+  expect(editor).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await expect(sent.promise).resolves.toBe(PRESENTATION_PROMPT);
+});
+
 test("An empty new chat shows a default placeholder without taking Tab", async () => {
   mockAttachmentChat(context);
   await setupPage({
