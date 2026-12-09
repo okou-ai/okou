@@ -60,4 +60,5 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
   ToolsSettingsCards = "toolsSettingsCards",
+  ChatFollowupV2 = "chatFollowupV2",
 }

@@ -4499,8 +4499,15 @@
     {
       "idx": 1721,
       "version": "7",
-      "when": 1796817715549,
-      "tag": "1721_add_gmail_send_queue",
+      "when": 1796818319266,
+      "tag": "1721_add_chat_thread_followup_omissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1722,
+      "version": "7",
+      "when": 1796819833454,
+      "tag": "1722_add_gmail_send_queue",
       "breakpoints": true
     }
   ]

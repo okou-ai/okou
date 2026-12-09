@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.931.0](https://github.com/okou-ai/okou/compare/core-v8.930.0...core-v8.931.0) (2026-12-09)
+
+
+### Features
+
+* authorize organization-admin mcp member operations ([#55319](https://github.com/okou-ai/okou/issues/55319)) ([f9c955c](https://github.com/okou-ai/okou/commit/f9c955cb7ae813a84c9666afff3f724225383d07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.6.0
+
 ## [8.930.0](https://github.com/okou-ai/okou/compare/core-v8.929.2...core-v8.930.0) (2026-12-09)
 
 

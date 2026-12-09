@@ -56,3 +56,31 @@ export const chatThreadFollowups = pgTable(
     ];
   },
 );
+
+/**
+ * Negative cache for completed user inputs whose follow-up evaluation
+ * intentionally returned no suggestion (`none`), avoiding repeated model calls
+ * when the member revisits the thread. Kept separate from
+ * `chat_thread_followups` so rolling deployments and rollbacks never expose
+ * non-suggestion rows to older readers.
+ */
+export const chatThreadFollowupOmissions = pgTable(
+  "chat_thread_followup_omissions",
+  {
+    userEventId: uuid("user_event_id").primaryKey(),
+    threadId: uuid("thread_id")
+      .references(
+        () => {
+          return chatThreads.id;
+        },
+        { onDelete: "cascade" },
+      )
+      .notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => {
+    return [
+      index("chat_thread_followup_omissions_thread_idx").on(table.threadId),
+    ];
+  },
+);

@@ -1,5 +1,5 @@
 {
-  "id": "efccc97f-fdbe-4d2a-bc35-8cf7e1e49340",
+  "id": "7b33f517-1165-4eff-8a25-6a56d9f0cd55",
   "prevId": "d9d2c176-9867-459e-8829-e1704526ff89",
   "version": "7",
   "dialect": "postgresql",
@@ -8616,6 +8616,68 @@
           "value": "NOT (\"chat_thread_events\".\"cloud_browser_enabled\" AND \"chat_thread_events\".\"computer_use_host_id\" IS NOT NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.chat_thread_followup_omissions": {
+      "name": "chat_thread_followup_omissions",
+      "schema": "",
+      "columns": {
+        "user_event_id": {
+          "name": "user_event_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "chat_thread_followup_omissions_thread_idx": {
+          "name": "chat_thread_followup_omissions_thread_idx",
+          "columns": [
+            {
+              "expression": "thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "chat_thread_followup_omissions_thread_id_chat_threads_id_fk": {
+          "name": "chat_thread_followup_omissions_thread_id_chat_threads_id_fk",
+          "tableFrom": "chat_thread_followup_omissions",
+          "tableTo": "chat_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.chat_thread_followups": {
@@ -21285,113 +21347,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.gmail_send_queue": {
-      "name": "gmail_send_queue",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "mail_draft_id": {
-          "name": "mail_draft_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector_id": {
-          "name": "connector_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "gmail_send_queue_mail_draft_unique": {
-          "name": "gmail_send_queue_mail_draft_unique",
-          "columns": [
-            {
-              "expression": "mail_draft_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_gmail_send_queue_connector_created": {
-          "name": "idx_gmail_send_queue_connector_created",
-          "columns": [
-            {
-              "expression": "connector_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gmail_send_queue_mail_draft_id_mail_drafts_id_fk": {
-          "name": "gmail_send_queue_mail_draft_id_mail_drafts_id_fk",
-          "tableFrom": "gmail_send_queue",
-          "tableTo": "mail_drafts",
-          "columnsFrom": [
-            "mail_draft_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
