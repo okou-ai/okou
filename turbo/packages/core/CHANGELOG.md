@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.928.0](https://github.com/okou-ai/okou/compare/core-v8.927.1...core-v8.928.0) (2026-12-09)
+
+
+### Features
+
+* rename built-in auto model display name to okou ([#55180](https://github.com/okou-ai/okou/issues/55180)) ([097c6b3](https://github.com/okou-ai/okou/commit/097c6b3e21c8e5ea6f7f77778c21dcd83f0463a4))
+
+
+### Bug Fixes
+
+* **wechat:** treat idle qr poll deadline as waiting ([#55190](https://github.com/okou-ai/okou/issues/55190)) ([b0620a9](https://github.com/okou-ai/okou/commit/b0620a975e12b1333bf3abb10242c20c71705a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.0
+
 ## [8.927.1](https://github.com/okou-ai/okou/compare/core-v8.927.0...core-v8.927.1) (2026-12-09)
 
 

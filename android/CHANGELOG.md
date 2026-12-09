@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.109.0](https://github.com/okou-ai/okou/compare/android-v0.108.0...android-v0.109.0) (2026-12-09)
+
+
+### Features
+
+* rename built-in auto model display name to okou ([#55180](https://github.com/okou-ai/okou/issues/55180)) ([097c6b3](https://github.com/okou-ai/okou/commit/097c6b3e21c8e5ea6f7f77778c21dcd83f0463a4))
+
 ## [0.108.0](https://github.com/okou-ai/okou/compare/android-v0.107.0...android-v0.108.0) (2026-12-09)
 
 

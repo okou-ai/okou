@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.4.0](https://github.com/okou-ai/okou/compare/api-v3.3.0...api-v3.4.0) (2026-12-09)
+
+
+### Features
+
+* rename built-in auto model display name to okou ([#55180](https://github.com/okou-ai/okou/issues/55180)) ([097c6b3](https://github.com/okou-ai/okou/commit/097c6b3e21c8e5ea6f7f77778c21dcd83f0463a4))
+
+
+### Bug Fixes
+
+* **wechat:** treat idle qr poll deadline as waiting ([#55190](https://github.com/okou-ai/okou/issues/55190)) ([b0620a9](https://github.com/okou-ai/okou/commit/b0620a975e12b1333bf3abb10242c20c71705a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.0
+    * @okouai/connectors bumped to 3.31.0
+    * @okouai/core bumped to 8.928.0
+    * @okouai/db bumped to 3.2.0
+    * @okouai/pi-agent-runtime bumped to 1.54.0
+
 ## [3.3.0](https://github.com/okou-ai/okou/compare/api-v3.2.0...api-v3.3.0) (2026-12-09)
 
 
