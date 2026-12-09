@@ -1,6 +1,6 @@
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Plug, Smartphone } from "lucide-react";
+import { ChevronRight, Plug, Smartphone } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -8,6 +8,7 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -177,20 +178,32 @@ export function PhoneUseDeviceSetup() {
       variant="outline"
       className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
     >
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
         <Smartphone size={18} aria-hidden />
       </span>
-      <span className="text-sm font-medium">
-        {t(($) => {
-          return $.chat.phoneUse.connectMyPhone;
-        })}
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="text-sm font-medium">
+          {t(($) => {
+            return $.chat.phoneUse.connectMyPhone;
+          })}
+        </span>
+        <span className="text-xs font-normal leading-relaxed text-muted-foreground">
+          {t(($) => {
+            return $.chat.phoneUse.setupDescription;
+          })}
+        </span>
       </span>
+      <ChevronRight
+        size={14}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden
+      />
     </Button>
   );
   return (
     <Dialog>
       <DialogTrigger render={choice} />
-      <DialogContent maxWidth={480}>
+      <DialogContent maxWidth="md">
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -203,13 +216,13 @@ export function PhoneUseDeviceSetup() {
             })}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex justify-end">
+        <DialogFooter>
           <DialogClose render={<Button />}>
             {t(($) => {
               return $.chat.phoneUse.done;
             })}
           </DialogClose>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -289,13 +302,13 @@ export function PhoneUseSetupDialog({
             </li>
           </ol>
         </DialogBody>
-        <div className="flex justify-end">
+        <DialogFooter>
           <DialogClose render={<Button />}>
             {t(($) => {
               return $.chat.phoneUse.done;
             })}
           </DialogClose>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

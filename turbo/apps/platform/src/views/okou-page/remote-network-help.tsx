@@ -1,12 +1,7 @@
 import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowRight,
-  ChevronRight,
-  ExternalLink,
-  CircleHelp,
-} from "lucide-react";
+import { ChevronRight, ExternalLink, CircleHelp } from "lucide-react";
 import {
   Button,
   IconButton,
@@ -497,7 +492,6 @@ function GuideFooter({
                 ? $.remoteNetworkGuide.installedContinue
                 : $.remoteNetworkGuide.next;
             })}
-        {!lastStep && <ArrowRight size={14} aria-hidden />}
       </Button>
     </RemoteDialogFooter>
   );
@@ -567,7 +561,7 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     title: step?.title,
     aside: (
       <span
-        className="shrink-0 text-xs tabular-nums text-muted-foreground"
+        className="shrink-0 text-sm leading-6 tabular-nums text-muted-foreground"
         aria-live="polite"
       >
         {current.step + 1} / {steps.length}
@@ -575,6 +569,20 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     ),
     content: (
       <>
+        <div className="flex shrink-0 gap-2" aria-hidden="true">
+          {steps.map((item, index) => {
+            return (
+              <div
+                key={item.title}
+                className={
+                  index <= current.step
+                    ? "h-1 flex-1 rounded-full bg-primary"
+                    : "h-1 flex-1 rounded-full bg-muted"
+                }
+              />
+            );
+          })}
+        </div>
         <DialogDescription className="sr-only">
           {t(($) => {
             return provider === "cloudflare"

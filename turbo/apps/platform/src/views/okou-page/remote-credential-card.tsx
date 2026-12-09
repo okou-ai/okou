@@ -4,7 +4,7 @@ import {
 } from "./remote-actions-menu.tsx";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import {
-  RemoteBackButton,
+  RemoteCancelButton,
   RemoteEditButton,
   RemoteDialogFooter,
 } from "./remote-form-footer.tsx";
@@ -24,13 +24,15 @@ import { useTranslation } from "react-i18next";
 import {
   KeyRound,
   Link2,
+  Lock,
   ChevronRight,
   Monitor,
   Pencil,
   Terminal,
+  Trash2,
 } from "lucide-react";
 import {
-  Checkbox,
+  Button,
   Dialog,
   DialogBody,
   DialogContent,
@@ -53,18 +55,39 @@ export function RemoteCredentialReplacement({
   const { t } = useTranslation();
   return (
     <div className="grid gap-2">
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <Checkbox
-          checked={checked}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+          <Lock
+            size={14}
+            className="shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          <span className="truncate">
+            {t(($) => {
+              return $.remoteControlSetup.securelySaved;
+            })}
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="quiet"
+          size="xs"
           disabled={disabled}
-          onCheckedChange={onCheckedChange}
-        />
-        {t(($) => {
-          return $.remoteCredentials.changeLogin;
-        })}
-      </label>
+          aria-pressed={checked}
+          className="text-brand-text hover:text-brand-text"
+          onClick={() => {
+            onCheckedChange(!checked);
+          }}
+        >
+          {t(($) => {
+            return checked
+              ? $.privateNetworkSettings.cancelReplacement
+              : $.remoteCredentials.changeLogin;
+          })}
+        </Button>
+      </div>
       {!checked && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs leading-5 text-muted-foreground">
           {t(($) => {
             return $.remoteCredentials.keepLogin;
           })}
@@ -225,13 +248,10 @@ export function RemoteCredentialDetails({
           );
         }}
       >
-        <DialogHeader className="shrink-0 pr-7">
-          <div className="flex min-w-0 items-center justify-between gap-3">
-            <DialogTitle className="min-w-0 break-words">
-              {credential.name}
-            </DialogTitle>
-            <CredentialActionsMenu record={record} />
-          </div>
+        <DialogHeader className="shrink-0 pr-8">
+          <DialogTitle className="min-w-0 break-words">
+            {credential.name}
+          </DialogTitle>
           <DialogDescription>
             {t(($) => {
               return protocol === "ssh" ? $.ssh.label : $.vnc.label;
@@ -241,27 +261,41 @@ export function RemoteCredentialDetails({
         </DialogHeader>
         <DialogBody className="grid content-start gap-4 text-sm">
           {username && (
-            <dl>
-              <dt className="text-muted-foreground">
+            <div className="grid gap-1">
+              <span className="text-sm font-medium text-foreground">
                 {t(($) => {
                   return $.vnc.credential.username;
                 })}
-              </dt>
-              <dd className="break-all">{username}</dd>
-            </dl>
+              </span>
+              <span className="break-all text-sm text-muted-foreground">
+                {username}
+              </span>
+            </div>
           )}
-          <section className="grid gap-2">
-            <h3 className="font-medium">
+          <div className="flex items-center gap-2 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm text-foreground">
+            <Lock
+              size={14}
+              className="shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            <span>
+              {t(($) => {
+                return $.remoteControlSetup.securelySaved;
+              })}
+            </span>
+          </div>
+          <section className="grid gap-2 border-t border-divider pt-4">
+            <h3 className="text-sm font-medium text-foreground">
               {t(($) => {
                 return $.remoteCredentials.usedBy;
               })}
             </h3>
             {credential.hosts.length ? (
               <>
-                <ul className="grid divide-y divide-divider rounded-xl border border-divider">
+                <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">
                   {credential.hosts.map((host) => {
                     return (
-                      <li key={host.id}>
+                      <li key={host.id} className="px-1.5 py-1">
                         <Link
                           pathname="/connectors"
                           options={{
@@ -271,11 +305,22 @@ export function RemoteCredentialDetails({
                               host.id,
                             ),
                           }}
-                          className="flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-2.5 hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
+                          className="flex min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <Icon size={16} aria-hidden />
-                          <span className="min-w-0 flex-1 break-words">
-                            {host.displayName}
+                          <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
+                            <Icon size={16} aria-hidden />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">
+                              {host.displayName}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {t(($) => {
+                                return protocol === "ssh"
+                                  ? $.ssh.label
+                                  : $.vnc.label;
+                              })}
+                            </span>
                           </span>
                           <ChevronRight
                             size={14}
@@ -287,14 +332,14 @@ export function RemoteCredentialDetails({
                     );
                   })}
                 </ul>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs leading-5 text-muted-foreground">
                   {t(($) => {
                     return $.remoteCredentials.inUseHelp;
                   })}
                 </p>
               </>
             ) : (
-              <p className="text-muted-foreground">
+              <p className="rounded-xl border border-dashed border-divider bg-gray-50 px-4 py-5 text-center text-sm text-muted-foreground">
                 {t(($) => {
                   return $.remoteCredentials.unused;
                 })}
@@ -303,7 +348,22 @@ export function RemoteCredentialDetails({
           </section>
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={onClose} />
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            disabled={credential.hosts.length > 0}
+            className="mr-auto -ml-2 px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => {
+              return action("delete-credential");
+            }}
+          >
+            <Trash2 size={14} aria-hidden />
+            {t(($) => {
+              return $.remoteCredentials.delete;
+            })}
+          </Button>
+          <RemoteCancelButton onClick={onClose} />
           <RemoteEditButton
             aria-label={t(($) => {
               return $.remoteCredentials.edit;

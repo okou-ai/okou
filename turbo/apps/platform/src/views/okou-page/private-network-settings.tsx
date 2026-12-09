@@ -73,8 +73,8 @@ export function PrivateNetworkCredentials({
           <Button
             type="button"
             variant="quiet"
-            size="sm"
-            className="h-7 px-2 text-xs font-medium text-brand-text hover:text-brand-text"
+            size="xs"
+            className="text-brand-text hover:text-brand-text"
             onClick={() => {
               return onReplace(!replacing);
             }}
@@ -199,7 +199,7 @@ function PrivateNetworkDiscardDialog() {
         }
       }}
     >
-      <DialogContent>
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -213,7 +213,7 @@ function PrivateNetworkDiscardDialog() {
           </DialogDescription>
         </DialogHeader>
         <RemoteDialogFooter>
-          <Button type="button" variant="outline" onClick={cancel}>
+          <Button type="button" variant="quiet" onClick={cancel}>
             {t(($) => {
               return $.remoteNetworkScope.keepEditing;
             })}

@@ -160,14 +160,14 @@ async function edit(
   return screen.findByRole("dialog");
 }
 async function replaceLogin(dialog: HTMLElement) {
-  await within(dialog).findByRole("checkbox", { name: "Change login details" });
-  await userEvent
-    .setup({ delay: null })
-    .click(within(dialog).getByText("Change login details"));
+  const toggle = await within(dialog).findByRole("button", {
+    name: "Change login details",
+  });
+  await userEvent.setup({ delay: null }).click(toggle);
   await waitFor(() => {
     return expect(
-      within(dialog).getByRole("checkbox", { name: "Change login details" }),
-    ).toBeChecked();
+      within(dialog).getByRole("button", { name: "Cancel replacement" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 }
 async function closeAfterSave(dialog: HTMLElement) {

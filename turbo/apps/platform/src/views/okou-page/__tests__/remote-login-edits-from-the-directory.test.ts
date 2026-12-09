@@ -101,18 +101,16 @@ test.each([
     click(await remoteMenuItem(account.name, "Edit credential"));
     const dialog = await screen.findByRole("dialog");
     const controls = within(dialog);
-    const toggle = await controls.findByRole("checkbox", {
+    const toggle = await controls.findByRole("button", {
       name: "Change login details",
     });
-    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(
       controls.queryByLabelText(/^Password$/, {
         selector: PASSWORD_FIELD_SELECTOR,
       }),
     ).toBeNull();
-    await userEvent
-      .setup({ delay: null })
-      .click(controls.getByText("Change login details"));
+    await userEvent.setup({ delay: null }).click(toggle);
     const password = await controls.findByLabelText(/^Password$/, {
       selector: PASSWORD_FIELD_SELECTOR,
     });
@@ -122,13 +120,13 @@ test.each([
     await fill(password, "sample-password");
     await userEvent
       .setup({ delay: null })
-      .click(controls.getByText("Change login details"));
+      .click(controls.getByRole("button", { name: "Cancel replacement" }));
     await waitFor(() => {
       return expect(password).not.toBeInTheDocument();
     });
     await userEvent
       .setup({ delay: null })
-      .click(controls.getByText("Change login details"));
+      .click(controls.getByRole("button", { name: "Change login details" }));
     const fresh = await controls.findByLabelText(/^Password$/, {
       selector: PASSWORD_FIELD_SELECTOR,
     });
@@ -163,7 +161,7 @@ test("remote-control-guided-setup-085 The saved-login bookmark still explains di
     await expect(
       findFastControl("link", hostName, returned),
     ).resolves.toBeVisible();
-    await press("Back", returned);
+    await press("Cancel", returned);
   }
   click(await screen.findByTestId("connectors-scope-remote-control"));
   await screen.findByText(ssh.displayName);
@@ -186,7 +184,7 @@ test("Back keeps a credential name within its detail and clears replacement secr
   };
   const { name, editor } = await edit();
   await fill(name, "Draft login");
-  const change = within(editor).getByRole("checkbox", {
+  const change = within(editor).getByRole("button", {
     name: "Change login details",
   });
   await userEvent.setup({ delay: null }).click(change);
@@ -206,7 +204,10 @@ test("Back keeps a credential name within its detail and clears replacement secr
     }),
   ).toBeNull();
   await press("Cancel", reopened.editor);
-  await press("Back", await screen.findByRole("dialog", { name: shell.name }));
+  await press(
+    "Cancel",
+    await screen.findByRole("dialog", { name: shell.name }),
+  );
   click(await findFastControl("link", shell.name));
   expect((await edit()).name).toHaveValue(shell.name);
 });

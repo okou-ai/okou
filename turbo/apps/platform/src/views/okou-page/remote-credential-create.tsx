@@ -134,11 +134,7 @@ export function CreateRemoteCredentialDialog({
           })}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteCancelButton
-            className="mr-0"
-            onClick={close}
-            disabled={pending}
-          />
+          <RemoteCancelButton onClick={close} disabled={pending} />
           <Button
             type="submit"
             form={`remote-credential-create-${protocol}`}

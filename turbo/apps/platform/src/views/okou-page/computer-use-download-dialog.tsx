@@ -1,7 +1,11 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { RemoteBackButton, RemoteCancelButton } from "./remote-form-footer.tsx";
+import {
+  RemoteBackButton,
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, ArrowRight, Download } from "lucide-react";
+import { AlertTriangle, Download } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -134,9 +138,8 @@ export function ComputerUseDownloadDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         maxWidth={560}
-        height={440}
         scrollable={false}
-        contentClassName="flex flex-col gap-0 p-0"
+        contentClassName="flex flex-col"
       >
         <ComputerUseGuideContent downloadUrl={downloadUrl} onBack={onBack} />
       </DialogContent>
@@ -192,31 +195,27 @@ function ComputerUseGuideContent({
 
   return (
     <>
-      <DialogHeader className="shrink-0 gap-4 px-6 pt-6 pb-5 text-left">
-        <div className="flex items-center justify-between gap-4 pr-10">
-          <DialogTitle className="min-w-0 text-xl leading-7">
-            {copy.title}
-          </DialogTitle>
+      <DialogHeader className="shrink-0 gap-2.5 text-left">
+        <div className="flex items-center justify-between gap-3 pr-8">
+          <DialogTitle className="min-w-0 break-words">{copy.title}</DialogTitle>
           <span
             aria-live="polite"
-            className="shrink-0 text-sm leading-7 tabular-nums text-muted-foreground"
+            className="shrink-0 text-sm leading-6 tabular-nums text-muted-foreground"
           >
             {copy.number} / 3
           </span>
         </div>
         <SetupProgress currentStep={copy.number} />
+        <DialogDescription>{copy.description}</DialogDescription>
       </DialogHeader>
-      <DialogBody className="grid auto-rows-min content-start gap-4 px-6 pb-6">
-        <DialogDescription className="min-h-12 leading-6">
-          {copy.description}
-        </DialogDescription>
+      <DialogBody className="grid auto-rows-min content-start gap-4">
         {step === "chat" ? (
           <ChatSetupVisual />
         ) : (
           <DesktopSetupVisual step={step} downloadUrl={downloadUrl} />
         )}
       </DialogBody>
-      <div className="flex shrink-0 items-center justify-end gap-3 border-t border-divider px-6 py-4">
+      <RemoteDialogFooter>
         {step === "install" ? (
           onBack && <RemoteCancelButton onClick={onBack} />
         ) : (
@@ -227,14 +226,13 @@ function ComputerUseGuideContent({
           />
         )}
         {step === "chat" ? (
-          <DialogClose render={<Button className="min-w-28" />}>
+          <DialogClose render={<Button />}>
             {t(($) => {
               return $.chat.computerUse.setupSteps.done;
             })}
           </DialogClose>
         ) : (
           <Button
-            className="min-w-28"
             onClick={() => {
               return setStep(step === "install" ? "permissions" : "chat");
             }}
@@ -242,10 +240,9 @@ function ComputerUseGuideContent({
             {t(($) => {
               return $.remoteControlSetup.next;
             })}
-            <ArrowRight size={16} aria-hidden />
           </Button>
         )}
-      </div>
+      </RemoteDialogFooter>
     </>
   );
 }

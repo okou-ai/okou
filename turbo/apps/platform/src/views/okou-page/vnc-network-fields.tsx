@@ -217,7 +217,7 @@ function VncNetworkConfigSelection({
         !available?.some((config) => {
           return config.id === id;
         }) && (
-          <p role="alert">
+          <p role="alert" className="text-sm text-destructive">
             {t(($) => {
               return $.vnc.native.needsRebind;
             })}
@@ -227,7 +227,7 @@ function VncNetworkConfigSelection({
         <VncNetworkEmpty id={`vnc-${role}-network-empty`} type={type} />
       )}
       {available === null && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.vnc.unavailable;
           })}

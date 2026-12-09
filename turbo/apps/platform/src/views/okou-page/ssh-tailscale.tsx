@@ -125,7 +125,7 @@ export function TailscaleSelection({
               !available.some((config) => {
                 return config.id === editor.tailscaleConfigId;
               }) && (
-                <p role="alert">
+                <p role="alert" className="text-sm text-destructive">
                   {t(($) => {
                     return $.tailscale.missing;
                   })}

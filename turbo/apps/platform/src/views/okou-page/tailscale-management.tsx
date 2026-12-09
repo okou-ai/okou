@@ -134,7 +134,7 @@ function TailscaleSaveNotice({
   if (dialog.kind === "delete" && dialog.config?.scope === "organization") {
     return (
       <div className="grid gap-3 text-sm">
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {error === "uncertain"
             ? t(($) => {
                 return $.cloudflareAccess.deleteUncertain;
@@ -149,7 +149,7 @@ function TailscaleSaveNotice({
   }
   return (
     <div className="grid gap-3 text-sm">
-      <p role="alert">
+      <p role="alert" className="text-sm text-destructive">
         {uncertain
           ? t(($) => {
               return $.tailscale.uncertain;

@@ -735,7 +735,7 @@ function VncFormFooter({
   ) : undefined;
   if (inlineCreate && setup?.vncStep !== "trust") {
     return (
-      <RemoteDialogFooter bordered>
+      <RemoteDialogFooter>
         {back ?? <RemoteCancelButton onClick={dismiss} disabled={saving} />}
         <fieldset disabled={saving} className="min-w-0">
           <VncGuidedNextAction />

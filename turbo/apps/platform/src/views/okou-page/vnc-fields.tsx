@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
-import { Info } from "lucide-react";
+import { AlertTriangle, Info } from "lucide-react";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
 import { RemoteCredentialReplacement } from "./remote-credential-card.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -390,28 +390,42 @@ function VncPortField({
 export function VncClientCertificateWarning() {
   const { t } = useTranslation();
   return (
-    <p
+    <div
       role="alert"
-      className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+      className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
     >
-      {t(($) => {
-        return $.vnc.security.clientCertificateHelp;
-      })}
-    </p>
+      <AlertTriangle
+        size={15}
+        className="mt-0.5 shrink-0 text-brand-text"
+        aria-hidden
+      />
+      <span>
+        {t(($) => {
+          return $.vnc.security.clientCertificateHelp;
+        })}
+      </span>
+    </div>
   );
 }
 
 export function VncX509NoneWarning() {
   const { t } = useTranslation();
   return (
-    <p
+    <div
       role="alert"
-      className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+      className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
     >
-      {t(($) => {
-        return $.vnc.security.x509NoneHelp;
-      })}
-    </p>
+      <AlertTriangle
+        size={15}
+        className="mt-0.5 shrink-0 text-brand-text"
+        aria-hidden
+      />
+      <span>
+        {t(($) => {
+          return $.vnc.security.x509NoneHelp;
+        })}
+      </span>
+    </div>
   );
 }
 

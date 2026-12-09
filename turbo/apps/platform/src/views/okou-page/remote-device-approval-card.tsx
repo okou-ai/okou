@@ -79,9 +79,10 @@ function RemoteDeviceApprovalActions({
   const { t } = useTranslation();
   const actionClassName =
     presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
+  const buttonSize = presentation === "inline" ? "sm" : "default";
   if (!confirmAccess) {
     return (
-      <Button size="sm" className={actionClassName} onClick={onConfirm}>
+      <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
         {t(($) => {
           return $.remoteDevices.continueTask;
         })}
@@ -91,8 +92,8 @@ function RemoteDeviceApprovalActions({
   return (
     <>
       <Button
-        size="sm"
-        variant="neutral"
+        size={buttonSize}
+        variant={presentation === "inline" ? "neutral" : "quiet"}
         className={actionClassName}
         disabled={pending}
         onClick={onCancel}
@@ -102,7 +103,7 @@ function RemoteDeviceApprovalActions({
         })}
       </Button>
       <Button
-        size="sm"
+        size={buttonSize}
         pending={pending}
         className={actionClassName}
         onClick={onConfirm}
@@ -316,7 +317,7 @@ export function RemoteDeviceApprovalLinkDialog() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent maxWidth="md">
           {signals?.action.originalUrl === link.originalUrl ? (
             <RemoteDeviceApprovalCard
               signals={signals}

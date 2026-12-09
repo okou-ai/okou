@@ -1,5 +1,5 @@
 import { CreateRemoteCredentialDialog } from "./remote-credential-create.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { RemoteCancelButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import {
   type LoadableState,
   useGet,
@@ -198,7 +198,7 @@ function UnavailableCredential({
           )}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={onClose} />
+          <RemoteCancelButton onClick={onClose} />
         </RemoteDialogFooter>
       </DialogContent>
     </Dialog>

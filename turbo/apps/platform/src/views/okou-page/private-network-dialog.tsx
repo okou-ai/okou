@@ -422,7 +422,7 @@ function PrivateNetworkDiscardDialog() {
         }
       }}
     >
-      <DialogContent maxWidth={440}>
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -436,12 +436,12 @@ function PrivateNetworkDiscardDialog() {
           </DialogDescription>
         </DialogHeader>
         <RemoteDialogFooter>
-          <Button variant="neutral" onClick={keep}>
+          <Button type="button" variant="quiet" onClick={keep}>
             {t(($) => {
               return $.remoteNetworkScope.keepEditing;
             })}
           </Button>
-          <Button onClick={discard}>
+          <Button type="button" variant="destructive" onClick={discard}>
             {t(($) => {
               return $.privateNetworkDialog.discard;
             })}
@@ -509,7 +509,7 @@ export function PrivateNetworkDialog() {
         ) : (
           <DialogBody>
             {initialization.state === "hasError" ? (
-              <p role="alert" className="text-sm">
+              <p role="alert" className="text-sm text-destructive">
                 {t(($) => {
                   return $.remoteControlSetup.failedLoad;
                 })}
