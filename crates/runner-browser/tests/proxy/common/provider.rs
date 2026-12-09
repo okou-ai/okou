@@ -506,6 +506,10 @@ impl Browser {
         self.event(method, params, Some(session.into()));
     }
 
+    pub fn attach_target(&mut self, target: &str, parent: Option<String>) -> String {
+        self.attach(target, parent, false, false)
+    }
+
     pub fn emit_to_root(&mut self, root: &str, count: usize, bytes: usize) {
         for _ in 0..count {
             self.event(

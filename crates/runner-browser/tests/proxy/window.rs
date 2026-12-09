@@ -1009,3 +1009,92 @@ async fn concurrent_transient_window_lookup_error_propagates_to_all_waiters() {
     assert_eq!(info["targetInfo"]["targetId"], "TAB-A");
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn close_target_creates_survivor_when_another_tab_leaves_after_survivor_check() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    harness
+        .provider
+        .edit(|browser| browser.put("C", "page", "https://example.test/c", 0, 3, None))
+        .await;
+    assert_eq!(
+        client
+            .result("Target.getTargetInfo", json!({"targetId": "C"}), None)
+            .await["targetInfo"]["targetId"],
+        "C"
+    );
+
+    let mut get_window = harness.provider.hold("Runtime.evaluate", None).await;
+    let close = client
+        .send("Target.closeTarget", json!({"targetId": "A"}), None)
+        .await;
+    get_window.observed().await;
+    // Hold the post-getWindow confirm_window check on A, then move C out before A closes.
+    let mut confirm_a = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("A"))
+        .await;
+    get_window.resume(&harness.provider).await;
+    confirm_a.observed().await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("C", 1))
+        .await;
+    confirm_a.resume(&harness.provider).await;
+
+    assert_eq!(
+        client.reply(close).await["result"],
+        json!({"success": true})
+    );
+    assert_eq!(
+        harness.provider.edit(|browser| browser.pages(0)).await,
+        ["new-11"]
+    );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn disconnected_peer_before_close_dispatch_releases_close_reservation() {
+    let harness = Harness::new().await;
+    let mut first = harness.client().await;
+    let mut second = harness.client().await;
+    harness
+        .provider
+        .edit(|browser| browser.put("C", "page", "https://example.test/c", 0, 3, None))
+        .await;
+    assert_eq!(
+        second
+            .result("Target.getTargetInfo", json!({"targetId": "C"}), None)
+            .await["targetInfo"]["targetId"],
+        "C"
+    );
+
+    let mut get_window = harness.provider.hold("Runtime.evaluate", None).await;
+    let _close_a = first
+        .send("Target.closeTarget", json!({"targetId": "A"}), None)
+        .await;
+    get_window.observed().await;
+    drop(first);
+    // Sync through the shared upstream wire so Driver processes first's root release
+    // before resuming get_window.
+    assert_eq!(
+        second.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    get_window.resume(&harness.provider).await;
+
+    // Closing C from the surviving peer must serialize behind first's aborted close and see
+    // zero leaked reservation for A, so no spurious replacement tab is created.
+    assert_eq!(
+        second
+            .result("Target.closeTarget", json!({"targetId": "C"}), None)
+            .await,
+        json!({"success": true})
+    );
+    assert_eq!(
+        harness.provider.edit(|browser| browser.pages(0)).await,
+        ["A"]
+    );
+    harness.finish().await;
+}

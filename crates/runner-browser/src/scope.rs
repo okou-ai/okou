@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use futures_util::future::{BoxFuture, Shared};
@@ -628,39 +629,50 @@ impl WindowScope {
         self.navigate_created(page.target_id(), url).await?;
         // The membership receipt must agree with the native move before
         // exposing either the page or its tab target to any downstream peer.
-        self.confirm_window(created).await?;
-        if created != page.target_id() {
-            self.confirm_window(page.target_id()).await?;
-        }
-        let mut inventory = self.lock();
-        let mut resolved = Vec::new();
-        for observed in [
-            Some(page),
-            targets.iter().find(|target| target.target_id() == created),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let id = observed.target_id().to_owned();
-            let public = inventory.targets.get(&id).unwrap_or(observed);
-            let public = if public.url() == Some(marker) {
-                public.with_masked_url(url)
+        loop {
+            let confirmed = self.confirm_window(created).await?;
+            let page_confirmed = if created != page.target_id() {
+                self.confirm_window(page.target_id()).await?
             } else {
-                public.clone()
+                confirmed
             };
-            if self.policy.allow_target(&public) != PolicyDecision::Allow
-                || public.url().is_some_and(is_chrome_extension_url)
-            {
-                return Err(ProtocolError::unavailable_target());
+            if page_confirmed != confirmed {
+                continue;
             }
-            resolved.push((id, public));
+            let mut inventory = self.lock();
+            if inventory.ownership != confirmed {
+                continue;
+            }
+            let mut resolved = Vec::new();
+            for observed in [
+                Some(page),
+                targets.iter().find(|target| target.target_id() == created),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let id = observed.target_id().to_owned();
+                let public = inventory.targets.get(&id).unwrap_or(observed);
+                let public = if public.url() == Some(marker) {
+                    public.with_masked_url(url)
+                } else {
+                    public.clone()
+                };
+                if self.policy.allow_target(&public) != PolicyDecision::Allow
+                    || public.url().is_some_and(is_chrome_extension_url)
+                {
+                    return Err(ProtocolError::unavailable_target());
+                }
+                resolved.push((id, public));
+            }
+            for (id, public) in resolved {
+                inventory.targets.insert(id.clone(), public);
+                inventory.membership.remove(&id);
+                inventory.created.insert(id.clone(), url.into());
+                inventory.admitted.insert(id);
+            }
+            return Ok(());
         }
-        for (id, public) in resolved {
-            inventory.targets.insert(id.clone(), public);
-            inventory.created.insert(id.clone(), url.into());
-            inventory.admitted.insert(id);
-        }
-        Ok(())
     }
 
     async fn navigate_created(&self, id: &str, url: &str) -> Result<(), ProtocolError> {
@@ -690,7 +702,7 @@ impl WindowScope {
         navigation.map(|_| ())
     }
 
-    async fn confirm_window(&self, id: &str) -> Result<(), ProtocolError> {
+    async fn confirm_window(&self, id: &str) -> Result<u64, ProtocolError> {
         loop {
             let ownership = self.lock().ownership;
             let current = location(&self.wire, id).await?;
@@ -698,7 +710,7 @@ impl WindowScope {
                 continue;
             }
             return if current == Some(self.window_id) {
-                Ok(())
+                Ok(ownership)
             } else {
                 Err(ProtocolError::unavailable_target())
             };
@@ -722,76 +734,105 @@ impl WindowScope {
     pub(crate) async fn close_target<F, Fut>(
         self: &Arc<Self>,
         id: &str,
-        invoke: F,
+        mut invoke: F,
     ) -> Result<Value, ProtocolError>
     where
-        F: FnOnce() -> Fut,
+        F: FnMut(u64, Arc<AtomicBool>, Arc<AtomicBool>) -> Fut,
         Fut: Future<Output = Result<Value, ProtocolError>>,
     {
         self.reserve_close(id);
         let _owner = self.close_queue.lock().await;
-        if let Err(error) = self.ensure_survivor(id).await {
-            self.release_close(id);
-            return Err(error);
-        }
-        match self.allows(id).await {
-            Ok(true) => {}
-            Ok(false) => {
-                self.release_close(id);
-                return Err(ProtocolError::unavailable_target());
+        for attempt in 0..5u8 {
+            let ownership = match self.ensure_survivor(id).await {
+                Ok(ownership) => ownership,
+                Err(error) => {
+                    self.release_close(id);
+                    return Err(error);
+                }
+            };
+            match self.allows(id).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.release_close(id);
+                    return Err(ProtocolError::unavailable_target());
+                }
+                Err(error) => {
+                    self.release_close(id);
+                    return Err(error);
+                }
             }
-            Err(error) => {
-                self.release_close(id);
-                return Err(error);
+            if self.ownership() != ownership {
+                continue;
             }
+            let dispatched = Arc::new(AtomicBool::new(false));
+            let retry = Arc::new(AtomicBool::new(false));
+            let result = invoke(ownership, Arc::clone(&dispatched), Arc::clone(&retry)).await;
+            if result.is_err()
+                && !dispatched.load(Ordering::Acquire)
+                && retry.load(Ordering::Acquire)
+                && attempt < 4
+            {
+                continue;
+            }
+            // A dispatched receipt or an unconfirmed command can still result in
+            // a native close. Release only when the close never left the proxy or
+            // Chromium explicitly rejected it with success: false.
+            if (result.is_err() && !dispatched.load(Ordering::Acquire))
+                || matches!(&result, Ok(value) if value.get("success").and_then(Value::as_bool) == Some(false))
+            {
+                self.release_close(id);
+            }
+            return result;
         }
-        let result = invoke().await;
-        // A successful receipt or an unconfirmed command can still result in
-        // a native close. Only a definite rejection releases this reservation.
-        if matches!(&result, Ok(value) if value.get("success").and_then(Value::as_bool) == Some(false))
-        {
-            self.release_close(id);
-        }
-        result
+        self.release_close(id);
+        Err(ProtocolError::unconfirmed())
     }
 
-    async fn ensure_survivor(self: &Arc<Self>, id: &str) -> Result<(), ProtocolError> {
+    async fn ensure_survivor(self: &Arc<Self>, id: &str) -> Result<u64, ProtocolError> {
         self.confirm_window(id).await?;
-        let needs_replacement = loop {
+        loop {
             let (ownership, closing) = {
                 let inventory = self.lock();
                 (inventory.ownership, inventory.closing.len())
             };
             let window = self.window(self.window_id, true).await?;
-            let inventory = self.lock();
-            if inventory.ownership != ownership {
-                continue;
+            let needs_replacement = {
+                let inventory = self.lock();
+                if inventory.ownership != ownership {
+                    continue;
+                }
+                if window.tabs.is_empty() {
+                    return Err(ProtocolError::unconfirmed());
+                }
+                let usable = window
+                    .tabs
+                    .iter()
+                    .filter(|tab| {
+                        let urls = [tab.url.as_deref(), tab.pending_url.as_deref()];
+                        !inventory.preparing.contains(&tab.id)
+                            && urls.iter().flatten().any(|url| !url.is_empty())
+                            && urls.iter().flatten().all(|url| {
+                                !url.starts_with(CREATION_PREFIX) && !is_chrome_extension_url(url)
+                            })
+                    })
+                    .count();
+                usable <= closing.max(inventory.closing.len())
+            };
+            let verified_ownership = if needs_replacement {
+                let params = Object::from_iter([
+                    ("url".into(), "about:blank".into()),
+                    ("background".into(), true.into()),
+                ]);
+                self.create(params).await?;
+                self.ownership()
+            } else {
+                ownership
+            };
+            let confirmed = self.confirm_window(id).await?;
+            if confirmed == verified_ownership {
+                return Ok(confirmed);
             }
-            if window.tabs.is_empty() {
-                return Err(ProtocolError::unconfirmed());
-            }
-            let usable = window
-                .tabs
-                .iter()
-                .filter(|tab| {
-                    let urls = [tab.url.as_deref(), tab.pending_url.as_deref()];
-                    !inventory.preparing.contains(&tab.id)
-                        && urls.iter().flatten().any(|url| !url.is_empty())
-                        && urls.iter().flatten().all(|url| {
-                            !url.starts_with(CREATION_PREFIX) && !is_chrome_extension_url(url)
-                        })
-                })
-                .count();
-            break usable <= closing.max(inventory.closing.len());
-        };
-        if needs_replacement {
-            let params = Object::from_iter([
-                ("url".into(), "about:blank".into()),
-                ("background".into(), true.into()),
-            ]);
-            self.create(params).await?;
         }
-        self.confirm_window(id).await
     }
 }
 

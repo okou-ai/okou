@@ -609,16 +609,50 @@ impl Peer {
                     if info.target_type() == "page"
                         || (info.target_type() == "tab" && method == "Target.closeTarget")
                     {
+                        let peer = Arc::clone(self);
                         let scope = Arc::clone(&self.scope);
                         let wire = self.wire.clone();
                         let session = channel.clone();
+                        let target_id = info.target_id().to_owned();
                         let method = command.method;
                         return self
                             .mutation(bytes.take(), async move {
                                 scope
-                                    .close_target(info.target_id(), || async {
-                                        wire.request(&method, value, session.as_deref(), true, None)
+                                    .close_target(&target_id, |ownership, dispatched, retry| {
+                                        let check_peer = Arc::clone(&peer);
+                                        let check_session = session.clone();
+                                        let check_target = target_id.clone();
+                                        let check: DispatchCheck = Box::new(move || {
+                                            if check_peer.scope.ownership() != ownership {
+                                                retry.store(true, Ordering::Release);
+                                                return Err(ProtocolError::unavailable_target());
+                                            }
+                                            let state = check_peer.lock();
+                                            if check_session.as_deref().is_some_and(|id| {
+                                                !check_peer.live_session(&state, id)
+                                            }) {
+                                                return Err(ProtocolError::unavailable_session());
+                                            }
+                                            if !check_peer.scope.admits(&check_target) {
+                                                return Err(ProtocolError::unavailable_target());
+                                            }
+                                            dispatched.store(true, Ordering::Release);
+                                            Ok(())
+                                        });
+                                        let wire = wire.clone();
+                                        let method = method.clone();
+                                        let value = value.clone();
+                                        let session = session.clone();
+                                        async move {
+                                            wire.request(
+                                                &method,
+                                                value,
+                                                session.as_deref(),
+                                                true,
+                                                Some(check),
+                                            )
                                             .await
+                                        }
                                     })
                                     .await
                             })
@@ -864,8 +898,12 @@ impl Peer {
                             channel,
                         )
                         .await;
-                    if self.forget(session) && !channel_retired {
-                        detached?;
+                    if self.forget(session)
+                        && !channel_retired
+                        && let Err(error) = detached
+                    {
+                        self.wire.closed.cancel();
+                        return Err(error);
                     }
                     return Err(if channel_retired {
                         ProtocolError::unconfirmed()

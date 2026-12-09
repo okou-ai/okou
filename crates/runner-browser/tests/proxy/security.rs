@@ -711,3 +711,76 @@ async fn disallowed_child_session_is_retired_even_when_parent_was_invalidated_by
     );
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn failed_detach_of_denied_attach_closes_only_offending_peer() {
+    struct TogglePagePolicy(Arc<AtomicBool>);
+    impl BrowserPolicy for TogglePagePolicy {
+        fn allow_target(&self, target: &TargetInfo) -> PolicyDecision {
+            if target.target_id() == "A" && self.0.load(Ordering::Acquire) {
+                PolicyDecision::Deny {
+                    message: "Page A denied".into(),
+                }
+            } else {
+                PolicyDecision::Allow
+            }
+        }
+    }
+
+    let deny_a = Arc::new(AtomicBool::new(false));
+    let harness = Harness::with(
+        Arc::new(TogglePagePolicy(Arc::clone(&deny_a))),
+        ProxyLimits::default(),
+    )
+    .await;
+    let mut client = harness.client().await;
+    let mut sibling = harness.client().await;
+
+    let mut attach = harness
+        .provider
+        .hold("Target.attachToTarget", Some("A"))
+        .await;
+    let _req = client
+        .send(
+            "Target.attachToTarget",
+            json!({"targetId": "A", "flatten": true}),
+            None,
+        )
+        .await;
+    let call = attach.observed().await;
+    let session = harness
+        .provider
+        .edit(move |browser| browser.attach_target("A", call.session))
+        .await;
+    client
+        .event("Target.attachedToTarget", |event| {
+            event["params"]["sessionId"] == session
+        })
+        .await;
+
+    // Deny A right before adapt_reply runs and fail the cleanup Target.detachFromTarget;
+    // the peer must close so its native root detach cascades to the leaked session.
+    deny_a.store(true, Ordering::Release);
+    harness
+        .provider
+        .edit(|browser| browser.reject_detach = true)
+        .await;
+    attach
+        .receipt(&harness.provider, json!({"sessionId": session}))
+        .await;
+
+    client.assert_closed().await;
+    assert_eq!(
+        sibling.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    assert!(
+        !harness
+            .provider
+            .edit(|browser| browser.attached_targets())
+            .await
+            .iter()
+            .any(|target| target == "A")
+    );
+    harness.finish().await;
+}
