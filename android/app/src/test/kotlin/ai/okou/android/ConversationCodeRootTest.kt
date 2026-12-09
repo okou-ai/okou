@@ -258,7 +258,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun closingTheMermaidViewerRestoresItsReplyFocus() {
-        startChat(settled("```mermaid\nflowchart LR\n    A[Start] --> B[Done]\n```"))
+        startChat(settled("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"))
         val diagram = hasTestTag("conversation_mermaid_preview")
         compose.waitUntilExactlyOneExists(diagram, 10_000)
         compose.onNode(diagram).performClick()
@@ -271,6 +271,23 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
         compose.waitUntilExactlyOneExists(diagram and isFocused(), 8_000)
         compose.onNode(viewer).assertDoesNotExist()
+    }
+
+    @Test
+    fun unsupportedMermaidKeepsItsCodePreviewAndCopiesTheCompleteSource() {
+        val source =
+            "journey\n section Launch\n" +
+                (1..12).joinToString("\n", postfix = "\n") {
+                    "  Task $it: 5: Team"
+                }
+        startChat(settled("```mermaid\n$source```"))
+        awaitText("Couldn’t render this diagram")
+        awaitText("Showing 12 / 14 lines")
+        compose.onNodeWithTag("conversation_mermaid_preview").assertDoesNotExist()
+        compose.onNodeWithText("View full code").performClick()
+        awaitText("Full code")
+        compose.onNodeWithContentDescription("Copy code").performClick()
+        assertClipboard(source)
     }
 
     @Test
