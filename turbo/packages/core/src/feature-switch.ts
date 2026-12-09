@@ -55,6 +55,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerPlaceholder]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Show a default prompt in the empty web chat composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerImageModelPicker]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -246,7 +252,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Add Quick actions to the composer's add menu, slash menu and capability tray, for ready-made actions from connected tools.",
     enabled: false,
     enabledUserHashes: ["032a75d8"], // Bingjie's account, including API contexts without email
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",

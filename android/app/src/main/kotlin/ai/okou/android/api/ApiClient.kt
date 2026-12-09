@@ -56,6 +56,7 @@ import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
+import ai.okou.android.api.generated.UpdateForYouSources
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
@@ -584,7 +585,11 @@ class ApiClient(
         updateProactiveSuggestionsWithFeed(it, SetProactiveSuggestionsPreference(enabled))
     }
 
-    internal suspend fun suggestionFeedSources() = read { suggestionFeedSources(it) }
+    internal suspend fun forYouSources() = read { forYouSources(it) }
+
+    internal suspend fun updateForYouSources(patch: UpdateForYouSources) = write {
+        updateForYouSources(it, patch)
+    }
 
     suspend fun initializePreferences(body: InitializePreferencesRequest): UserPreferences = write {
         initializePreferences(it, body)

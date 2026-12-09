@@ -124,61 +124,55 @@ export function PrivateNetworkSettingsFooter({
     : undefined;
   return (
     <>
-      <div className="grid shrink-0 gap-2">
-        <RemoteDialogFooter>
-          <Button
-            type="button"
-            variant="quiet"
-            className="mr-auto -ml-2 px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            disabled={busy || inUse}
-            aria-description={inUseReason}
-            onClick={() => {
-              detach(
-                request(
-                  resource.kind === "tailscale"
-                    ? {
-                        type: "delete",
-                        provider: "tailscale",
-                        config: resource.config,
-                      }
-                    : {
-                        type: "delete",
-                        provider: "cloudflare",
-                        config: resource.config,
-                      },
-                  signal,
-                ),
-                Reason.DomCallback,
-              );
-            }}
-          >
-            <Trash2 size={14} aria-hidden />
-            {t(($) => {
-              return $.remoteControlSetup.deleteNetwork;
-            })}
-          </Button>
-          <Button type="button" variant="quiet" disabled={busy} onClick={close}>
-            {t(($) => {
-              return $.cloudflareAccess.cancel;
-            })}
-          </Button>
-          <Button
-            type="submit"
-            disabled={disabled || !status.dirty || !status.valid}
-          >
-            {t(($) => {
-              return busy
-                ? $.connectors.actions.saving
-                : $.privateNetworkSettings.saveChanges;
-            })}
-          </Button>
-        </RemoteDialogFooter>
-        {inUseReason && (
-          <p className="text-xs leading-5 text-muted-foreground">
-            {inUseReason}
-          </p>
-        )}
-      </div>
+      <RemoteDialogFooter>
+        <Button
+          type="button"
+          variant="quiet"
+          className="mr-auto -ml-2 px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          disabled={busy || inUse}
+          aria-description={inUseReason}
+          title={inUseReason}
+          onClick={() => {
+            detach(
+              request(
+                resource.kind === "tailscale"
+                  ? {
+                      type: "delete",
+                      provider: "tailscale",
+                      config: resource.config,
+                    }
+                  : {
+                      type: "delete",
+                      provider: "cloudflare",
+                      config: resource.config,
+                    },
+                signal,
+              ),
+              Reason.DomCallback,
+            );
+          }}
+        >
+          <Trash2 size={14} aria-hidden />
+          {t(($) => {
+            return $.remoteControlSetup.deleteNetwork;
+          })}
+        </Button>
+        <Button type="button" variant="quiet" disabled={busy} onClick={close}>
+          {t(($) => {
+            return $.cloudflareAccess.cancel;
+          })}
+        </Button>
+        <Button
+          type="submit"
+          disabled={disabled || !status.dirty || !status.valid}
+        >
+          {t(($) => {
+            return busy
+              ? $.connectors.actions.saving
+              : $.privateNetworkSettings.saveChanges;
+          })}
+        </Button>
+      </RemoteDialogFooter>
       <PrivateNetworkDiscardDialog />
     </>
   );

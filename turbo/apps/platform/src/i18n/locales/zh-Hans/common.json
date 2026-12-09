@@ -2514,9 +2514,12 @@
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
       },
+      "emptyPrompt": "给 Okou 一个任务。输入 / 查找操作，输入 @ 引用上下文。",
+      "emptyPromptCompact": "想让我帮你做什么？",
       "followupAcceptLabel": "采用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
+      "mentionArtifactHint": "搜索聊天、项目或产物…",
       "mentionHint": "搜索聊天或项目…",
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
@@ -2555,7 +2558,7 @@
         "unpin": "取消置顶"
       },
       "slashPanel": {
-        "hint": "选择一个操作",
+        "hint": "搜索操作或工作流…",
         "useTemplate": "使用模板 {{title}}"
       },
       "temporarilySwitchTo": "临时切换到",
@@ -2784,6 +2787,7 @@
             "amount": "+{{amount}} 积分",
             "confirm": "回去干活",
             "description": "积分用来支付真正的工作：每一次运行、每一份成果、每一个按时间运行的工作流。",
+            "pendingDescription": "签到已记录。符合奖励条件的积分通常会在 10 分钟内到账。",
             "title": "今天这一步完成了"
           },
           "connector": {
@@ -3170,6 +3174,7 @@
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "查看运行日志",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"

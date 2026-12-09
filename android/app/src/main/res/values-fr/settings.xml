@@ -112,6 +112,16 @@
     <string name="settings_suggestions_enable_both">Activer les deux</string>
     <string name="settings_suggestions_disable_both">Désactiver les deux</string>
     <string name="settings_suggestions_save_failed">Impossible d’enregistrer les suggestions. Le paramètre précédent a été rétabli.</string>
+    <string name="settings_whats_new">Nouveautés</string>
+    <string name="settings_whats_new_detail">Découvrez les nouvelles fonctionnalités d’Okou dans « Pour vous ».</string>
+    <string name="settings_whats_new_save_failed">Impossible d’enregistrer « Nouveautés ». Le paramètre précédent a été rétabli.</string>
+    <string name="settings_offers">Offres</string>
+    <string name="settings_offers_detail">Recevez des cartes d’offres dans « Pour vous ».</string>
+    <string name="settings_offers_save_failed">Impossible d’enregistrer « Offres ». Le paramètre précédent a été rétabli.</string>
+    <string name="settings_system_updates">Mises à jour du système</string>
+    <string name="settings_system_updates_detail">Recevez les annonces du système dans « Pour vous ».</string>
+    <string name="settings_system_updates_save_failed">Impossible d’enregistrer « Mises à jour du système ». Le paramètre précédent a été rétabli.</string>
+    <string name="settings_for_you_sources_hint">Désactiver une source interrompt l’arrivée de ses nouvelles cartes et les alertes de cartes non lues. Les cartes existantes restent dans Pour vous.</string>
     <string name="settings_timezone_save_rejected">Impossible d’enregistrer le fuseau horaire. Le fuseau précédent a été rétabli.</string>
     <string name="settings_timezone_schedule_update_failed">Le fuseau horaire a été enregistré. Impossible de mettre à jour l’horaire du résumé matinal.</string>
     <string name="settings_model_catalog_refresh_failed">Impossible d’actualiser les modèles disponibles. La dernière liste chargée est affichée.</string>

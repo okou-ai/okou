@@ -134,6 +134,25 @@ internal fun WorkspaceSettingsProgress(
 }
 
 @Composable
+internal fun WorkspaceSettingsVisibility(
+    model: WorkspaceSettingsModel?,
+    destination: SettingsDestination?,
+) {
+    if (model == null || destination == null) return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    SideEffect {
+        model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
+    }
+    DisposableEffect(model) {
+        onDispose {
+            model.visible(null)
+            model.builtInTools?.leaveSettings()
+            model.proactive?.leaveSettings()
+        }
+    }
+}
+
+@Composable
 internal fun WorkspaceSettingsFeedback(
     model: WorkspaceSettingsModel,
     preferences: MemberPreferencesModel?,
@@ -141,12 +160,7 @@ internal fun WorkspaceSettingsFeedback(
     destination: SettingsDestination,
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    SideEffect { model.visible(destination.takeIf { active }) }
-    DisposableEffect(model) {
-        onDispose { model.visible(null) }
-    }
-    if (!active) return
+    if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
 
     val state by model.uiState.collectAsStateWithLifecycle()
     val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()
@@ -234,6 +248,9 @@ private val SettingsNotice.message: Int
             SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
             SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
             SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
+            SettingsNotice.WhatsNewSaveFailed -> R.string.settings_whats_new_save_failed
+            SettingsNotice.OffersSaveFailed -> R.string.settings_offers_save_failed
+            SettingsNotice.SystemUpdatesSaveFailed -> R.string.settings_system_updates_save_failed
         }
 
 internal fun settingsRefreshError(

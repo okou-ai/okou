@@ -52,10 +52,10 @@ show the entry without a result.
 
 ### Detail panel
 
-Use the shared adaptive panel (`SettingsSheet`) titled `App updates` with
-`titleLarge` (22/28sp) title, 16dp side padding, 22dp bottom padding (12dp
-in short windows below 480dp), and `bodyMedium` (14/20sp) version, size,
-state and error text. Put installed version first. Place the shared result
+Use the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+titled `App updates`, including its full-screen layout below 480dp of
+pre-IME window height. Use `bodyMedium` (14/20sp) for version, size, state
+and error text. Put installed version first. Place the shared result
 area 8dp down and reserve two 20sp lines with 4dp gap. Put known target
 version and size on the first row with 16dp between them (12dp in short
 windows), wrapping with 4dp vertical gap. Put status or failure below.
@@ -70,16 +70,12 @@ with 20sp line height and 8dp top/bottom padding. Announce status changes
 and preserve scroll and active focus. Use default panel transitions and
 replace progress, outcome and recovery in place.
 
-In short windows below 480dp (the shared short-window threshold), hide the
-bottom-sheet drag handle (using 12dp top padding on phone), use 12dp bottom
-padding and 12dp above actions, and condense version and size while
-retaining units and the full accessible package size label. Keep title and
-pinned bottom actions fixed whenever one line of body text fits between
-them; when available height cannot hold the fixed title, one body line, and
-pinned actions simultaneously, fold the title into the top of the
-scrollable body while keeping Close and the main action pinned. Make the
-body keyboard-focusable with 2dp focus styling and `PageUp`/`PageDown`
-scrolling when overflowing. Close or system Back dismisses detail.
+In the short-window layout, condense version and size while retaining units
+and the full accessible package size label. Scroll the overflowing body
+independently of the app bar and pinned actions. When there is room for
+less than one body line, follow the shared reading-footer scrolling rule.
+Make the overflowing region keyboard-focusable with 2dp focus styling
+and `PageUp`/`PageDown` scrolling. Close or system Back dismisses detail.
 
 ### Action and progress appearance
 
@@ -169,7 +165,11 @@ Back behavior.
   or download during and after a delay.
 - Verify toolbar layout and labels with no update, available update,
   immediate 0%, real progress, failed download and ready install.
-  Inspect long status in light and dark, 200% text and short windows.
+  Below 480dp at 200% text, inspect the full-screen detail in light and dark.
+  Page through long status with the keyboard while the header and actions
+  stay in place where they fit. At a height that cannot fit the pinned footer
+  and a body line, scroll to both actions. Check the compact version and
+  accessible package size.
 - Verify the optional and required incompatible flows, installation
   source dialog, authorization, defer, failed install, and continuation
   from a verified APK. Complete an install and verify restoration,

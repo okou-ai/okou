@@ -112,6 +112,16 @@
     <string name="settings_suggestions_enable_both">दोनों चालू करें</string>
     <string name="settings_suggestions_disable_both">दोनों बंद करें</string>
     <string name="settings_suggestions_save_failed">सुझाव की सेटिंग सेव नहीं हुई। पिछली सेटिंग बहाल कर दी गई है।</string>
+    <string name="settings_whats_new">नया क्या है</string>
+    <string name="settings_whats_new_detail">“आपके लिए” में Okou की नई सुविधाओं के अपडेट पाएँ।</string>
+    <string name="settings_whats_new_save_failed">“नया क्या है” की सेटिंग सेव नहीं हुई। पिछली सेटिंग बहाल कर दी गई है।</string>
+    <string name="settings_offers">ऑफ़र</string>
+    <string name="settings_offers_detail">“आपके लिए” में ऑफ़र कार्ड पाएँ।</string>
+    <string name="settings_offers_save_failed">“ऑफ़र” की सेटिंग सेव नहीं हुई। पिछली सेटिंग बहाल कर दी गई है।</string>
+    <string name="settings_system_updates">सिस्टम अपडेट</string>
+    <string name="settings_system_updates_detail">“आपके लिए” में सिस्टम की घोषणाएँ पाएँ।</string>
+    <string name="settings_system_updates_save_failed">“सिस्टम अपडेट” की सेटिंग सेव नहीं हुई। पिछली सेटिंग बहाल कर दी गई है।</string>
+    <string name="settings_for_you_sources_hint">किसी कार्ड स्रोत को बंद करने पर उससे नए कार्ड और अपठित कार्ड के अलर्ट आना बंद हो जाते हैं। मौजूदा कार्ड “आपके लिए” में बने रहते हैं।</string>
     <string name="settings_timezone_save_rejected">समय क्षेत्र सेव नहीं हो सका। पिछला समय क्षेत्र बहाल कर दिया गया है।</string>
     <string name="settings_timezone_schedule_update_failed">समय क्षेत्र सेव हो गया। सुबह के सारांश का समय अपडेट नहीं हो सका।</string>
     <string name="settings_model_catalog_refresh_failed">उपलब्ध मॉडल रीफ़्रेश नहीं हो सके। पिछली लोड की गई सूची दिखाई जा रही है।</string>

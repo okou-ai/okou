@@ -63,6 +63,7 @@ internal fun OkouConfirmationDialog(
     actionStatus: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    if (!LocalWorkspacePaneInteractive.current) return
     Dialog(
         onDismissRequest = onDismiss,
         properties =

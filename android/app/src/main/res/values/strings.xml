@@ -70,6 +70,7 @@
     <string name="composer_new">New chat</string>
     <string name="composer_new_project">New chat in this Project</string>
     <string name="composer_message">Message</string>
+    <string name="composer_empty_prompt">What can I help with?</string>
     <string name="composer_send">Send</string>
     <string name="composer_send_to">Send to</string>
     <string name="composer_use_project_name">Use this name</string>

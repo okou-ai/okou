@@ -11,6 +11,42 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.5.0](https://github.com/okou-ai/okou/compare/api-v3.4.4...api-v3.5.0) (2026-12-09)
+
+
+### Features
+
+* **api,app:** enrich run debug snapshots and restore chat links ([#55259](https://github.com/okou-ai/okou/issues/55259)) ([1672727](https://github.com/okou-ai/okou/commit/1672727090b48bac1da819957339d00ae7859047))
+
+## [3.4.4](https://github.com/okou-ai/okou/compare/api-v3.4.3...api-v3.4.4) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.929.0
+    * @okouai/db bumped to 3.2.2
+    * @okouai/pi-agent-runtime bumped to 1.54.2
+
+## [3.4.3](https://github.com/okou-ai/okou/compare/api-v3.4.2...api-v3.4.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mail:** load batch email cards from one stored batch read ([#55217](https://github.com/okou-ai/okou/issues/55217)) ([2a6070a](https://github.com/okou-ai/okou/commit/2a6070a5d804713c7640a4348c06384915e6e483))
+* **telemetry:** attribute Antigravity subscription LLM usage via run identity ([#55251](https://github.com/okou-ai/okou/issues/55251)) ([a3483c6](https://github.com/okou-ai/okou/commit/a3483c6adc5d6769768192040339045c7c703b3c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.1
+    * @okouai/core bumped to 8.928.1
+    * @okouai/db bumped to 3.2.1
+    * @okouai/pi-agent-runtime bumped to 1.54.1
+
 ## [3.4.2](https://github.com/okou-ai/okou/compare/api-v3.4.1...api-v3.4.2) (2026-12-09)
 
 

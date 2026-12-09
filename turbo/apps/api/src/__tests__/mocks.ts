@@ -128,7 +128,7 @@ export interface ApiTestMocks {
     readonly timeout: AbortSignalTimeoutMock;
   };
   readonly axiom: {
-    readonly useRealTelemetry: Mock<() => boolean>;
+    readonly useRealTelemetry: Mock<() => false | "sdk-stub" | "http">;
     readonly clientError: Mock<(error: Error) => void>;
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
@@ -369,7 +369,7 @@ type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
-    useRealTelemetry: vi.fn<() => boolean>(),
+    useRealTelemetry: vi.fn<() => false | "sdk-stub" | "http">(),
     clientError: vi.fn<(error: Error) => void>(),
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1446,7 +1446,10 @@ async function createAxiomSdkMock() {
         ...args: AxiomSdkConstructorArguments
       ) => AxiomSdkClientMock | AxiomSdkClient
     >(function (options) {
-      if (apiTestMocks.axiomLogging.useRealTransport()) {
+      if (
+        apiTestMocks.axiom.useRealTelemetry() === "http" ||
+        apiTestMocks.axiomLogging.useRealTransport()
+      ) {
         return new actual.Axiom(options);
       }
       apiTestMocks.axiom.clientError.mockImplementation((error: Error) => {
@@ -1551,7 +1554,7 @@ type AxiomSdkTelemetryFailure =
 export function mockAxiomSdkTelemetryFailure(
   failure: AxiomSdkTelemetryFailure,
 ): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue(true);
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
   if (failure.mode === "flush") {
     apiTestMocks.axiom.flush.mockRejectedValue(
       new Error("Axiom SDK flush failed"),
@@ -1586,6 +1589,10 @@ export function mockAxiomSdkTelemetryFailure(
       return undefined;
     },
   );
+}
+
+export function useAxiomTelemetryHttp(): void {
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("http");
 }
 
 export function getApiTestMocks(): ApiTestMocks {

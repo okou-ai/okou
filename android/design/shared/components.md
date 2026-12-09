@@ -346,8 +346,8 @@ The [Model accounts card header](../features/settings.md#model-accounts-and-quot
 is the registered exception for a row that shares one `SurfaceContainerLow`
 with its details.
 
-Text-only single-choice settings use the shared adaptive panel with its 16dp
-side padding and 28dp grouped shape. Use `titleLarge` and leave
+Text-only single-choice settings use the [shared adaptive panel](#menus-panels-and-confirmation-dialogs)
+with 16dp side padding and a 28dp grouped shape. Use `titleLarge` and leave
 8dp below the header. At least 56dp row height (72dp with supporting text),
 12dp corner radius, shared [ListItem padding](#list-rows), and 12dp element
 spacing, with `bodyLarge` (16/24sp) wrapping label and `bodyMedium` (14/20sp)
@@ -375,20 +375,28 @@ for its two-line variant.
   use the default 38% `OnSurface`. Scroll a constrained menu internally.
   Direction keys skip disabled choices. Tab or Escape dismisses and restores
   origin focus.
-- On phones use `ModalBottomSheet`, default `SurfaceContainerLow`, top shape
+- On phones at regular heights (480dp and above), use `ModalBottomSheet`,
+  default `SurfaceContainerLow`, top shape
   (28dp in the default theme), shadow, and `BottomSheetDefaults.SheetMaxWidth`
   (640dp reference). Use the default visible handle (`OnSurfaceVariant`,
   32 × 4dp reference) where drag dismissal is available. Respect the top
   safe area and keep the measured body during drag. From scrolled content,
   drag it to the top and hand the remaining displacement of the same gesture
   to the sheet. Use native release, dismiss, rebound, and predictive Back.
-- A wide centered panel has 28dp corners and a 460dp width cap. It has no
-  drag handle. Use shared side padding of 16dp, bottom padding of 22dp
-  (12dp in a short window) and separate system insets. A reading or editing
-  panel below 480dp of window height fills the available window with square
-  corners. Its small `TopAppBar` and 1dp `OutlineVariant` bottom divider span
-  the safe width. The body and footer have their own 16dp side padding.
-  Use `titleLarge` (22/28sp) for panel titles.
+- At regular heights, the wide centered panel has 28dp corners, a 460dp width
+  cap and no drag handle. Use 16dp side padding, 22dp bottom padding and
+  separate system insets for both regular-height variants.
+- Every adaptive `SettingsSheet` fills the available window with square
+  corners below 480dp of pre-IME window height. This includes reading, editing,
+  single-choice and update-detail panels at any width. Use a small
+  `TopAppBar` with Back and a 1dp `OutlineVariant` bottom divider spanning
+  the safe width. The body and footer have their own 16dp side padding, with
+  12dp bottom padding and separate system insets.
+- Keep a reading footer pinned when a body line fits above it. Reduce the
+  gaps above and below the body when needed to fit that line. If the inset
+  viewport is shorter, let the body and footer scroll together. Keep the app
+  bar fixed while at least one 48dp touch target fits below it.
+- Use `titleLarge` (22/28sp) for panel titles.
   Panel option and action rows align with Material 3 `ListItem` geometry:
   56dp one-line or 72dp two-line minimum height, 12dp corners, shared
   [ListItem padding](#list-rows), 12dp element spacing, `bodyLarge` (16/24sp) titles,
@@ -409,6 +417,44 @@ for its two-line variant.
   two readable body lines. At smaller height, allow the entire dialog to
   scroll through all actions. System permission, settings, and installer
   UI retain their system presentation.
+
+### Visibility scope and confirmed link
+
+Use the adaptive `SettingsSheet` for link visibility selection and confirmed
+link display. Keep the sheet's own insets and align headings, notes, preview
+text, status text, and the outside edge of the URL frame with the 16dp
+`ListItemDefaults.ContentPadding` text column inside the body. The footer
+uses the sheet's standard inset.
+
+Under Who can view, use one selectable group of whole-row `SettingsRadioRow`
+controls in this order: Only me, Workspace members, and Anyone with the link.
+Each row has wrapping `bodyMedium` supporting text that explains who can open
+it, including the source workspace name for Workspace members. If that name
+is unavailable, identify the original workspace. The private explanation
+reflects whether the resource can also be opened by invited people. When the
+panel opens, use `SettingsChoiceFocus` once to reveal the selected option and
+focus it in keyboard mode. Arrow keys move focus, and confirmation selects
+the draft. The option group remains readable while submission is pending.
+
+Use a wrapping `bodyMedium` URL in a `Surface` with a 1dp `OutlineVariant`
+border, 12dp corners, and 12dp horizontal and 8dp vertical content padding.
+Show the confirmed scope separately from an editable draft. Scope changes
+take effect after the server confirms them. Use the confirmed address for
+the actions that are available for the resource.
+
+Use a filled `OkouActionButton` with an 88dp minimum width in the original
+action slot. Measure all localized labels for that step, including progress,
+at the current width and font scale. A pending submit retains keyboard focus
+with disabled styling and semantics, announces its label, and prevents repeated
+activation. Keep a polite `bodyMedium` status region 8dp above the primary
+action. Measure the applicable localized messages and reserve up to two lines
+in the fixed footer so scope choices stay visible with large text. Let longer
+statuses scroll. If the footer scrolls together with the body, let the whole
+status flow with it. Reserved text is invisible and excluded from accessibility.
+Use `OnSurfaceVariant` for guidance or an unconfirmed outcome and `Error`
+for failure. A failed read or save keeps Back and the applicable status
+available. Follow the shared
+[editing and save rules](state-and-feedback.md#editing-and-saving).
 
 ## Outlined fields and form actions
 
@@ -468,6 +514,13 @@ with the same bounds and accessibility status. Its default color is
 of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
 
+Primary page push and pop use a 250ms horizontal shared-axis transition.
+On push, move the source 30dp toward start and bring the destination in from
+30dp toward end. Pop reverses those directions. Use standard easing for
+translation, accelerating fade-out for the first 90ms and decelerating
+fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
+return follows the same visual path from the current progress.
+
 ## Icons
 
 Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
@@ -508,6 +561,7 @@ visible label or parent semantics.
 | Mode, Palette, Language, Time zone                                             | `brightness_6`, `palette`, `translate`, `schedule`                                           |
 | Credits, Model, Accounts, Security, Sign out                                   | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
 | Built-in tools, Proactive, Morning Brief                                       | `build`, `auto_awesome`, `wb_twilight`                                                       |
+| What’s new, Offers, System updates                                            | `newspaper`, `sell`, `notifications`                                                         |
 | Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |

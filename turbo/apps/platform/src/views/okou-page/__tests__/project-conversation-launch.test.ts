@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -147,7 +148,7 @@ test("projects-029 Messages composed on the optimistic project home can be sent 
   await confirmSent(ws, id, text);
 });
 
-test("An empty Project composer stays blank in creation mode", async () => {
+test("An empty Project composer keeps the default prompt in creation mode", async () => {
   const launch = project("Launch");
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
@@ -158,6 +159,7 @@ test("An empty Project composer stays blank in creation mode", async () => {
   });
   await setupPage({
     context,
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: true },
     path: `/projects/${launch.id}`,
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });
@@ -169,7 +171,10 @@ test("An empty Project composer stays blank in creation mode", async () => {
   await expect(
     screen.findByRole("radiogroup", { name: "Create" }),
   ).resolves.toBeInTheDocument();
-  expect(editor).toHaveAttribute("placeholder", "");
+  expect(editor).toHaveAttribute(
+    "placeholder",
+    "Give Okou a task. Use / for actions and @ for context.",
+  );
   expect(screen.queryByText("What is your presentation about?")).toBeNull();
 });
 

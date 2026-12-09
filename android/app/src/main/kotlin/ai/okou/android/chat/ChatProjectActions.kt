@@ -135,7 +135,6 @@ private fun ProjectDestinationPanel(
         dismiss = dismiss,
         initialKey = options.firstOrNull()?.key,
         isAvailable = { key -> options.any { it.key == key } },
-        fullScreenInShortWindow = true,
     ) { position ->
         val list = Modifier.fillMaxWidth()
         LazyColumn(if (selectable) list.selectableGroup() else list) {

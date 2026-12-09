@@ -1,12 +1,18 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.R
-import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.ShareLinkCurrentAccess
+import ai.okou.android.ShareLinkNote
+import ai.okou.android.ShareLinkPanelActions
+import ai.okou.android.ShareLinkScopeChoices
+import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
+import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -20,14 +26,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -149,7 +153,11 @@ private fun ConversationShareMessage(message: HistoryMessage, modifier: Modifier
 }
 
 @Composable
-internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () -> Unit) {
+internal fun ConversationShareActions(
+    visit: ConversationShareVisit,
+    workspaceName: String?,
+    onDone: () -> Unit,
+) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val inputMode = LocalInputModeManager.current
     val previewFocus = remember { FocusRequester() }
@@ -212,11 +220,15 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
             }
         }
     }
-    ConversationShareSheet(visit, onDone)
+    ConversationShareSheet(visit, workspaceName, onDone)
 }
 
 @Composable
-internal fun ConversationShareSheet(visit: ConversationShareVisit, onDone: () -> Unit) {
+internal fun ConversationShareSheet(
+    visit: ConversationShareVisit,
+    workspaceName: String?,
+    onDone: () -> Unit,
+) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
     val inputMode = LocalInputModeManager.current
@@ -230,17 +242,50 @@ internal fun ConversationShareSheet(visit: ConversationShareVisit, onDone: () ->
         )
             onDone
         else visit::backFromPanel
+    var linkNotice by remember(panel, state.link?.id) { mutableStateOf<Int?>(null) }
+    val actionLabels =
+        when (panel) {
+            ConversationSharePanel.Review ->
+                listOf(
+                    R.string.conversation_share_create,
+                    R.string.conversation_share_creating,
+                    R.string.chat_project_checking,
+                )
+            ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
+            ConversationSharePanel.Access ->
+                listOf(R.string.instructions_save, R.string.settings_saving)
+        }
+    val statusLabels =
+        when (panel) {
+            ConversationSharePanel.Review ->
+                listOf(
+                    R.string.conversation_share_too_large,
+                    R.string.conversation_share_failed,
+                    R.string.conversation_share_unconfirmed,
+                )
+            ConversationSharePanel.Link ->
+                listOf(
+                    R.string.artifact_link_copied,
+                    R.string.artifact_link_handoff_failed,
+                    R.string.artifact_link_unavailable,
+                )
+            ConversationSharePanel.Access ->
+                listOf(
+                    R.string.artifact_link_save_failed,
+                    R.string.conversation_share_access_changed,
+                )
+        }
     val label =
-        when (state.progress) {
-            ConversationShareProgress.Checking -> R.string.chat_project_checking
-            ConversationShareProgress.Creating -> R.string.conversation_share_creating
-            ConversationShareProgress.Saving -> R.string.settings_saving
-            else ->
-                when (panel) {
-                    ConversationSharePanel.Review -> R.string.conversation_share_create
-                    ConversationSharePanel.Link -> R.string.chat_attachment_done
-                    ConversationSharePanel.Access -> R.string.instructions_save
-                }
+        when {
+            panel == ConversationSharePanel.Review &&
+                state.progress == ConversationShareProgress.Checking ->
+                R.string.chat_project_checking
+            panel == ConversationSharePanel.Review &&
+                state.progress == ConversationShareProgress.Creating ->
+                R.string.conversation_share_creating
+            panel == ConversationSharePanel.Access &&
+                state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
+            else -> actionLabels.first()
         }
     SettingsSheet(
         title =
@@ -265,77 +310,89 @@ internal fun ConversationShareSheet(visit: ConversationShareVisit, onDone: () ->
         backFocus = panelFocus,
         modifier = Modifier.testTag("conversation_share_panel"),
         actions = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                SharePanelFeedback(state.problem)
-                Button(
-                    onClick =
+            ShareLinkPanelActions(
+                action = label,
+                actionLabels = actionLabels,
+                status = state.problem?.label() ?: linkNotice,
+                statusLabels = statusLabels,
+                statusIsError =
+                    if (state.problem != null) !state.outcomeUnconfirmed
+                    else linkNotice == R.string.artifact_link_handoff_failed,
+                pending = busy,
+                onClick =
+                    when (panel) {
+                        ConversationSharePanel.Review -> visit::create
+                        ConversationSharePanel.Link -> onDone
+                        ConversationSharePanel.Access -> visit::saveAccess
+                    },
+                enabled =
+                    !busy &&
                         when (panel) {
-                            ConversationSharePanel.Review -> visit::create
-                            ConversationSharePanel.Link -> onDone
-                            ConversationSharePanel.Access -> visit::saveAccess
+                            ConversationSharePanel.Review -> state.canCreate
+                            ConversationSharePanel.Link -> true
+                            ConversationSharePanel.Access ->
+                                state.link != null && state.audience != state.link.audience
                         },
-                    enabled =
-                        !busy &&
-                            when (panel) {
-                                ConversationSharePanel.Review -> state.canCreate
-                                ConversationSharePanel.Link -> true
-                                ConversationSharePanel.Access ->
-                                    state.link != null && state.audience != state.link.audience
-                            },
-                    modifier = Modifier.testTag("conversation_share_submit"),
-                ) {
-                    Text(
-                        stringResource(label),
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
+            )
         },
     ) {
-        LaunchedEffect(panel) {
-            if (inputMode.inputMode == InputMode.Keyboard) panelFocus.requestFocus()
-        }
         when (panel) {
             ConversationSharePanel.Review -> {
                 val selected =
                     remember(state.rows, state.selected) {
                         state.rows.filter { it.message.id in state.selected }
                     }
-                LazyColumn(
-                    Modifier.weight(1f, fill = false).testTag("conversation_share_review_content"),
-                ) {
-                    item {
-                        Text(
-                            stringResource(R.string.conversation_share_snapshot_hint),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        ShareAudienceOptions(
-                            state.audience,
-                            state.canSelectAudience,
-                            visit::selectAudience,
-                        )
-                        HorizontalDivider()
-                    }
-                    items(selected, key = { it.message.id }) { row ->
-                        ConversationShareMessage(
-                            row.message,
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                        HorizontalDivider()
+                // The opening focus belongs to Preview even when the scope rows scroll away.
+                ShareAudienceOptions(
+                    state.audience,
+                    state.canSelectAudience,
+                    workspaceName,
+                    visit::selectAudience,
+                ) { scopeChoices ->
+                    LazyColumn(
+                        Modifier.weight(1f, fill = false)
+                            .testTag("conversation_share_review_content"),
+                    ) {
+                        item { scopeChoices() }
+                        item {
+                            HorizontalDivider()
+                            ShareLinkNote(
+                                stringResource(R.string.conversation_share_snapshot_hint),
+                                Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        items(selected, key = { it.message.id }) { row ->
+                            ConversationShareMessage(
+                                row.message,
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
+                            )
+                            HorizontalDivider()
+                        }
                     }
                 }
             }
             ConversationSharePanel.Link -> {
-                state.link?.let { ConversationShareResult(it, visit::manageAccess) }
+                LaunchedEffect(busy) {
+                    if (!busy && inputMode.inputMode == InputMode.Keyboard)
+                        panelFocus.requestFocus()
+                }
+                state.link?.let {
+                    ConversationShareResult(it, workspaceName, visit::manageAccess) { notice ->
+                        linkNotice = notice
+                    }
+                }
             }
             ConversationSharePanel.Access -> {
-                if (state.link != null)
+                state.link?.let { link ->
+                    ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
                     ShareAudienceOptions(
                         state.audience,
                         state.canSelectAudience,
+                        workspaceName,
                         visit::selectAudience,
                     )
+                }
             }
         }
     }
@@ -345,59 +402,47 @@ internal fun ConversationShareSheet(visit: ConversationShareVisit, onDone: () ->
 private fun ShareAudienceOptions(
     audience: ConversationShareVisibilityAudience,
     enabled: Boolean,
+    workspaceName: String?,
     select: (ConversationShareVisibilityAudience) -> Unit,
+    content: @Composable (scopeChoices: @Composable () -> Unit) -> Unit = { it() },
 ) {
-    Text(
-        stringResource(R.string.artifact_link_who_can_view),
-        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.titleSmall,
-    )
-    Column(Modifier.selectableGroup()) {
-        ConversationShareVisibilityAudience.entries.forEach { option ->
-            SettingsChoiceRow(
-                stringResource(option.label()),
-                audience == option,
-                enabled,
-                onClick = { select(option) },
-                selectionIndicator = {
-                    RadioButton(selected = audience == option, onClick = null, enabled = enabled)
-                },
-            )
-        }
-    }
-    Text(
-        stringResource(audience.description()),
-        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    ShareLinkScopeChoices(
+        onlyMe = ConversationShareVisibilityAudience.PRIVATE,
+        workspaceMembers = ConversationShareVisibilityAudience.ORGANIZATION,
+        anyoneWithLink = ConversationShareVisibilityAudience.PUBLIC,
+        selected = audience,
+        enabled = enabled,
+        workspaceName = workspaceName,
+        privateHint = R.string.conversation_share_private_hint,
+        onSelect = select,
+        content = content,
     )
 }
 
 @Composable
-private fun ConversationShareResult(link: ConversationShareLink, manage: () -> Unit) {
+private fun ConversationShareResult(
+    link: ConversationShareLink,
+    workspaceName: String?,
+    manage: () -> Unit,
+    showNotice: (Int?) -> Unit,
+) {
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val url = remember(link.id) { conversationShareUrl(link.id).toString() }
-    var notice by remember(url) { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(url, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            stringResource(
-                R.string.artifact_link_current_access,
-                stringResource(link.audience.label()),
-            ),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            stringResource(link.audience.description()),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        ShareLinkCurrentAccess(link.scopeLabel(workspaceName))
+        ConfirmedShareLink(url)
+        if (link.audience == ConversationShareVisibilityAudience.PRIVATE) {
+            ShareLinkNote(stringResource(R.string.conversation_share_private_hint))
+        }
         TextButton(
             onClick = {
                 scope.launch {
                     clipboard.copyPlainText(url)
-                    if (!hasSystemClipboardFeedback) notice = R.string.artifact_link_copied
+                    showNotice(
+                        R.string.artifact_link_copied.takeUnless { hasSystemClipboardFeedback },
+                    )
                 }
             },
         ) {
@@ -411,7 +456,7 @@ private fun ConversationShareResult(link: ConversationShareLink, manage: () -> U
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, url)
                         }
-                    notice =
+                    showNotice(
                         try {
                             context.startActivity(Intent.createChooser(intent, null))
                             null
@@ -419,52 +464,29 @@ private fun ConversationShareResult(link: ConversationShareLink, manage: () -> U
                             R.string.artifact_link_handoff_failed
                         } catch (_: SecurityException) {
                             R.string.artifact_link_handoff_failed
-                        }
+                        },
+                    )
                 },
             ) {
                 Text(stringResource(R.string.artifact_share_link))
             }
         TextButton(onClick = manage) { Text(stringResource(R.string.artifact_manage_access)) }
-        notice?.let {
-            Text(
-                stringResource(it),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
     }
 }
 
 @Composable
-private fun SharePanelFeedback(problem: ConversationShareProblem?) {
-    problem?.let {
-        Text(
-            stringResource(it.label()),
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics {
-                liveRegion = LiveRegionMode.Polite
-            },
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
+private fun ConversationShareLink.scopeLabel(workspaceName: String?): String {
+    val label =
+        when (audience) {
+            ConversationShareVisibilityAudience.PRIVATE -> R.string.artifact_link_private
+            ConversationShareVisibilityAudience.ORGANIZATION -> R.string.artifact_link_workspace
+            ConversationShareVisibilityAudience.PUBLIC -> R.string.artifact_link_public
+        }
+    return shareLinkScopeLabel(
+        label,
+        workspaceName.takeIf { audience == ConversationShareVisibilityAudience.ORGANIZATION },
+    )
 }
-
-@StringRes
-private fun ConversationShareVisibilityAudience.label() =
-    when (this) {
-        ConversationShareVisibilityAudience.PRIVATE -> R.string.artifact_link_private
-        ConversationShareVisibilityAudience.ORGANIZATION -> R.string.artifact_link_workspace
-        ConversationShareVisibilityAudience.PUBLIC -> R.string.artifact_link_public
-    }
-
-@StringRes
-private fun ConversationShareVisibilityAudience.description() =
-    when (this) {
-        ConversationShareVisibilityAudience.PRIVATE -> R.string.conversation_share_private_hint
-        ConversationShareVisibilityAudience.ORGANIZATION ->
-            R.string.conversation_share_workspace_hint
-        ConversationShareVisibilityAudience.PUBLIC -> R.string.artifact_public_link_hint
-    }
 
 @StringRes
 private fun ConversationShareProblem.label() =

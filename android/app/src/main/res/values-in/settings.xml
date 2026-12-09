@@ -112,6 +112,16 @@
     <string name="settings_suggestions_enable_both">Aktifkan keduanya</string>
     <string name="settings_suggestions_disable_both">Nonaktifkan keduanya</string>
     <string name="settings_suggestions_save_failed">Saran tidak dapat disimpan. Setelan sebelumnya dipulihkan.</string>
+    <string name="settings_whats_new">Yang baru</string>
+    <string name="settings_whats_new_detail">Lihat info fitur baru Okou di Untuk Anda.</string>
+    <string name="settings_whats_new_save_failed">Setelan “Yang baru” tidak dapat disimpan. Setelan sebelumnya dipulihkan.</string>
+    <string name="settings_offers">Penawaran</string>
+    <string name="settings_offers_detail">Terima kartu penawaran di Untuk Anda.</string>
+    <string name="settings_offers_save_failed">Setelan “Penawaran” tidak dapat disimpan. Setelan sebelumnya dipulihkan.</string>
+    <string name="settings_system_updates">Pembaruan sistem</string>
+    <string name="settings_system_updates_detail">Terima pengumuman sistem di Untuk Anda.</string>
+    <string name="settings_system_updates_save_failed">Setelan “Pembaruan sistem” tidak dapat disimpan. Setelan sebelumnya dipulihkan.</string>
+    <string name="settings_for_you_sources_hint">Menonaktifkan sumber kartu menghentikan kartu baru dan notifikasi kartu yang belum dibaca dari sumber tersebut. Kartu yang sudah ada tetap tersedia di Untuk Anda.</string>
     <string name="settings_timezone_save_rejected">Zona waktu tidak dapat disimpan. Zona waktu sebelumnya dipulihkan.</string>
     <string name="settings_timezone_schedule_update_failed">Zona waktu disimpan. Jadwal ringkasan pagi tidak dapat diperbarui.</string>
     <string name="settings_model_catalog_refresh_failed">Model yang tersedia tidak dapat diperbarui. Daftar terakhir yang dimuat tetap ditampilkan.</string>

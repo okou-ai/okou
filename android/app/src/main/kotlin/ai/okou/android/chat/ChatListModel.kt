@@ -684,7 +684,7 @@ class ChatListModel(
             foregroundChanged = warming::foreground,
         ) { changes ->
             if (current()) {
-                if (changes.resync || changes.forYou) feedChanges.tryEmit(Unit)
+                if (changes.resync || changes.forYou) invalidateForYou()
                 if (changes.resync || changes.remoteDevices) deviceChanges.tryEmit(Unit)
                 if (changes.resync || changes.wallet) walletChanges.tryEmit(Unit)
                 if (changes.resync || changes.connectorAccountAccess)
@@ -1322,6 +1322,10 @@ class ChatListModel(
 
     internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) =
         modelEdits.dismissFailure(threadId, receipt)
+
+    internal fun invalidateForYou() {
+        if (current()) feedChanges.tryEmit(Unit)
+    }
 
     internal fun refreshAfterSendFailure(pending: PendingText, rejected: Boolean) {
         if (!current()) return

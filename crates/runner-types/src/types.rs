@@ -59,6 +59,10 @@ pub fn reuse_key_kind(reuse_key: &str) -> &'static str {
 pub struct SubscriptionUsageIdentity {
     pub user_id: String,
     pub org_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// Normalized inputs consumed by directly supplied and independent local jobs.

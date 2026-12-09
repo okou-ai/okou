@@ -17,7 +17,7 @@ The Web action in `Account and security` follows the shared
 | Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.        |
 | Model       | Default Model and Model Accounts for the current member and workspace.                                                                      |
 | Tools       | Built-in tools, including the image generation model. Omit this group when Built-in tools is unavailable.                                   |
-| My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                                     |
+| My Okou     | Personal Instructions and Proactive services.                                                                                               |
 | Appearance  | Display mode and palette.                                                                                                                   |
 | Region      | Language and time zone.                                                                                                                     |
 | Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                             |
@@ -46,6 +46,29 @@ Web management row uses the same external-link marker. The title identifies each
 Palette swatches are 24dp with 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
+Full-page settings move with their own toolbar. Overview and Developer Options
+retain their own scroll positions after visiting a child. Personal Instructions
+opens as a sheet over Overview and shares the underlying Overview scroll position.
+
+Open Proactive services from My Okou. Lead with the current workspace scope
+and show one Settings group with the rows below in order. Include Suggestions
+when eligible. Keep any required time zone repair by the schedule controls.
+Use 20dp Material Symbols Outlined, standard dividers, and the shared
+row-owned Material 3 Switch for on and off states. Titles and supporting text
+wrap. Keep switches
+reachable by touch and keyboard and restore the originating row and scroll on
+Back.
+
+| Row            | Icon            | Supporting text                                 |
+| -------------- | --------------- | ----------------------------------------------- |
+| Morning Brief  | `wb_twilight`   | Use the current schedule status and guidance.   |
+| Suggestions    | `lightbulb`     | Use the current schedule and delivery status.   |
+| What’s new     | `newspaper`     | Get updates about new Okou features in For You. |
+| Offers         | `sell`          | Receive offer cards in For You.                 |
+| System updates | `notifications` | Receive system announcements in For You.       |
+
+Below the group show `Turning off a card source stops new cards and unread
+alerts from that source. Existing cards stay in For You.`
 
 Read-only detail groups use 16dp inner padding, 8dp between fields and
 `bodyMedium` (14/20sp) labels and values in `OnSurface`. Align values at the end,
@@ -65,7 +88,8 @@ interactive controls; individual technical details do not repeat decorative icon
 | Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
 | Default model and advanced settings | `Okou`, the model's default effort, and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                              |
 | Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
-| Morning Brief and suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
+| Morning Brief and Suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
+| For You card sources                | What’s new, Offers, and System updates are available to workspace members. Scope values to the signed-in member and workspace. Each defaults to on when the server confirms the preference is unset. Off stops later cards and unread alerts from that source. Already-delivered cards remain in For You. |
 
 Show workspace management, billing, invoices, wallet and detailed credit
 records via their existing Web scope and roles. Android sends from the
@@ -94,6 +118,38 @@ Appearance keeps its current local value after sync failure and shows
 after leaving Settings and settling active writes. A newer authoritative
 result supersedes an obsolete retry. Restore confirmations and local
 appearance after restart and continue normal sync.
+
+For You source reads run when Proactive services opens and on foreground
+return, once the active workspace scope is available. App entry can proceed
+independently. Restore confirmed values for the active member and workspace and
+keep them actionable during refresh. Share the source read with the
+Suggestions delivery check. With no cache, reserve each row and show its
+static skeleton at 250ms using the shared ListItem padding (16dp horizontal,
+10dp vertical) and the supporting-text row minimum. After terminal read
+failure, keep each unavailable row in place with its title and
+`Couldn’t load this setting.` and wait for the next ordinary read. With a
+confirmed value, keep the switch and use the Proactive supporting-text
+refresh status `Couldn’t refresh. Showing the last loaded setting.`
+
+Update each source switch immediately and save only that source. Serialize
+and coalesce rapid choices for the same source to the latest remaining
+value. Keep sibling switches and schedule settings independently usable
+while reads, writes, or retries are pending. Confirm only the submitted
+source from its save receipt and persist confirmed values only.
+Suggestions continues to update its own schedule and delivery together.
+Use bounded retries for attempts known to be unexecuted. On refusal,
+retry exhaustion, or an unknown outcome, restore only the affected
+source to its latest confirmation, preserve later choices, and continue
+ordinary readback. Use one actionless Snackbar for the failed choice with
+the [shared rollback copy](../shared/state-and-feedback.md#error-copy-and-formatting).
+
+- `Couldn’t save What’s new. Restored the previous setting.`
+- `Couldn’t save Offers. Restored the previous setting.`
+- `Couldn’t save System updates. Restored the previous setting.`
+
+Refresh the [For You summary and visible cards](for-you.md) after a confirmed
+source change. Local saves and workspace feed notifications use the same
+synchronization path.
 
 ## Personal Instructions
 
@@ -286,9 +342,9 @@ keeps its saved ID, using canonical localization. Missing translation
 or unresolvable zone displays the original ID, and unknown offset goes
 last.
 
-Use the shared text-only single-choice panel, opening at current
-zone and focusing it in keyboard mode. Move focus with arrows. Tap
-or confirm to select. Retain complete city and offset
+Use the [shared text-only single-choice panel](../shared/components.md#switches-and-single-choices),
+opening at the current zone and focusing it in keyboard mode. Move focus
+with arrows. Tap or confirm to select. Retain complete city and offset
 for TalkBack. On preference-save failure restore the confirmed zone
 and show Settings feedback. Returning to Morning Brief after success
 enables its switch for the user's next action. Schedule selection
@@ -482,6 +538,23 @@ account changes or cross-device immediate propagation.
 
 ## Acceptance scenarios
 
+- Open My Okou’s Proactive services without prior data. Hold source reads
+  past 250ms, then confirm the source rows in order with the returned values.
+  Verify the confirmed unset defaults, terminal failure in the original rows,
+  and a cached reopen with immediate controls while refresh runs. Switch
+  workspace or account and verify only the new scope’s confirmations appear.
+- While one source save is held, change that source repeatedly and save a
+  sibling source and Suggestions. Verify only the chosen sources change
+  and each pending choice settles independently. Reject a write, exhaust
+  safe retries, and lose a response. Verify only the affected choice rolls
+  back, one actionless Snackbar uses the source title, and an ordinary
+  readback can reconcile an applied change. Turn off a source with visible
+  cards and verify For You refreshes its unread state and keeps those cards.
+- Verify the Proactive card, explanation, switch labels and order in light and
+  dark native views and at 320dp and 200% font scale. Check wrapping,
+  scroll reachability, one accessible switch per row, keyboard activation,
+  and Back restoration. Verify all 12 locales have the labels, supporting
+  text, delivery explanation and rollback messages.
 - Open Built-in tools from Settings and return with Back. Verify that the
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed
@@ -524,6 +597,9 @@ account changes or cross-device immediate propagation.
   replacement confirms. With a retired model, including one briefly
   restored from local cache, verify it never appears in the list and
   resolves to GPT Image 2 once the server confirms it as unset.
+- Open Time zone below 480dp at 200% text in light and dark. Verify the full-screen
+  header, the initially visible saved zone, independent list scrolling, and focus
+  return on Back or selection.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
   offset. Verify tool failures in their original slots, undeliverable

@@ -83,6 +83,7 @@ import org.robolectric.annotation.GraphicsMode
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
+    internal val proactive = ProactiveSettingsApiFixture(feed.composer.chats)
     internal val summaryRequested = CountDownLatch(1)
     internal val releaseSummary = CountDownLatch(1)
     @Volatile internal var afterSourceResponse: suspend (ChatThreadMetadata?) -> Unit = {}
@@ -94,6 +95,7 @@ class ForYouRootApplication : TestOkouApplication() {
         }
         chatService = feed.composer.service
         composerService = feed.composer.service
+        proactivePreferencesService = feed.composer.service.proactivePreferences
         forYouService =
             object : ForYouService by feed.service {
                 override suspend fun source(id: String) =
@@ -195,6 +197,54 @@ abstract class ForYouRootFixture {
                 useUnmergedTree = true,
             )
             .assertDoesNotExist()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouSourceRefreshTest : ForYouRootFixture() {
+    @Test
+    fun savingSystemUpdatesRefreshesUnreadAndKeepsTheDeliveredCard() {
+        val transport = feed.composer.chats
+        val proactive = application.proactive
+        val previous = transport.commandResponse
+        transport.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/feed/summary" && !proactive.systemUpdates)
+                jsonResponse("""{"unreadCount":2,"hasUnread":true}""")
+            else previous(request)
+        }
+        application.releaseSummary.countDown()
+        awaitUnread("3 unread cards")
+
+        compose.openChatListSettings()
+        compose
+            .onNodeWithText(label(R.string.settings_proactive_services))
+            .performScrollTo()
+            .performClick()
+        val systemUpdates = compose.onNodeWithText(label(R.string.settings_system_updates))
+        compose.waitUntil(10_000) { systemUpdates.fetchSemanticsNodeOrNull() != null }
+        systemUpdates.performScrollTo().performClick()
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        awaitUnread("2 unread cards")
+
+        openFeed()
+        repeat(2) {
+            compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
+        }
+        awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
+    }
+
+    private fun awaitUnread(description: String) {
+        val entry = compose.onNodeWithTag("for_you_entry")
+        compose.waitUntil(10_000) {
+            entry.fetchSemanticsNodeOrNull()?.config?.getOrElse(
+                SemanticsProperties.StateDescription,
+            ) {
+                ""
+            } == description
+        }
     }
 }
 

@@ -156,6 +156,24 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             val idleBounds = save.getUnclippedBoundsInRoot()
             val onlyMe = compose.onNodeWithText("Only me")
             val workspace = compose.onNodeWithText("Workspace members")
+            compose
+                .onNode(
+                    hasText("Only me") and
+                        hasText("Only you and invited people can open this link."),
+                )
+                .assertIsDisplayed()
+            compose
+                .onNode(
+                    hasText("Workspace members") and
+                        hasText("Members of Launch team can open this link."),
+                )
+                .assertIsDisplayed()
+            compose
+                .onNode(
+                    hasText("Anyone with the link") and
+                        hasText("Anyone with this link can open it."),
+                )
+                .assertIsDisplayed()
             onlyMe.assertIsSelected().assertIsFocused().performKeyInput {
                 pressKey(Key.DirectionDown)
             }

@@ -1,6 +1,117 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "What can I help with?": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Wobei kann ich helfen?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿En qué puedo ayudarte?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Comment puis-je t’aider ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "मैं कैसे मदद कर सकता हूँ?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Ada yang bisa saya bantu?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Come posso aiutarti?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "何をお手伝いしましょうか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "무엇을 도와드릴까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Como posso ajudar?" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "想让我帮你做什么？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "想讓我幫你做什麼？" }
+        }
+      }
+    },
+    "Search workflows…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Workflows suchen…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar flujos de trabajo…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher des workflows…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वर्कफ़्लो खोजें…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Cari alur kerja…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca flussi di lavoro…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ワークフローを検索…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "워크플로 검색…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Buscar fluxos de trabalho…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索工作流…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋工作流程…" }
+        }
+      }
+    },
+    "Search chats…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Chats suchen…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar chats…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher des chats…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "चैट खोजें…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Cari chat…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca chat…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "チャットを検索…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "채팅 검색…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Buscar conversas…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索聊天…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋聊天…" }
+        }
+      }
+    },
     "Add connection on Web": {
       "localizations": {
         "de": {

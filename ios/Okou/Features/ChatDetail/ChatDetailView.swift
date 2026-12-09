@@ -253,6 +253,7 @@ struct ChatDetailView: View {
             mentionSource: mentionSource,
             workflowSource: conversation.workflowSource,
             sendTransition: scrolling.sendTransition,
+            placeholder: String(localized: "What can I help with?"),
             recommendedFollowup: followup?.followups.first?.prompt
           )
         }

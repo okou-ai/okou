@@ -310,12 +310,12 @@ visit.
 
 ## Sharing and access
 
-| Action                     | Contract                                                                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Copy Link and Share Link   | Use the server-provided address for this resource and version. Link panel shows confirmed scope. Explain that a private link opens only for its owner. A workspace link is authorized by recipient and resource workspace. Public link is for anyone with the address.                         |
-| Manage Access              | Show object, effective scope, and supported choices for users with management permission. Use `Only me`, `Workspace members` with workspace name, and `Anyone with the link` where allowed. Keep pending scope in the panel. Save updates effective scope and address only after confirmation. |
-| Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy.   |
-| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `File saved` once if neither visible result nor system feedback is available.                                                                                                     |
+| Action                     | Contract                                                                                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Copy Link and Share Link   | Use the server-provided address for this resource and version. For private access, explain that the owner and invited people can open the link.                                                                                                                                              |
+| Manage Access              | Show the object, confirmed scope, and supported choices to users with management permission. Keep the draft in the panel. Save updates the effective scope and address after confirmation.                                                                                                   |
+| Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy. |
+| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `File saved` once if neither visible result nor system feedback is available.                                                                                                   |
 
 File copies and later link access follow their own permissions.
 Changing link scope applies to future link access. Already delivered
@@ -323,19 +323,14 @@ copies are held by their recipients. An image operation applies to
 the current page and source. A website uses its provided current or
 selected-version link.
 
-Use standard `IconButton`, `DropdownMenu` and the shared adaptive panels.
-Visibility uses whole-row Material 3 `RadioButton` choices. Current scope
-and workspace use wrapping `bodyMedium` supporting text. Bring the current
-choice into view when opening the panel. In keyboard mode focus it and
-move between options with arrow keys. Tap or press the confirm key to
-choose a draft scope, then Save to apply it. Link surface uses 1dp
-supporting border, 12dp corners, 8dp vertical and 12dp horizontal
-padding, 14/20sp wrapping text. Use the original button slot and panel
-status area for progress and errors. Measure the action slot for its
-longest localized label through loading and saving. A failed read keeps Back
-and the panel status visible. Opening the panel or returning to the foreground
-starts its ordinary read. Keep the previous scope during submit. A failed or
-unknown save retains the draft and restores Save under the shared write rules.
+Use standard `IconButton` and `DropdownMenu` entries. Share link and Manage
+access follow the shared
+[visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
+contract used for [conversation sharing](conversation.md#share-conversation).
+Read visibility when opening the link controls and resume a failed access read
+when the panel returns to the foreground. Keep the previous scope during submit.
+A failed or unknown save retains the draft and restores Save under the shared
+write rules.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels
@@ -375,3 +370,7 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Compare a private original export, workspace link, and preview-only
   resource. Verify the confirmed permission and selected version, and
   dismissal of the native chooser to the same view.
+- Compare Share link and Manage access in light and dark, including at 320dp
+  and 200% font scale. Check all three descriptions and the source workspace
+  name, initial selected-row focus, URL wrapping, and stable action and
+  status placement during a permission change.

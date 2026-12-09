@@ -465,9 +465,13 @@ internal interface CanonicalApi {
     ): Response<ProactiveSuggestionsPreference>
 
     @GET("/api/feed/sources")
-    suspend fun `suggestionFeedSources`(
+    suspend fun `forYouSources`(@Header("Authorization") token: String): Response<ForYouSources>
+
+    @PATCH("/api/feed/sources")
+    suspend fun `updateForYouSources`(
         @Header("Authorization") token: String,
-    ): Response<SuggestionFeedSources>
+        @Body body: UpdateForYouSources,
+    ): Response<ForYouSources>
 
     @GET("/api/feed/summary")
     suspend fun `forYouSummaryWire`(

@@ -63,7 +63,7 @@ export function RemoteDeleteMenuItem({
         onClick={onClick}
       >
         <Trash2 size={14} aria-hidden />
-        {label}…
+        {label}
       </DropdownMenuItem>
       {disabled && disabledReason && (
         <p className="max-w-60 px-2 py-1 text-xs text-muted-foreground">

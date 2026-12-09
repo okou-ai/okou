@@ -8,6 +8,7 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
+import { cronCleanupSandboxesContract } from "@okouai/api-contracts/contracts/cron";
 import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
@@ -28,9 +29,12 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import type { infer as zInfer } from "zod";
+import { array, looseObject, string, type infer as zInfer } from "zod";
 
-import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
+import {
+  apiTestS3PresignedUrl,
+  useAxiomTelemetryHttp,
+} from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -38,13 +42,14 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { now, nowDate } from "../../../lib/time";
+import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
+import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -154,6 +159,77 @@ const webhooksAgentStorageCommitApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
 })(webhookStoragesCommitContract);
+
+const runContextRecords = array(
+  looseObject({ runId: string(), recordType: string().optional() }),
+);
+
+function captureRunContextIngest({
+  rejectCompletion = false,
+}: { readonly rejectCompletion?: boolean } = {}) {
+  const previousToken = optionalEnv("AXIOM_TOKEN_TELEMETRY");
+  const token = "xaat-bdd-telemetry";
+  onTestFinished(() => {
+    mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", previousToken);
+  });
+  mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", token);
+  useAxiomTelemetryHttp();
+  const datasetName = `vm0-run-context-${env("AXIOM_DATASET_SUFFIX")}`;
+  const records: zInfer<typeof runContextRecords> = [];
+  server.use(
+    http.post(
+      "https://api.axiom.co/v1/datasets/:dataset/ingest",
+      async ({ params, request }) => {
+        const bytes = Buffer.from(await request.arrayBuffer());
+        const body =
+          request.headers.get("content-encoding") === "gzip"
+            ? gunzipSync(bytes).toString("utf8")
+            : bytes.toString("utf8");
+        const events: unknown = request.headers
+          .get("content-type")
+          ?.includes("ndjson")
+          ? body.split("\n").map((line): unknown => {
+              return JSON.parse(line);
+            })
+          : JSON.parse(body);
+        if (params.dataset === datasetName) {
+          const batch = runContextRecords.parse(events);
+          records.push(...batch);
+          if (
+            rejectCompletion &&
+            batch.some((record) => {
+              return record.recordType === "run-completion";
+            })
+          ) {
+            return HttpResponse.json(
+              { message: "Axiom rejected the completion snapshot" },
+              { status: 400 },
+            );
+          }
+        }
+        return HttpResponse.json({
+          ingested: Array.isArray(events) ? events.length : 1,
+          failed: 0,
+          processedBytes: bytes.byteLength,
+        });
+      },
+    ),
+  );
+  return {
+    token,
+    context(runId: string) {
+      return records.filter((record) => {
+        return record.runId === runId && record.recordType === undefined;
+      });
+    },
+    async completions(runId: string) {
+      await flushWaitUntilForTest();
+      return records.filter((record) => {
+        return record.runId === runId && record.recordType === "run-completion";
+      });
+    },
+  };
+}
 
 function officialRunnerHeaders() {
   return {
@@ -936,6 +1012,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
+      const ingest = captureRunContextIngest();
       const first = await setup.launchChatRun({
         prompt: "Initialized run that later times out",
         model: CLAUDE_MODEL,
@@ -996,6 +1073,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       await flushWaitUntilForTest();
+      await expect(ingest.completions(first.runId)).resolves.toMatchObject([
+        {
+          status: "failed",
+          orgId: setup.actor.orgId,
+          chatThreadId: first.threadId,
+          failureReason: "unknown",
+          startedAt: expect.any(String),
+        },
+      ]);
       expect(lateRecovery.body).toStrictEqual({
         success: true,
         status: "failed",
@@ -1099,10 +1185,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-001 cancels a running Run and treats repeat cancellation as settled",
+    "run-lifecycle-completion.bdd-001 cancels a running Run despite an Axiom rejection and treats repeat cancellation as settled",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
+      const ingest = captureRunContextIngest({ rejectCompletion: true });
       const launched = await setup.launchChatRun({
         prompt: "Long task to cancel",
         model: CLAUDE_MODEL,
@@ -1139,6 +1226,68 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(repeatCancel.status).toBe(200);
       expect(repeatCancel.body.status).toBe("cancelled");
+      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
+        {
+          status: "cancelled",
+          orgId: setup.actor.orgId,
+          chatThreadId: launched.threadId,
+          failureReason: null,
+          selectedModel: CLAUDE_MODEL,
+          startedAt: expect.any(String),
+        },
+      ]);
+    },
+  );
+
+  it(
+    "records a stale Run timeout through sandbox cleanup and preserves it on late completion",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      // Sandbox cleanup expires Runner registrations across all groups.
+      const cronCleanupSandboxesApi = (
+        await setupApp({
+          context,
+          routes: cronCleanupSandboxesRoutes,
+          isolatePg: true,
+        })
+      )(cronCleanupSandboxesContract);
+      const setup = await setupNativeRunMember();
+      const ingest = captureRunContextIngest();
+      const launched = await setup.launchChatRun({
+        prompt: "A Run whose Runner stops sending heartbeats",
+        model: CLAUDE_MODEL,
+      });
+      const cleanup = await withMockNowForTest(now() + 6 * 60_000, () => {
+        return accept(
+          cronCleanupSandboxesApi.cleanup({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      });
+      expect(cleanup.body.results).toContainEqual(
+        expect.objectContaining({ runId: launched.runId, status: "cleaned" }),
+      );
+      launched.trackedEntry.done = true;
+
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(launched.execution.sandboxToken),
+          body: { runId: launched.runId, exitCode: 1 },
+        }),
+        [200],
+      );
+      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
+        {
+          status: "timeout",
+          orgId: setup.actor.orgId,
+          chatThreadId: launched.threadId,
+          failureReason: "unknown",
+          sessionId: null,
+          selectedModel: CLAUDE_MODEL,
+          startedAt: expect.any(String),
+        },
+      ]);
     },
   );
 
@@ -1146,34 +1295,21 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     "run-lifecycle-completion.bdd-008 reports snapshots and telemetry HTTP outcomes through authenticated sandbox webhooks",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const previousTelemetryToken = optionalEnv("AXIOM_TOKEN_TELEMETRY");
-      onTestFinished(() => {
-        mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", previousTelemetryToken);
-      });
-
       const setup = await setupNativeRunMember();
       const objects = installInMemoryStorageObjects();
-
-      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", "xaat-bdd-telemetry");
-      server.use(
-        http.post(
-          "https://api.axiom.co/v1/datasets/:dataset/ingest",
-          async ({ request }) => {
-            const payload: unknown = await request.json();
-            const count = Array.isArray(payload) ? payload.length : 1;
-            return HttpResponse.json({
-              ingested: count,
-              failed: 0,
-              processedBytes: 128,
-            });
-          },
-        ),
-      );
+      const ingest = captureRunContextIngest();
 
       const launched = await setup.launchChatRun({
         prompt: "Write memory and report telemetry",
         model: CLAUDE_MODEL,
       });
+      expect(ingest.context(launched.runId)).toContainEqual(
+        expect.objectContaining({
+          orgId: setup.actor.orgId,
+          chatThreadId: launched.threadId,
+          triggerSource: "web",
+        }),
+      );
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {
         throw new Error("Expected dispatched chat Run to carry a Memory mount");
@@ -1222,6 +1358,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(unconfiguredTelemetry.status).toBe(200);
+      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", ingest.token);
 
       const files = [
         storageTextFile("notes/bdd-memory.md", "Snapshot persisted in test\n"),
@@ -1385,6 +1522,20 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "completed",
       });
+      await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
+        {
+          status: "completed",
+          orgId: setup.actor.orgId,
+          chatThreadId: launched.threadId,
+          failureReason: null,
+          modelProvider: "claude-code-oauth-token",
+          modelRuntimeProvider: "claude-code-oauth-token",
+          modelRuntimeModel: CLAUDE_MODEL,
+          selectedModel: CLAUDE_MODEL,
+          sessionId: completionBody.completion.cliAgentSessionId,
+          startedAt: expect.any(String),
+        },
+      ]);
       const runAfterLateFailure = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,

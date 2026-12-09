@@ -84,6 +84,10 @@ export function buildExecutionContext(args: {
   readonly preparedContext: PreparedExecutionContext;
   readonly networkPolicyInputs: PreparedNetworkPolicyRefreshInputs | null;
   readonly contentBundles: ExecutionContext["startupInputs"]["contentBundles"];
+  readonly subscriptionAccount?: {
+    readonly providerType: string;
+    readonly accountId: string;
+  };
 }) {
   const refreshes = args.networkPolicyInputs
     ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
@@ -103,6 +107,12 @@ export function buildExecutionContext(args: {
     subscriptionUsageIdentity: {
       userId: args.run.userId,
       orgId: args.run.orgId,
+      ...(args.subscriptionAccount
+        ? {
+            providerType: args.subscriptionAccount.providerType,
+            accountId: args.subscriptionAccount.accountId,
+          }
+        : {}),
     },
     runId: args.run.id,
     reuseKey: args.reuseKey,

@@ -671,13 +671,15 @@ queue, streaming, rejected, revoked, intermediate work and status events out.
 A legacy completion-only reply cannot be added through the current server
 contract. Preserve the remaining selection when an event becomes unavailable.
 
-Use the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-for Preview and the link result. Preview shows selected messages in their
-conversation order, with sender and readable attachment labels. Scope options
-use single-choice rows with native radios. Default to Only me and explain who
-can open each of the three scopes. Workspace members refers to the source
-workspace. Anyone with the link allows viewing without signing in. Create
-link publishes only the selected content. Future messages never join it.
+Preview, Link created, and Manage access follow the shared
+[visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
+contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
+Preview places Who can view first, followed by the snapshot explanation and
+the selected messages in their conversation order, with sender and readable
+attachment labels. Default to Only me, which allows the snapshot
+owner to open the link. Workspace members refers to the source workspace.
+Anyone with the link allows viewing without signing in. Create link publishes
+only the selected content. Future messages never join it.
 
 Show progress at Create link. If the outcome is uncertain, keep the original
 selection and audience fixed. Create link checks the original ID and reuses the
@@ -698,9 +700,14 @@ operation or the link result returns to the original chat.
 - Open Share conversation from an existing chat while scrolled away from its
   end. Select a prompt and reply independently and verify Select all reaches
   older rows without including a live reply or queued content.
-- Review the actual selection, verify Only me and the audience descriptions,
-  and go Back to edit without losing the selection or draft. Cover the panel
-  in short and wide windows and at large font size.
+- Review the actual selection and the three inline descriptions, including
+  the source workspace name. Verify that Only me is initially selected and
+  receives keyboard focus. Go Back to edit without losing the selection or
+  draft. Compare Preview, Link created, and Manage access in light and dark,
+  including at 320dp and 200% font scale. Verify that the options, transcript,
+  URL and actions remain reachable. With Create link focused, scroll through
+  a long preview and back and verify that focus stays on Create link. Cover
+  short and wide windows as well.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
@@ -708,8 +715,10 @@ operation or the link result returns to the original chat.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
   and audience remain fixed and Create link checks the original share ID before
-  any safe resend. Verify a size rejection stays visible when changing the
-  audience, Back returns to the selection, and access loss retires the share visit.
+  any safe resend. Compare action bounds across Create link, Creating link…
+  and Checking…, and across Save and Saving…. Verify that a size rejection
+  stays visible when changing the audience, Back returns to the selection,
+  and access loss retires the share visit.
 
 ## Links and cards
 
@@ -937,9 +946,15 @@ available. Also keep the original spend link available when the chat reports
 that spend status is unavailable. Pending approval and approved spend have
 distinct statuses. Completion comes from the verified status. After verified
 consent, offer Continue for an explicit follow-up in the source chat using the
-returned authorization ID as its stable input ID. A failed or unconfirmed send
-keeps Continue available if the consent is still authorized. Reopening or
-returning to the foreground checks for the original receipt.
+returned authorization ID as its stable input ID. Show checking and disable
+Continue while verifying or sending. A failed or unconfirmed send keeps
+Continue available if the same consent is still authorized.
+On Continue, reopening, foreground return, and a wallet change, check the
+known input receipt before refreshing provider consent. The original receipt
+settles delivery even after consent expires. Retain that input identity and
+any unconfirmed delivery when the same user reauthorizes the same workspace.
+Only an explicit Continue can submit, after verifying the exact authorization
+again. Keep the original follow-up text when retrying the same input.
 
 ### Action card acceptance
 
@@ -1067,14 +1082,21 @@ ordering, and line breaks. Inline code stays with body text.
   line included. Append received text even if its fence never closes
   after finish, stop, or interruption. At line 13 add the footer in
   place, then update the count. Color updates preserve geometry.
-- Keep source during local Mermaid rendering. When ready, fit the
-  diagram in the same container with `Show source` / `Hide source`.
+- Keep source until the Mermaid fence closes and its local preview is ready.
+  Render supported flowcharts, sequence, state, class, entity-relationship,
+  XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.
+  When ready, fit the diagram in the same container with `Show source` / `Hide source`.
   Preserve source visibility when it has focus, selection, horizontal
   scroll or full-code viewing. Use code preview and full-code
   behavior for expanded source. Diagrams open in single-image viewer
-  mode for pan, zoom and Back. On invalid or unsupported diagram keep
-  source and show `Couldn’t render this diagram` once in that block. Rerender
-  after valid source changes.
+  mode for pan, zoom and Back. For invalid diagrams, unsupported syntax
+  (including Gantt calendar exclusions), other diagram families, or diagrams
+  beyond the preview budget, keep copyable source and show
+  `Couldn’t render this diagram` once in that block. Rerender after valid source changes.
+- Give default chart labels `OnSurface` or `OnSurfaceVariant` and keep axes,
+  borders, and gridlines visible on the card. Keep categorical and status hues
+  distinct in both appearances. Use toned fills for dark appearance and verify
+  labels drawn on fills, including pie percentages.
 - Preview source scrolls horizontally while vertical scrolling
   belongs to the conversation. Full code scrolls independently on
   both axes and uses native selection. Start at the first line.
@@ -1235,6 +1257,10 @@ are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- Open supported diagrams from the latest and earlier replies. In light and
+  dark appearance check CJK labels, chart axes, categorical colors and
+  percentages, then open a preview, zoom, and verify focus on Back. For an
+  unsupported or oversized diagram, open and copy its complete source.
 - Open an artifact from Conversation Resources and page the preview.
   Verify the opening row, scroll position and focus on Back after
   shrinking the window or refreshing the list to move the opening row

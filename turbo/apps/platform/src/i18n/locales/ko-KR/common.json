@@ -2514,10 +2514,13 @@
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"
       },
+      "emptyPrompt": "Okou에게 할 일을 알려주세요. 작업에는 /, 맥락을 추가하려면 @를 입력하세요.",
+      "emptyPromptCompact": "무엇을 도와드릴까요?",
       "followupAcceptLabel": "적용",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "채팅 또는 프로젝트 검색…",
+      "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
+      "mentionHint": "채팅과 프로젝트 검색…",
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
       "presentationFormat": {
@@ -2555,7 +2558,7 @@
         "unpin": "고정 해제"
       },
       "slashPanel": {
-        "hint": "작업 선택",
+        "hint": "작업과 워크플로 검색…",
         "useTemplate": "템플릿 {{title}} 사용"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
@@ -2784,6 +2787,7 @@
             "amount": "+{{amount}} 크레딧",
             "confirm": "일하러 가기",
             "description": "크레딧은 일 자체에 쓰입니다. 실행 한 번, 결과물 하나, 일정에 따라 도는 워크플로 모두에요.",
+            "pendingDescription": "체크인이 기록되었어요. 지급 대상 크레딧은 보통 10분 이내에 적립돼요.",
             "title": "오늘 몫은 끝났습니다"
           },
           "connector": {
@@ -3170,6 +3174,7 @@
         "default": "생각 중..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "실행 로그 보기",
       "waitingIn": "대기 중",
       "workedFor": "{{duration}} 동안 작업 완료",
       "workingFor": "{{duration}} 동안 작업 중"

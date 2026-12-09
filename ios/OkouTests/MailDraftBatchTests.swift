@@ -12,15 +12,19 @@ import XCTest
 final class MailDraftBatchParsingTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
 
-  func testAbsoluteRelativeLabeledBareBatchesPreserveLegacyLinks() async throws {
+  func testAbsoluteRelativeLabeledBareLinksOpenTheStoredBatch() async throws {
     let ids = Array(Fixture.ids.prefix(2))
-    let relative = Fixture.link(ids: ids, title: "Review together")
+    let relative = Fixture.link()
     for (absolute, labeled) in [(true, true), (true, false), (false, true), (false, false)] {
       let review = try MailDraftMessageReview()
       defer { review.close() }
+      review.fixture.state.withLock {
+        $0.batches[Fixture.batchID] = .init(title: "Review together", ids: ids)
+      }
       let origin = review.origin
       let href = absolute ? origin.absoluteString + relative : relative
-      let reference = labeled ? "[Review](\(href))" : href
+      // A bare link keeps its batch when the sentence's punctuation follows it.
+      let reference = labeled ? "[Review](\(href))" : href + "."
       let source = """
         Before the mail cards.
 
@@ -32,11 +36,12 @@ final class MailDraftBatchParsingTests: XCTestCase {
         """
       let opened = try await review.open(source)
       let batch = try XCTUnwrap(opened.batches.first)
-      XCTAssertEqual(batch.action.title, "Review together")
+      XCTAssertEqual(batch.title, "Review together", "The stored batch owns the title")
       XCTAssertEqual(batch.action.url.absoluteString, origin.absoluteString + relative, reference)
       XCTAssertEqual(batch.readyIDs, ids)
       XCTAssertEqual(opened.subjects, ["Email 1", "Email 2"])
       XCTAssertTrue(opened.text.contains("Before the mail cards."))
+      XCTAssertEqual(review.fixture.batchReadCount(), 1)
       XCTAssertEqual(ids.map(review.fixture.readCount), [1, 1])
       await batch.send(ids: batch.readyIDs)
       XCTAssertEqual(Set(review.fixture.postedIDs), Set(ids))
@@ -44,21 +49,30 @@ final class MailDraftBatchParsingTests: XCTestCase {
     }
   }
 
-  func testIdenticalSourcePromotesBatchesOnlyAfterStreamingBecomesDurable() async throws {
+  func testIdenticalSourceReadsBatchesOnlyAfterStreamingBecomesDurable() async throws {
     let first = Fixture.ids[0]
     let second = Fixture.ids[1]
     let legacy = Fixture.ids[2]
+    let otherBatchID = Fixture.otherBatchID
     func source(_ origin: URL) -> String {
       """
-      [First review](\(Fixture.link(ids: [first])))
+      [First review](\(Fixture.link()))
 
-      \(origin)\(Fixture.link(ids: [second]))
+      \(origin)\(Fixture.link(batch: otherBatchID))
 
       [Legacy draft](\(origin)/mail/drafts/\(legacy))
       """
     }
+    func storeBatches(_ review: MailDraftMessageReview) {
+      review.fixture.state.withLock {
+        $0.batches[Fixture.batchID] = .init(ids: [first])
+        $0.batches[otherBatchID] = .init(ids: [second])
+      }
+    }
     let review = try MailDraftMessageReview()
     defer { review.close() }
+    storeBatches(review)
+    let batchIDs = [Fixture.batchID, otherBatchID]
     for streaming in [true, false] {
       let window = try await review.present(source(review.origin), streaming: streaming)
       defer { unmount(window) }
@@ -66,18 +80,20 @@ final class MailDraftBatchParsingTests: XCTestCase {
       try await eventually { review.fixture.readCount(legacy) > 0 }
       if !streaming {
         try await eventually(
-          message:
-            "Durable review GET counts: \([first, second, legacy].map(review.fixture.readCount))"
+          message: "Durable batch GET counts: \(batchIDs.map(review.fixture.batchReadCount))"
         ) {
-          review.fixture.readCount(first) > 0 && review.fixture.readCount(second) > 0
+          batchIDs.allSatisfy { review.fixture.batchReadCount($0) > 0 }
         }
       }
-      XCTAssertEqual([first, second].map(review.fixture.readCount), streaming ? [0, 0] : [1, 1])
+      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), streaming ? [0, 0] : [1, 1])
+      // A batch card shows its stored statuses; only an opened review reads its emails.
+      XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
     }
     // SwiftUI can deliver an unmounted card's `onDisappear` after `unmount` returns, and it stops
     // a send on that card's store. Send through an owner that no card has presented.
     let sending = try MailDraftMessageReview()
     defer { sending.close() }
+    storeBatches(sending)
     let opened = try await sending.open(source(sending.origin))
     // Each review can send only its own ready draft, even when both IDs are selected.
     var sentByReview: [[String]] = []
@@ -92,9 +108,10 @@ final class MailDraftBatchParsingTests: XCTestCase {
   func testMarkdownDoesNotPromoteCodeUntrustedOriginsOrMalformedBatches() async throws {
     let review = try MailDraftMessageReview()
     defer { review.close() }
+    review.fixture.state.withLock { $0.batches[Fixture.batchID] = .init(ids: [Fixture.ids[0]]) }
     let origin = review.origin
     let host = try XCTUnwrap(origin.host)
-    let relative = Fixture.link(ids: [Fixture.ids[0]])
+    let relative = Fixture.link()
     let invalid = [
       "https://foreign.invalid" + relative,
       "//foreign.invalid" + relative,
@@ -104,11 +121,11 @@ final class MailDraftBatchParsingTests: XCTestCase {
       "https://user:password@\(host)" + relative,
       origin.absoluteString + relative + "#fragment",
       "/mail/drafts/batch",
-      Fixture.link(ids: []),
-      Fixture.link(ids: ["not-a-uuid"]),
-      Fixture.link(ids: [Fixture.ids[0].replacingOccurrences(of: "-", with: "")]),
-      relative + "&ids=" + Fixture.ids[1],
-      Fixture.link(ids: [Fixture.ids[0]], title: "One") + "&title=Two"
+      Fixture.link(batch: ""),
+      Fixture.link(batch: "not-a-uuid"),
+      Fixture.link(batch: Fixture.batchID.replacingOccurrences(of: "-", with: "")),
+      relative + "&batch=" + Fixture.batchID,
+      relative + "&title=Review"
     ]
     for value in invalid {
       XCTAssertNil(ChatMailDraftBatchAction(value: value, webURL: origin), value)
@@ -128,16 +145,17 @@ final class MailDraftBatchParsingTests: XCTestCase {
       \(rejected)
       """
     let opened = try await review.open(source)
+    XCTAssertEqual(opened.batches.count, 1)
     let batch = try XCTUnwrap(opened.batches.first)
     XCTAssertEqual(batch.readyIDs, [Fixture.ids[0]])
     let readPaths = review.fixture.state.withLock { $0.requests.compactMap { $0.url?.path } }
-    XCTAssertEqual(readPaths, [Fixture.path(Fixture.ids[0])])
+    XCTAssertEqual(readPaths, [Fixture.batchPath(Fixture.batchID), Fixture.path(Fixture.ids[0])])
     await batch.send(ids: batch.readyIDs)
     XCTAssertEqual(review.fixture.postedIDs, [Fixture.ids[0]])
   }
 
   func testParserUsesEffectivePortsAndOnlyTrustedHTTPOrigins() throws {
-    let relative = Fixture.link(ids: [Fixture.ids[0]])
+    let relative = Fixture.link()
     for (base, reference) in [
       ("https://app.example.invalid", "https://app.example.invalid:443" + relative),
       ("https://app.example.invalid:443", "https://app.example.invalid" + relative),
@@ -147,7 +165,7 @@ final class MailDraftBatchParsingTests: XCTestCase {
     ] {
       let action = try XCTUnwrap(
         ChatMailDraftBatchAction(value: reference, webURL: URL(string: base)!))
-      XCTAssertEqual(action.ids, [Fixture.ids[0]])
+      XCTAssertEqual(action.batchID, Fixture.batchID)
     }
     XCTAssertNil(
       ChatMailDraftBatchAction(
@@ -159,94 +177,25 @@ final class MailDraftBatchParsingTests: XCTestCase {
         webURL: URL(string: "ftp://app.example.invalid")!))
   }
 
-  func testLargeBatchesDeduplicateInOrderAndIdentityIncludesTitle() throws {
+  func testBatchIDIsCaseInsensitiveAndMustBeAStandardUUID() throws {
     let origin = URL(string: "https://app.example.invalid")!
-    let first = Fixture.ids[0]
-    let second = Fixture.ids[1]
-    let action = try XCTUnwrap(
-      ChatMailDraftBatchAction(
-        value: Fixture.link(ids: [first.uppercased(), second, first], title: "  Review  "),
-        webURL: origin))
-    let equivalent = try XCTUnwrap(
-      ChatMailDraftBatchAction(
-        value: Fixture.link(ids: [first, second], title: "Review"), webURL: origin))
-    let reordered = try XCTUnwrap(
-      ChatMailDraftBatchAction(
-        value: Fixture.link(ids: [second, first], title: "Review"), webURL: origin))
-    let retitled = try XCTUnwrap(
-      ChatMailDraftBatchAction(
-        value: Fixture.link(ids: [first, second], title: "Other review"), webURL: origin))
-    XCTAssertEqual(action.ids, [first, second])
-    XCTAssertEqual(action.title, "Review")
-    XCTAssertEqual(action.identity, equivalent.identity)
-    XCTAssertEqual(
-      Set([action.identity, equivalent.identity, reordered.identity, retitled.identity]).count, 3)
-    let many = (1...90).map { "63010000-0000-4000-8000-" + String(format: "%012x", $0) }
-    XCTAssertEqual(
-      ChatMailDraftBatchAction(value: Fixture.link(ids: many), webURL: origin)?.ids, many)
-    let fragment = "#mailBatchIds=90," + many.joined(separator: ",")
-    let large = try XCTUnwrap(
-      ChatMailDraftBatchAction(value: "/mail/drafts/batch?title=Review" + fragment, webURL: origin))
-    XCTAssertEqual(large.ids, many)
-    XCTAssertEqual(large.title, "Review")
-    XCTAssertNil(ChatMailDraftBatchAction(value: Fixture.link() + fragment, webURL: origin))
-    XCTAssertNil(
-      ChatMailDraftBatchAction(value: "/mail/drafts/batch#mailBatchIds=90," + first, webURL: origin)
-    )
-    XCTAssertNil(
-      ChatMailDraftBatchAction(value: large.url.absoluteString + ",invalid", webURL: origin))
     XCTAssertEqual(
       ChatMailDraftBatchAction(
-        value: Fixture.link(ids: Array(repeating: first, count: 90)), webURL: origin)?.ids,
-      [first])
-    XCTAssertNil(
-      ChatMailDraftBatchAction(value: Fixture.link(ids: [first, ""]), webURL: origin))
-    let specialUUIDs = [
+        value: Fixture.link(batch: Fixture.batchID.uppercased()), webURL: origin)?.batchID,
+      Fixture.batchID)
+    for id in [
       "63010000-0000-1000-8000-0000000000aa", "63010000-0000-8000-b000-0000000000aa",
       "00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff"
-    ]
-    XCTAssertEqual(
-      ChatMailDraftBatchAction(value: Fixture.link(ids: specialUUIDs), webURL: origin)?.ids,
-      specialUUIDs)
+    ] {
+      XCTAssertEqual(
+        ChatMailDraftBatchAction(value: Fixture.link(batch: id), webURL: origin)?.batchID, id)
+    }
     for invalid in [
       "63010000-0000-0000-8000-0000000000aa", "63010000-0000-9000-8000-0000000000aa",
-      "63010000-0000-4000-7000-0000000000aa"
+      "63010000-0000-4000-7000-0000000000aa", "63010000-0000-4000-8000-0000000000a"
     ] {
-      XCTAssertNil(ChatMailDraftBatchAction(value: Fixture.link(ids: [invalid]), webURL: origin))
-    }
-  }
-
-  func testTitleDefaultsOnlyWhenAbsentAndRejectsMoreThan120UTF16CodeUnits() throws {
-    let origin = URL(string: "https://app.example.invalid")!
-    let absent = try XCTUnwrap(
-      ChatMailDraftBatchAction(value: Fixture.link(), webURL: origin))
-    let explicitDefault = try XCTUnwrap(
-      ChatMailDraftBatchAction(value: Fixture.link(title: "Batch email"), webURL: origin))
-    XCTAssertEqual(absent.title, "Batch email")
-    XCTAssertEqual(absent.identity, explicitDefault.identity)
-    XCTAssertEqual(
-      ChatMailDraftBatchAction(
-        value: Fixture.link() + "&title=First+review%2Bnotes", webURL: origin)?.title,
-      "First review+notes")
-    for (input, expected) in [("\u{FEFF}Review\u{FEFF}", "Review"), ("\u{85}", "\u{85}")] {
-      XCTAssertEqual(
-        ChatMailDraftBatchAction(value: Fixture.link(title: input), webURL: origin)?.title,
-        expected)
-    }
-    let boundaryTitles = [
-      String(repeating: "a", count: 120), String(repeating: "😀", count: 60),
-      String(repeating: "e\u{301}", count: 60)
-    ]
-    for title in boundaryTitles {
-      XCTAssertEqual(title.utf16.count, 120)
-      let action = try XCTUnwrap(
-        ChatMailDraftBatchAction(value: Fixture.link(title: " \n\(title)\t "), webURL: origin))
-      XCTAssertEqual(action.title, title)
-    }
-    for title in ["", " \n\t ", String(repeating: "a", count: 121)]
-      + boundaryTitles.dropFirst().map({ $0 + "a" })
-    {
-      XCTAssertNil(ChatMailDraftBatchAction(value: Fixture.link(title: title), webURL: origin))
+      XCTAssertNil(
+        ChatMailDraftBatchAction(value: Fixture.link(batch: invalid), webURL: origin), invalid)
     }
   }
 }
@@ -272,7 +221,7 @@ final class MailDraftBatchTests: XCTestCase {
     conversation.approvals.activate()
     let action = try XCTUnwrap(
       ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
-    let batch = conversation.approvals.mailDraftBatch(action)
+    let batch = try conversation.approvals.mailDraftBatch(action, batch: Fixture.batch())
     XCTAssertFalse(try graph.get(conversation.approvals.mailBatchEnabled))
     await batch.load()
     await batch.send(ids: Fixture.ids)
@@ -753,8 +702,9 @@ final class MailDraftBatchTests: XCTestCase {
     registry.activate()
     let action = try XCTUnwrap(
       ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
-    return Scope(
-      graph: graph, switches: switches, registry: registry, batch: registry.mailDraftBatch(action))
+    return try Scope(
+      graph: graph, switches: switches, registry: registry,
+      batch: registry.mailDraftBatch(action, batch: Fixture.batch()))
   }
 }
 

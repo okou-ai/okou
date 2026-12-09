@@ -11,6 +11,7 @@ import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailAttachment,
   MailDraft,
+  MailDraftBatchMember,
   MailDraftStatus,
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
@@ -34,6 +35,7 @@ import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const MAX_CONCURRENT_DRAFT_READS = 8;
+type MailDraftSummary = Pick<MailDraftBatchMember, "provider" | "status">;
 
 export interface MailDraftDescriptor {
   readonly mailDraftId: string;
@@ -109,11 +111,10 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [HTMLDivElement | null]
   >;
   readonly reloadDraft$: Command<void, []>;
-  /**
-   * What this tab's last write returned (null after a discard) until a reload
-   * replaces it; undefined when there is none. Reading it never fetches.
-   */
+  /** A confirmed local write, null after discard and undefined before a write. */
   readonly writtenDraft$: Computed<MailDraft | null | undefined>;
+  /** The latest provider read or local write, available without fetching. */
+  readonly knownSummary$: Computed<MailDraftSummary | undefined>;
   /** Advances each time this draft is marked for a fresh read. */
   readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
@@ -278,6 +279,7 @@ interface MailDraftResourceSignals extends Pick<
   | "draft$"
   | "sidebarDraft$"
   | "reloadDraft$"
+  | "knownSummary$"
   | "reloadVersion$"
   | "subscribeChanges$"
 > {
@@ -291,6 +293,7 @@ function createMailDraftResourceSignals(
   limitReads: LimitFunction,
 ): MailDraftResourceSignals {
   const draftOverride$ = state<MailDraft | null | undefined>(undefined);
+  const readSummary$ = state<MailDraftSummary | undefined>(undefined);
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
   const draftReloadVersion$ = state(0);
@@ -323,6 +326,7 @@ function createMailDraftResourceSignals(
       return;
     }
     set(draftOverride$, undefined);
+    set(readSummary$, undefined);
     set(draftReloadVersion$, (version) => {
       return version + 1;
     });
@@ -339,9 +343,10 @@ function createMailDraftResourceSignals(
       return false;
     },
   );
-  const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
+  const subscribeChanges$ = command(({ get, set }, signal: AbortSignal) => {
     // Registration owns both realtime updates and all reads for this card.
     const read = (client: ApiClientFactory) => {
+      const version = get(draftReloadVersion$);
       return limitReads(async () => {
         signal.throwIfAborted();
         const response = await accept(
@@ -352,7 +357,14 @@ function createMailDraftResourceSignals(
           [200, 404],
           signal,
         );
-        return response.status === 200 ? response.body.mailDraft : null;
+        const draft = response.status === 200 ? response.body.mailDraft : null;
+        if (version === get(draftReloadVersion$)) {
+          set(readSummary$, {
+            provider: draft?.provider ?? null,
+            status: draft?.status ?? null,
+          });
+        }
+        return draft;
       });
     };
     set(readRemote$, () => {
@@ -383,6 +395,16 @@ function createMailDraftResourceSignals(
     draft$,
     sidebarDraft$,
     reloadDraft$,
+    knownSummary$: computed((get) => {
+      const written = get(draftOverride$);
+      if (written === undefined) {
+        return get(readSummary$);
+      }
+      return {
+        provider: written?.provider ?? null,
+        status: written?.status ?? "deleted",
+      };
+    }),
     reloadVersion$: computed((get) => {
       return get(draftReloadVersion$);
     }),
@@ -631,6 +653,7 @@ export function createMailDraftSignals(
     writtenDraft$: computed((get) => {
       return get(resources.draftOverride$);
     }),
+    knownSummary$: resources.knownSummary$,
     reloadVersion$: resources.reloadVersion$,
     subscribeChanges$: resources.subscribeChanges$,
     ...mutations,

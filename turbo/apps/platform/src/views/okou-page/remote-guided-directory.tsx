@@ -15,7 +15,7 @@ import type { TailscaleConfig } from "@okouai/api-contracts/contracts/tailscale"
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Network, Cloud, Terminal, Monitor, ChevronRight } from "lucide-react";
+import { Network, Cloud, Terminal, Monitor, Link2 } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -40,7 +40,7 @@ import { VncDialog } from "./vnc-dialog.tsx";
 import { SshLoadError } from "./ssh-load-error.tsx";
 import { VncLoadError } from "./vnc-load-error.tsx";
 import { NetworkActionsMenu } from "./remote-network-actions.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { RemoteNetworkConnections } from "./remote-network-summary.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
 import {
@@ -435,16 +435,16 @@ function PrivateNetworkGroupRows({
               description={label}
               summary={
                 <Button
-                  variant="link"
-                  size="sm"
-                  className="relative z-20 h-auto gap-1 p-0 text-xs text-muted-foreground hover:text-foreground"
+                  variant="quiet"
+                  size="xs"
+                  className="relative z-20 -ml-2 gap-1.5 px-2 text-xs font-normal"
                   aria-label={`${config.name} · ${countLabel}`}
                   onClick={() => {
                     updateParams(connections);
                   }}
                 >
+                  <Link2 className="size-3.5" aria-hidden />
                   {countLabel}
-                  <ChevronRight size={12} aria-hidden />
                 </Button>
               }
               actions={
@@ -540,9 +540,9 @@ function PrivateNetworkRows({
             aria-label={groupTitle(scope)}
             className="grid gap-2"
           >
-            <h2 className="flex items-baseline gap-2 text-sm font-semibold">
+            <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               {groupTitle(scope)}
-              <span className="text-xs font-normal tabular-nums text-muted-foreground">
+              <span className="text-xs font-normal tabular-nums text-muted-foreground/70">
                 {count}
               </span>
             </h2>
@@ -580,7 +580,7 @@ function PrivateNetworkConnectionsDialog({
       }}
     >
       <DialogContent
-        maxWidth="sm"
+        maxWidth="md"
         scrollable={false}
         contentClassName="flex flex-col"
       >
@@ -595,10 +595,18 @@ function PrivateNetworkConnectionsDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <RemoteNetworkConnections config={config} showHeading={false} />
+          <RemoteNetworkConnections
+            config={config}
+            showHeading={false}
+            standard
+          />
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={close} />
+          <Button type="button" variant="secondary" onClick={close}>
+            {t(($) => {
+              return $.privateNetworkDialog.done;
+            })}
+          </Button>
         </RemoteDialogFooter>
       </DialogContent>
     </Dialog>

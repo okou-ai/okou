@@ -18,22 +18,6 @@ import build.raft.mermaid.compose.drawMermaidScene
 import build.raft.mermaid.compose.mermaidTextMeasurer
 import build.raft.mermaid.core.FlowNodeShape
 import build.raft.mermaid.core.FlowchartDiagram
-import build.raft.mermaid.core.MermaidDiagramType
-import build.raft.mermaid.core.MermaidParseResult
-import build.raft.mermaid.core.MermaidParser
-import build.raft.mermaid.core.SequenceDiagram
-import build.raft.mermaid.layout.DiagramPalette
-import build.raft.mermaid.layout.DrawEllipse
-import build.raft.mermaid.layout.DrawLine
-import build.raft.mermaid.layout.DrawPath
-import build.raft.mermaid.layout.DrawPolygon
-import build.raft.mermaid.layout.DrawPolyline
-import build.raft.mermaid.layout.DrawRect
-import build.raft.mermaid.layout.DrawText
-import build.raft.mermaid.layout.LayoutConfig
-import build.raft.mermaid.layout.LayoutScene
-import build.raft.mermaid.layout.SceneColor
-import build.raft.mermaid.layout.simple.SimpleMermaidLayout
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +28,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val CacheBytes = 16 * 1024 * 1024
-private const val MaxDiagramItems = 200
 private const val MaxBitmapSide = 2560.0
 private const val MaxBitmapPixels = 2_000_000.0
 private val diagramDensity = Density(1f)
-private val diagramLayout = LayoutConfig(padding = 8.0, nodeGap = 24.0)
 
 internal data class MermaidRenderRequest(
     val source: String,
@@ -100,48 +82,14 @@ internal class ConversationMermaidRenderer(context: Context) {
     }
 
     private suspend fun draw(request: MermaidRenderRequest): Bitmap? {
-        val source = request.source
-        if (source.length > 50_000 || source.lineSequence().take(501).count() > 500) return null
-
-        when (MermaidParser.detectType(source)) {
-            MermaidDiagramType.FLOWCHART -> {
-                // Bound grouped-edge expansion before the parser creates the Cartesian product.
-                if (source.count { it == '&' } > MaxDiagramItems) return null
-            }
-            MermaidDiagramType.SEQUENCE -> Unit
-            else -> return null
-        }
-
-        val parsed = MermaidParser.parse(source) as? MermaidParseResult.Success ?: return null
-        val diagram =
-            when (val model = parsed.diagram) {
-                is FlowchartDiagram -> {
-                    if (
-                        model.nodes.isEmpty() ||
-                            model.nodes.size + model.subgraphs.size > MaxDiagramItems ||
-                            model.edges.size > MaxDiagramItems
-                    )
-                        return null
-                    model.withDecisionColors(request)
-                }
-                is SequenceDiagram -> {
-                    if (
-                        model.actors.isEmpty() ||
-                            model.actors.size > MaxDiagramItems ||
-                            model.events.size > MaxDiagramItems
-                    )
-                        return null
-                    model
-                }
-                else -> return null
-            }
+        val parsed = parseConversationMermaid(request.source) ?: return null
+        val diagram = if (parsed is FlowchartDiagram) parsed.withDecisionColors(request) else parsed
         currentCoroutineContext().ensureActive()
-        val scene =
-            SimpleMermaidLayout.layout(diagram, mermaidTextMeasurer(textMeasurer), diagramLayout)
+        val scene = layoutConversationMermaid(diagram, mermaidTextMeasurer(textMeasurer))
         currentCoroutineContext().ensureActive()
+        if (!scene.withinRenderBudget()) return null
         val (width, height) = scene
         val pixels = width * height
-        if (width <= 0 || height <= 0 || !pixels.isFinite() || scene.commands.isEmpty()) return null
         val scale = minOf(3.0, MaxBitmapSide / maxOf(width, height), sqrt(MaxBitmapPixels / pixels))
         val image =
             ImageBitmap(
@@ -176,56 +124,3 @@ private fun FlowchartDiagram.withDecisionColors(request: MermaidRenderRequest): 
             },
     )
 }
-
-private fun LayoutScene.withColors(request: MermaidRenderRequest): LayoutScene {
-    val surface = request.surface.sceneColor()
-    val card = request.card.sceneColor()
-    val text = request.text.sceneColor()
-    val muted = request.muted.sceneColor()
-    fun SceneColor.shapeColor() =
-        when (value) {
-            DiagramPalette.SURFACE,
-            DiagramPalette.SURFACE_STRONG -> surface
-            DiagramPalette.CANVAS -> card
-            DiagramPalette.INK,
-            DiagramPalette.OUTLINE,
-            DiagramPalette.FAINT,
-            DiagramPalette.MUTED -> muted
-            else -> this
-        }
-    fun SceneColor.textColor() =
-        when (value) {
-            DiagramPalette.INK -> text
-            DiagramPalette.CANVAS -> surface
-            else -> this
-        }
-
-    return copy(
-        commands =
-            commands.map { command ->
-                when (command) {
-                    is DrawRect ->
-                        command.copy(
-                            fill = command.fill.shapeColor(),
-                            stroke = command.stroke.shapeColor(),
-                        )
-                    is DrawEllipse ->
-                        command.copy(
-                            fill = command.fill.shapeColor(),
-                            stroke = command.stroke.shapeColor(),
-                        )
-                    is DrawLine -> command.copy(stroke = command.stroke.shapeColor())
-                    is DrawPath -> command.copy(stroke = command.stroke.shapeColor())
-                    is DrawPolygon -> command.copy(fill = command.fill.shapeColor())
-                    is DrawPolyline -> command.copy(stroke = command.stroke.shapeColor())
-                    is DrawText ->
-                        command.copy(
-                            style = command.style.copy(color = command.style.color.textColor()),
-                        )
-                }
-            },
-    )
-}
-
-private fun Int.sceneColor(): SceneColor =
-    SceneColor("#${(this and 0xFFFFFF).toString(16).padStart(6, '0')}")

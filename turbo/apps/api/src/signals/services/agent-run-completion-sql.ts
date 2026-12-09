@@ -57,6 +57,7 @@ const completionRunColumns = Object.freeze({
   selectedModel: agentRuns.selectedModel,
   modelRuntimeProvider: agentRuns.modelRuntimeProvider,
   modelRuntimeModel: agentRuns.modelRuntimeModel,
+  startedAt: agentRuns.startedAt,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -364,6 +365,7 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         selectedModel: locked.selectedModel,
         modelRuntimeProvider: locked.modelRuntimeProvider,
         modelRuntimeModel: locked.modelRuntimeModel,
+        startedAt: locked.startedAt,
       },
       decision: sql`(SELECT decision FROM completion_decision)`.mapWith(
         zodDriverValueDecoder(
