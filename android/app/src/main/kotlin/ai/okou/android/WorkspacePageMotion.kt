@@ -37,6 +37,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal const val WorkspacePageExitMillis = 90
+
+internal enum class WorkspacePageMotion(
+    val durationMillis: Int,
+    val distanceDp: Int,
+) {
+    Standard(OkouMotion.Medium1, 30),
+    Compact(OkouMotion.Short4, 20),
+}
+
 private val ExitFraction = WorkspacePageExitMillis.toFloat() / OkouMotion.Medium1
 
 internal enum class WorkspacePageDirection(val sign: Float) {
@@ -48,6 +57,7 @@ internal class WorkspacePageSegment<T : Any>(
     val from: T,
     val to: T,
     val direction: WorkspacePageDirection,
+    val motion: WorkspacePageMotion,
 ) {
     val progress = Animatable(0f)
 }
@@ -69,7 +79,8 @@ internal fun <T : Any> Modifier.workspacePageLayer(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return graphicsLayer {
         val progress = segment.progress.value
-        val offset = 30.dp.toPx() * segment.direction.sign * if (rtl) -1 else 1
+        val offset =
+            segment.motion.distanceDp.dp.toPx() * segment.direction.sign * if (rtl) -1 else 1
         val translation = OkouMotion.Standard.transform(progress)
         if (page == segment.from) {
             translationX = -offset * translation
@@ -93,12 +104,13 @@ internal fun <T : Any> rememberWorkspacePageFrame(
     target: T,
     viewport: IntSize,
     enabled: Boolean = true,
+    motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     direction: (from: T, to: T) -> WorkspacePageDirection?,
 ): WorkspacePageFrame<T> {
     val animate = enabled && !rememberReducedMotion()
     var committed by remember { mutableStateOf(WorkspacePageFrame(target, viewport)) }
     val frame =
-        remember(committed, target, viewport, animate) {
+        remember(committed, target, viewport, animate, motion) {
             val current = committed
             val inFlight = current.segment
             when {
@@ -113,7 +125,7 @@ internal fun <T : Any> rememberWorkspacePageFrame(
                         target,
                         viewport,
                         direction(current.target, target)?.let {
-                            WorkspacePageSegment(current.target, target, it)
+                            WorkspacePageSegment(current.target, target, it, motion)
                         },
                     )
             }
@@ -127,7 +139,7 @@ internal fun <T : Any> rememberWorkspacePageFrame(
                 segment.progress.animateTo(
                     end,
                     tween(
-                        (OkouMotion.Medium1 * remaining).roundToInt(),
+                        (segment.motion.durationMillis * remaining).roundToInt(),
                         easing = LinearEasing,
                     ),
                 )

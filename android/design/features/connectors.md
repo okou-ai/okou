@@ -238,8 +238,11 @@ Use normal read feedback with no usable data. Terminal refresh with
 overview keeps the list and shows one panel Snackbar. Unavailable
 policy state keeps readable accounts and the authorization entry
 and explains the failure in the affected section.
-Back returns through overview, Chat Options, and input, while dismissing
-the panel returns directly to the input, restoring draft, caret and keyboard.
+Use the [Chat Options body transition](composer.md#chat-options-and-references)
+between Options, the connector overview, and the account list. Back restores
+the overview's scroll position and the originating connector row focus, then
+returns through Chat Options to the input. Dismissing the panel returns
+directly to the input, restoring draft, caret and keyboard.
 
 ## Acceptance scenarios
 
