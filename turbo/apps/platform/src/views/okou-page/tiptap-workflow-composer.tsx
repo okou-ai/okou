@@ -164,14 +164,20 @@ function WorkflowComposerPlaceholder({
       ) : (
         <div aria-hidden="true">
           <span className="block truncate composer-wide:hidden">
-            {t(($) => $.chat.composer.emptyPromptCompact)}
+            {t(($) => {
+              return $.chat.composer.emptyPromptCompact;
+            })}
           </span>
           <div className="hidden composer-wide:block">
             <div className="truncate">
-              {t(($) => $.chat.composer.emptyPrompt)}
+              {t(($) => {
+                return $.chat.composer.emptyPrompt;
+              })}
             </div>
             <div className="truncate">
-              {t(($) => $.chat.composer.emptyPromptShortcuts)}
+              {t(($) => {
+                return $.chat.composer.emptyPromptShortcuts;
+              })}
             </div>
           </div>
         </div>
@@ -1050,7 +1056,9 @@ function useFollowupPlaceholder(
     followup ||
     (composer.editor.forwardComposer
       ? ""
-      : t(($) => $.chat.composer.emptyPromptCompact));
+      : t(($) => {
+          return $.chat.composer.emptyPromptCompact;
+        }));
   const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;
   const placeholderRef = (element: HTMLDivElement | null) => {
     const props = editor.options.editorProps;

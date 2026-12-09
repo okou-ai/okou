@@ -168,9 +168,7 @@ test.each([false, true])(
     });
     expect(screen.getByText(PRESENTATION_PROMPT)).toBeVisible();
     expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Use this suggestion" }),
-    ).toBeNull();
+    expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
     expect(editor.textContent).toBe("");
     await user.click(editor);
     editor.addEventListener(
@@ -211,7 +209,7 @@ test("An empty new chat shows a default placeholder without taking Tab", async (
   ).toBeInTheDocument();
   const user = userEvent.setup({ delay: null });
   await user.click(editor);
-  await user.tab();
+  await user.keyboard("{Tab}");
   expect(editor).not.toHaveFocus();
   expect(editor.textContent).toBe("");
 });

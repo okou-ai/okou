@@ -147,7 +147,7 @@ test("projects-029 Messages composed on the optimistic project home can be sent 
   await confirmSent(ws, id, text);
 });
 
-test("An empty Project composer stays blank in creation mode", async () => {
+test("An empty Project composer keeps the default prompt in creation mode", async () => {
   const launch = project("Launch");
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
