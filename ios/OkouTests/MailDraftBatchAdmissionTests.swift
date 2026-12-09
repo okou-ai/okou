@@ -181,11 +181,10 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       fixture.readCount(Fixture.ids[1]), 2, "Rate-limited send must not trigger readback")
     XCTAssertEqual(fixture.readCount(Fixture.ids[3]), 1, "Unstarted draft must not be read")
     let items = try graph.get(batch.items)
-    XCTAssertFalse(items[1].attempt.requiresReadback)
-    XCTAssertEqual(items[0].draft?.status, .sent)
-    XCTAssertTrue(items[1].isReady)
-    XCTAssertTrue(items[2].isReady)
-    XCTAssertTrue(items[3].isReady)
+    let rateLimited = try XCTUnwrap(items.first { $0.id == Fixture.ids[1] })
+    XCTAssertFalse(rateLimited.attempt.requiresReadback)
+    XCTAssertEqual(items.filter { $0.draft?.status == .sent }.map(\.id), [Fixture.ids[0]])
+    XCTAssertEqual(batch.readyIDs.sorted(), Fixture.ids.dropFirst().sorted())
 
     // Explicit re-confirmation sends the remaining 3 drafts cleanly.
     await batch.send(ids: [Fixture.ids[1], Fixture.ids[2], Fixture.ids[3]])
