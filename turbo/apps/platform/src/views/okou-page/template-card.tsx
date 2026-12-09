@@ -76,7 +76,6 @@ export function TemplateCardFace({
 /** A template card whose whole surface starts the template. */
 export function TemplateCard({
   title,
-  subtitle,
   label,
   description,
   slot,
@@ -86,7 +85,6 @@ export function TemplateCard({
   onSelect,
 }: {
   readonly title: string;
-  readonly subtitle?: string;
   /** The accessible name, where it says more than the title. */
   readonly label?: string;
   readonly description?: string;
@@ -109,11 +107,6 @@ export function TemplateCard({
       <TemplateCardFace title={title} ratio={ratio} className={coverClassName}>
         {children}
       </TemplateCardFace>
-      {subtitle && (
-        <span className="-mt-1 block truncate px-2 pb-1 text-xs text-muted-foreground">
-          {subtitle}
-        </span>
-      )}
     </Button>
   );
 }

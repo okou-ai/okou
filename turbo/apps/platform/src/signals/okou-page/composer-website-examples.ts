@@ -9,7 +9,7 @@ import type {
 
 export const WEBSITE_EXAMPLE_CATEGORIES = [
   "all",
-  "marketing",
+  "product",
   "booking",
   "services",
   "shop",
@@ -19,17 +19,17 @@ type WebsiteExampleCategory = (typeof WEBSITE_EXAMPLE_CATEGORIES)[number];
 
 // Only presentation metadata. The API catalog owns the templates, order and media.
 export const WEBSITE_EXAMPLE_PURPOSES = {
-  "black-slabs": "marketing",
+  "black-slabs": "product",
   "blueprint-grid": "booking",
-  "coastal-hotel": "marketing",
+  "coastal-hotel": "product",
   "dot-matrix": "services",
-  "frame-stack": "marketing",
-  "frosted-scatter": "marketing",
+  "frame-stack": "product",
+  "frosted-scatter": "product",
   "gallery-wall": "shop",
-  "glass-bloom": "marketing",
-  "serif-stack": "marketing",
-  "sticker-pop": "marketing",
-  "warm-cards": "marketing",
+  "glass-bloom": "product",
+  "serif-stack": "product",
+  "sticker-pop": "product",
+  "warm-cards": "product",
 } as const satisfies Record<string, Exclude<WebsiteExampleCategory, "all">>;
 
 export function hasWebsiteExampleCopy(

@@ -221,7 +221,6 @@ function WebsiteExampleCard({
       <TemplateCard
         title={title}
         label={title}
-        subtitle={title === item.title ? undefined : item.title}
         description={prompt}
         ratio="aspect-video"
         onSelect={() => {

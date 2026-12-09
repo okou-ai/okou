@@ -46,7 +46,8 @@ test("the purpose filters use the catalog's covers, full previews and template I
   const editor = await findComposerEditor();
   await fill(editor, "Make it bilingual.");
   const gallery = await openWebsite();
-  await within(gallery).findByText(court.title);
+  await within(gallery).findByText("Padel court and lesson booking");
+  expect(within(gallery).queryByText(court.title)).not.toBeInTheDocument();
   expect(
     Array.from(gallery.querySelectorAll("img"), (image) => {
       return image.getAttribute("src");
@@ -61,7 +62,9 @@ test("the purpose filters use the catalog's covers, full previews and template I
   );
   const search = within(gallery).getByLabelText("Search website examples");
   click(await findAction("radio", "Booking", gallery));
-  expect(within(gallery).queryByText("Black Slabs")).not.toBeInTheDocument();
+  expect(
+    within(gallery).queryByText("Enterprise software demo"),
+  ).not.toBeInTheDocument();
   await fill(search, "Coastal Hotel");
   await expect(
     within(gallery).findByText("No matching examples"),
