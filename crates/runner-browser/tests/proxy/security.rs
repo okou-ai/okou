@@ -642,3 +642,72 @@ async fn target_addressed_detach_rejects_foreign_and_extension_targets_before_di
     assert_eq!(harness.provider.calls().await.len(), start);
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn disallowed_child_session_is_retired_even_when_parent_was_invalidated_by_unrelated_move() {
+    struct ToggleIframePolicy(Arc<AtomicBool>);
+    impl BrowserPolicy for ToggleIframePolicy {
+        fn allow_target(&self, target: &TargetInfo) -> PolicyDecision {
+            if target.target_id() == "IFRAME-A" && self.0.load(Ordering::Acquire) {
+                PolicyDecision::Deny {
+                    message: "Iframe denied".into(),
+                }
+            } else {
+                PolicyDecision::Allow
+            }
+        }
+    }
+
+    let deny_iframe = Arc::new(AtomicBool::new(false));
+    let harness = Harness::with(
+        Arc::new(ToggleIframePolicy(Arc::clone(&deny_iframe))),
+        ProxyLimits::default(),
+    )
+    .await;
+    let mut client = harness.client().await;
+    // Deliberately keep discovery disabled so retire_sessions must re-verify parent A itself.
+    let page = client.attach("A", true, None).await;
+    client
+        .result(
+            "Target.setAutoAttach",
+            json!({
+                "autoAttach": true,
+                "waitForDebuggerOnStart": false,
+                "flatten": true
+            }),
+            Some(&page),
+        )
+        .await;
+    let attached = client
+        .event("Target.attachedToTarget", |event| {
+            event["params"]["targetInfo"]["targetId"] == "IFRAME-A"
+        })
+        .await;
+    let frame = attached["params"]["sessionId"].as_str().unwrap().to_owned();
+
+    let mut probe_a = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("A"))
+        .await;
+    deny_iframe.store(true, Ordering::Release);
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    probe_a.observed().await;
+    harness.proxy.notify_policy_changed();
+    probe_a.resume(&harness.provider).await;
+
+    client
+        .event("Target.detachedFromTarget", |event| {
+            event["params"]["sessionId"] == frame
+        })
+        .await;
+    assert_eq!(
+        client
+            .result("Runtime.enable", json!({}), Some(&page))
+            .await,
+        json!({})
+    );
+    harness.finish().await;
+}

@@ -22,7 +22,8 @@ type Membership = Shared<BoxFuture<'static, Result<Option<i64>, ProtocolError>>>
 #[derive(Default)]
 struct Inventory {
     targets: HashMap<String, TargetInfo>,
-    membership: HashMap<String, Membership>,
+    membership: HashMap<String, (u64, Membership)>,
+    next_probe: u64,
     admitted: HashSet<String>,
     descendants: HashMap<String, Vec<String>>,
     creating: HashSet<String>,
@@ -383,7 +384,7 @@ impl WindowScope {
 
     async fn allows_physical(self: &Arc<Self>, id: &str) -> Result<bool, ProtocolError> {
         loop {
-            let (owner, membership) = {
+            let (owner, probe, membership) = {
                 let mut inventory = self.lock();
                 let Some(info) = inventory.targets.get(id) else {
                     return Ok(false);
@@ -398,26 +399,44 @@ impl WindowScope {
                     return Ok(false);
                 }
                 let owner = inventory.ownership;
-                let pending = inventory
-                    .membership
-                    .entry(id.into())
-                    .or_insert_with(|| {
-                        let wire = self.wire.clone();
-                        let id = id.to_owned();
-                        async move { location(&wire, &id).await }.boxed().shared()
-                    })
-                    .clone();
-                (owner, pending)
+                let (probe, pending) = if let Some((probe, pending)) = inventory.membership.get(id)
+                {
+                    (*probe, pending.clone())
+                } else {
+                    inventory.next_probe += 1;
+                    let probe = inventory.next_probe;
+                    let wire = self.wire.clone();
+                    let target_id = id.to_owned();
+                    let pending = async move { location(&wire, &target_id).await }
+                        .boxed()
+                        .shared();
+                    inventory
+                        .membership
+                        .insert(id.into(), (probe, pending.clone()));
+                    (probe, pending)
+                };
+                (owner, probe, pending)
             };
             let location = membership.await;
             let mut inventory = self.lock();
             if inventory.ownership != owner {
                 continue;
             }
-            if !inventory.targets.contains_key(id) || !inventory.membership.contains_key(id) {
+            if !inventory.targets.contains_key(id) {
                 return Ok(false);
             }
+            let same_probe = inventory
+                .membership
+                .get(id)
+                .is_some_and(|(current, _)| *current == probe);
             match location {
+                Err(error) => {
+                    if same_probe {
+                        inventory.membership.remove(id);
+                    }
+                    return Err(error);
+                }
+                Ok(_) if !same_probe => return Ok(false),
                 Ok(Some(window)) if window == self.window_id => {
                     inventory.admitted.insert(id.into());
                 }
@@ -428,10 +447,6 @@ impl WindowScope {
                     return Ok(false);
                 }
                 Ok(Some(_)) => {}
-                Err(error) => {
-                    inventory.membership.remove(id);
-                    return Err(error);
-                }
             }
             return Ok(self.admitted(&inventory, id));
         }

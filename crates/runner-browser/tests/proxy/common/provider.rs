@@ -502,6 +502,10 @@ impl Browser {
         self.native("tab-replaced", json!({}));
     }
 
+    pub fn emit_session(&mut self, session: &str, method: &str, params: Value) {
+        self.event(method, params, Some(session.into()));
+    }
+
     pub fn emit_to_root(&mut self, root: &str, count: usize, bytes: usize) {
         for _ in 0..count {
             self.event(

@@ -126,7 +126,11 @@ impl Peer {
                 let active = self.lock().sessions.contains_key(id);
                 if active
                     && let Err(error) = self
-                        .inject("Target.detachFromTarget", json!({"sessionId": id}), channel)
+                        .inject_ordered(
+                            "Target.detachFromTarget",
+                            json!({"sessionId": id}),
+                            channel,
+                        )
                         .await
                 {
                     self.lock().automatic.remove(channel);
@@ -241,7 +245,7 @@ impl Peer {
                     continue;
                 }
                 match self
-                    .inject("Target.autoAttachRelated", Value::Object(params), channel)
+                    .inject_ordered("Target.autoAttachRelated", Value::Object(params), channel)
                     .await
                 {
                     Ok(reply) => {

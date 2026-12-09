@@ -1264,3 +1264,171 @@ async fn departed_related_selector_is_pruned_and_does_not_resurrect_on_reentry()
     );
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn session_events_stay_in_order_across_slow_to_fast_transition() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let session = client.attach("A", true, None).await;
+    client
+        .result("Target.setDiscoverTargets", json!({"discover": true}), None)
+        .await;
+    client
+        .event("Target.targetCreated", |event| {
+            event["params"]["targetInfo"]["targetId"] == "A"
+        })
+        .await;
+
+    // Hold B's lookup so the peer's ordered event queue pauses on Target.targetCreated(B).
+    let mut probe_b = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("B"))
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    probe_b.observed().await;
+
+    // Emit seq=1 while A is not yet re-admitted so router queues it behind B's event.
+    harness
+        .provider
+        .edit({
+            let session = session.clone();
+            move |browser| browser.emit_session(&session, "Fixture.seq", json!({"seq": 1}))
+        })
+        .await;
+    // Re-admit A via an out-of-band Target.getTargetInfo while seq=1 is still queued in ordered.
+    assert_eq!(
+        client
+            .result("Target.getTargetInfo", json!({"targetId": "A"}), None)
+            .await["targetInfo"]["targetId"],
+        "A"
+    );
+    // Emit seq=2 once A is live again; it must not overtake queued seq=1 on the same session.
+    harness
+        .provider
+        .edit({
+            let session = session.clone();
+            move |browser| browser.emit_session(&session, "Fixture.seq", json!({"seq": 2}))
+        })
+        .await;
+
+    probe_b.resume(&harness.provider).await;
+    let first = client
+        .event("Fixture.seq", |event| event["sessionId"] == session)
+        .await;
+    let second = client
+        .event("Fixture.seq", |event| event["sessionId"] == session)
+        .await;
+    assert_eq!(first["params"]["seq"], 1);
+    assert_eq!(second["params"]["seq"], 2);
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn legacy_send_message_to_target_by_target_id_survives_unrelated_tab_move() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let session = client.attach("A", false, None).await;
+
+    let mut probe_a = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("A"))
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    probe_a.observed().await;
+
+    let req = client
+        .send(
+            "Target.sendMessageToTarget",
+            json!({
+                "targetId": "A",
+                "message": json!({"id": 77, "method": "Runtime.enable", "params": {}}).to_string()
+            }),
+            None,
+        )
+        .await;
+    probe_a.resume(&harness.provider).await;
+    assert_eq!(client.reply(req).await["result"], json!({}));
+    let wrapped = client
+        .event("Target.receivedMessageFromTarget", |event| {
+            event["params"]["sessionId"] == session
+        })
+        .await;
+    let inner: Value =
+        serde_json::from_str(wrapped["params"]["message"].as_str().unwrap()).unwrap();
+    assert_eq!(inner["id"], 77);
+    assert_eq!(inner["result"], json!({}));
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn auto_attach_related_delivers_attached_events_before_reply() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    client
+        .result("Target.setDiscoverTargets", json!({"discover": true}), None)
+        .await;
+    client
+        .event("Target.targetCreated", |event| {
+            event["params"]["targetInfo"]["targetId"] == "A"
+        })
+        .await;
+
+    let mut probe_b = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("B"))
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    probe_b.observed().await;
+
+    // Ensure A is admitted while B remains blocked in ordered.
+    client
+        .result("Target.getTargetInfo", json!({"targetId": "A"}), None)
+        .await;
+    let req = client
+        .send(
+            "Target.autoAttachRelated",
+            json!({
+                "targetId": "A",
+                "waitForDebuggerOnStart": false,
+                "filter": [{"type": "iframe"}]
+            }),
+            None,
+        )
+        .await;
+    // Wait until upstream has handled Target.autoAttachRelated and queued attachedToTarget.
+    loop {
+        if harness
+            .provider
+            .calls()
+            .await
+            .iter()
+            .any(|call| call.method == "Target.autoAttachRelated")
+        {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    probe_b.resume(&harness.provider).await;
+
+    // Drain until we see the reply and confirm attachedToTarget arrived strictly before it.
+    let reply = client.reply(req).await;
+    assert_eq!(reply["result"], json!({}));
+    assert!(
+        client.pending().iter().any(|event| {
+            event["method"] == "Target.attachedToTarget"
+                && event["params"]["targetInfo"]["targetId"] == "IFRAME-A"
+        }),
+        "expected Target.attachedToTarget(IFRAME-A) before Target.autoAttachRelated reply, pending: {:?}",
+        client.pending()
+    );
+    harness.finish().await;
+}

@@ -976,3 +976,36 @@ async fn transient_window_lookup_error_does_not_poison_target_membership() {
     assert_eq!(info["targetInfo"]["targetId"], "TAB-A");
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn concurrent_transient_window_lookup_error_propagates_to_all_waiters() {
+    let harness = Harness::new().await;
+    let mut first_client = harness.client().await;
+    let mut second_client = harness.client().await;
+    let mut probe = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("TAB-A"))
+        .await;
+    let req1 = first_client
+        .send("Target.getTargetInfo", json!({"targetId": "TAB-A"}), None)
+        .await;
+    probe.observed().await;
+    let req2 = second_client
+        .send("Target.getTargetInfo", json!({"targetId": "TAB-A"}), None)
+        .await;
+    // Let the second client join the in-flight shared membership future before rejecting it.
+    let _ = second_client
+        .result("Runtime.enable", json!({}), None)
+        .await;
+    probe
+        .reject(&harness.provider, -32001, "Transient lookup error")
+        .await;
+    assert_eq!(first_client.reply(req1).await["error"]["code"], -32001);
+    assert_eq!(second_client.reply(req2).await["error"]["code"], -32001);
+
+    let info = second_client
+        .result("Target.getTargetInfo", json!({"targetId": "TAB-A"}), None)
+        .await;
+    assert_eq!(info["targetInfo"]["targetId"], "TAB-A");
+    harness.finish().await;
+}

@@ -43,6 +43,7 @@ struct State {
     sessions: HashMap<String, Session>,
     pending: HashMap<RequestKey, Option<PendingAttach>>,
     rejected_attachments: HashSet<String>,
+    queued_events: HashMap<Channel, usize>,
     discovery: HashMap<Channel, Arc<Object>>,
     visible: HashMap<Channel, HashSet<String>>,
     automatic: HashMap<Channel, AutoAttachment>,
@@ -151,13 +152,24 @@ pub(crate) async fn serve<S>(
                 PeerEvent::Message(mut message) => {
                     let method = text_field(&message.value, "method").unwrap_or_default();
                     let channel = text_field(&message.value, "sessionId").map(str::to_owned);
-                    let fast = !method.starts_with("Target.")
-                        && channel
-                            .as_deref()
-                            .is_none_or(|id| peer.live_session(&peer.lock(), id));
-                    if fast {
-                        peer.emit(&channel, std::mem::take(&mut message.value));
-                    } else if target_events.try_send(PeerEvent::Message(message)).is_err() {
+                    if !method.starts_with("Target.") {
+                        let fast = {
+                            let mut state = peer.lock();
+                            let fast = !state.queued_events.contains_key(&channel)
+                                && channel
+                                    .as_deref()
+                                    .is_none_or(|id| peer.live_session(&state, id));
+                            if !fast {
+                                *state.queued_events.entry(channel.clone()).or_default() += 1;
+                            }
+                            fast
+                        };
+                        if fast {
+                            peer.emit(&channel, std::mem::take(&mut message.value));
+                            continue;
+                        }
+                    }
+                    if target_events.try_send(PeerEvent::Message(message)).is_err() {
                         return;
                     }
                 }
@@ -173,7 +185,21 @@ pub(crate) async fn serve<S>(
         while let Some(event) = adapted.recv().await {
             match event {
                 PeerEvent::Message(event) => {
-                    if peer.event(event).await.is_err() {
+                    let queued = (!text_field(&event.value, "method")
+                        .unwrap_or_default()
+                        .starts_with("Target."))
+                    .then(|| text_field(&event.value, "sessionId").map(str::to_owned));
+                    let result = peer.event(event).await;
+                    if let Some(channel) = queued {
+                        let mut state = peer.lock();
+                        if let Some(count) = state.queued_events.get_mut(&channel) {
+                            *count -= 1;
+                            if *count == 0 {
+                                state.queued_events.remove(&channel);
+                            }
+                        }
+                    }
+                    if result.is_err() {
                         return;
                     }
                 }
@@ -290,32 +316,35 @@ impl Peer {
         true
     }
 
-    async fn session_available(&self, channel: &Channel) -> Result<(), ProtocolError> {
+    async fn session_live(&self, channel: &Channel) -> Result<bool, ProtocolError> {
         let Some(id) = channel.as_deref() else {
-            return Ok(());
+            return Ok(true);
         };
         let mut targets = Vec::new();
         {
             let state = self.lock();
             if self.live_session(&state, id) {
-                return Ok(());
+                return Ok(true);
             }
             let mut current = Some(id);
             while let Some(id) = current {
-                let session = state
-                    .sessions
-                    .get(id)
-                    .ok_or_else(ProtocolError::unavailable_session)?;
+                let Some(session) = state.sessions.get(id) else {
+                    return Ok(false);
+                };
                 targets.extend(session.target.iter().cloned());
                 current = session.parent.as_deref();
             }
         }
         for target in targets.into_iter().rev() {
             if !self.scope.allows(&target).await? {
-                return Err(ProtocolError::unavailable_session());
+                return Ok(false);
             }
         }
-        if self.live_session(&self.lock(), id) {
+        Ok(self.live_session(&self.lock(), id))
+    }
+
+    async fn session_available(&self, channel: &Channel) -> Result<(), ProtocolError> {
+        if self.session_live(channel).await? {
             Ok(())
         } else {
             Err(ProtocolError::unavailable_session())
@@ -1231,11 +1260,7 @@ impl Peer {
             let Some(target) = session.target.as_ref() else {
                 continue;
             };
-            if session
-                .parent
-                .as_ref()
-                .is_some_and(|parent| !self.live_session(&self.lock(), parent))
-            {
+            if !self.session_live(&session.parent).await? {
                 continue;
             }
             if self.scope.target(target).is_some()
@@ -1309,6 +1334,7 @@ fn target_addressed(method: &str) -> bool {
         method,
         "Target.attachToTarget"
             | "Target.detachFromTarget"
+            | "Target.sendMessageToTarget"
             | "Target.activateTarget"
             | "Target.closeTarget"
             | "Target.getTargetInfo"
