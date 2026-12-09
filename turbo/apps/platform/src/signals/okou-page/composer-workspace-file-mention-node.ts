@@ -1,7 +1,7 @@
 import { workspaceFileMentionSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { inlineReferenceVariants } from "@okouai/ui";
-import { Node } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { createInlineMentionNode } from "./composer-artifact-mention-node.ts";
 import { WORKSPACE_FILE_MENTION_NODE_NAME } from "./user-message-document-codec.ts";
 
 export function workspaceFileMentionText(node: ProseMirrorNode): string {
@@ -15,11 +15,8 @@ export function workspaceFileMentionText(node: ProseMirrorNode): string {
 }
 
 export function createWorkspaceFileMentionNode() {
-  return Node.create({
+  return createInlineMentionNode({
     name: WORKSPACE_FILE_MENTION_NODE_NAME,
-    group: "inline",
-    inline: true,
-    atom: true,
     addAttributes() {
       return {
         workspaceId: { default: "" },

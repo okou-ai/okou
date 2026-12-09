@@ -8,10 +8,13 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { computerUseSessionHostRoutes } from "../computer-use-session-hosts";
 import { workspacesRoutes } from "../workspaces";
 import type { ApiTestUser } from "./helpers/api-bdd";
-import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+const headers = Object.freeze({
+  authorization: "Bearer clerk-session",
+  "x-client-type": "Desktop",
+  "x-client-version": "0.99.0",
+});
 
 function member(
   orgId = `org_${randomUUID()}`,
@@ -25,8 +28,30 @@ function member(
   };
 }
 
-function signIn(actor: ApiTestUser) {
-  createRouteMocks(context).clerk.session(actor.userId, actor.orgId ?? "");
+function signIn(actor: ApiTestUser, sessionId = `sess_${actor.userId}`) {
+  context.mocks.clerk.authenticateRequest.mockResolvedValue({
+    isAuthenticated: true,
+    toAuth: () => {
+      return { ...actor, sessionId };
+    },
+  });
+  context.mocks.clerk.sessions.getSession.mockResolvedValue({
+    id: sessionId,
+    userId: actor.userId,
+    status: "active",
+  });
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+    {
+      data: [
+        {
+          organization: { id: actor.orgId ?? "" },
+          publicUserData: { userId: actor.userId },
+          role: actor.orgRole ?? "org:admin",
+        },
+      ],
+      totalCount: 1,
+    },
+  );
 }
 
 const app = setupApp({

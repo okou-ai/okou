@@ -1,7 +1,7 @@
 import { workspaceSkillMentionSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { inlineReferenceVariants } from "@okouai/ui";
-import { Node } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { createInlineMentionNode } from "./composer-artifact-mention-node.ts";
 import { WORKSPACE_SKILL_MENTION_NODE_NAME } from "./user-message-document-codec.ts";
 
 export function workspaceSkillMentionText(node: ProseMirrorNode): string {
@@ -16,11 +16,8 @@ export function workspaceSkillMentionText(node: ProseMirrorNode): string {
 }
 
 export function createWorkspaceSkillMentionNode() {
-  return Node.create({
+  return createInlineMentionNode({
     name: WORKSPACE_SKILL_MENTION_NODE_NAME,
-    group: "inline",
-    inline: true,
-    atom: true,
     addAttributes() {
       return {
         workspaceId: { default: "" },
