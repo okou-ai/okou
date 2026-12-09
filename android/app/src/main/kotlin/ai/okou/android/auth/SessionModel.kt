@@ -228,7 +228,7 @@ private class ConversationActionRecovery(
     val devices: List<RemoteDeviceActionModel.Entry>,
     val connectors: Map<String, ConnectorConversationModel.Entry>,
     val workspaceActions: WorkspaceConversationActionModel.Recovery?,
-    val mailWrites: Map<String, MailDraftModel.Write>,
+    val mailWrites: Map<String, MailDraftModel.PendingWrite>,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =

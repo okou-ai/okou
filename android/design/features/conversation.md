@@ -863,6 +863,9 @@ Keep both write controls unavailable while a write is in progress or its
 outcome is unknown. For an unconfirmed send or delete, keep the panel open and
 offer `Check status` for the original draft.
 Show sent or deleted state when the canonical result establishes it.
+After Outlook acknowledges a delete, check the original draft before showing
+it as deleted. If Outlook requires reconnection, retain the draft and offer
+to reconnect its account.
 
 When the mail provider limits requests, retain the reviewed draft and tell
 the user to try again later. Wait for an eligible action or a fresh
@@ -1028,6 +1031,8 @@ again. Keep the original follow-up text when retrying the same input.
 - Lose the response to a mail draft deletion. Verify that `Check status`
   can still read the draft and both writes stay unavailable after reopening
   the panel until the server confirms the outcome.
+- Acknowledge an Outlook deletion and return a draft that requires
+  reconnection on the next read. Verify the review offers `Reconnect`.
 - Replace a Gmail draft attachment with the same name and size. Verify that
   an open preview reloads. Repeat the replacement just before tapping Send
   and verify the panel shows the changed draft for review before sending.

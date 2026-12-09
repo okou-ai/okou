@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemProvider
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
+import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.IOException
@@ -309,6 +310,60 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun outlookDeleteAcknowledgementCanRequireReconnectingTheDraftAccount() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            val reviewed = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+            fixture.drafts[firstMailId] = reviewed
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            fixture.onDelete = {
+                it.copy(
+                    accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                    detailAvailable = false,
+                )
+            }
+
+            model.delete(firstMailId, reviewed)
+            advanceUntilIdle()
+
+            val entry = checkNotNull(model.state.value[firstMailId])
+            assertEquals(MailDraftStatus.DRAFT, entry.draft?.status)
+            assertTrue(entry.draft?.needsReconnect == true)
+            assertFalse(entry.canDelete)
+            assertTrue(model.recoverWrites().isEmpty())
+            assertEquals(listOf(firstMailId), fixture.deletes)
+        }
+    }
+
+    @Test
+    fun outlookDeleteStaysUnconfirmedWhenItsReadbackFails() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            val reviewed = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+            fixture.drafts[firstMailId] = reviewed
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            fixture.beforeDelete = { fixture.readFailure = ApiFailure.Http(403, null, null, null) }
+
+            model.delete(firstMailId, reviewed)
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftModel.Error.DeleteUnconfirmed,
+                model.state.value[firstMailId]?.error,
+            )
+            assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
+
+            fixture.readFailure = null
+            model.refresh(firstMailId)
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
+            assertTrue(model.recoverWrites().isEmpty())
+            assertEquals(listOf(firstMailId), fixture.deletes)
+        }
+    }
+
+    @Test
     fun anUnconfirmedDeleteBlocksWritesUntilItsStatusIsKnown() = runTest {
         withFixture { fixture ->
             val model = fixture.model
@@ -400,9 +455,12 @@ class MailDraftModelTest {
         var beforeBatch: suspend () -> Unit = {}
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var beforeDelete: suspend () -> Unit = {}
+        var onDelete: (MailDraft) -> MailDraft = {
+            it.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+        }
         val model = newOwner(emptyMap())
 
-        fun newOwner(recovered: Map<String, MailDraftModel.Write>) =
+        fun newOwner(recovered: Map<String, MailDraftModel.PendingWrite>) =
             MailDraftModel(
                     this,
                     { true },
@@ -433,8 +491,7 @@ class MailDraftModelTest {
         override suspend fun delete(id: String) {
             deletes += id
             beforeDelete()
-            drafts[id] =
-                drafts.getValue(id).copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+            drafts[id] = onDelete(drafts.getValue(id))
         }
 
         override suspend fun part(id: String, partId: String, maxBytes: Long) =

@@ -31,7 +31,7 @@ internal constructor(
     internal val authorization: ConnectorModel? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
     changes: Flow<ChatChanges> = emptyFlow(),
-    recoveredWrites: Map<String, Write> = emptyMap(),
+    recoveredWrites: Map<String, PendingWrite> = emptyMap(),
 ) : ViewModel() {
     internal enum class Error {
         ReadFailed,
@@ -42,9 +42,10 @@ internal constructor(
         DeleteUnconfirmed,
     }
 
-    internal enum class Write(val unconfirmedError: Error) {
+    internal enum class PendingWrite(val unconfirmedError: Error) {
         Send(Error.SendUnconfirmed),
         Delete(Error.DeleteUnconfirmed),
+        OutlookDeleteAcknowledged(Error.DeleteUnconfirmed),
     }
 
     internal data class Entry(
@@ -130,7 +131,7 @@ internal constructor(
         }
     }
 
-    internal fun recoverWrites(): Map<String, Write> = unconfirmedWrites.toMap()
+    internal fun recoverWrites(): Map<String, PendingWrite> = unconfirmedWrites.toMap()
 
     internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
         partPermits.withPermit {
@@ -297,17 +298,24 @@ internal constructor(
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {
+        val survivingOutlookDraft =
+            unconfirmedWrites[id] == PendingWrite.OutlookDeleteAcknowledged &&
+                draft.status == MailDraftStatus.DRAFT
         if (draft.status == MailDraftStatus.SENT || draft.status == MailDraftStatus.DELETED) {
             unconfirmedWrites.remove(id)
             confirmBatchMember(id, MailDraftBatchDraftsItemStatus.valueOf(draft.status.name))
+        } else if (survivingOutlookDraft) {
+            unconfirmedWrites.remove(id)
         }
         val existing = mutable.value[id]
         val error =
-            unconfirmedWrites[id]?.unconfirmedError
-                ?: existing?.error?.takeIf {
-                    draft.status == MailDraftStatus.DRAFT &&
-                        (it == Error.WriteRejected || it == Error.ReviewChanged)
-                }
+            if (survivingOutlookDraft && !draft.needsReconnect) Error.WriteRejected
+            else
+                unconfirmedWrites[id]?.unconfirmedError
+                    ?: existing?.error?.takeIf {
+                        draft.status == MailDraftStatus.DRAFT &&
+                            (it == Error.WriteRejected || it == Error.ReviewChanged)
+                    }
         put(id, Entry(draft, error, busy = existing?.busy == true))
         readProviderMark(draft.provider)
     }
@@ -357,13 +365,13 @@ internal constructor(
         report(error)
     }
 
-    internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, Write.Send)
+    internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
 
-    internal fun delete(id: String, reviewed: MailDraft) = mutate(id, reviewed, Write.Delete)
+    internal fun delete(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = false)
 
-    private fun mutate(id: String, reviewed: MailDraft, write: Write) {
+    private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
         val current = mutable.value[id] ?: return
-        val allowed = if (write == Write.Send) current.canSend else current.canDelete
+        val allowed = if (sending) current.canSend else current.canDelete
         if (current.draft != reviewed || !allowed) return
         put(id, current.copy(busy = true, error = null))
         cancelRead(id)
@@ -380,17 +388,28 @@ internal constructor(
                         put(id, Entry(fresh, Error.ReviewChanged, busy = true))
                     return@launch
                 }
-                unconfirmedWrites[id] = write
-                when (write) {
-                    Write.Send -> {
-                        val result = service.send(id)
-                        if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
-                            unconfirmedWrites.remove(id)
-                        }
-                        acceptRead(id, result)
+                if (sending) {
+                    unconfirmedWrites[id] = PendingWrite.Send
+                    val result = service.send(id)
+                    if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
+                        unconfirmedWrites.remove(id)
                     }
-                    Write.Delete -> {
-                        service.delete(id)
+                    acceptRead(id, result)
+                } else {
+                    unconfirmedWrites[id] = PendingWrite.Delete
+                    service.delete(id)
+                    if (fresh.provider == MailDraftProvider.OUTLOOK) {
+                        unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+                        // The endpoint can acknowledge a delete when Outlook requires reconnecting.
+                        try {
+                            val result = permits.withPermit { service.get(id) }
+                            currentCoroutineContext().ensureActive()
+                            acceptRead(id, result)
+                        } catch (error: ApiFailure) {
+                            currentCoroutineContext().ensureActive()
+                            readFailure(id, error)
+                        }
+                    } else {
                         acceptRead(
                             id,
                             fresh.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
@@ -420,7 +439,13 @@ internal constructor(
                             error = unconfirmed?.unconfirmedError ?: updated.error,
                         ),
                     )
-                if (pending.remove(id) || unconfirmed != null) refresh(id)
+                if (
+                    pending.remove(id) ||
+                        unconfirmed == PendingWrite.Send ||
+                        unconfirmed == PendingWrite.Delete
+                ) {
+                    refresh(id)
+                }
             }
         }
     }
