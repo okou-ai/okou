@@ -62,6 +62,7 @@ fn base_registration<'a>() -> SandboxRegistration<'a> {
         vars: None,
         capture_network_bodies: false,
         billable_firewalls: &[],
+        subscription_usage_identity: None,
         model_usage_provider: None,
         model_usage_long_context_min_total_input_tokens: None,
         pi_model_config: None,
@@ -330,6 +331,7 @@ async fn registry_register_and_unregister() {
             vars: None,
             capture_network_bodies: false,
             billable_firewalls: vec![],
+            subscription_usage_identity: None,
             model_usage_provider: None,
             model_usage_long_context_min_total_input_tokens: None,
             pi_model_config: None,
@@ -1984,8 +1986,13 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
             metadata_key: Some("codex-oauth-token".to_string()),
         },
     )]);
+    let identity = runner_types::types::SubscriptionUsageIdentity {
+        user_id: "run-user".to_string(),
+        org_id: "run-org".to_string(),
+    };
     let registration = SandboxRegistration {
         secret_connector_metadata_map: Some(&metadata),
+        subscription_usage_identity: Some(&identity),
         ..base_registration()
     };
     harness
@@ -1999,6 +2006,10 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
         .await
         .unwrap();
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        value["sandboxes"]["10.200.0.6"]["subscriptionUsageIdentity"],
+        serde_json::json!({"userId": "run-user", "orgId": "run-org"})
+    );
     assert_eq!(
         value["sandboxes"]["10.200.0.6"]["secretConnectorMetadataMap"]["CHATGPT_ACCESS_TOKEN"]["sourceUserId"],
         "user-123"

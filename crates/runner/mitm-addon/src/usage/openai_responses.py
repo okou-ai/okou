@@ -87,6 +87,7 @@ class OpenAIResponsesClientEvent:
     is_prewarm: bool
     request_kind: _OpenAIResponsesClientRequestKind = "unknown"
     work_limit_exceeded: bool = False
+    effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,7 +137,11 @@ class OpenAIResponsesEvent:
     _classification: _ResponsesEventTypeClassification
 
 
+_EFFORT_PATH = ("reasoning", "effort")
+_EFFORT_FIELD = ScalarField("string", max_bytes=32, overflow_policy="discard")
+
 _RESPONSES_RESPONSE_TEXT_FIELDS = {
+    _EFFORT_PATH: _EFFORT_FIELD,
     ("id",): MODEL_USAGE_IDENTITY_FIELD,
     ("model",): MODEL_USAGE_IDENTITY_FIELD,
     ("service_tier",): ScalarField("string", max_bytes=1024),
@@ -182,6 +187,7 @@ _RESPONSES_WEBSOCKET_USAGE_QUANTITY_PATHS = tuple(
     if field.kind == "int"
 )
 _RESPONSES_CLIENT_SCALAR_FIELDS = {
+    _EFFORT_PATH: _EFFORT_FIELD,
     ("type",): ScalarField("string", max_bytes=1024, overflow_policy="discard"),
     ("generate",): ScalarField("bool"),
 }
@@ -222,7 +228,7 @@ def inspect_openai_responses_client_event_steps(
     """Inspect client intent with bounded feeds and one total-message budget."""
     extractor = JsonSelectiveExtractor(
         scalar_fields=_RESPONSES_CLIENT_SCALAR_FIELDS,
-        scalar_consistency_paths={("type",), ("generate",)},
+        scalar_consistency_paths={("type",), ("generate",), _EFFORT_PATH},
         max_work_units=MODEL_JSON_MAX_WORK_UNITS,
     )
     result = yield from _inspect_websocket_json_steps(extractor, body)
@@ -243,9 +249,15 @@ def inspect_openai_responses_client_event_steps(
     if not generate_is_consistent:
         return OpenAIResponsesClientEvent(False, "unknown")
 
+    effort = (
+        result.values.get(_EFFORT_PATH)
+        if extractor.selected_scalar_values_are_consistent(_EFFORT_PATH)
+        else None
+    )
     return OpenAIResponsesClientEvent(
         result.values.get(("generate",)) is False,
         "create",
+        effort=effort if isinstance(effort, str) else None,
     )
 
 
@@ -448,6 +460,9 @@ def _store_response_values(values: dict, target: dict, prefix: tuple[str, ...] =
         values.get((*prefix, "usage", "input_tokens_details", "cached_tokens")),
         values.get((*prefix, "usage", "input_tokens_details", "cache_write_tokens")),
     )
+    effort = values.get((*prefix, *_EFFORT_PATH))
+    if isinstance(effort, str) and effort:
+        target["effort"] = effort
     if partition.overlaps:
         target["input_partition_incomplete"] = True
     update_openai_usage_metadata(
@@ -506,6 +521,9 @@ def merge_openai_responses_usage_result(target: dict, source: dict) -> None:
     if target_has_positive_quantity and not source_has_positive_quantity:
         return
 
+    effort = source.get("effort")
+    if isinstance(effort, str) and effort:
+        target["effort"] = effort
     update_openai_usage_metadata(
         target,
         model=source.get("model"),

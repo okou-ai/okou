@@ -53,6 +53,14 @@ pub fn reuse_key_kind(reuse_key: &str) -> &'static str {
 // Complete execution input
 // ---------------------------------------------------------------------------
 
+/// Host-side attribution for subscription usage telemetry.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionUsageIdentity {
+    pub user_id: String,
+    pub org_id: String,
+}
+
 /// Normalized inputs consumed by directly supplied and independent local jobs.
 ///
 /// The shared API publication normalizer constructs this type before execution.
@@ -65,6 +73,11 @@ pub fn reuse_key_kind(reuse_key: &str) -> &'static str {
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionContext {
     pub run_id: RunId,
+    /// Rollout fallback (surface: new Runner -> old API): optional while older
+    /// API builds predating `subscriptionUsageIdentity` remain serving or
+    /// retained for rollback (also `None` for local/benchmark fixtures).
+    #[serde(default)]
+    pub subscription_usage_identity: Option<SubscriptionUsageIdentity>,
     #[serde(default)]
     pub reuse_key: Option<String>,
     pub prompt: String,

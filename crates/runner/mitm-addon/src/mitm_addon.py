@@ -83,6 +83,7 @@ import response_streaming
 import run_usage
 import runner_control
 import runner_flush_lifecycle
+import subscription_usage
 import tcp_logging
 import terminal_usage
 import upstream_admission
@@ -2140,6 +2141,7 @@ def _finish_response_handling(
 
     if not model_websocket_usage.is_enabled(flow):
         run_usage.observe_terminal_http(flow)
+        subscription_usage.report_http(flow, latency_ms=latency_ms)
 
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
@@ -2231,6 +2233,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     response_streaming.finalize_model_sse_usage(flow)
     response_streaming.observe_interrupted_model_json(flow)
     run_usage.observe_terminal_http(flow, interrupted=True)
+    subscription_usage.report_http(flow, latency_ms=latency_ms, interrupted=True)
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
     # Connector parsers opt into interrupted reporting only when accumulated

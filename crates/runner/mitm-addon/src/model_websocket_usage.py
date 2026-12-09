@@ -1,5 +1,6 @@
 """Model-provider WebSocket usage lifecycle state and settlement."""
 
+import time
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -9,6 +10,7 @@ import flow_metadata
 import flow_metadata_keys as metadata_keys
 import openai_responses_events
 import run_usage
+import subscription_usage
 import usage
 from logging_utils import log_proxy_entry
 from usage.parse_error_diagnostics import ParseErrorWarningBudget
@@ -23,11 +25,15 @@ class _ActiveResponse:
 
     intent: Literal["normal", "prewarm"]
     response_id: str | None
+    effort: str | None
+    started_at_ns: int | None
 
 
 @dataclass(slots=True)
 class _OpenAIResponsesPrewarmState:
     pending_intent: Literal["normal", "prewarm"] | None = None
+    pending_effort: str | None = None
+    pending_started_at_ns: int | None = None
     active_response: _ActiveResponse | None = None
     ignored_response_diagnostics: dict[str, bool] = field(default_factory=dict)
     ambiguous: bool = False
@@ -70,6 +76,9 @@ def is_enabled(flow: http.HTTPFlow) -> bool:
 
 def release_state(flow: http.HTTPFlow) -> None:
     """Disable usage extraction after a terminal WebSocket or error hook."""
+    state = _usage_state(flow)
+    if state is not None:
+        _report_interrupted_response(flow, state, "interrupted")
     flow.metadata.pop(_MODEL_WEBSOCKET_PREWARM_STATE, None)
 
 
@@ -84,7 +93,35 @@ def interrupt_inspection(flow: http.HTTPFlow) -> None:
 
 def _clear_correlation_candidate(state: _OpenAIResponsesPrewarmState) -> None:
     state.pending_intent = None
+    state.pending_effort = None
+    state.pending_started_at_ns = None
     state.active_response = None
+
+
+def _report_interrupted_response(
+    flow: http.HTTPFlow, state: _OpenAIResponsesPrewarmState, outcome: str
+) -> None:
+    if state.ambiguous:
+        return
+    active = state.active_response
+    if active is not None and active.intent == "normal" and active.started_at_ns is not None:
+        subscription_usage.report_websocket(
+            flow,
+            {},
+            response_id=active.response_id,
+            outcome=outcome,
+            effort=active.effort,
+            started_at_ns=active.started_at_ns,
+        )
+    elif state.pending_intent == "normal" and state.pending_started_at_ns is not None:
+        subscription_usage.report_websocket(
+            flow,
+            {},
+            response_id=None,
+            outcome=outcome,
+            effort=state.pending_effort,
+            started_at_ns=state.pending_started_at_ns,
+        )
 
 
 def _lifecycle_ambiguity_reason(
@@ -167,6 +204,8 @@ def observe_client_event(
         _mark_correlation_ambiguous(flow, state, "overlapping_request")
         return
     state.pending_intent = "prewarm" if event.is_prewarm else "normal"
+    state.pending_effort = subscription_usage.normalize_effort(event.effort)
+    state.pending_started_at_ns = time.monotonic_ns()
 
 
 def _observe_server_lifecycle(
@@ -178,6 +217,7 @@ def _observe_server_lifecycle(
     if state.ambiguous:
         return
     if lifecycle.is_error:
+        _report_interrupted_response(flow, state, "error")
         reason = "server_error" if lifecycle.is_valid else _lifecycle_ambiguity_reason(lifecycle)
         _mark_correlation_ambiguous(flow, state, reason)
         return
@@ -201,8 +241,12 @@ def _observe_server_lifecycle(
         state.active_response = _ActiveResponse(
             intent=state.pending_intent,
             response_id=lifecycle.response_id,
+            effort=state.pending_effort,
+            started_at_ns=state.pending_started_at_ns,
         )
         state.pending_intent = None
+        state.pending_effort = None
+        state.pending_started_at_ns = None
         return
     if not lifecycle.is_valid:
         if state.pending_intent is not None or state.active_response is not None:
@@ -399,18 +443,26 @@ def feed_usage(
         run_usage.terminal_response(flow)
 
     active_response = prewarm_state.active_response
-    active_response_id = active_response.response_id if active_response is not None else None
     if (
         lifecycle is not None
         and lifecycle.is_terminal
         and lifecycle.is_valid
         and not prewarm_state.ambiguous
-        and active_response_id is not None
-        and active_response_id == lifecycle.response_id
+        and active_response is not None
+        and active_response.response_id is not None
+        and active_response.response_id == lifecycle.response_id
     ):
-        if (
-            prewarm_state.active_response is not None
-            and prewarm_state.active_response.intent == "prewarm"
-        ):
-            _retain_ignored_response_id(flow, prewarm_state, active_response_id)
+        if active_response.intent == "prewarm":
+            _retain_ignored_response_id(flow, prewarm_state, active_response.response_id)
+        elif active_response.started_at_ns is not None:
+            subscription_usage.report_websocket(
+                flow,
+                usage_result
+                if usage_result is not None and message_id == lifecycle.response_id
+                else {},
+                response_id=active_response.response_id,
+                outcome=lifecycle.event_type or "terminal",
+                effort=active_response.effort,
+                started_at_ns=active_response.started_at_ns,
+            )
         prewarm_state.active_response = None

@@ -88,7 +88,7 @@ pub mod runners {
     /// Generated decode-path schemas under `runners::execution_publication`.
     pub mod execution_publication {
         const NODES: &[crate::decode_path::DecodePathNode] = &[
-            crate::decode_path::DecodePathNode::Object(98, 34),
+            crate::decode_path::DecodePathNode::Object(100, 35),
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::Sequence(4),
@@ -247,8 +247,11 @@ pub mod runners {
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::Leaf,
             crate::decode_path::DecodePathNode::Leaf,
+            crate::decode_path::DecodePathNode::Object(98, 2),
             crate::decode_path::DecodePathNode::Leaf,
-            crate::decode_path::DecodePathNode::DynamicMap(161),
+            crate::decode_path::DecodePathNode::Leaf,
+            crate::decode_path::DecodePathNode::Leaf,
+            crate::decode_path::DecodePathNode::DynamicMap(164),
             crate::decode_path::DecodePathNode::Leaf,
         ];
 
@@ -351,6 +354,8 @@ pub mod runners {
             crate::decode_path::DecodePathField::new("versionId", 158),
             crate::decode_path::DecodePathField::new("contentBundles", 132),
             crate::decode_path::DecodePathField::new("memory", 152),
+            crate::decode_path::DecodePathField::new("orgId", 160),
+            crate::decode_path::DecodePathField::new("userId", 161),
             crate::decode_path::DecodePathField::new("apiStartTime", 1),
             crate::decode_path::DecodePathField::new("appendSystemPrompt", 2),
             crate::decode_path::DecodePathField::new("billableFirewalls", 3),
@@ -386,8 +391,9 @@ pub mod runners {
             crate::decode_path::DecodePathField::new("secretConnectorMap", 123),
             crate::decode_path::DecodePathField::new("secretConnectorMetadataMap", 125),
             crate::decode_path::DecodePathField::new("startupInputs", 131),
-            crate::decode_path::DecodePathField::new("userTimezone", 159),
-            crate::decode_path::DecodePathField::new("vars", 160),
+            crate::decode_path::DecodePathField::new("subscriptionUsageIdentity", 159),
+            crate::decode_path::DecodePathField::new("userTimezone", 162),
+            crate::decode_path::DecodePathField::new("vars", 163),
         ];
 
         /// Decode-path schema for complete Runner execution input.

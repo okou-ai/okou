@@ -71,6 +71,7 @@ mod registry_application;
 mod run_usage;
 mod runtime;
 mod stderr;
+mod subscription_usage;
 
 pub use log_flush::{MitmJsonlFlushHandle, MitmRunLogFlush};
 pub use managed_process::ManagedMitmdump;

@@ -21,7 +21,13 @@ _ANTHROPIC_MESSAGES_ACCOUNTING_EVENTS = frozenset(
 _SseUsageParseErrorCallback = Callable[[str, str], None]
 AnthropicMessagesAccountingEventCallback = Callable[[str], None]
 
+_ANTHROPIC_USAGE_TEXT_FIELDS = {
+    ("usage", field): ScalarField("string", max_bytes=64, overflow_policy="discard")
+    for field in ("service_tier", "speed")
+}
+
 _MODEL_JSON_SCALAR_FIELDS = {
+    **_ANTHROPIC_USAGE_TEXT_FIELDS,
     ("id",): MODEL_USAGE_IDENTITY_FIELD,
     ("model",): MODEL_USAGE_IDENTITY_FIELD,
     **{("usage", field): MODEL_USAGE_QUANTITY_FIELD for field in ANTHROPIC_USAGE_FIELD_CATEGORIES},
@@ -31,6 +37,8 @@ _ANTHROPIC_SSE_SCALAR_FIELDS = {
     ("type",): ScalarField("string", max_bytes=1024),
     ("message", "id"): MODEL_USAGE_IDENTITY_FIELD,
     ("message", "model"): MODEL_USAGE_IDENTITY_FIELD,
+    **_ANTHROPIC_USAGE_TEXT_FIELDS,
+    **{("message", *path): field for path, field in _ANTHROPIC_USAGE_TEXT_FIELDS.items()},
     **{
         ("message", "usage", field): MODEL_USAGE_QUANTITY_FIELD
         for field in ANTHROPIC_USAGE_FIELD_CATEGORIES
@@ -46,6 +54,10 @@ def _store_selected_usage_values(values: dict, target: dict, prefix: tuple[str, 
     Preserve an already-recorded quantity in that case, while still recording
     initial zero values when a category has not appeared yet.
     """
+    for field in ("service_tier", "speed"):
+        value = values.get((*prefix, field))
+        if isinstance(value, str) and value:
+            target[field] = value
     for raw_field, category in ANTHROPIC_USAGE_FIELD_CATEGORIES.items():
         update_model_usage_quantity(target, category, values.get((*prefix, raw_field)))
 
