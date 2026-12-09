@@ -410,7 +410,7 @@ test("CC-only and BCC-only drafts are ready and sendable in the same batch", asy
   await findBatchStatus(panel, second, "Sent");
 });
 
-test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up to 3 drafts with rolling concurrency", async () => {
+test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up to 2 drafts with rolling concurrency", async () => {
   const ids = [
     batchMailId(1),
     batchMailId(2),
@@ -492,7 +492,6 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
     await Promise.all([
       started.get(ids[0])!.promise,
       started.get(ids[1])!.promise,
-      started.get(ids[2])!.promise,
     ]);
     await waitFor(() => {
       expect(dialog).not.toBeInTheDocument();
@@ -508,8 +507,8 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
         name: "Select Proposal 4",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2]]);
-    expect(peakInFlight).toBe(3);
+    expect(mailbox.sends).toStrictEqual([ids[0], ids[1]]);
+    expect(peakInFlight).toBe(2);
 
     // A provider event during an in-flight POST must not start a duplicate write.
     mailbox.drafts.set(
@@ -520,14 +519,14 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
       `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
       `mailDraftChanged:${ids[0]}`,
     );
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2]]);
+    expect(mailbox.sends).toStrictEqual([ids[0], ids[1]]);
 
-    // Releasing draft 2 while draft 1 is still blocked immediately backfills draft 4.
+    // Releasing draft 2 while draft 1 is still blocked immediately backfills draft 3.
     releases.get(ids[1])!.resolve();
-    await started.get(ids[3])!.promise;
+    await started.get(ids[2])!.promise;
     await findBatchStatus(panel, ids[1], "Sent");
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2], ids[3]]);
-    expect(peakInFlight).toBe(3);
+    expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2]]);
+    expect(peakInFlight).toBe(2);
     await waitFor(() => {
       expect(within(footer).getByRole("progressbar")).toHaveAttribute(
         "aria-valuetext",
@@ -541,7 +540,7 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
     for (const id of ids) {
       await findBatchStatus(panel, id, "Sent");
     }
-    expect(peakInFlight).toBe(3);
+    expect(peakInFlight).toBe(2);
     expect(new Set(mailbox.sends).size).toBe(6);
     expect(mailbox.sends).toHaveLength(6);
     expectSelectionBlocked(batchRow(panel, ids[0]), "Proposal 1");
@@ -579,27 +578,25 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
     }),
   );
   const firstStarted = context.mocks.deferred<void>();
-  const thirdStarted = context.mocks.deferred<void>();
   const releaseFirst = context.mocks.deferred<void>();
-  const releaseThird = context.mocks.deferred<void>();
-  let rateLimitSecond = true;
+  const rateLimited = context.mocks.deferred<void>();
+  let rateLimitThird = true;
   context.mocks.api(mailContract.sendDraft, async ({ params, respond }) => {
     const id = params.mailDraftId;
     mailbox.sends.push(id);
     if (id === ids[0]) {
       firstStarted.resolve();
       await releaseFirst.promise;
-    } else if (id === ids[1] && rateLimitSecond) {
-      rateLimitSecond = false;
+    } else if (id === ids[2] && rateLimitThird) {
+      // The second worker reaches draft 3 while draft 1 is still in flight.
+      rateLimitThird = false;
+      rateLimited.resolve();
       return respond(400, {
         error: {
           code: MAIL_RATE_LIMITED_CODE,
           message: "Gmail is temporarily rate-limiting email requests.",
         },
       });
-    } else if (id === ids[2] && !releaseThird.settled()) {
-      thirdStarted.resolve();
-      await releaseThird.promise;
     }
     const draft = mailbox.drafts.get(id)!;
     const sent: MailDraft = {
@@ -630,9 +627,8 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
   const dialog = await sendConfirmation(5);
   try {
     click(await findMailButton("Send", dialog));
-    await Promise.all([firstStarted.promise, thirdStarted.promise]);
+    await Promise.all([firstStarted.promise, rateLimited.promise]);
     releaseFirst.resolve();
-    releaseThird.resolve();
 
     const footer = panel.querySelector("footer")!;
     await waitFor(() => {
@@ -644,9 +640,9 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
     expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2]]);
     expect(mailbox.reads).toHaveLength(readsBeforeSend);
 
-    // Draft 2 (429) and drafts 4–5 remain ready drafts, checked for explicit retry.
+    // Draft 3 (429) and drafts 4–5 remain ready drafts, checked for explicit retry.
     for (const [id, index] of [
-      [ids[1], 2],
+      [ids[2], 3],
       [ids[3], 4],
       [ids[4], 5],
     ] as const) {
@@ -662,23 +658,20 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
     click(await findBatchSendButton(panel, "Send 3 emails"));
     const retryDialog = await sendConfirmation(3);
     click(await findMailButton("Send", retryDialog));
-    for (const id of [ids[1], ids[3], ids[4]]) {
+    for (const id of [ids[2], ids[3], ids[4]]) {
       await findBatchStatus(panel, id, "Sent");
     }
     expect(mailbox.sends).toStrictEqual([
       ids[0],
       ids[1],
       ids[2],
-      ids[1],
+      ids[2],
       ids[3],
       ids[4],
     ]);
   } finally {
     if (!releaseFirst.settled()) {
       releaseFirst.resolve();
-    }
-    if (!releaseThird.settled()) {
-      releaseThird.resolve();
     }
   }
 });
