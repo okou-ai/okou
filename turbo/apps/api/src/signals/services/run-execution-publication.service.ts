@@ -100,6 +100,10 @@ export function buildExecutionContext(args: {
       contentBundles: args.contentBundles,
     },
     isFirstRun: args.run.isFirstRun,
+    subscriptionUsageIdentity: {
+      userId: args.run.userId,
+      orgId: args.run.orgId,
+    },
     runId: args.run.id,
     reuseKey: args.reuseKey,
     prompt: args.run.prompt,

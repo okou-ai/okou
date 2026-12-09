@@ -2329,6 +2329,7 @@ pub(super) async fn register_proxy(
         capture_network_bodies: context.capture_network_bodies.unwrap_or(false),
         billable_firewalls: &context.billable_firewalls,
         model_usage_provider: context.model_usage_provider.as_deref(),
+        subscription_usage_identity: context.subscription_usage_identity.as_ref(),
         model_usage_long_context_min_total_input_tokens: context
             .model_usage_long_context_min_total_input_tokens,
         pi_model_config: context.pi_model_config.as_ref(),

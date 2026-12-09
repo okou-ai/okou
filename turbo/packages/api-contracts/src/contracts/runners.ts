@@ -762,6 +762,10 @@ const executionContextObjectSchema = object({
   startupInputs: startupInputsSchema,
   // Chat execution telemetry context.
   isFirstRun: boolean().optional(),
+  subscriptionUsageIdentity: object({
+    userId: string(),
+    orgId: string(),
+  }).optional(),
   runId: uuid(),
   reuseKey: string().nullable().optional(),
   prompt: string(),

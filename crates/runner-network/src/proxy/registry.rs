@@ -65,6 +65,8 @@ struct SandboxEntry<P = NetworkPolicy> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_usage_provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    subscription_usage_identity: Option<runner_types::types::SubscriptionUsageIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     model_usage_long_context_min_total_input_tokens: Option<u64>,
     /// API-captured, non-secret model intent for host-side request validation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,6 +92,7 @@ pub struct SandboxRegistration<'a> {
     pub capture_network_bodies: bool,
     pub billable_firewalls: &'a [String],
     pub model_usage_provider: Option<&'a str>,
+    pub subscription_usage_identity: Option<&'a runner_types::types::SubscriptionUsageIdentity>,
     pub model_usage_long_context_min_total_input_tokens: Option<u64>,
     pub pi_model_config: Option<&'a serde_json::Value>,
 }
@@ -906,6 +909,7 @@ impl ProxyRegistryHandle {
                 capture_network_bodies: registration.capture_network_bodies,
                 billable_firewalls: registration.billable_firewalls.to_vec(),
                 model_usage_provider: registration.model_usage_provider.map(String::from),
+                subscription_usage_identity: registration.subscription_usage_identity.cloned(),
                 model_usage_long_context_min_total_input_tokens: registration
                     .model_usage_long_context_min_total_input_tokens,
                 pi_model_config: registration.pi_model_config.cloned(),

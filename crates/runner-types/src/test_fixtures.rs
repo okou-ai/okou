@@ -40,6 +40,7 @@ pub fn execution_context_for_test(run_id: RunId) -> ExecutionContext {
         disallowed_tools: None,
         feature_flags: None,
         billable_firewalls: vec![],
+        subscription_usage_identity: None,
         model_usage_provider: None,
         model_usage_long_context_min_total_input_tokens: None,
         codex_runtime_config: None,

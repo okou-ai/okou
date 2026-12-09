@@ -331,6 +331,7 @@ impl super::LocalJobSource for LocalProvider {
             disallowed_tools: None,
             feature_flags: req.feature_flags,
             billable_firewalls: vec![],
+            subscription_usage_identity: None,
             model_usage_provider: None,
             model_usage_long_context_min_total_input_tokens: None,
             codex_runtime_config: None,

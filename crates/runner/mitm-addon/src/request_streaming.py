@@ -16,6 +16,7 @@ from mitmproxy import http
 
 import flow_metadata_keys as metadata_keys
 import stream_capture
+import subscription_usage
 from body_limits import STREAM_BUFFER_LIMIT
 
 _REQUEST_STREAM_CALLBACK = "_request_stream_callback"
@@ -42,11 +43,14 @@ def configure_request_stream(
     buf_limit = STREAM_BUFFER_LIMIT
     retain_body = capture_body or inspect_body
     capture = stream_capture.StreamCapture() if retain_body else None
+    observe_usage_request = subscription_usage.request_observer(flow)
 
     def stream_and_buffer(chunk: bytes) -> bytes:
         state["total_bytes"] += len(chunk)
         if capture is not None:
             capture.append(chunk, limit=buf_limit)
+        if observe_usage_request is not None:
+            observe_usage_request(chunk)
         return chunk
 
     flow.request.stream = stream_and_buffer

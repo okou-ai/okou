@@ -298,6 +298,7 @@ async fn real_python_registry_owner_accepts_rust_writer_source_bound_inline_buil
         vars: None,
         capture_network_bodies: false,
         billable_firewalls: &[],
+        subscription_usage_identity: None,
         model_usage_provider: None,
         model_usage_long_context_min_total_input_tokens: None,
         pi_model_config: None,
