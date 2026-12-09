@@ -326,31 +326,33 @@ internal fun ConversationShareActions(
                     remember(state.rows, state.selected) {
                         state.rows.filter { it.message.id in state.selected }
                     }
-                LazyColumn(
-                    Modifier.weight(1f, fill = false).testTag("conversation_share_review_content"),
-                ) {
-                    item {
-                        ShareAudienceOptions(
-                            state.audience,
-                            state.canSelectAudience,
-                            workspaceName,
-                            visit::selectAudience,
-                        )
-                    }
-                    item {
-                        HorizontalDivider()
-                        ShareLinkNote(
-                            stringResource(R.string.conversation_share_snapshot_hint),
-                            Modifier.padding(vertical = 8.dp),
-                        )
-                    }
-                    items(selected, key = { it.message.id }) { row ->
-                        ConversationShareMessage(
-                            row.message,
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
-                        )
-                        HorizontalDivider()
+                // The opening focus belongs to Preview even when the scope rows scroll away.
+                ShareAudienceOptions(
+                    state.audience,
+                    state.canSelectAudience,
+                    workspaceName,
+                    visit::selectAudience,
+                ) { scopeChoices ->
+                    LazyColumn(
+                        Modifier.weight(1f, fill = false)
+                            .testTag("conversation_share_review_content"),
+                    ) {
+                        item { scopeChoices() }
+                        item {
+                            HorizontalDivider()
+                            ShareLinkNote(
+                                stringResource(R.string.conversation_share_snapshot_hint),
+                                Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                        items(selected, key = { it.message.id }) { row ->
+                            ConversationShareMessage(
+                                row.message,
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
+                            )
+                            HorizontalDivider()
+                        }
                     }
                 }
             }
@@ -386,6 +388,7 @@ private fun ShareAudienceOptions(
     enabled: Boolean,
     workspaceName: String?,
     select: (ConversationShareVisibilityAudience) -> Unit,
+    content: @Composable (scopeChoices: @Composable () -> Unit) -> Unit = { it() },
 ) {
     ShareLinkScopeChoices(
         onlyMe = ConversationShareVisibilityAudience.PRIVATE,
@@ -396,6 +399,7 @@ private fun ShareAudienceOptions(
         workspaceName = workspaceName,
         privateHint = R.string.conversation_share_private_hint,
         onSelect = select,
+        content = content,
     )
 }
 

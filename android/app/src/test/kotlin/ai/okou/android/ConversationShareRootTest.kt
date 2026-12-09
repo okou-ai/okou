@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -141,6 +143,41 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             panelAction("Create link").assertIsDisplayed()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h460dp")
+    fun returningToThePreviewChoicesKeepsFocusOnTheCurrentAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val originalScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
+        instrumentation.setInTouchMode(false)
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            ConversationShareApiFixture(
+                app.fixture,
+                precedingPrompts = List(8) { index -> "Earlier request ${index + 1}" },
+            )
+            compose.activityRule.scenario.recreate()
+            openShareSelection()
+            compose.onNodeWithText("Select all").performClick()
+            compose.onNodeWithTag("conversation_share_preview").performClick()
+            val onlyMe = compose.onNodeWithText("Only me")
+            onlyMe.assertIsFocused()
+            val action = panelAction("Create link")
+            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+
+            val preview = compose.onNodeWithTag("conversation_share_review_content")
+            preview.performScrollToNode(hasText(SHARE_ANSWER))
+            previewMessage(SHARE_ANSWER).assertIsDisplayed()
+            onlyMe.assertIsNotDisplayed()
+            action.assertIsFocused()
+            preview.performScrollToIndex(0)
+            onlyMe.assertIsDisplayed()
+            action.assertIsFocused()
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+            instrumentation.resetInTouchMode()
         }
     }
 

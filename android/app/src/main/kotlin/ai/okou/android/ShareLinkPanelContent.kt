@@ -43,6 +43,7 @@ internal fun <T : Enum<T>> ShareLinkScopeChoices(
     workspaceName: String?,
     @StringRes privateHint: Int,
     onSelect: (T) -> Unit,
+    content: @Composable (scopeChoices: @Composable () -> Unit) -> Unit = { it() },
 ) {
     val workspaceHint =
         if (workspaceName.isNullOrBlank())
@@ -58,27 +59,31 @@ internal fun <T : Enum<T>> ShareLinkScopeChoices(
                 stringResource(R.string.artifact_public_link_hint),
             ),
         )
-    Text(
-        stringResource(R.string.artifact_link_who_can_view),
-        Modifier.padding(horizontal = ShareLinkTextInset, vertical = 8.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-    )
     SettingsChoiceFocus(
         rememberSettingsChoiceFocus(),
         initialKey = selected?.name,
         isAvailable = { key -> choices.any { it.first.name == key } },
         revealOnOpen = true,
     ) { position ->
-        Column(Modifier.fillMaxWidth().selectableGroup()) {
-            choices.forEach { (scope, title, hint) ->
-                SettingsRadioRow(
-                    stringResource(title),
-                    selected = selected == scope,
-                    enabled = enabled,
-                    supportingText = hint,
-                    modifier = position(scope.name),
-                    onClick = { onSelect(scope) },
-                )
+        content {
+            Text(
+                stringResource(R.string.artifact_link_who_can_view),
+                Modifier.padding(horizontal = ShareLinkTextInset, vertical = 8.dp).semantics {
+                    heading()
+                },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                choices.forEach { (scope, title, hint) ->
+                    SettingsRadioRow(
+                        stringResource(title),
+                        selected = selected == scope,
+                        enabled = enabled,
+                        supportingText = hint,
+                        modifier = position(scope.name),
+                        onClick = { onSelect(scope) },
+                    )
+                }
             }
         }
     }

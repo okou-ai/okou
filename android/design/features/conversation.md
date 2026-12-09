@@ -656,7 +656,9 @@ operation or the link result returns to the original chat.
   receives keyboard focus. Go Back to edit without losing the selection or
   draft. Compare Preview, Link created, and Manage access in light and dark,
   including at 320dp and 200% font scale. Verify that the options, transcript,
-  URL and actions remain reachable. Cover short and wide windows as well.
+  URL and actions remain reachable. With Create link focused, scroll through
+  a long preview and back and verify that focus stays on Create link. Cover
+  short and wide windows as well.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
