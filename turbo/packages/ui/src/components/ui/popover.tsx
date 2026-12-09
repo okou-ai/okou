@@ -138,7 +138,7 @@ const PopoverItem = React.forwardRef<
       ref={ref}
       data-slot="popover-item"
       className={cn(
-        "relative flex w-full cursor-default select-none items-center gap-2 rounded-lg px-2 text-left text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+        "relative flex w-full select-none items-center gap-2 rounded-lg px-2 text-left text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
         MENU_ROW_HEIGHT_CLASS,
         className,
       )}
