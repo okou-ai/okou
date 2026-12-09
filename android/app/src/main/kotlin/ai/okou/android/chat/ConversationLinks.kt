@@ -49,7 +49,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal const val ConversationLinkAnnotation = "conversation-link"
 
 internal sealed interface ConversationLink {
-    data class Web(val url: HttpUrl) : ConversationLink
+    data class Web(val url: HttpUrl, val hasParentTraversal: Boolean = false) : ConversationLink
 
     data class Chat(val threadId: String, val anchor: MessageLinkAnchor?) : ConversationLink
 
@@ -77,25 +77,15 @@ internal fun conversationLink(
     webOrigin: String,
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): ConversationLink? {
-    if (value.isBlank() || value.any { it.isWhitespace() || it == '\\' } || value.startsWith("//"))
-        return null
     val relative = TrustedPlatformUrls.isTrustedPlatformRelativePath(value)
-    if (
-        !relative &&
-            (!value.startsWith("https://", ignoreCase = true) &&
-                !value.startsWith("http://", ignoreCase = true) ||
-                value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@'))
-    )
-        return null
-    val webBase = webOrigin.toHttpUrlOrNull() ?: appWebOrigin
-    val url = if (relative) webBase.resolve(value) else value.toHttpUrlOrNull()
-    if (url == null || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    val parsed =
+        TrustedPlatformUrls.parseHttpUrl(
+            value,
+            relativeBase = if (relative) webOrigin.toHttpUrlOrNull() ?: appWebOrigin else null,
+        ) ?: return null
+    val url = parsed.url
     val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
-    val beforeQuery = value.substringBefore('#').substringBefore('?')
-    val path =
-        if (relative) beforeQuery
-        else beforeQuery.substringAfter("://").substringAfter('/', "").let { "/$it" }
-    val threadId = chatLinkPath.matchEntire(path)?.groupValues?.get(1)
+    val threadId = chatLinkPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)
     if (trusted && threadId != null && !isRemoteDeviceApprovalUrl(url)) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")
@@ -107,7 +97,7 @@ internal fun conversationLink(
                 ?.let { MessageLinkAnchor(it, isRun) }
         return ConversationLink.Chat(threadId, anchor)
     }
-    return ConversationLink.Web(url)
+    return ConversationLink.Web(url, parsed.hasParentTraversal)
 }
 
 internal data class ConversationLinkActions(

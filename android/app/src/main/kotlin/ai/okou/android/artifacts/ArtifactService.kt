@@ -24,6 +24,8 @@ import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.chatTime
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.content.Context
@@ -222,8 +224,10 @@ internal constructor(
     internal val links = ArtifactLinkAccess(api)
     internal val images = ArtifactImageFiles(imageContext, transfers)
 
-    private val referenceOrigins =
-        setOfNotNull(apiOrigin.toHttpUrlOrNull(), BuildConfig.WEB_ORIGIN.toHttpUrlOrNull())
+    private val usesProductionImageTransforms =
+        listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {
+            it.toHttpUrlOrNull()?.host == "app.okou.ai"
+        }
 
     internal suspend fun relatedChats(
         threadId: String,
@@ -316,6 +320,9 @@ internal constructor(
 
     internal fun parseArtifact(id: String): MessageArtifact? =
         parseMessageArtifact(id, BuildConfig.WEB_ORIGIN, apiOrigin)
+
+    internal fun parseArtifact(link: ConversationLink.Web): MessageArtifact? =
+        if (link.hasParentTraversal) null else parseArtifact(link.url.toString())
 
     internal suspend fun info(id: String): ArtifactInfo {
         if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)
@@ -831,8 +838,7 @@ internal constructor(
             host.endsWith(".r2.cloudflarestorage.com") && queryParameter("X-Amz-Signature") != null
         ) {
             val origin =
-                if (referenceOrigins.any { it.host == "app.okou.ai" }) "https://a.okou.io"
-                else "https://cdn.vm7.io"
+                if (usesProductionImageTransforms) "https://a.okou.io" else "https://cdn.vm7.io"
             return artifactHttpsUrl("$origin$transform/$this")
         }
         if (host !in artifactResizeHosts || encodedPath.startsWith("/cdn-cgi/image/")) return null
@@ -879,17 +885,8 @@ internal constructor(
             throw error
         }
 
-    private fun artifactReference(value: String): String? {
-        val path =
-            if (value.startsWith("/artifacts/")) value.substringBefore('#')
-            else {
-                val address = artifactHttpsUrl(value) ?: return null
-                if (referenceOrigins.none { it.host == address.host && it.port == address.port })
-                    return null
-                address.encodedPath
-            }
-        return artifactReferencePath.matchEntire(path)?.groupValues?.get(1)
-    }
+    private fun artifactReference(value: String): String? =
+        (parseArtifact(value) as? MessageArtifact.Reference)?.reference
 }
 
 private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
@@ -920,9 +917,6 @@ internal fun chatAttachment(value: String): ChatAttachmentReference? {
         ChatAttachmentReference(id, name, type)
     else null
 }
-
-private val artifactReferencePath =
-    Regex("/artifacts/((?:[a-f0-9]{32}|[a-z0-9]{10})(?:\\.[a-z0-9]{1,12})?)")
 
 internal fun knownMessageSiteInfo(id: String): ArtifactInfo? =
     when (val artifact = parseMessageArtifact(id)) {
@@ -975,7 +969,7 @@ private val documentTypes =
 private val documentExtensions = setOf("txt", "md", "markdown", "csv", "tsv", "json", "log")
 
 internal fun artifactHttpsUrl(value: String): HttpUrl? =
-    value.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
+    TrustedPlatformUrls.parseHttpUrl(value)?.url?.takeIf { it.isHttps }
 
 internal fun parseArtifactTimestamp(value: String): Long = chatTime(value)
 

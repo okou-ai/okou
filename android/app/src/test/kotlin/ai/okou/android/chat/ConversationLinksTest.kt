@@ -27,10 +27,21 @@ class ConversationLinksTest {
                 "https://app.okou.ai.example.org/chats/$CHAT_IN_PROJECT",
                 "http://app.okou.ai/chats/$CHAT_IN_PROJECT",
                 "https://app.okou.ai:8443/chats/$CHAT_IN_PROJECT",
-                "https://app.okou.ai/attachments/../chats/$CHAT_IN_PROJECT",
                 "https://app.okou.ai/chats/$CHAT_IN_PROJECT/settings",
             )) {
             assertEquals(ConversationLink.Web(value.toHttpUrl()), conversationLink(value))
+        }
+        for (value in
+            listOf(
+                "https://app.okou.ai/attachments/../chats/$CHAT_IN_PROJECT",
+                "https://app.okou.ai/attachments/%2E./chats/$CHAT_IN_PROJECT",
+                "https://app.okou.ai/parent/../artifacts/j0cekeay38.png",
+                "https://app.okou.ai/parent/%2e%2E/api/web/file-url?file_id=file-1",
+            )) {
+            assertEquals(
+                ConversationLink.Web(value.toHttpUrl(), hasParentTraversal = true),
+                conversationLink(value),
+            )
         }
         for (value in
             listOf(
@@ -40,6 +51,8 @@ class ConversationLinksTest {
                 "file:///sdcard/report.html",
                 "intent://app.okou.ai",
                 "https:app.okou.ai",
+                "https://app.okou.ai/chats/invalid path",
+                "https://app.okou.ai\\chats/$CHAT_IN_PROJECT",
             )) {
             assertNull(value, conversationLink(value))
         }
@@ -47,6 +60,21 @@ class ConversationLinksTest {
 
     @Test
     fun previewPlatformChatLinksAndTrustedRelativeActionRoutesResolveCleanly() {
+        for (origin in listOf("https://www.okou.ai", "https://pr-42-platform.vm6.ai")) {
+            assertEquals(
+                ConversationLink.Chat(CHAT_IN_PROJECT, null),
+                conversationLink(
+                    "$origin/chats/$CHAT_IN_PROJECT",
+                    "https://app.okou.ai",
+                    "https://api.okou.ai",
+                ),
+            )
+        }
+        val external = "https://example.org/a/../file?to=user@example.org#part"
+        assertEquals(
+            ConversationLink.Web(external.toHttpUrl(), hasParentTraversal = true),
+            conversationLink(external),
+        )
         assertEquals(
             ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)),
             conversationLink("https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#run-run-1"),
@@ -77,6 +105,8 @@ class ConversationLinksTest {
         )
         assertNull(conversationLink("/etc/passwd"))
         assertNull(conversationLink("/connectors/../etc/passwd"))
+        assertNull(conversationLink("/connectors/%2e%2E/etc/passwd"))
+        assertNull(conversationLink("/artifacts/.%2e/j0cekeay38.png"))
     }
 
     @Test

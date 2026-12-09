@@ -63,6 +63,14 @@ internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
     Vnc("/vnc/authorize/"),
 }
 
+internal data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
+    val hasParentTraversal: Boolean
+        get() = rawPath.hasParentTraversal()
+}
+
+private fun String.hasParentTraversal(): Boolean =
+    split('/').any { it.replace("%2e", ".", ignoreCase = true) == ".." }
+
 internal object TrustedPlatformUrls {
     private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
     private val appHostPattern = Regex("(^|-)app\\.")
@@ -189,12 +197,19 @@ internal object TrustedPlatformUrls {
     }
 
     fun isTrustedPlatformRelativePath(value: String): Boolean {
-        if (!value.startsWith("/") || value.startsWith("//")) return false
-        if (value.any { it.isWhitespace() || it == '\\' }) return false
-        val pathOnly = value.substringBefore('#').substringBefore('?')
-        if (pathOnly.split('/').any { it == ".." }) return false
+        if (!value.startsWith("/")) return false
+        val pathOnly = rawHttpPath(value) ?: return false
         if (pathOnly == BankingAccessPath) return true
         return relativePrefixes.any { value.startsWith(it) }
+    }
+
+    fun parseHttpUrl(value: String, relativeBase: HttpUrl? = null): ParsedHttpUrl? {
+        val rawPath = rawHttpPath(value) ?: return null
+        val relative = value.startsWith("/")
+        val url =
+            (if (relative) relativeBase?.resolve(value) else value.toHttpUrlOrNull()) ?: return null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        return ParsedHttpUrl(url, relative, rawPath)
     }
 
     fun parseTrustedPlatformUrl(
@@ -202,6 +217,14 @@ internal object TrustedPlatformUrls {
         webOrigin: String = defaultWebOrigin,
         apiOrigin: String = defaultApiOrigin,
     ): HttpUrl? {
+        val parsed = parseHttpUrl(value, webOrigin.toHttpUrlOrNull()) ?: return null
+        return parsed.url.takeIf {
+            !parsed.hasParentTraversal &&
+                (parsed.relative || isTrustedPlatformOrigin(it, webOrigin, apiOrigin))
+        }
+    }
+
+    private fun rawHttpPath(value: String): String? {
         if (
             value.isBlank() ||
                 value.any { it.isWhitespace() || it == '\\' } ||
@@ -211,10 +234,8 @@ internal object TrustedPlatformUrls {
         }
         if (value.startsWith("/")) {
             val pathOnly = value.substringBefore('#').substringBefore('?')
-            if (pathOnly.split('/').any { it == ".." }) return null
-            val base = webOrigin.toHttpUrlOrNull() ?: return null
-            val resolved = base.resolve(value) ?: return null
-            return resolved.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+            if (pathOnly.hasParentTraversal()) return null
+            return pathOnly
         }
         if (
             (!value.startsWith("https://", ignoreCase = true) &&
@@ -223,8 +244,12 @@ internal object TrustedPlatformUrls {
         ) {
             return null
         }
-        val parsed = value.toHttpUrlOrNull() ?: return null
-        return parsed.takeIf { isTrustedPlatformOrigin(it, webOrigin, apiOrigin) }
+        return value
+            .substringBefore('#')
+            .substringBefore('?')
+            .substringAfter("://")
+            .substringAfter('/', "")
+            .let { "/$it" }
     }
 }
 

@@ -1700,7 +1700,7 @@ internal fun OkouApp(
                             navigation.chatResourcesId == null &&
                             triggerFocusMessage(source.key) == null
                     ) {
-                        chatArtifacts?.parseArtifactLink(link.url.toString())
+                        chatArtifacts?.parseArtifactLink(link)
                     } else null
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")

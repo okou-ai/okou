@@ -57,6 +57,14 @@ cover and a browser action for published static HTML sites without embedding a
 `WebView`. See
 [sequence scope](#continuous-browsing) for full-screen rules.
 
+Resolve canonical references identically on the trusted platform origins defined
+in [conversation links](conversation.md#links-and-cards), preserving their file
+identity and preview fragment. Keep authenticated Web uploads limited to relative
+paths and the configured web/API origins. Canonical references must be query-free.
+Do not promote paths containing parent-directory traversal into canonical
+references, artifact previews, or upload grants. Signed external file URLs retain
+their query and fragment for transfer.
+
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Full reply width with `Surface`, 1dp `OutlineVariant`, at least 60dp high and 16dp corners. Use 12dp horizontal and 8dp vertical padding, 12dp from preceding text and 8dp between cards. Use 20dp type icon or 32 × 32dp thumbnail with 8dp corners, 8dp text gap, 14/20sp title, 12/16sp supporting type, and a default 24dp trailing chevron. Let large text wrap and grow. Whole card opens.                  |
@@ -359,6 +367,11 @@ cancelling system UI restores item, zoom, scroll and focus.
 
 ## Acceptance scenarios
 
+- Open the same canonical artifact reference from a relative path, configured
+  app/API origin, trusted host variant, and preview origin. Verify the same
+  file identity, preview fragment, authorized thumbnail and original. Keep signed
+  external files on direct transfer, and reject authenticated upload links from
+  other trusted frontends as well as unrelated origins.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

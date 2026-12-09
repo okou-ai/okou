@@ -168,6 +168,12 @@ class ConversationUrlScannerTest {
                 "http://pr-42-app.vm7.ai/connectors/github/connect",
                 "/foo/../connectors/github/connect",
                 "https://user@app.okou.ai/connectors/github/connect",
+                "https://@app.okou.ai/connectors/github/connect",
+                "https://app.okou.ai/foo/../connectors/github/connect",
+                "https://app.okou.ai/foo/%2e%2E/connectors/github/connect",
+                "/foo/.%2e/connectors/github/connect",
+                "https://app.okou.ai/connectors/github/con nect",
+                "https://app.okou.ai\\connectors/github/connect",
                 "//app.okou.ai/connectors/github/connect",
                 "javascript:alert(1)",
             )) {
