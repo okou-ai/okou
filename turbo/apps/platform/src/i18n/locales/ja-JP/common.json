@@ -2900,6 +2900,14 @@
       "deleted": "この下書きは削除されました。",
       "deletedEmail": "削除されたメール: {{subject}}",
       "details": "メールの詳細",
+      "domainCheck": {
+        "editRecipients": "下書きで該当するアドレスを修正し、再送信してください。",
+        "multiple": "未送信 · 宛先のドメインを確認してください",
+        "no_mail": "未送信 · ドメインがメールを受け付けません",
+        "nonexistent": "未送信 · ドメインが存在しません",
+        "sendResult": "送信済み {{succeeded}} 件 · 未送信 {{failed}} 件",
+        "unavailable": "未送信 · ドメインを確認できません。再試行してください"
+      },
       "email": "メール",
       "loadingDetails": "メールの詳細を読み込んでいます",
       "manager": {

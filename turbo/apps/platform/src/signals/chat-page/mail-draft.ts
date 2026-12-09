@@ -14,7 +14,12 @@ import type {
   MailDraftStatus,
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
-import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_RATE_LIMITED_CODE,
+  MAIL_RECIPIENT_DOMAIN_CHECK_FAILED,
+  mailRecipientDomainIssuesSchema,
+  type MailRecipientDomainIssue,
+} from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 
 import { accept } from "../../lib/accept.ts";
@@ -80,6 +85,7 @@ export interface MailDraftMutationResult {
     | "unknown"
     | "skipped";
   readonly error?: unknown;
+  readonly recipientDomainIssues?: readonly MailRecipientDomainIssue[];
 }
 
 function isMailRateLimitedError(error: unknown): boolean {
@@ -498,6 +504,10 @@ function createMailDraftMutationOperation(
               client.sendDraft({ params, fetchOptions: { signal } }),
               [200],
               signal,
+              {
+                expectedErrors: { 400: [MAIL_RECIPIENT_DOMAIN_CHECK_FAILED] },
+                showExpectedErrorToast: false,
+              },
             )
           : accept(
               client.deleteDraft({ params, fetchOptions: { signal } }),
@@ -509,6 +519,24 @@ function createMailDraftMutationOperation(
       signal.removeEventListener("abort", markInterrupted);
       if (write.status === "rejected") {
         const error: unknown = write.reason;
+        if (
+          action === "send" &&
+          error instanceof ApiError &&
+          error.code === MAIL_RECIPIENT_DOMAIN_CHECK_FAILED
+        ) {
+          const issues = mailRecipientDomainIssuesSchema.safeParse(
+            error.details,
+          );
+          if (issues.success) {
+            set(finish$, "idle");
+            set(resources.reloadDraft$);
+            return {
+              action,
+              outcome: "failed",
+              recipientDomainIssues: issues.data,
+            };
+          }
+        }
         const classified = classifyMutationRejection(action, error);
         set(finish$, classified.attempt);
         if (classified.reload) {

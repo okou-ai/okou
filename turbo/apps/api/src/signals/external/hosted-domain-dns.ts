@@ -3,7 +3,14 @@ import {
   HostedDomainDependencyError,
 } from "./hosted-domain-request";
 import { joinAll } from "../utils";
-import { array, number, object, string, type infer as zInfer } from "zod";
+import {
+  array,
+  boolean,
+  number,
+  object,
+  string,
+  type infer as zInfer,
+} from "zod";
 import type {
   hostedDomainRecordCheckSchema,
   hostedDomainCheckSchema,
@@ -12,6 +19,7 @@ import type {
 type Check = zInfer<typeof hostedDomainCheckSchema>;
 const answerSchema = object({
   Status: number(),
+  TC: boolean().optional(),
   Answer: array(
     object({ name: string(), type: number(), data: string() }),
   ).optional(),
@@ -31,7 +39,7 @@ export async function queryHostedDomainDns(
       signal,
     ),
   );
-  if (result.Status !== 0 && result.Status !== 3) {
+  if (result.TC || (result.Status !== 0 && result.Status !== 3)) {
     throw new HostedDomainDependencyError("dns");
   }
   return result;

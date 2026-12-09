@@ -2900,6 +2900,14 @@
       "deleted": "這封草稿已刪除。",
       "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
+      "domainCheck": {
+        "editRecipients": "請修改草稿中的這些地址，再重新傳送。",
+        "multiple": "未傳送 · 請檢查收件網域",
+        "no_mail": "未傳送 · 網域不接收郵件",
+        "nonexistent": "未傳送 · 網域不存在",
+        "sendResult": "{{succeeded}} 封已傳送 · {{failed}} 封未傳送",
+        "unavailable": "未傳送 · 暫時無法驗證網域，請重試"
+      },
       "email": "郵件",
       "loadingDetails": "正在載入郵件詳情",
       "manager": {

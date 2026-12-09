@@ -1,3 +1,5 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
@@ -1711,6 +1713,137 @@ async function linkedOutlook(
   }
   return response.body;
 }
+
+describe("recipient domain checks before sending", () => {
+  async function enableDomainCheck(actor: ApiTestUser) {
+    const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+      featureSwitchesContract,
+    );
+    await accept(
+      switches.update({
+        headers: as(actor),
+        body: { switches: { mailRecipientDomainCheck: true } },
+      }),
+      [200],
+    );
+  }
+
+  it("keeps a Gmail draft when To, Cc or Bcc has a DNS failure and sends after the recipients are corrected", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    await enableDomainCheck(actor);
+    const draft = gmailDraftResource("dns-gmail");
+    const recorder = mockGmail(gmail.token, {
+      "dns-gmail": () => {
+        return HttpResponse.json(draft);
+      },
+    });
+    const { mailDraftId } = await linked(actor, thread.id, "dns-gmail");
+    const headers = draft.message.payload.headers;
+    headers.push(
+      {
+        name: "Cc",
+        value: "Group: one@missing.example, two@MISSING.example;",
+      },
+      {
+        name: "Bcc",
+        value: "three@null.example (Support), four@empty.example",
+      },
+    );
+    const names: string[] = [];
+    server.use(
+      http.get("https://cloudflare-dns.com/dns-query", ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const name = query.get("name");
+        const type = query.get("type");
+        names.push(`${name} ${type}`);
+        if (name === "missing.example") {
+          return HttpResponse.json({ Status: 3 });
+        }
+        if (name === "empty.example") {
+          return HttpResponse.json({ Status: 0 });
+        }
+        return HttpResponse.json({
+          Status: 0,
+          Answer: [
+            {
+              name,
+              type: 15,
+              data: name === "null.example" ? "0 ." : "10 mx.example.com.",
+            },
+          ],
+        });
+      }),
+    );
+    const blocked = await send(actor, mailDraftId);
+    expect(blocked).toMatchObject({
+      status: 400,
+      body: {
+        error: {
+          code: "MAIL_RECIPIENT_DOMAIN_CHECK_FAILED",
+          details: [
+            { domain: "missing.example", reason: "nonexistent" },
+            { domain: "null.example", reason: "no_mail" },
+            { domain: "empty.example", reason: "no_mail" },
+          ],
+        },
+      },
+    });
+    expect(names.sort()).toStrictEqual([
+      "empty.example A",
+      "empty.example AAAA",
+      "empty.example MX",
+      "example.com MX",
+      "missing.example MX",
+      "null.example MX",
+    ]);
+    expect(recorder.sends).toHaveLength(0);
+    expect((await draftOf(actor, mailDraftId)).status).toBe("draft");
+    headers.splice(-2);
+    expect((await send(actor, mailDraftId)).status).toBe(200);
+    expect(recorder.sends).toStrictEqual([{ id: "dns-gmail" }]);
+  });
+
+  it("keeps Outlook retryable on a temporary DNS failure and accepts implicit IPv6 mail delivery", async () => {
+    const { actor, outlook, thread } = await outlookMember();
+    await enableDomainCheck(actor);
+    const id = "dns-outlook";
+    const recorder = mockOutlook(outlook.token, {
+      messages: {
+        [id]: () => {
+          return HttpResponse.json(outlookMessageResource(id));
+        },
+      },
+    });
+    const { mailDraftId } = await linkedOutlook(actor, thread.id, id);
+    let ready = false;
+    server.use(
+      http.get("https://cloudflare-dns.com/dns-query", ({ request }) => {
+        const type = new URL(request.url).searchParams.get("type");
+        if (type === "A") {
+          return HttpResponse.json({ Status: 2 });
+        }
+        return HttpResponse.json({
+          Status: 0,
+          Answer:
+            ready && type === "AAAA"
+              ? [{ name: "example.com.", type: 28, data: "2001:db8::1" }]
+              : [],
+        });
+      }),
+    );
+    await expect(send(actor, mailDraftId)).resolves.toMatchObject({
+      status: 400,
+      body: {
+        error: { details: [{ domain: "example.com", reason: "unavailable" }] },
+      },
+    });
+    expect(recorder.sends).toHaveLength(0);
+    expect((await draftOf(actor, mailDraftId)).status).toBe("draft");
+    ready = true;
+    expect((await send(actor, mailDraftId)).status).toBe(200);
+    expect(recorder.sends).toStrictEqual([id]);
+  });
+});
 
 describe("Outlook mail in chat", () => {
   it("mail-001 returns an actionable 400 for a malformed message ID (ErrorInvalidIdMalformed)", async () => {

@@ -42,6 +42,7 @@ import {
   PreviewableAudioAttachmentChip,
   PreviewableFileAttachmentChip,
 } from "./attachment-chips.tsx";
+import { useRecipientDomainIssues } from "./mail-recipient-issues.ts";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
 export const STANDALONE_ACTION_CLASS_NAME =
@@ -1052,6 +1053,13 @@ export function MailDraftDetails({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
+  const mutation = useLoadable(signals.mutation$);
+  const domainIssues = useRecipientDomainIssues(
+    draft,
+    mutation.state === "hasData"
+      ? mutation.data?.recipientDomainIssues
+      : undefined,
+  );
   const setAttachmentScopeRef = useSet(signals.setAttachmentScopeRef$);
   const attachmentPreviewsLoadable = useLoadable(signals.attachmentPreviews$);
   const attachmentPreviews =
@@ -1079,6 +1087,29 @@ export function MailDraftDetails({
           compactHeader ? undefined : "min-h-0 flex-1 overflow-y-auto px-5 pb-5"
         }
       >
+        {domainIssues.length > 0 && (
+          <div
+            role="status"
+            className="mt-2 break-words text-sm text-destructive"
+          >
+            {domainIssues.map(({ domain, label, addresses }) => {
+              return (
+                <p key={domain}>
+                  {label} · {addresses.join(", ")}
+                </p>
+              );
+            })}
+            {domainIssues.some((issue) => {
+              return issue.reason !== "unavailable";
+            }) && (
+              <p>
+                {t(($) => {
+                  return $.chat.mail.domainCheck.editRecipients;
+                })}
+              </p>
+            )}
+          </div>
+        )}
         <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
             inlineImages={attachmentPreviews?.inlineImages ?? null}

@@ -78,6 +78,7 @@
     "marked": "17.0.5",
     "music-metadata": "^11.16.0",
     "pg": "^8.23.1",
+    "postal-mime": "2.7.4",
     "resend": "^6.12.4",
     "saxes": "6.0.0",
     "signal-timers": "^1.0.4",

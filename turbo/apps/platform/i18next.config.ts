@@ -29,6 +29,8 @@ export default defineConfig({
     functions: ["i18n.t"],
     preservePatterns: [
       "chat.capabilityHome.quickActions.catalog.*",
+      // Recipient domain failures select their label from the API reason.
+      "chat.mail.domainCheck.*",
       // Host review cards select effects, states and blockers at runtime.
       "hostAuthorization.effect.*",
       "hostAuthorization.status.*",

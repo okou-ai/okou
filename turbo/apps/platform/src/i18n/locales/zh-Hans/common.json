@@ -2900,6 +2900,14 @@
       "deleted": "这封草稿已删除。",
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",
+      "domainCheck": {
+        "editRecipients": "请修改草稿中的这些地址，再重新发送。",
+        "multiple": "未发送 · 请检查收件域名",
+        "no_mail": "未发送 · 域名不接收邮件",
+        "nonexistent": "未发送 · 域名不存在",
+        "sendResult": "{{succeeded}} 封已发送 · {{failed}} 封未发送",
+        "unavailable": "未发送 · 暂时无法校验域名，请重试"
+      },
       "email": "邮件",
       "loadingDetails": "正在加载邮件详情",
       "manager": {

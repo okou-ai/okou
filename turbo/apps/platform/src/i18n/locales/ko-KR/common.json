@@ -2900,6 +2900,14 @@
       "deleted": "이 초안은 삭제되었습니다.",
       "deletedEmail": "삭제된 이메일: {{subject}}",
       "details": "이메일 세부정보",
+      "domainCheck": {
+        "editRecipients": "초안에서 해당 주소를 수정한 후 다시 보내세요.",
+        "multiple": "미전송 · 받는 사람의 도메인을 확인하세요",
+        "no_mail": "미전송 · 이메일을 수신하지 않는 도메인입니다",
+        "nonexistent": "미전송 · 도메인이 존재하지 않습니다",
+        "sendResult": "전송 완료 {{succeeded}}건 · 미전송 {{failed}}건",
+        "unavailable": "미전송 · 도메인을 확인할 수 없습니다. 다시 시도하세요."
+      },
       "email": "이메일",
       "loadingDetails": "이메일 세부정보 로딩 중",
       "manager": {

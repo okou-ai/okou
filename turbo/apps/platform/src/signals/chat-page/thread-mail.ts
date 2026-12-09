@@ -43,6 +43,7 @@ export type MailSource<Row extends MailSelectionItem> = Computed<
   Promise<readonly Row[]>
 >;
 export interface MailResult {
+  readonly action: ThreadMailAction;
   readonly succeeded: number;
   readonly failed: number;
   readonly awaitingConfirmation: number;
@@ -257,7 +258,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
     };
     const publishResult = () => {
       if (get(pending$) === confirmed && !signal.aborted) {
-        set(result$, { ...counters });
+        set(result$, { action: pending.action, ...counters });
       }
     };
     const worker = async () => {

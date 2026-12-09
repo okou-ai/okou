@@ -15,6 +15,7 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
+import { mailRecipientDomainIssuesSchema } from "../validators/mail";
 import { apiErrorSchema } from "./errors";
 
 const c = initContract();
@@ -258,7 +259,11 @@ export const mailContract = c.router({
     body: c.noBody(),
     responses: {
       200: mailDraftResponseSchema,
-      400: apiErrorSchema,
+      400: object({
+        error: apiErrorSchema.shape.error.extend({
+          details: mailRecipientDomainIssuesSchema.optional(),
+        }),
+      }),
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,

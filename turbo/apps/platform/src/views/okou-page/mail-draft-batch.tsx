@@ -43,6 +43,7 @@ import type {
 } from "../../signals/chat-page/thread-mail.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { useRecipientDomainIssues } from "./mail-recipient-issues.ts";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
@@ -67,6 +68,11 @@ export function MailDraftBatchPanel({
   readonly showCloseButton?: boolean;
 }) {
   const pending = useGet(signals.pending$);
+  const result = useGet(signals.result$);
+  const headerResult =
+    pending === null && result?.action === "send" && result.failed > 0
+      ? result
+      : null;
   const filter = useGet(signals.filter$);
   const { t } = useTranslation();
   return (
@@ -80,9 +86,10 @@ export function MailDraftBatchPanel({
     >
       <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-3">
         <Mail size={18} className="shrink-0 text-muted-foreground" />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {signals.title}
-        </h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-sm font-semibold">{signals.title}</h1>
+          {headerResult && <MailDraftBatchResult result={headerResult} />}
+        </div>
         {onClose && showCloseButton ? (
           <Button
             type="button"
@@ -102,7 +109,11 @@ export function MailDraftBatchPanel({
       <MailDraftBatchFilters signals={signals} />
       <MailDraftBatchSelection signals={signals} />
       <MailDraftBatchRows key={filter} signals={signals} />
-      <MailDraftBatchFooter signals={signals} standalone={!onClose} />
+      <MailDraftBatchFooter
+        signals={signals}
+        standalone={!onClose}
+        resultInHeader={headerResult !== null}
+      />
       <MailDraftBatchConfirmation signals={signals} />
     </section>
   );
@@ -350,9 +361,16 @@ interface BatchEmailProps extends BatchProps {
 function useBatchEmailState(row: MailDraftBatchRow) {
   const attempt = useGet(row.signals.attempt$);
   const mutation = useLoadable(row.signals.mutation$);
-  const outcome =
-    mutation.state === "hasData" ? mutation.data?.outcome : undefined;
+  const result = mutation.state === "hasData" ? mutation.data : null;
   const draft = row.draft;
+  const domainIssues = useRecipientDomainIssues(
+    draft,
+    result?.recipientDomainIssues,
+  );
+  const outcome =
+    result?.recipientDomainIssues && !domainIssues.length
+      ? undefined
+      : result?.outcome;
   const discarded = draft?.status === "deleted" || outcome === "deleted";
   const sent = draft?.status === "sent";
   const unknown = !sent && !discarded && attempt === "unknown";
@@ -366,6 +384,7 @@ function useBatchEmailState(row: MailDraftBatchRow) {
     unknown,
     ready,
     discardable,
+    domainIssues,
     attempt,
     outcome,
   };
@@ -418,6 +437,14 @@ function MailDraftBatchEmailStatus({
     });
     tone = "sending";
     busy = true;
+  } else if (state.domainIssues[0]) {
+    label =
+      state.domainIssues.length === 1
+        ? state.domainIssues[0].label
+        : t(($) => {
+            return $.chat.mail.domainCheck.multiple;
+          });
+    tone = "failed";
   } else if (outcome === "failed") {
     label = t(($) => {
       return $.chat.mail.batch.failed;
@@ -922,7 +949,9 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
           )
         : t(
             ($) => {
-              return $.chat.mail.manager.result;
+              return result.action === "send" && result.failed > 0
+                ? $.chat.mail.domainCheck.sendResult
+                : $.chat.mail.manager.result;
             },
             { succeeded: result.succeeded, failed: result.failed },
           );
@@ -955,7 +984,11 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
 function MailDraftBatchFooter({
   signals,
   standalone,
-}: BatchProps & { readonly standalone: boolean }) {
+  resultInHeader,
+}: BatchProps & {
+  readonly standalone: boolean;
+  readonly resultInHeader: boolean;
+}) {
   const { t } = useTranslation();
   // Last-value reads: a recount after each send result keeps showing the
   // previous count instead of flashing a placeholder.
@@ -981,7 +1014,7 @@ function MailDraftBatchFooter({
   let status;
   if (progress) {
     status = <BatchFooterProgress {...progress} />;
-  } else if (result && pending === null) {
+  } else if (result && !resultInHeader && pending === null) {
     status = <MailDraftBatchResult result={result} />;
   } else if (count === null) {
     status = <Skeleton className="h-4 w-16" />;

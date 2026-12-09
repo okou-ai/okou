@@ -2959,6 +2959,14 @@
       "deleted": "Ce brouillon a été supprimé.",
       "deletedEmail": "Email supprimé : {{subject}}",
       "details": "Détails de l'email",
+      "domainCheck": {
+        "editRecipients": "Corrigez ces adresses dans le brouillon, puis renvoyez-le.",
+        "multiple": "Non envoyé · Vérifiez les domaines des destinataires",
+        "no_mail": "Non envoyé · Le domaine ne reçoit pas d’e-mails",
+        "nonexistent": "Non envoyé · Le domaine n’existe pas",
+        "sendResult": "{{succeeded}} envoyés · {{failed}} non envoyés",
+        "unavailable": "Non envoyé · Vérification du domaine indisponible. Réessayez."
+      },
       "email": "Email",
       "loadingDetails": "Chargement des détails de l'email",
       "manager": {

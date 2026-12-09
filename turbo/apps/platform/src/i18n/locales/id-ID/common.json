@@ -2900,6 +2900,14 @@
       "deleted": "Draf ini telah dihapus.",
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",
+      "domainCheck": {
+        "editRecipients": "Perbaiki alamat tersebut di draf, lalu kirim kembali.",
+        "multiple": "Belum dikirim · Periksa domain penerima",
+        "no_mail": "Belum dikirim · Domain tidak menerima email",
+        "nonexistent": "Belum dikirim · Domain tidak ditemukan",
+        "sendResult": "{{succeeded}} terkirim · {{failed}} belum dikirim",
+        "unavailable": "Belum dikirim · Pemeriksaan domain tidak tersedia. Coba lagi."
+      },
       "email": "Email",
       "loadingDetails": "Memuat detail email",
       "manager": {

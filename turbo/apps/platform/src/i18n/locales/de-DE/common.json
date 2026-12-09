@@ -2916,6 +2916,14 @@
       "deleted": "Dieser Entwurf wurde gelöscht.",
       "deletedEmail": "Gelöschte E-Mail: {{subject}}",
       "details": "E-Mail-Details",
+      "domainCheck": {
+        "editRecipients": "Korrigiere diese Adressen im Entwurf und sende ihn erneut.",
+        "multiple": "Nicht gesendet · Empfängerdomains prüfen",
+        "no_mail": "Nicht gesendet · Domain empfängt keine E-Mails",
+        "nonexistent": "Nicht gesendet · Domain existiert nicht",
+        "sendResult": "{{succeeded}} gesendet · {{failed}} nicht gesendet",
+        "unavailable": "Nicht gesendet · Domainprüfung fehlgeschlagen. Erneut versuchen."
+      },
       "email": "E-Mail",
       "loadingDetails": "E-Mail-Details werden geladen",
       "manager": {

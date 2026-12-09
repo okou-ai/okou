@@ -11,6 +11,7 @@ import { localizedVncError } from "./vnc-error.ts";
 interface AcceptErrorDetail {
   readonly kind: "http-status" | "message" | "request-failed";
   readonly show: boolean;
+  readonly details?: unknown;
   readonly code?: string;
   readonly status?: number;
   readonly message?: string;
@@ -128,6 +129,7 @@ function extractError(
       kind: "message",
       code,
       message: body.error.message,
+      details: "details" in body.error ? body.error.details : undefined,
     };
   }
   return {
@@ -208,6 +210,7 @@ async function accept<
     code,
     result.status,
     expected,
+    expected ? extracted.details : undefined,
   );
 }
 

@@ -17,6 +17,7 @@ export enum FeatureSwitchKey {
   RemoteDevices = "remoteDevices",
   PrivateNetworkSettings = "privateNetworkSettings",
   PrivateNetworkDialog = "privateNetworkDialog",
+  MailRecipientDomainCheck = "mailRecipientDomainCheck",
   MailBatchSend = "mailBatchSend",
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",

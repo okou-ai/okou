@@ -137,6 +137,38 @@ test("Sending from the standalone page shows the sent email on the same URL", as
   );
 });
 
+test("A DNS check shows the affected Bcc address inline and the same draft can be retried", async () => {
+  const server = mockDraft(gmailDraft({ bcc: ["team@pending.example"] }));
+  let canDeliver = false;
+  context.mocks.api(mailContract.sendDraft, ({ respond }) => {
+    if (!canDeliver) {
+      return respond(400, {
+        error: {
+          code: "MAIL_RECIPIENT_DOMAIN_CHECK_FAILED",
+          message: "Check recipient domains",
+          details: [{ domain: "pending.example", reason: "unavailable" }],
+        },
+      });
+    }
+    server.draft = gmailDraft({ status: "sent", sentAt: TIMESTAMP });
+    return respond(200, {
+      mailDraftId: DRAFT_ID,
+      mailDraftUrl: `http://localhost${DRAFT_PATH}`,
+      mailDraft: server.draft,
+    });
+  });
+  await openDraftPage();
+  click(await findEnabledButton("Send"));
+  const message = await screen.findByText(
+    "Not sent · Domain check unavailable. Try again. · team@pending.example",
+  );
+  expect(message).toBeInTheDocument();
+  canDeliver = true;
+  click(await findEnabledButton("Send"));
+  await expect(screen.findByText("Sent")).resolves.toBeInTheDocument();
+  expect(message).not.toBeInTheDocument();
+});
+
 test("Deleting from the standalone page removes the email without opening a chat", async () => {
   const server = mockDraft(gmailDraft());
   context.mocks.api(mailContract.deleteDraft, ({ respond }) => {

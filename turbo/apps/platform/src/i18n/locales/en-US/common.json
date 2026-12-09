@@ -2916,6 +2916,14 @@
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",
+      "domainCheck": {
+        "editRecipients": "Correct the affected addresses in the draft and send again.",
+        "multiple": "Not sent · Check recipient domains",
+        "no_mail": "Not sent · Domain does not accept email",
+        "nonexistent": "Not sent · Domain does not exist",
+        "sendResult": "{{succeeded}} sent · {{failed}} not sent",
+        "unavailable": "Not sent · Domain check unavailable. Try again."
+      },
       "email": "Email",
       "loadingDetails": "Loading email details",
       "manager": {

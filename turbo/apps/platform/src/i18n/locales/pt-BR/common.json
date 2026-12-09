@@ -2959,6 +2959,14 @@
       "deleted": "Este rascunho foi excluído.",
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",
+      "domainCheck": {
+        "editRecipients": "Corrija esses endereços no rascunho e envie novamente.",
+        "multiple": "Não enviado · Verifique os domínios dos destinatários",
+        "no_mail": "Não enviado · O domínio não aceita e-mails",
+        "nonexistent": "Não enviado · O domínio não existe",
+        "sendResult": "{{succeeded}} enviados · {{failed}} não enviados",
+        "unavailable": "Não enviado · Não foi possível verificar o domínio. Tente novamente."
+      },
       "email": "E-mail",
       "loadingDetails": "Carregando detalhes do e-mail",
       "manager": {

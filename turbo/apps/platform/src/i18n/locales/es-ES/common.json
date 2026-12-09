@@ -2959,6 +2959,14 @@
       "deleted": "Este borrador fue eliminado.",
       "deletedEmail": "Correo electrónico eliminado: {{subject}}",
       "details": "Detalles del correo electrónico",
+      "domainCheck": {
+        "editRecipients": "Corrige estas direcciones en el borrador y vuelve a enviarlo.",
+        "multiple": "Sin enviar · Revisa los dominios de los destinatarios",
+        "no_mail": "Sin enviar · El dominio no acepta correo",
+        "nonexistent": "Sin enviar · El dominio no existe",
+        "sendResult": "{{succeeded}} enviados · {{failed}} sin enviar",
+        "unavailable": "Sin enviar · No se pudo comprobar el dominio. Vuelve a intentarlo."
+      },
       "email": "Correo electrónico",
       "loadingDetails": "Cargando detalles del correo electrónico",
       "manager": {

@@ -2959,6 +2959,14 @@
       "deleted": "Questa bozza è stata eliminata.",
       "deletedEmail": "E-mail eliminata: {{subject}}",
       "details": "Dettagli e-mail",
+      "domainCheck": {
+        "editRecipients": "Correggi questi indirizzi nella bozza e inviala di nuovo.",
+        "multiple": "Non inviata · Controlla i domini dei destinatari",
+        "no_mail": "Non inviata · Il dominio non accetta email",
+        "nonexistent": "Non inviata · Il dominio non esiste",
+        "sendResult": "{{succeeded}} inviate · {{failed}} non inviate",
+        "unavailable": "Non inviata · Verifica del dominio non disponibile. Riprova."
+      },
       "email": "E-mail",
       "loadingDetails": "Caricamento dei dettagli dell'e-mail",
       "manager": {

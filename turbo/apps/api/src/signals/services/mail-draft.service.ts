@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   threadMailSummarySchema,
@@ -24,6 +26,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { mailDraftBatches, mailDrafts } from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { addressParser } from "postal-mime";
 import { convert } from "html-to-text";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -81,6 +84,11 @@ import {
   outlookDeleteDraft,
   type OutlookMailValue,
 } from "./outlook-mail";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import {
+  checkRecipientDomains,
+  type MailRecipientDomainRejection,
+} from "./mail-recipient-domains";
 import type { MailDetails, MailDraftValue } from "./mail-details";
 
 const L = logger("api:mail-draft");
@@ -188,7 +196,10 @@ export type MailDraftMutationResult = MailDraftResult | MailDraftErrorResult;
 type MailDraftReadResult = MailDraftMutationResult | MailDraftRateLimitedResult;
 
 type MailDraftSendResult =
-  MailDraftMutationResult | MailDraftRateLimitedResult | GmailDraftRejection;
+  | MailDraftMutationResult
+  | MailDraftRateLimitedResult
+  | GmailDraftRejection
+  | MailRecipientDomainRejection;
 
 function mailRateLimitedResult(
   provider: MailProvider,
@@ -904,16 +915,22 @@ function decodeHeader(value: string): string {
   );
 }
 
-function parseAddressList(value: string | undefined): string[] {
-  if (!value) {
-    return [];
-  }
-  return value.split(",").flatMap((part): string[] => {
-    const candidate = part.trim();
-    const angle = candidate.match(/<([^>]+)>/u)?.[1];
-    const address = (angle ?? candidate).trim();
-    return email().safeParse(address).success ? [address] : [];
-  });
+function draftRecipients(
+  part: GmailMessagePart,
+  name: "to" | "cc" | "bcc",
+): string[] {
+  return part.headers
+    .filter((header) => {
+      return header.name.toLowerCase() === name;
+    })
+    .flatMap((header) => {
+      return addressParser(header.value, { flatten: true }).flatMap(
+        ({ address }) => {
+          const parsed = email().safeParse(address);
+          return parsed.success ? [parsed.data] : [];
+        },
+      );
+    });
 }
 
 function parseFromHeader(
@@ -1086,9 +1103,9 @@ function mailDetailsFromPayload(
   return {
     from: from.address,
     ...(from.name ? { fromName: from.name } : {}),
-    to: parseAddressList(headerValue(payload, "to")),
-    cc: parseAddressList(headerValue(payload, "cc")),
-    bcc: parseAddressList(headerValue(payload, "bcc")),
+    to: draftRecipients(payload, "to"),
+    cc: draftRecipients(payload, "cc"),
+    bcc: draftRecipients(payload, "bcc"),
     subject: decodeHeader(headerValue(payload, "subject") ?? ""),
     body:
       plainBody ??
@@ -1856,7 +1873,11 @@ const publishOutlookMessage$ = command(
 const sendOutlookDraft$ = command(
   async (
     { set },
-    args: { readonly row: MailDraftRow; readonly access: MailAccess },
+    args: {
+      readonly row: MailDraftRow;
+      readonly access: MailAccess;
+      readonly checkDomains: boolean;
+    },
     signal: AbortSignal,
   ): Promise<MailDraftSendResult> => {
     const current = await set(loadOutlookDraftDetails$, args, signal);
@@ -1866,6 +1887,15 @@ const sendOutlookDraft$ = command(
       current.mailDraft.status !== "draft"
     ) {
       return current;
+    }
+    const rejection = await checkRecipientDomains(
+      current.mailDraft,
+      args.checkDomains,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (rejection) {
+      return rejection;
     }
     const [accepted] = await set(writeDb$)
       .update(mailDrafts)
@@ -2266,6 +2296,7 @@ const sendGmailDraftWithAccess$ = command(
   async (
     { set },
     args: {
+      readonly checkDomains: boolean;
       readonly access: MailAccess;
       readonly row: MailDraftRow;
     },
@@ -2283,6 +2314,7 @@ const sendGmailDraftWithAccess$ = command(
     | { readonly kind: "reconnect" }
     | { readonly kind: "rate_limited"; readonly retryAfterSeconds?: number }
     | GmailDraftRejection
+    | MailRecipientDomainRejection
   > => {
     const currentResult = mailOperationResult(
       await settle(
@@ -2317,6 +2349,15 @@ const sendGmailDraftWithAccess$ = command(
     }
     if (!currentResult.value) {
       return { kind: "missing" };
+    }
+    const rejection = await checkRecipientDomains(
+      currentResult.value.details,
+      args.checkDomains,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (rejection) {
+      return rejection;
     }
     const sentResult = mailOperationResult(
       await settle(
@@ -2801,14 +2842,23 @@ export const sendMailDraft$ = command(
     if (access.kind !== "ok") {
       return access;
     }
+    const checkDomains = isFeatureEnabled(
+      FeatureSwitchKey.MailRecipientDomainCheck,
+      await set(loadUserFeatureSwitchContext$, args.orgId, args.userId, signal),
+    );
+    signal.throwIfAborted();
     if (row.provider === "outlook") {
-      return await set(sendOutlookDraft$, { row, access }, signal);
+      return await set(
+        sendOutlookDraft$,
+        { row, access, checkDomains },
+        signal,
+      );
     }
     const gmail = await set(
       sendGmailDraftWithAccess$,
       {
+        checkDomains,
         access,
-
         row,
       },
       signal,
@@ -2820,7 +2870,7 @@ export const sendMailDraft$ = command(
     if (gmail.kind === "rate_limited") {
       return mailRateLimitedResult("gmail", gmail.retryAfterSeconds);
     }
-    if (gmail.kind === "rejected") {
+    if (gmail.kind === "rejected" || gmail.kind === "recipient_domains") {
       return gmail;
     }
     if (gmail.kind === "missing") {

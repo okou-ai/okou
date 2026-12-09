@@ -129,6 +129,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Manage remote connections and access at the device level.",
     enabled: true,
   },
+  [FeatureSwitchKey.MailRecipientDomainCheck]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Check recipient domains before sending linked email drafts.",
+    enabled: false,
+    enabledUserHashes: ["032a75d8"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",

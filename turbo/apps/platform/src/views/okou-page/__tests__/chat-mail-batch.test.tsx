@@ -599,7 +599,7 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
   }
 });
 
-test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends complete without auto-retry", async () => {
+test("A recipient domain failure and an uncertain 503 stay isolated while sibling sends complete without auto-retry", async () => {
   const ids = [
     batchMailId(1),
     batchMailId(2),
@@ -617,7 +617,11 @@ test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends
     mailbox.sends.push(id);
     if (id === ids[1]) {
       return respond(400, {
-        error: { code: "BAD_REQUEST", message: "Invalid recipient" },
+        error: {
+          code: "MAIL_RECIPIENT_DOMAIN_CHECK_FAILED",
+          message: "Check recipient domains",
+          details: [{ domain: "example.com", reason: "nonexistent" }],
+        },
       });
     }
     if (id === ids[2]) {
@@ -655,7 +659,24 @@ test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends
   await findBatchStatus(panel, ids[0], "Sent");
   await findBatchStatus(panel, ids[3], "Sent");
   await findBatchStatus(panel, ids[2], "Outcome unknown");
-  await findBatchStatus(panel, ids[1], "Failed");
+  await findBatchStatus(panel, ids[1], "Not sent · Domain does not exist");
+  await expect(
+    within(panel.querySelector("header")!).findByText(
+      "2 completed · 1 awaiting confirmation · 1 failed",
+    ),
+  ).resolves.toBeInTheDocument();
+  const blockedRow = batchRow(panel, ids[1]);
+  click(
+    await findMailButton(
+      "Expand reviewer@example.com · Proposal 2",
+      blockedRow,
+    ),
+  );
+  await expect(
+    within(blockedRow).findByText(
+      "Not sent · Domain does not exist · reviewer@example.com",
+    ),
+  ).resolves.toBeInTheDocument();
   expect(
     within(batchRow(panel, ids[1])).getByRole("checkbox", {
       name: "Select Proposal 2",

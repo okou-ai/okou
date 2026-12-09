@@ -1,6 +1,9 @@
 import { command } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
-import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_RECIPIENT_DOMAIN_CHECK_FAILED,
+  MAIL_RATE_LIMITED_CODE,
+} from "@okouai/api-contracts/validators/mail";
 import {
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
   mailDraftBatchRefUrl,
@@ -294,6 +297,22 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   if (result.kind === "rate_limited") {
     return set(mailRateLimitedResponse$, 400, result);
+  }
+  if (result.kind === "recipient_domains") {
+    return {
+      status: 400 as const,
+      body: {
+        error: {
+          code: MAIL_RECIPIENT_DOMAIN_CHECK_FAILED,
+          message: `Not sent. Check these recipient domains: ${result.issues
+            .map((issue) => {
+              return issue.domain;
+            })
+            .join(", ")}.`,
+          details: result.issues,
+        },
+      },
+    };
   }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)
