@@ -544,3 +544,29 @@ async fn upstream_disconnect_during_startup_reports_upstream_unavailable() {
     ));
     provider.join().await;
 }
+
+#[tokio::test]
+async fn peer_disconnect_during_in_flight_attach_keeps_sibling_usable() {
+    let harness = Harness::new().await;
+    let mut sibling = harness.client().await;
+    let mut leaving = harness.client().await;
+    let mut held = harness
+        .provider
+        .hold("Target.attachToTarget", Some("A"))
+        .await;
+    leaving
+        .send(
+            "Target.attachToTarget",
+            json!({"targetId": "A", "flatten": true}),
+            None,
+        )
+        .await;
+    held.observed().await;
+    drop(leaving);
+    held.resume(&harness.provider).await;
+    assert_eq!(
+        sibling.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    harness.finish().await;
+}

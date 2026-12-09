@@ -2,6 +2,7 @@ mod attachment;
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::future::BoxFuture;
@@ -665,29 +666,6 @@ impl Peer {
         } else {
             None
         };
-        let dispatch: Option<DispatchCheck> =
-            if channel.is_some() || target.is_some() || child.is_some() {
-                let peer = Arc::clone(self);
-                let channel = channel.clone();
-                Some(Box::new(move || {
-                    // The wire may already have observed a native move or policy
-                    // revocation since this command joined the upstream queue.
-                    let state = peer.lock();
-                    if channel
-                        .iter()
-                        .chain(&child)
-                        .any(|id| !peer.live_session(&state, id))
-                    {
-                        return Err(ProtocolError::unavailable_session());
-                    }
-                    if target.as_ref().is_some_and(|id| !peer.scope.admits(id)) {
-                        return Err(ProtocolError::unavailable_target());
-                    }
-                    Ok(())
-                }))
-            } else {
-                None
-            };
         let ordered = matches!(
             method,
             "Target.getTargets"
@@ -698,15 +676,65 @@ impl Peer {
                 | "Target.setAutoAttach"
                 | "Target.detachFromTarget"
         );
-        if ordered {
-            self.wire
-                .ordered_request(method, params, channel.as_deref(), false, dispatch)
-                .await
-        } else {
-            self.wire
-                .request(method, params, channel.as_deref(), false, dispatch)
-                .await
+        for attempt in 0..5u8 {
+            let ownership = self.scope.ownership();
+            let recheck = Arc::new(AtomicBool::new(false));
+            let dispatch: Option<DispatchCheck> =
+                if channel.is_some() || target.is_some() || child.is_some() {
+                    let peer = Arc::clone(self);
+                    let channel = channel.clone();
+                    let target = target.clone();
+                    let child = child.clone();
+                    let recheck = Arc::clone(&recheck);
+                    Some(Box::new(move || {
+                        // The wire may already have observed a native move or policy
+                        // revocation since this command joined the upstream queue.
+                        let state = peer.lock();
+                        if channel
+                            .iter()
+                            .chain(&child)
+                            .any(|id| !peer.live_session(&state, id))
+                        {
+                            if peer.scope.ownership() != ownership {
+                                recheck.store(true, Ordering::Release);
+                            }
+                            return Err(ProtocolError::unavailable_session());
+                        }
+                        if target.as_ref().is_some_and(|id| !peer.scope.admits(id)) {
+                            if peer.scope.ownership() != ownership {
+                                recheck.store(true, Ordering::Release);
+                            }
+                            return Err(ProtocolError::unavailable_target());
+                        }
+                        Ok(())
+                    }))
+                } else {
+                    None
+                };
+            let result = if ordered {
+                self.wire
+                    .ordered_request(method, params.clone(), channel.as_deref(), false, dispatch)
+                    .await
+            } else {
+                self.wire
+                    .request(method, params.clone(), channel.as_deref(), false, dispatch)
+                    .await
+            };
+            if result.is_err() && recheck.load(Ordering::Acquire) && attempt < 4 {
+                self.session_available(channel).await?;
+                if let Some(child_id) = child.as_ref() {
+                    self.session_available(&Some(child_id.clone())).await?;
+                }
+                if let Some(target_id) = target.as_ref()
+                    && !self.scope.allows(target_id).await?
+                {
+                    return Err(ProtocolError::unavailable_target());
+                }
+                continue;
+            }
+            return result;
         }
+        Err(ProtocolError::unconfirmed())
     }
 
     /// Finish already-dispatched window mutations even if their client goes

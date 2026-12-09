@@ -290,7 +290,10 @@ enum PendingKind {
     },
     Acquire(PeerId),
     Release(PeerId),
-    Detach,
+    Detach {
+        peer: Option<PeerId>,
+        session: String,
+    },
 }
 
 struct Pending {
@@ -596,7 +599,8 @@ impl Driver {
                         return Err(ProxyExitReason::ControlTransportRetired);
                     };
                     if reply.is_closed() {
-                        self.detach(session, parent.as_deref()).await?;
+                        self.detach_if_live(session, parent.as_deref(), peer)
+                            .await?;
                         return Ok(());
                     } else if let Some(peer) = peer {
                         self.record_session(session, peer, parent.clone())?;
@@ -628,15 +632,16 @@ impl Driver {
                     && attachment
                     && let Some(session) = late.get("sessionId").and_then(Value::as_str)
                 {
-                    self.forget_session(session);
-                    self.detach(session, parent.as_deref()).await?;
+                    self.detach_if_live(session, parent.as_deref(), peer)
+                        .await?;
                 }
             }
-            PendingKind::ExpiredAttachment { parent, .. } => {
+            PendingKind::ExpiredAttachment { parent, peer } => {
                 if let Ok(value) = result
                     && let Some(session) = value.get("sessionId").and_then(Value::as_str)
                 {
-                    self.detach(session, parent.as_deref()).await?;
+                    self.detach_if_live(session, parent.as_deref(), peer)
+                        .await?;
                 }
             }
             PendingKind::Acquire(id) => return self.acquired(id, result).await,
@@ -646,10 +651,24 @@ impl Driver {
                 }
                 self.retire_peer(id);
             }
-            PendingKind::Detach if result.is_err() => {
-                return Err(ProxyExitReason::ControlTransportRetired);
+            PendingKind::Detach { peer, session } => {
+                if result.is_err() {
+                    let still_owned = match peer {
+                        None => true,
+                        Some(peer_id) => {
+                            self.peers
+                                .get(&peer_id)
+                                .is_some_and(|p| matches!(p.lifetime, Lifetime::Attached(_)))
+                                && self.sessions.contains_key(&session)
+                        }
+                    };
+                    if still_owned {
+                        return Err(ProxyExitReason::ControlTransportRetired);
+                    }
+                } else {
+                    self.forget_session(&session);
+                }
             }
-            PendingKind::Detach => {}
         }
         Ok(())
     }
@@ -686,8 +705,27 @@ impl Driver {
         self.release(id).await
     }
 
-    async fn detach(&mut self, session: &str, parent: Option<&str>) -> Result<(), ProxyExitReason> {
-        let id = self.reserve(PendingKind::Detach, Some(self.limits.peer_lifetime_timeout));
+    async fn detach_if_live(
+        &mut self,
+        session: &str,
+        parent: Option<&str>,
+        peer: Option<PeerId>,
+    ) -> Result<(), ProxyExitReason> {
+        if let Some(peer_id) = peer
+            && self.peers.get(&peer_id).is_none_or(|p| {
+                p.closed.is_cancelled() || !matches!(p.lifetime, Lifetime::Attached(_))
+            })
+        {
+            // A closing or releasing peer detaches its native root, which cascades to children.
+            return Ok(());
+        }
+        let id = self.reserve(
+            PendingKind::Detach {
+                peer,
+                session: session.to_owned(),
+            },
+            Some(self.limits.peer_lifetime_timeout),
+        );
         self.send(
             id,
             "Target.detachFromTarget",
@@ -726,17 +764,19 @@ impl Driver {
     }
 
     fn remove_peer_requests(&mut self, peer: PeerId) {
-        let requests =
-            self.pending
-                .iter()
-                .filter_map(|(&id, pending)| {
-                    matches!(
-                pending.kind,
-                PendingKind::Request { peer: Some(owner), .. }
-                    | PendingKind::ExpiredAttachment { peer: Some(owner), .. } if owner == peer
-            ).then_some(id)
-                })
-                .collect::<Vec<_>>();
+        let requests = self
+            .pending
+            .iter()
+            .filter_map(|(&id, pending)| {
+                matches!(
+                    pending.kind,
+                    PendingKind::Request { peer: Some(owner), .. }
+                        | PendingKind::ExpiredAttachment { peer: Some(owner), .. }
+                        | PendingKind::Detach { peer: Some(owner), .. } if owner == peer
+                )
+                .then_some(id)
+            })
+            .collect::<Vec<_>>();
         for id in requests {
             self.remove_pending(id);
         }

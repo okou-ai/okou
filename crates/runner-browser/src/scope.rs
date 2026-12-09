@@ -137,6 +137,10 @@ impl WindowScope {
         *self.updates.borrow()
     }
 
+    pub(crate) fn ownership(&self) -> u64 {
+        self.lock().ownership
+    }
+
     pub(crate) fn updated(&self) {
         self.updates.send_modify(|revision| *revision += 1);
     }
