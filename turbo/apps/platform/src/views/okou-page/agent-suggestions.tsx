@@ -480,8 +480,10 @@ export function AgentSuggestionCard({
       <ForYouCardBody className="flex flex-col">
         <SuggestionHeading entry={entry} active={active} />
         {/* Spare card height splits between the two section gaps, so the
-            feedback row stays with the card instead of sitting under a gap. */}
-        <div aria-hidden className="shrink-0 grow basis-5" />
+            feedback row stays with the card instead of sitting under a gap.
+            The upper gap stops at 48px, so a short card's options stay with
+            their heading rather than floating mid-card. */}
+        <div aria-hidden className="max-h-12 shrink-0 grow basis-5" />
         <div className="flex shrink-0 flex-col gap-3">
           {item.content.options.map((option, index) => {
             return (
