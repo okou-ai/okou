@@ -149,7 +149,7 @@ abstract class SessionModelTestFixture {
     protected fun check(
         auth: TestAuthentication = TestAuthentication(),
         configure: (Resource) -> Unit = {},
-        preparePreferences: suspend MemberPreferencesCache.() -> Unit = {},
+        preparePreferences: suspend MemberPreferencesCache.(File) -> Unit = {},
         prepareCache: (File) -> Unit = {},
         composerService: ChatComposerService = TestChatComposerService(),
         notificationTaps: NotificationTapInbox? = null,
@@ -195,7 +195,7 @@ abstract class SessionModelTestFixture {
             )
         try {
             prepareCache(cacheDirectory)
-            preferencesCache.preparePreferences()
+            preferencesCache.preparePreferences(preferencesDirectory)
             val model =
                 ViewModelProvider(
                     store,
@@ -979,7 +979,7 @@ class SessionModelTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun startupPreferencesRestorePerWorkspaceAndPersistOnlyConfirmedRegionAndBrowser() {
+    fun startupPreferencesRestoreOldCacheAndPersistOnlyConfirmedRegion() {
         val auth = TestAuthentication()
         val cached =
             CachedMemberPreferences(
@@ -987,7 +987,6 @@ class SessionModelTest : SessionModelTestFixture() {
                 UserPreferencesColorTheme.DAYDREAM,
                 locale = UserPreferencesLocale.EN_US,
                 timezone = "Asia/Shanghai",
-                cloudBrowser = false,
             )
         val confirmed =
             CachedMemberPreferences(
@@ -995,7 +994,6 @@ class SessionModelTest : SessionModelTestFixture() {
                 UserPreferencesColorTheme.BERRY_BLUSH,
                 locale = UserPreferencesLocale.EN_US,
                 timezone = "UTC",
-                cloudBrowser = true,
             )
         val previousSession = WorkspaceIdentity("https://api.okou.ai", "user-a", "old", "org-a")
         val otherWorkspace = cached.copy(timezone = "Europe/Berlin")
@@ -1007,7 +1005,6 @@ class SessionModelTest : SessionModelTestFixture() {
                     theme = confirmed.theme,
                     colorTheme = confirmed.colorTheme,
                     timezone = confirmed.timezone,
-                    cloudBrowserEnabledByDefault = true,
                 )
         lateinit var disk: MemberPreferencesCache
         check(
@@ -1019,9 +1016,13 @@ class SessionModelTest : SessionModelTestFixture() {
                 }
                 resource.update = { write.await() }
             },
-            preparePreferences = {
+            preparePreferences = { directory ->
                 disk = this
-                save(previousSession, cached)
+                directory
+                    .resolve("${previousSession.workspaceStorageKey()}.json")
+                    .writeText(
+                        """{"theme":"dark","colorTheme":"daydream","locale":"en-US","timezone":"Asia/Shanghai","cloudBrowser":false}""",
+                    )
                 save(previousSession.copy(workspaceId = "org-b"), otherWorkspace)
             },
         ) { model, _ ->
@@ -1039,14 +1040,14 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals(confirmed.colorTheme, ready.preferences.uiState.value.colorTheme)
             assertEquals(confirmed, disk.load(ready.identity))
 
-            remote = remote.copy(cloudBrowserEnabledByDefault = false)
-            ready.preferences.setCloudBrowser(false)
+            remote = remote.copy(timezone = "Asia/Tokyo")
+            ready.preferences.selectTimezone("Asia/Tokyo")
             runCurrent()
-            assertFalse(ready.preferences.uiState.value.cloudBrowser)
+            assertEquals("Asia/Tokyo", ready.preferences.uiState.value.timezone)
             assertEquals(confirmed, disk.load(ready.identity))
             write.complete(Unit)
             runCurrent()
-            assertEquals(confirmed.copy(cloudBrowser = false), disk.load(ready.identity))
+            assertEquals(confirmed.copy(timezone = "Asia/Tokyo"), disk.load(ready.identity))
 
             preferences = CompletableDeferred()
             model.chooseWorkspace("org-b", model.uiState.value.generation)

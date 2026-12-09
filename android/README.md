@@ -34,7 +34,7 @@ palettes and languages in `supportedLocales`, including distinct
 Simplified and Traditional Chinese.
 
 Android restores the last applied display mode and palette and the last confirmed
-language, time zone, and Cloud Browser default while the identified workspace loads.
+language and time zone while the identified workspace loads.
 The cache is scoped to the API origin, account and workspace and is read off the
 main thread. Earlier appearance-only records still restore the display mode and
 palette. Settings shows local values or product defaults until server preferences

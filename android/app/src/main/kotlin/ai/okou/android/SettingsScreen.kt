@@ -56,7 +56,7 @@ internal fun SettingsScreen(
     workspacePreferences: @Composable () -> Unit,
     workspace: @Composable () -> Unit = {},
     models: @Composable () -> Unit,
-    tools: @Composable () -> Unit,
+    tools: @Composable (() -> Unit)? = null,
     myOkou: @Composable () -> Unit,
     account: @Composable () -> Unit = {},
     notifications: @Composable (() -> Unit)? = null,
@@ -64,7 +64,9 @@ internal fun SettingsScreen(
 ) {
     workspace()
     SettingsSection(stringResource(R.string.settings_models)) { SettingsGroup { models() } }
-    SettingsSection(stringResource(R.string.settings_tools)) { tools() }
+    if (tools != null) {
+        SettingsSection(stringResource(R.string.settings_tools)) { SettingsGroup { tools() } }
+    }
     SettingsSection(stringResource(R.string.settings_my_okou)) { SettingsGroup { myOkou() } }
     workspacePreferences()
     account()

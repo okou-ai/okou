@@ -13,7 +13,6 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
-import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalConnectorConversation
@@ -409,6 +408,7 @@ private fun WorkspaceSettingsContent(
         settingsState != null &&
             (settingsState.debugOptions.value == false || settingsState.debugOptions.initialFailure)
     val tools = settings?.builtInTools
+    val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
     val workspaceName =
         ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
@@ -464,7 +464,13 @@ private fun WorkspaceSettingsContent(
             if (restoreEmail) emailFocus.requestFocus()
             else
                 restore?.let { page ->
-                    if (page != SettingsDestination.DeveloperOptions || showDeveloperOptions) {
+                    val rowAvailable =
+                        when (page) {
+                            SettingsDestination.BuiltInTools -> showBuiltInTools
+                            SettingsDestination.DeveloperOptions -> showDeveloperOptions
+                            else -> true
+                        }
+                    if (rowAvailable) {
                         rowFocus.getValue(page).requestFocus()
                     }
                 }
@@ -548,7 +554,6 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.Instructions -> {
             val instructionsOpen = destination == SettingsDestination.Instructions
             val preferenceModel = ready?.preferences
-            val preferences = preferenceModel?.uiState?.collectAsStateWithLifecycle()?.value
             SettingsScreen(
                 appUpdates = appUpdates,
                 notifications = notifications,
@@ -582,20 +587,9 @@ private fun WorkspaceSettingsContent(
                         onClick = { openPage(SettingsDestination.ModelAccounts) },
                     )
                 },
-                tools = {
-                    SettingsGroup {
-                        SettingsSwitchRow(
-                            stringResource(R.string.settings_cloud_browser),
-                            leading = { SettingsIcon(R.drawable.ic_language) },
-                            checked =
-                                preferences?.cloudBrowser
-                                    ?: state.cachedPreferences?.cloudBrowser
-                                    ?: true,
-                            supportingText = stringResource(R.string.settings_cloud_browser_detail),
-                            onCheckedChange = preferenceModel?.let { it::setCloudBrowser },
-                        )
-                        if (settings == null || settings.builtInTools != null) {
-                            HorizontalDivider()
+                tools =
+                    if (showBuiltInTools) {
+                        {
                             SettingsRow(
                                 stringResource(R.string.settings_built_in_tools),
                                 leading = { SettingsIcon(R.drawable.ic_build) },
@@ -603,8 +597,7 @@ private fun WorkspaceSettingsContent(
                                 onClick = { openPage(SettingsDestination.BuiltInTools) },
                             )
                         }
-                    }
-                },
+                    } else null,
                 myOkou = {
                     InstructionsSetting(instructionsOpen, true) {
                         open(SettingsDestination.Instructions)

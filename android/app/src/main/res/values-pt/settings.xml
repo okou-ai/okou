@@ -25,8 +25,6 @@
     <string name="settings_my_okou">Meu Okou</string>
     <string name="settings_appearance_group">Aparência</string>
     <string name="settings_region">Região</string>
-    <string name="settings_cloud_browser">Navegador na nuvem</string>
-    <string name="settings_cloud_browser_detail">Para novos chats</string>
     <string name="settings_account_security">Conta e segurança</string>
     <string name="settings_account_email">E-mail</string>
     <string name="settings_account_web">Gerenciar conta na Web</string>
