@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.110.1](https://github.com/okou-ai/okou/compare/android-v0.110.0...android-v0.110.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **android:** align settings choice and disabled row styling ([#55247](https://github.com/okou-ai/okou/issues/55247)) ([3ceffc0](https://github.com/okou-ai/okou/commit/3ceffc09a9da3e7ce4dd64ceade0348355e8ec81))
+* **android:** align shared controls with the design spec ([#55189](https://github.com/okou-ai/okou/issues/55189)) ([ad7c8fe](https://github.com/okou-ai/okou/commit/ad7c8fe8d1c97253f7824e8f61e2be1456cd0fb5))
+
+
+### Documentation
+
+* **android:** align the built-in default model name ([#55229](https://github.com/okou-ai/okou/issues/55229)) ([978a201](https://github.com/okou-ai/okou/commit/978a2017ba52599fe8a228af5741522e7c8e516b))
+
 ## [0.110.0](https://github.com/okou-ai/okou/compare/android-v0.109.1...android-v0.110.0) (2026-12-09)
 
 

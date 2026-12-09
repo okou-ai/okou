@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.2.1](https://github.com/okou-ai/okou/compare/cli-v11.2.0...cli-v11.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mail:** load batch email cards from one stored batch read ([#55217](https://github.com/okou-ai/okou/issues/55217)) ([2a6070a](https://github.com/okou-ai/okou/commit/2a6070a5d804713c7640a4348c06384915e6e483))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.4.1
+    * @okouai/core bumped to 8.928.1
+    * @okouai/pi-agent-runtime bumped to 1.54.1
+
 ## [11.2.0](https://github.com/okou-ai/okou/compare/cli-v11.1.1...cli-v11.2.0) (2026-12-09)
 
 
