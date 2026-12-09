@@ -30,11 +30,16 @@ import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
+import android.database.SQLException
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.room.Room
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -1183,7 +1188,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertEquals(ChatListSource.Cache, cached.source)
             assertEquals(ChatReadPhase.Loading, cached.projectsPhase)
             assertNull(cached.projectsSource)
-            assertTrue(cached.projectCacheUnavailable)
             val (awaitingProject, outside) = chatListGroups(cached)
             assertNull(awaitingProject.project)
             assertEquals(CHAT_PROJECT, awaitingProject.projectId)
@@ -1208,7 +1212,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             val ready = model.uiState.value
             assertEquals(project, chatListGroups(ready).first().project)
             assertEquals(ChatListSource.Cache, ready.source)
-            assertFalse(ready.projectCacheUnavailable)
 
             projectTail =
                 ProjectEvents(
@@ -4429,6 +4432,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
         Dispatchers.setMain(dispatcher)
         val root = temporary.newFolder()
         val cache = cache(root, dispatcher)
+        val disk = cache(root, dispatcher)
         val store = ViewModelStore()
         var page = ProjectEvents(emptyList(), false)
         val service =
@@ -4453,7 +4457,6 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             model.refresh()
             advanceUntilIdle()
             assertEquals("Before", model.uiState.value.projects.single().name)
-            assertFalse(model.uiState.value.projectCacheUnavailable)
             page =
                 ProjectEvents(
                     listOf(
@@ -4473,40 +4476,214 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             assertEquals(ChatReadPhase.Failed, model.uiState.value.projectsPhase)
             assertEquals("Before", model.uiState.value.projects.single().name)
             page = ProjectEvents(emptyList(), false)
+            execute(root, "UPDATE project_scopes SET confirmedAt = 1")
+            model.refreshMetadata()
+            advanceUntilIdle()
+            assertEquals(ChatReadPhase.Ready, model.uiState.value.projectsPhase)
+            disk.open(identity) { true }.use { assertEquals(1L, it.loadProjects()?.confirmedAt) }
             execute(
                 root,
                 "CREATE TRIGGER fail_project_write BEFORE INSERT ON project_scopes BEGIN SELECT RAISE(ABORT, 'disk failure fixture'); END",
             )
-            model.refreshMetadata()
-            advanceUntilIdle()
-            assertEquals(ChatReadPhase.Ready, model.uiState.value.projectsPhase)
-            assertFalse(model.uiState.value.projectCacheUnavailable)
             page =
                 json.decodeFromString<ProjectEvents>(
                     """{"events":[{"id":"$CHAT_EVENT","seqId":17,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"After","createdAt":"$CHAT_DATE"}],"hasMore":false}""",
                 )
             model.refreshMetadata()
             advanceUntilIdle()
+            assertEquals(ChatReadPhase.Ready, model.uiState.value.projectsPhase)
             assertEquals("After", model.uiState.value.projects.single().name)
-            assertTrue(model.uiState.value.projectCacheUnavailable)
+            disk
+                .open(identity) { true }
+                .use {
+                    val saved = checkNotNull(it.loadProjects())
+                    assertEquals(0L, saved.checkpoint.cursor.seqId)
+                    assertEquals("Before", checkNotNull(saved.rows).single().name)
+                }
             execute(root, "DROP TRIGGER fail_project_write")
+            page = ProjectEvents(emptyList(), false)
             model.refreshMetadata()
             advanceUntilIdle()
             assertEquals("After", model.uiState.value.projects.single().name)
-            assertFalse(model.uiState.value.projectCacheUnavailable)
-            store.clear()
-            runCurrent()
-            cache
+            disk
                 .open(identity) { true }
                 .use {
                     val saved = checkNotNull(it.loadProjects())
                     assertEquals(17L, saved.checkpoint.cursor.seqId)
-                    assertEquals("After", replayProjects(saved.checkpoint).single().name)
+                    assertEquals("After", checkNotNull(saved.rows).single().name)
                 }
         } finally {
             store.clear()
             runCurrent()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun unchangedSyncRestoresBothListsAfterTheSharedDatabaseIsRecreated() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val native = BundledSQLiteDriver()
+        var corruptNextHistoryRead = false
+        val driver =
+            object : SQLiteDriver by native {
+                override fun open(fileName: String): SQLiteConnection {
+                    val connection = native.open(fileName)
+                    return object : SQLiteConnection by connection {
+                        override fun prepare(sql: String): SQLiteStatement {
+                            if (
+                                corruptNextHistoryRead &&
+                                    sql.startsWith("SELECT * FROM history_scopes")
+                            ) {
+                                corruptNextHistoryRead = false
+                                throw SQLException("Error code: 11, message: malformed database")
+                            }
+                            return connection.prepare(sql)
+                        }
+                    }
+                }
+            }
+        val cache =
+            ChatCacheStore(temporary.newFolder(), dispatcher) { file ->
+                Room.databaseBuilder(
+                        ApplicationProvider.getApplicationContext(),
+                        ChatCacheDatabase::class.java,
+                        file.path,
+                    )
+                    .setDriver(driver)
+                    .setQueryCoroutineContext(dispatcher)
+                    .build()
+            }
+        val project =
+            ProjectSnapshotVariant1ProjectsItem(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
+        val service =
+            object : Service() {
+                override suspend fun projectSnapshot() =
+                    ProjectSnapshotVariant1(listOf(project), null, 0)
+
+                override suspend fun projectEvents(since: Long) = ProjectEvents(emptyList(), false)
+            }
+        try {
+            withCatchUpModel(service, chatCache = cache) { model ->
+                model.refresh()
+                advanceUntilIdle()
+                val chats = checkNotNull(model.cache.load()).checkpoint
+                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+
+                corruptNextHistoryRead = true
+                assertNull(model.cache.loadHistory(CHAT_PERSONAL))
+                assertNull(model.cache.load())
+                assertNull(model.cache.loadProjects())
+                assertEquals("Personal chat", model.uiState.value.threads.single().title)
+                assertEquals("Research", model.uiState.value.projects.single().name)
+
+                service.listRead = { ChatEvents(emptyList(), false) }
+                model.refresh()
+                advanceUntilIdle()
+                assertEquals(chats, model.cache.load()?.checkpoint)
+                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
+            }
+        } finally {
+            cache.close()
+        }
+    }
+
+    @Test
+    fun corruptWriteRecoveryRecordsTheNewEpochForLaterUnchangedSyncs() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val native = BundledSQLiteDriver()
+        var corruptNextChatWrite = false
+        var corruptNextProjectWrite = false
+        var chatScopeInserts = 0
+        var projectScopeInserts = 0
+        val driver =
+            object : SQLiteDriver by native {
+                override fun open(fileName: String): SQLiteConnection {
+                    val connection = native.open(fileName)
+                    return object : SQLiteConnection by connection {
+                        override fun prepare(sql: String): SQLiteStatement {
+                            if (sql.contains("INSERT") && sql.contains("chat_scopes")) {
+                                if (corruptNextChatWrite) {
+                                    corruptNextChatWrite = false
+                                    throw SQLException(
+                                        "Error code: 11, message: malformed database",
+                                    )
+                                }
+                                chatScopeInserts++
+                            }
+                            if (sql.contains("INSERT") && sql.contains("project_scopes")) {
+                                if (corruptNextProjectWrite) {
+                                    corruptNextProjectWrite = false
+                                    throw SQLException(
+                                        "Error code: 11, message: malformed database",
+                                    )
+                                }
+                                projectScopeInserts++
+                            }
+                            return connection.prepare(sql)
+                        }
+                    }
+                }
+            }
+        val cache =
+            ChatCacheStore(temporary.newFolder(), dispatcher) { file ->
+                Room.databaseBuilder(
+                        ApplicationProvider.getApplicationContext(),
+                        ChatCacheDatabase::class.java,
+                        file.path,
+                    )
+                    .setDriver(driver)
+                    .setQueryCoroutineContext(dispatcher)
+                    .build()
+            }
+        val project =
+            ProjectSnapshotVariant1ProjectsItem(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
+        val service =
+            object : Service() {
+                override suspend fun projectSnapshot() =
+                    ProjectSnapshotVariant1(listOf(project), null, 0)
+
+                override suspend fun projectEvents(since: Long) = ProjectEvents(emptyList(), false)
+            }
+        try {
+            withCatchUpModel(service, chatCache = cache) { model ->
+                corruptNextChatWrite = true
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(1, chatScopeInserts)
+                val chats = checkNotNull(model.cache.load()).checkpoint
+
+                service.listRead = { ChatEvents(emptyList(), false) }
+                chatScopeInserts = 0
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(0, chatScopeInserts)
+
+                corruptNextProjectWrite = true
+                model.refreshMetadata()
+                advanceUntilIdle()
+                assertEquals(1, projectScopeInserts)
+                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+
+                projectScopeInserts = 0
+                model.refreshMetadata()
+                advanceUntilIdle()
+                assertEquals(0, projectScopeInserts)
+
+                // Project write corruption recreated the shared DB, so the next unchanged chat
+                // sync repopulates chats once and returns to the fast path afterward.
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(1, chatScopeInserts)
+                assertEquals(chats, model.cache.load()?.checkpoint)
+                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
+
+                chatScopeInserts = 0
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(0, chatScopeInserts)
+            }
+        } finally {
+            cache.close()
         }
     }
 
@@ -4585,7 +4762,6 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             model.refresh()
             advanceUntilIdle()
             assertEquals(listOf(project), model.uiState.value.projects)
-            assertFalse(model.uiState.value.projectCacheUnavailable)
         } finally {
             store.clear()
             runCurrent()
@@ -7261,7 +7437,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             advanceUntilIdle()
             assertEquals("Personal chat", model.uiState.value.threads.single().title)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertFalse(model.uiState.value.cacheUnavailable)
         } finally {
             gate.complete(page())
             store.clear()
@@ -7276,6 +7451,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
         Dispatchers.setMain(dispatcher)
         val root = temporary.newFolder()
         val cache = cache(root, dispatcher)
+        val disk = cache(root, dispatcher)
         val store = ViewModelStore()
         var confirmedAt = 10_000L
         try {
@@ -7301,7 +7477,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             advanceUntilIdle()
             val initial = model.uiState.value
             assertEquals(ChatReadPhase.Ready, initial.listPhase)
-            assertFalse(initial.cacheUnavailable)
             execute(
                 root,
                 "CREATE TRIGGER fail_chat_write BEFORE INSERT ON chat_scopes BEGIN SELECT RAISE(ABORT, 'disk failure fixture'); END",
@@ -7310,13 +7485,10 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             model.refresh()
             advanceUntilIdle()
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertFalse(model.uiState.value.cacheUnavailable)
             assertEquals(confirmedAt, model.uiState.value.confirmedAt)
             assertSame(initial.threads, model.uiState.value.threads)
             assertSame(initial.threadsByRecency, model.uiState.value.threadsByRecency)
-            cache(root, dispatcher)
-                .open(identity) { true }
-                .use { assertEquals(confirmedAt, it.load()?.confirmedAt) }
+            disk.open(identity) { true }.use { assertEquals(confirmedAt, it.load()?.confirmedAt) }
             service.listRead = {
                 json.decodeFromString<ChatEvents>(
                     """{"events":[${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, kind = "renamed", title = "Updated")}],"hasMore":false}""",
@@ -7325,20 +7497,22 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             model.refreshList()
             advanceUntilIdle()
             val unsaved = model.uiState.value
+            assertEquals(ChatReadPhase.Ready, unsaved.listPhase)
             assertEquals("Updated", unsaved.threads.single().title)
-            assertTrue(unsaved.cacheUnavailable)
+            disk
+                .open(identity) { true }
+                .use {
+                    val saved = checkNotNull(it.load())
+                    assertEquals("Personal chat", replayChats(saved.checkpoint).single().title)
+                }
             execute(root, "DROP TRIGGER fail_chat_write")
+            service.listRead = { ChatEvents(emptyList(), false) }
             confirmedAt += 1_000L
             model.refreshList()
             advanceUntilIdle()
             assertSame(unsaved.threads, model.uiState.value.threads)
             assertEquals(confirmedAt, model.uiState.value.confirmedAt)
-            assertFalse(model.uiState.value.cacheUnavailable)
-            model.refreshMetadata()
-            advanceUntilIdle()
-            store.clear()
-            runCurrent()
-            cache
+            disk
                 .open(identity) { true }
                 .use {
                     val saved = checkNotNull(it.load())
@@ -7381,7 +7555,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(ChatReadPhase.Ready, state.listPhase)
             assertEquals(listOf("Newer on disk"), state.threads.map { it.title })
             assertEquals(1234L, state.confirmedAt)
-            assertFalse(state.cacheUnavailable)
         } finally {
             store.clear()
             runCurrent()
@@ -7568,7 +7741,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun persistenceFailureLeavesTheConfirmedNetworkListUsableAndExplicitlyUnsaved() = runTest {
+    fun firstCacheWriteFailureLeavesTheConfirmedNetworkListUsable() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val store = ViewModelStore()
@@ -7594,7 +7767,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             advanceUntilIdle()
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
             assertEquals("Personal chat", model.uiState.value.threads.single().title)
-            assertTrue(model.uiState.value.cacheUnavailable)
             assertEquals(ChatListSource.Network, model.uiState.value.source)
         } finally {
             store.clear()

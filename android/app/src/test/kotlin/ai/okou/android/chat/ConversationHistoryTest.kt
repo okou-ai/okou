@@ -584,9 +584,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             fail("Retired lease cannot write")
         } catch (_: kotlinx.coroutines.CancellationException) {}
         val revoked = reopened.open(identity.copy(authorizationScope = "changed")) { true }
-        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
-            runBlocking { revoked.loadHistory(CHAT_PERSONAL) }
-        }
+        assertNull(revoked.loadHistory(CHAT_PERSONAL))
     }
 
     @Test
@@ -979,7 +977,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             )
         model.open(thread())
         val unsaved = model.uiState.first { it.phase == HistoryPhase.Ready }
-        assertTrue(unsaved.cacheUnavailable)
+        assertNull(lease.loadHistory(CHAT_PERSONAL))
         assertEquals(
             "**Native history** reply",
             unsaved.transcript!!.messages.single().blocks.single().text,
@@ -988,7 +986,6 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         assertTrue(root.mkdir())
         model.refresh()
         val repaired = model.uiState.first { it.phase == HistoryPhase.Ready }
-        assertFalse(repaired.cacheUnavailable)
         assertEquals(unsaved.transcript, repaired.transcript)
         assertEquals(checkpoint().cursor, repaired.confirmation?.cursor)
         assertEquals(

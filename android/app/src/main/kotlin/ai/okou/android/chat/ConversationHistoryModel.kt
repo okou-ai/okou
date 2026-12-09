@@ -10,6 +10,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
+import android.util.Log
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,7 +40,6 @@ data class ConversationUiState(
     val transcript: HistoryTranscript? = null,
     val phase: HistoryPhase = HistoryPhase.Loading,
     val source: ChatListSource? = null,
-    val cacheUnavailable: Boolean = false,
     val generation: Long = 0,
     val confirmation: HistoryConfirmation? = null,
     internal val cachedConfirmation: HistoryConfirmation? = null,
@@ -232,7 +232,6 @@ class ConversationHistoryModel(
                     if (thread.id in accessEvictions) HistoryPhase.Missing
                     else HistoryPhase.Loading,
                 source = restored?.let { ChatListSource.Cache },
-                cacheUnavailable = thread.id in dirty,
                 generation = generation,
                 cachedConfirmation =
                     restored
@@ -353,7 +352,7 @@ class ConversationHistoryModel(
                     throw cancelled
                 } catch (_: Exception) {
                     requireCurrent(ticket)
-                    publish(mutable.value.copy(cacheUnavailable = true))
+                    Log.w("ConversationHistory", "Could not read the conversation history cache")
                 }
             }
             if (saved != null && confirmed == null) {
@@ -384,18 +383,19 @@ class ConversationHistoryModel(
                 eviction?.join()
                 requireCurrent(ticket)
                 dirty[thread.id] = next
-                var diskFailed = false
                 try {
                     val committed = cache.saveHistory(next.checkpoint, next.confirmedAt, saved)
                     val disk = cache.loadHistory(thread.id, committed)
                     requireCurrent(ticket)
-                    if (disk != null) next = disk
-                    dirty.remove(thread.id)
+                    if (disk != null) {
+                        next = disk
+                        dirty.remove(thread.id)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
                     requireCurrent(ticket)
-                    diskFailed = true
+                    Log.w("ConversationHistory", "Could not save the conversation history cache")
                 }
                 // Room may select a different prefix at the same cursor.
                 val timeline =
@@ -423,7 +423,6 @@ class ConversationHistoryModel(
                         transcript = transcript,
                         phase = HistoryPhase.Ready,
                         source = ChatListSource.Network,
-                        cacheUnavailable = diskFailed,
                         initialReadFailed = false,
                         refreshStartedStale = false,
                         readRound = null,
@@ -573,8 +572,10 @@ class ConversationHistoryModel(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            if (current(ticket))
-                                publish(mutable.value.copy(cacheUnavailable = true))
+                            Log.w(
+                                "ConversationHistory",
+                                "Could not delete the conversation history cache",
+                            )
                         }
                     }
                     .also { accessEvictions[threadId] = it }
