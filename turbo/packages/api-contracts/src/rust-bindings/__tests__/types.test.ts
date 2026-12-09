@@ -47,6 +47,20 @@ const expectedBindings = [
     rustTypeName: "SandboxStartupPath",
     direction: "request",
   },
+  ...["UseRequest", "CreateRequest", "RestartRequest"].map((rustTypeName) => {
+    return {
+      rustModulePath: ["runners", "browser"],
+      rustTypeName,
+      direction: "request",
+    };
+  }),
+  ...["ConnectionResponse", "RestartResponse"].map((rustTypeName) => {
+    return {
+      rustModulePath: ["runners", "browser"],
+      rustTypeName,
+      direction: "response",
+    };
+  }),
   {
     rustModulePath: ["runners", "vnc"],
     rustTypeName: "InvalidateNotification",
