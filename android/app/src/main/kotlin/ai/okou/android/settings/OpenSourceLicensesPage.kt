@@ -168,8 +168,7 @@ internal fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> 
                     searchClearAction(searchFocus) {
                         if (search.clear()) visit.position.requestScrollToItem(0)
                     },
-                modifier = Modifier.focusRequester(searchFocus),
-                containerModifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp).focusRequester(searchFocus),
             )
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val viewport = maxHeight

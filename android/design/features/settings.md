@@ -543,9 +543,10 @@ Place About after On this device. Its single standard Settings row opens
 Open source licenses, with the 20dp `description` icon, default chevron,
 and 56dp minimum height. The row has no supporting text or count.
 
-Open a dedicated list page with the standard small Settings top bar. Center
-the content at 720dp maximum. Use the shared local search field and 16dp side
-insets. Search library names, artifact coordinates, authors, copyright and
+Open a dedicated list page with the standard small Settings top bar. Let
+titles wrap in both license pages at narrow widths and large text sizes.
+Center the content at 720dp maximum. Use the shared local search field and
+16dp side insets. Search library names, artifact coordinates, authors, copyright and
 license names with committed input. Empty results use the shared empty state.
 Use a lazy list of [segmented rows](../shared/components.md#list-rows) sorted
 alphabetically by library. Give each row a 72dp minimum height, a `bodyLarge`

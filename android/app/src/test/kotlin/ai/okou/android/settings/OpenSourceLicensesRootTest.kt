@@ -26,25 +26,31 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -122,8 +128,17 @@ class OpenSourceLicensesRootTest {
     }
 
     @Test
-    @Config(application = FreshWorkspaceAccessApplication::class)
-    fun recreatesTheSelectedLibraryAndStillReturnsToTheFilteredList() {
+    @Config(
+        qualifiers = "en-rUS-w320dp-h800dp",
+        application = FreshWorkspaceAccessApplication::class,
+    )
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wrapsTitlesAtLargeTextAndRecreatesTheSelectedLibrary() {
+        RuntimeEnvironment.setFontScale(2f)
+        compose.activityRule.scenario.recreate()
+        val configuration = compose.activity.resources.configuration
+        assertEquals(320, configuration.screenWidthDp)
+        assertEquals(2f, configuration.fontScale)
         val session = compose.runOnIdle {
             val app = compose.activity.application as PendingWorkspaceApplication
             app.authorizationResponse.complete(Unit)
@@ -133,17 +148,40 @@ class OpenSourceLicensesRootTest {
         }
         compose.waitUntil(10_000) { session.uiState.value.stage == SessionStage.Ready }
         compose.onNodeWithContentDescription("Settings").performClick()
-        compose.onNodeWithText("Open source licenses").performScrollTo().performClick()
-        awaitSearch().performTextReplacement("org.commonmark:commonmark")
-        compose.onNodeWithText("CommonMark").performClick()
+        val pageTitle = "Open source licenses"
+        compose.onNodeWithText(pageTitle).performScrollTo().performClick()
+        val search = awaitSearch()
+        assertTitleWraps(pageTitle)
+        val searchBounds = search.getUnclippedBoundsInRoot()
+        val pageBounds = compose.onRoot().getUnclippedBoundsInRoot()
+        assertEquals(16.dp, searchBounds.left - pageBounds.left)
+        assertEquals(16.dp, pageBounds.right - searchBounds.right)
+
+        val coordinate = "com.google.accompanist:accompanist-drawablepainter"
+        val library = "Accompanist Drawable Painter library"
+        search.performTextReplacement(coordinate)
+        compose.onNodeWithText(library).performClick()
         compose.onNodeWithText("License text").assertExists()
+        assertTitleWraps(library)
 
         compose.activityRule.scenario.recreate()
         compose.waitUntilExactlyOneExists(hasText("License text"), 10_000)
-        compose.onNodeWithText("CommonMark").assertIsDisplayed()
+        assertTitleWraps(library)
         compose.onNodeWithContentDescription("Back").performClick()
-        awaitSearch().assertTextContains("org.commonmark:commonmark")
-        compose.onNodeWithText("CommonMark").assertIsDisplayed()
+        awaitSearch().assertTextContains(coordinate)
+        compose.onNodeWithText(library).assertIsDisplayed()
+    }
+
+    private fun assertTitleWraps(title: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(title).assertIsDisplayed().performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(layouts))
+        }
+        val layout = layouts.single()
+        assertTrue("Expected $title to wrap within ${layout.size.width}px", layout.lineCount > 1)
+        assertFalse("Expected $title to remain visible", layout.hasVisualOverflow)
     }
 
     private fun awaitSearch(): SemanticsNodeInteraction {
