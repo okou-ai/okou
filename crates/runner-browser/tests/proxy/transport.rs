@@ -522,3 +522,25 @@ fn diagnostic_reason_labels_and_optional_close_code_are_stable() {
         assert!(chrono::DateTime::parse_from_rfc3339(value["closedAt"].as_str().unwrap()).is_ok());
     }
 }
+
+#[tokio::test]
+async fn upstream_disconnect_during_startup_reports_upstream_unavailable() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Target.getTargets", None).await;
+    let startup = Harness::start(
+        &connector,
+        std::sync::Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let drop_upstream = async {
+        held.observed().await;
+        provider.edit(|browser| browser.close(1011)).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drop_upstream);
+    assert!(matches!(
+        proxy,
+        Err(runner_browser::ProxyStartupError::UpstreamUnavailable)
+    ));
+    provider.join().await;
+}

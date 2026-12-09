@@ -175,3 +175,39 @@ async fn bridge_reply_cannot_advance_sequence_without_native_events() {
     client.assert_closed().await;
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn observer_page_loss_without_destroy_event_is_reconciled_via_inventory() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("ServiceWorker.enable", Some("A")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let replace = async {
+        held.observed().await;
+        provider
+            .edit(|browser| {
+                browser.put("C", "page", "https://example.test/c", 0, 3, None);
+                let _suppressed = browser.remove_with_delayed_events("A", true, true);
+            })
+            .await;
+        held.reject(&provider, -32001, "Native session not found")
+            .await;
+    };
+    let (proxy, ()) = tokio::join!(startup, replace);
+    let calls = provider.calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.method == "ServiceWorker.enable" && call.target == "B")
+    );
+    Harness {
+        proxy: proxy.unwrap(),
+        provider,
+    }
+    .finish()
+    .await;
+}

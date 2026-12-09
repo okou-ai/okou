@@ -124,9 +124,14 @@ impl Peer {
         if let Some(related) = previous.and_then(|auto| auto.related.as_ref()) {
             for id in related.direct.values().flatten() {
                 let active = self.lock().sessions.contains_key(id);
-                if active {
-                    self.inject("Target.detachFromTarget", json!({"sessionId": id}), channel)
-                        .await?;
+                if active
+                    && let Err(error) = self
+                        .inject("Target.detachFromTarget", json!({"sessionId": id}), channel)
+                        .await
+                {
+                    self.lock().automatic.remove(channel);
+                    self.wire.closed.cancel();
+                    return Err(error);
                 }
             }
         }
@@ -172,9 +177,20 @@ impl Peer {
                 return Ok(result);
             };
             let revision = self.scope.revision();
-            let (roots, browsers) = self.observed_roots(&auto).await?;
+            let (roots, browsers, stale_selectors) = self.observed_roots(&auto).await?;
             if revision != self.scope.revision() {
                 continue;
+            }
+            if !stale_selectors.is_empty()
+                && let Some(related) = self
+                    .lock()
+                    .automatic
+                    .get_mut(channel)
+                    .and_then(|current| current.related.as_mut())
+            {
+                for id in stale_selectors {
+                    related.selectors.remove(&id);
+                }
             }
             let invalidated = auto
                 .roots
@@ -305,9 +321,10 @@ impl Peer {
     async fn observed_roots(
         &self,
         auto: &AutoAttachment,
-    ) -> Result<(BTreeMap<String, Object>, Vec<String>), ProtocolError> {
+    ) -> Result<(BTreeMap<String, Object>, Vec<String>, Vec<String>), ProtocolError> {
         let mut roots = BTreeMap::new();
         let mut browsers = Vec::new();
+        let mut stale_selectors = Vec::new();
         let Some(related) = &auto.related else {
             for target in self.scope.targets() {
                 if matches!(
@@ -332,10 +349,11 @@ impl Peer {
                     merge_root(&mut roots, target.target_id(), root, wait);
                 }
             }
-            return Ok((roots, browsers));
+            return Ok((roots, browsers, stale_selectors));
         };
         for (id, wait) in &related.selectors {
             if !self.scope.allows(id).await? {
+                stale_selectors.push(id.clone());
                 continue;
             }
             if self
@@ -358,7 +376,7 @@ impl Peer {
                 merge_root(&mut roots, id, auto.params.clone(), *wait);
             }
         }
-        Ok((roots, browsers))
+        Ok((roots, browsers, stale_selectors))
     }
 }
 

@@ -1203,3 +1203,64 @@ async fn target_moving_out_during_attach_detaches_once_and_keeps_peer_alive() {
     assert_eq!(detaches.len(), 1, "{detaches:?}");
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn departed_related_selector_is_pruned_and_does_not_resurrect_on_reentry() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    client
+        .result("Target.setDiscoverTargets", json!({"discover": true}), None)
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    client
+        .event("Target.targetCreated", |event| {
+            event["params"]["targetInfo"]["targetId"] == "B"
+        })
+        .await;
+    client
+        .result(
+            "Target.autoAttachRelated",
+            json!({
+                "targetId": "B",
+                "waitForDebuggerOnStart": true,
+                "filter": [{"type": "page"}]
+            }),
+            None,
+        )
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 1))
+        .await;
+    client
+        .event("Target.targetDestroyed", |event| {
+            event["params"]["targetId"] == "B"
+        })
+        .await;
+    // Sync through a root command so reconcile has pruned the departed selector.
+    client.result("Runtime.enable", json!({}), None).await;
+    let start = harness.provider.calls().await.len();
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    client
+        .event("Target.targetCreated", |event| {
+            event["params"]["targetInfo"]["targetId"] == "B"
+        })
+        .await;
+    client.result("Runtime.enable", json!({}), None).await;
+    assert!(
+        !harness
+            .provider
+            .calls()
+            .await
+            .into_iter()
+            .skip(start)
+            .any(|call| call.method == "Target.autoAttachRelated" && call.params["targetId"] == "B")
+    );
+    harness.finish().await;
+}

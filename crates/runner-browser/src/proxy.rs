@@ -77,11 +77,7 @@ impl WindowProxy {
             biased;
             // Retain the startup classification if initialization has already failed.
             result = prepare => result,
-            () = startup_cancel.cancelled() => Err(if cancel.is_cancelled() {
-                ProxyStartupError::Cancelled
-            } else {
-                ProxyStartupError::ExtensionUnavailable
-            }),
+            () = startup_cancel.cancelled() => Err(startup_error_for_lifecycle(&lifecycle, &cancel)),
         };
         match result {
             Ok(proxy) if !cancel.is_cancelled() && !proxy.is_closed() => {
@@ -89,26 +85,25 @@ impl WindowProxy {
                 Ok(proxy)
             }
             Ok(proxy) => {
+                let error = startup_error_for_lifecycle(&lifecycle, &cancel);
                 let reason = if cancel.is_cancelled() {
                     ProxyExitReason::OwnerCancelled
                 } else {
                     ProxyExitReason::StartupFailed
                 };
                 proxy.close(reason.into()).await;
-                Err(if cancel.is_cancelled() {
-                    ProxyStartupError::Cancelled
-                } else {
-                    ProxyStartupError::WindowUnavailable
-                })
+                Err(error)
             }
             Err(error) => {
-                let (reason, error) = if cancel.is_cancelled() {
-                    (
-                        ProxyExitReason::OwnerCancelled,
-                        ProxyStartupError::Cancelled,
-                    )
+                let error = if cancel.is_cancelled() || lifecycle.lock().exit.is_some() {
+                    startup_error_for_lifecycle(&lifecycle, &cancel)
                 } else {
-                    (ProxyExitReason::StartupFailed, error)
+                    error
+                };
+                let reason = if cancel.is_cancelled() {
+                    ProxyExitReason::OwnerCancelled
+                } else {
+                    ProxyExitReason::StartupFailed
                 };
                 lifecycle.stop(reason.into());
                 lifecycle.tasks.wait().await;
@@ -245,6 +240,25 @@ impl Drop for WindowProxy {
 }
 
 struct StartupGuard(Option<Arc<Lifecycle>>);
+
+fn startup_error_for_lifecycle(
+    lifecycle: &Lifecycle,
+    owner_cancel: &CancellationToken,
+) -> ProxyStartupError {
+    if owner_cancel.is_cancelled() {
+        return ProxyStartupError::Cancelled;
+    }
+    match lifecycle.lock().exit.as_ref().map(|exit| exit.reason) {
+        Some(ProxyExitReason::OwnerCancelled) => ProxyStartupError::Cancelled,
+        Some(
+            ProxyExitReason::UpstreamSocketClosed
+            | ProxyExitReason::UpstreamSocketError
+            | ProxyExitReason::ControlTransportRetired,
+        ) => ProxyStartupError::UpstreamUnavailable,
+        Some(ProxyExitReason::NativeClientAborted) => ProxyStartupError::ExtensionUnavailable,
+        _ => ProxyStartupError::WindowUnavailable,
+    }
+}
 
 impl Drop for StartupGuard {
     fn drop(&mut self) {

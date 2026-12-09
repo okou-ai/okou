@@ -200,7 +200,7 @@ pub(crate) async fn serve<S>(
                             return;
                         };
                         let allowance = byte_permit(&peer.incoming_bytes, text.len());
-                        if let Some(inflight) = peer.reserve(&command, None, allowance) {
+                        if let Some(inflight) = peer.reserve(&command, None, None, allowance) {
                             commands.push(peer.clone().execute(command, inflight, 0).boxed());
                         }
                     }
@@ -331,6 +331,7 @@ impl Peer {
         self: &Arc<Self>,
         command: &Command,
         inherited: Option<String>,
+        route_override: Option<ReplyRoute>,
         bytes: Option<OwnedSemaphorePermit>,
     ) -> Option<InFlight> {
         let channel = command
@@ -341,7 +342,7 @@ impl Peer {
             .or(inherited);
         let key = (channel, command.id);
         let mut state = self.lock();
-        let route = reply_route(&state, &key.0);
+        let route = route_override.unwrap_or_else(|| reply_route(&state, &key.0));
         if state.pending.contains_key(&key) {
             // There is no unambiguous way to reply to a duplicate unresolved ID.
             self.wire.closed.cancel();
@@ -398,11 +399,18 @@ impl Peer {
     async fn execute(self: Arc<Self>, mut command: Command, mut inflight: InFlight, mut depth: u8) {
         loop {
             let channel = &inflight.key.0;
-            let result = self.authorize(&command, channel).await;
+            if command.params.is_null() {
+                command.params = Value::Object(Object::new());
+            }
+            let result = if !command.params.is_object() {
+                Err(invalid_params())
+            } else {
+                self.authorize(&command, channel).await
+            };
             let result = match result {
                 Ok(()) if command.method == "Target.sendMessageToTarget" => {
                     match self.nested(&mut command.params(), channel, depth) {
-                        Ok((child, nested)) => {
+                        Ok((child, nested, route)) => {
                             self.send(
                                 inflight
                                     .route
@@ -412,7 +420,9 @@ impl Peer {
                             drop(inflight);
                             // The outer request releases its ID before the inner
                             // command reserves one. Keep the original byte budget.
-                            let Some(inner) = self.reserve(&nested, Some(child), allowance) else {
+                            let Some(inner) =
+                                self.reserve(&nested, Some(child), Some(route), allowance)
+                            else {
                                 return;
                             };
                             command = nested;
@@ -489,7 +499,7 @@ impl Peer {
         params: &mut Object,
         channel: &Channel,
         depth: u8,
-    ) -> Result<(String, Command), ProtocolError> {
+    ) -> Result<(String, Command, ReplyRoute), ProtocolError> {
         let raw = params.remove("message").ok_or_else(invalid_nested)?;
         let raw = raw.as_str().ok_or_else(invalid_nested)?;
         if depth >= 16 {
@@ -518,6 +528,7 @@ impl Peer {
         {
             return Err(ProtocolError::unavailable_session());
         }
+        let route = reply_route(&state, &Some(child.clone()));
         drop(state);
         let mut command: Command = serde_json::from_str(raw).map_err(|_| invalid_nested())?;
         // A legacy envelope is addressed to the child session selected by its
@@ -530,7 +541,7 @@ impl Peer {
             return Err(ProtocolError::unavailable_session());
         }
         command.session_id = None;
-        Ok((child, command))
+        Ok((child, command, route))
     }
 
     fn channel_target(&self, channel: &Channel) -> Option<String> {
@@ -551,8 +562,7 @@ impl Peer {
         let method = command.method.as_str();
         let mut value = command.params;
         let Some(params) = value.as_object_mut() else {
-            let result = self.forward(method, value, channel).await;
-            return self.settle_reply(method, channel, result).await;
+            return Err(invalid_params());
         };
         match method {
             "Target.closeTarget" | "Page.close" => {
@@ -608,9 +618,10 @@ impl Peer {
             "Target.setAutoAttach" | "Target.autoAttachRelated"
                 if self.channel_target(channel).is_none() && attachment::valid(method, params) =>
             {
-                return self
+                let result = self
                     .configure_attachment(channel, method, std::mem::take(params))
                     .await;
+                return self.settle_reply(method, channel, result).await;
             }
             _ => {}
         }
@@ -769,7 +780,7 @@ impl Peer {
                         *value = self.scope.public_info(info).into_value();
                     }
                 }
-                Ok(result)
+                self.settle_reply(method, channel, Ok(result)).await
             }
             "Target.attachToTarget" | "Target.attachToBrowserTarget" => {
                 let session = result
@@ -781,9 +792,15 @@ impl Peer {
                 if self.lock().rejected_attachments.remove(session) {
                     return Err(ProtocolError::unavailable_target());
                 }
-                if let Some(target) = target
-                    && !self.scope.allows(target).await?
-                {
+                let channel_retired = self.session_available(channel).await.is_err();
+                let target_denied = if channel_retired {
+                    false
+                } else if let Some(target) = target {
+                    !self.scope.allows(target).await?
+                } else {
+                    false
+                };
+                if channel_retired || target_denied {
                     let detached = self
                         .inject_ordered(
                             "Target.detachFromTarget",
@@ -791,13 +808,17 @@ impl Peer {
                             channel,
                         )
                         .await;
-                    if self.forget(session) {
+                    if self.forget(session) && !channel_retired {
                         detached?;
                     }
-                    return Err(ProtocolError::unavailable_target());
+                    return Err(if channel_retired {
+                        ProtocolError::unconfirmed()
+                    } else {
+                        ProtocolError::unavailable_target()
+                    });
                 }
                 self.remember(session, target, channel, flatten, true)?;
-                Ok(result)
+                self.settle_reply(method, channel, Ok(result)).await
             }
             "Target.setDiscoverTargets" => {
                 let mut state = self.lock();
@@ -1266,6 +1287,14 @@ fn target_addressed(method: &str) -> bool {
             | "Target.autoAttachRelated"
             | "Browser.getWindowForTarget"
     )
+}
+
+fn invalid_params() -> ProtocolError {
+    ProtocolError {
+        code: -32602,
+        message: "Invalid parameters".into(),
+        data: None,
+    }
 }
 
 fn invalid_nested() -> ProtocolError {

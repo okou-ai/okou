@@ -220,7 +220,14 @@ impl ExtensionClient {
                     {
                         return Err(error);
                     }
-                    self.retire_observer(browser).await?;
+                    {
+                        let mut state = self.lock();
+                        if let Some(observer) = state.observer.as_mut() {
+                            observer.lost = true;
+                        }
+                        state.worker_target = None;
+                    }
+                    self.retire_observer(browser).await;
                     targets = confirmed;
                     continue;
                 }
@@ -270,7 +277,7 @@ impl ExtensionClient {
                 }
                 self.changed.notified().await;
             };
-            self.retire_observer(browser).await?;
+            self.retire_observer(browser).await;
             if let Some(worker) = worker {
                 return self
                     .attach(Attach::Worker, Some(&worker), Some(browser))
@@ -303,12 +310,13 @@ impl ExtensionClient {
             .is_some_and(|observer| observer.lost)
     }
 
-    async fn retire_observer(&self, browser: &str) -> Result<(), ProtocolError> {
+    async fn retire_observer(&self, browser: &str) {
         let observer = self.lock().observer.take();
         if let Some(observer) = observer
             && let Some(id) = observer.session
         {
-            let result = self
+            // A temporary observer page can disappear concurrently with detach.
+            let _ = self
                 .wire
                 .request(
                     "Target.detachFromTarget",
@@ -316,11 +324,7 @@ impl ExtensionClient {
                     Some(browser),
                 )
                 .await;
-            if !observer.lost {
-                result?;
-            }
         }
-        Ok(())
     }
 
     fn worker_url(&self, url: &str) -> bool {
@@ -368,7 +372,7 @@ impl ExtensionClient {
                     if text_field(version, "scriptURL").is_some_and(|url| self.worker_url(url)) {
                         state.worker_target = (text_field(version, "runningStatus")
                             == Some("running"))
-                        .then(|| text_field(version, "targetId"))
+                        .then(|| text_field(version, "targetId").filter(|id| !id.is_empty()))
                         .flatten()
                         .map(str::to_owned);
                     }
@@ -383,7 +387,7 @@ impl ExtensionClient {
             .is_some_and(|id| channel == Some(id));
         if (method == Some("Target.detachedFromTarget")
             && text_field(params, "sessionId").is_some_and(|id| {
-                state.browser.as_deref() == Some(id)
+                (channel.is_none() && state.browser.as_deref() == Some(id))
                     || (browser_event && state.worker.as_deref() == Some(id))
             }))
             || (browser_event
@@ -402,6 +406,7 @@ impl ExtensionClient {
                     )
                 ))
         {
+            drop(state);
             self.invalidate();
             return;
         }
@@ -415,12 +420,16 @@ impl ExtensionClient {
             && self.is_worker(&info)
         {
             if state.worker.is_some() && state.worker_target.as_deref() != Some(info.target_id()) {
+                drop(state);
                 self.invalidate();
+                return;
             } else {
                 state.worker_target = Some(info.target_id().into());
                 self.changed.notify_one();
             }
         }
+        let mut accepted = None;
+        let mut invalid = false;
         if worker_event
             && method == Some("Runtime.bindingCalled")
             && text_field(params, "name") == Some(EVENT_BINDING)
@@ -430,27 +439,41 @@ impl ExtensionClient {
             match event {
                 Some(event) if !event.kind.is_empty() => {
                     if state.sequence.is_some() {
-                        self.accept_event(&mut state, event);
+                        match self.accept_event(&mut state, event) {
+                            EventOutcome::Emit(event) => accepted = Some(event),
+                            EventOutcome::Ignore => {}
+                            EventOutcome::Invalid => invalid = true,
+                        }
                     } else if state.bootstrap.len() < MAX_BOOTSTRAP_EVENTS {
                         state.bootstrap.push(event);
                     } else {
-                        self.invalidate();
+                        invalid = true;
                     }
                 }
-                _ => self.invalidate(),
+                _ => invalid = true,
             }
+        }
+        drop(state);
+        if invalid {
+            self.invalidate();
+        } else if let Some(event) = accepted
+            && !self.lifecycle.cancel.is_cancelled()
+        {
+            (self.notify)(&event);
         }
     }
 
-    fn accept_event(&self, state: &mut State, event: NativeEvent) {
+    fn accept_event(&self, state: &mut State, event: NativeEvent) -> EventOutcome {
         if let Some((epoch, sequence)) = state.sequence.as_mut() {
             if event.epoch != *epoch || event.sequence > sequence.saturating_add(1) {
-                self.invalidate();
-            } else if event.sequence > *sequence && !self.lifecycle.cancel.is_cancelled() {
+                return EventOutcome::Invalid;
+            }
+            if event.sequence > *sequence {
                 *sequence = event.sequence;
-                (self.notify)(&event);
+                return EventOutcome::Emit(event);
             }
         }
+        EventOutcome::Ignore
     }
 
     fn invalidate(&self) {
@@ -504,32 +527,52 @@ impl ExtensionClient {
         if observed.epoch.is_empty() || observed.started_sequence > observed.sequence {
             return Err(ProtocolError::unconfirmed());
         }
-        let mut state = self.lock();
-        if let Some((epoch, sequence)) = state.sequence.as_ref() {
-            if *epoch != observed.epoch || observed.sequence > *sequence {
-                self.invalidate();
-                return Err(ProtocolError::unconfirmed());
-            }
-        } else if method == "hello" && observed.ok {
-            let Some(value) = native_value.as_ref() else {
-                return Err(ProtocolError::unconfirmed());
-            };
-            let capabilities = value.get("capabilities").and_then(Value::as_array);
-            if value.get("protocol").and_then(Value::as_u64) != Some(1)
-                || !["windows", "tabs", "events"].iter().all(|capability| {
-                    capabilities.is_some_and(|list| {
-                        list.iter().any(|item| item.as_str() == Some(capability))
+        let mut emit = Vec::new();
+        let mut invalid = false;
+        {
+            let mut state = self.lock();
+            if let Some((epoch, sequence)) = state.sequence.as_ref() {
+                if *epoch != observed.epoch || observed.sequence > *sequence {
+                    invalid = true;
+                }
+            } else if method == "hello" && observed.ok {
+                let Some(value) = native_value.as_ref() else {
+                    return Err(ProtocolError::unconfirmed());
+                };
+                let capabilities = value.get("capabilities").and_then(Value::as_array);
+                if value.get("protocol").and_then(Value::as_u64) != Some(1)
+                    || !["windows", "tabs", "events"].iter().all(|capability| {
+                        capabilities.is_some_and(|list| {
+                            list.iter().any(|item| item.as_str() == Some(capability))
+                        })
                     })
-                })
-            {
+                {
+                    return Err(ProtocolError::unconfirmed());
+                }
+                state.sequence = Some((observed.epoch, observed.sequence));
+                for event in std::mem::take(&mut state.bootstrap) {
+                    match self.accept_event(&mut state, event) {
+                        EventOutcome::Emit(event) => emit.push(event),
+                        EventOutcome::Ignore => {}
+                        EventOutcome::Invalid => {
+                            invalid = true;
+                            break;
+                        }
+                    }
+                }
+            } else {
                 return Err(ProtocolError::unconfirmed());
             }
-            state.sequence = Some((observed.epoch, observed.sequence));
-            for event in std::mem::take(&mut state.bootstrap) {
-                self.accept_event(&mut state, event);
-            }
-        } else {
+        }
+        if invalid {
+            self.invalidate();
             return Err(ProtocolError::unconfirmed());
+        }
+        for event in emit {
+            if self.lifecycle.cancel.is_cancelled() {
+                break;
+            }
+            (self.notify)(&event);
         }
         if !observed.ok || self.lifecycle.cancel.is_cancelled() {
             return Err(ProtocolError::unconfirmed());
@@ -569,9 +612,13 @@ impl ExtensionClient {
     }
 
     async fn cleanup(&self) {
-        let (browser, worker) = {
+        let (browser, worker, observer) = {
             let mut state = self.lock();
-            (state.browser.take(), state.worker.take())
+            (
+                state.browser.take(),
+                state.worker.take(),
+                state.observer.take().and_then(|observer| observer.session),
+            )
         };
         if let Some(worker) = worker {
             let _ = self
@@ -580,6 +627,28 @@ impl ExtensionClient {
                     "Runtime.removeBinding",
                     json!({ "name": EVENT_BINDING }),
                     Some(&worker),
+                )
+                .await;
+            if let Some(browser) = browser.as_deref() {
+                let _ = self
+                    .wire
+                    .request(
+                        "Target.detachFromTarget",
+                        json!({ "sessionId": worker }),
+                        Some(browser),
+                    )
+                    .await;
+            }
+        }
+        if let Some(observer) = observer
+            && let Some(browser) = browser.as_deref()
+        {
+            let _ = self
+                .wire
+                .request(
+                    "Target.detachFromTarget",
+                    json!({ "sessionId": observer }),
+                    Some(browser),
                 )
                 .await;
         }
@@ -594,6 +663,12 @@ impl ExtensionClient {
                 .await;
         }
     }
+}
+
+enum EventOutcome {
+    Emit(NativeEvent),
+    Ignore,
+    Invalid,
 }
 
 fn session_id(value: &Value) -> Result<&str, ProtocolError> {

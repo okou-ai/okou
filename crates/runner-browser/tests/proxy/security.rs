@@ -562,3 +562,59 @@ async fn full_egress_queue_closes_only_its_slow_peer() {
     slow.assert_closed().await;
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn null_and_non_object_params_never_bypass_scoping_or_adaptation() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    client
+        .send_message(json!({"id": 10, "method": "Target.getTargets", "params": null}).to_string())
+        .await;
+    let targets = client.reply(10).await;
+    let ids: Vec<_> = targets["result"]["targetInfos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|info| info["targetId"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"A"));
+    assert!(!ids.contains(&"B"));
+    assert!(!ids.contains(&"WORKER"));
+
+    let start = harness.provider.calls().await.len();
+    client
+        .send_message(json!({"id": 11, "method": "Target.getTargets", "params": []}).to_string())
+        .await;
+    assert_eq!(client.reply(11).await["error"]["code"], -32602);
+    assert_eq!(harness.provider.calls().await.len(), start);
+
+    client
+        .send_message(
+            json!({"id": 12, "method": "Target.attachToBrowserTarget", "params": null}).to_string(),
+        )
+        .await;
+    let browser = client.reply(12).await["result"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        client
+            .result("Runtime.enable", json!({}), Some(&browser))
+            .await,
+        json!({})
+    );
+
+    let page = client.attach("A", true, None).await;
+    client
+        .send_message(
+            json!({"id": 13, "method": "Page.close", "params": null, "sessionId": page})
+                .to_string(),
+        )
+        .await;
+    assert_eq!(client.reply(13).await["result"], json!({}));
+    assert_eq!(
+        harness.provider.edit(|browser| browser.pages(0)).await,
+        ["new-11"]
+    );
+    harness.finish().await;
+}

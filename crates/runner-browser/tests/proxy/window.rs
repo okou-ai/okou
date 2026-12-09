@@ -953,3 +953,26 @@ async fn root_related_iframe_survives_an_unrelated_tab_move_during_revalidation(
     }));
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn transient_window_lookup_error_does_not_poison_target_membership() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let mut probe = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("TAB-A"))
+        .await;
+    let first = client
+        .send("Target.getTargetInfo", json!({"targetId": "TAB-A"}), None)
+        .await;
+    probe.observed().await;
+    probe
+        .reject(&harness.provider, -32001, "Transient lookup error")
+        .await;
+    assert_eq!(client.reply(first).await["error"]["code"], -32001);
+    let info = client
+        .result("Target.getTargetInfo", json!({"targetId": "TAB-A"}), None)
+        .await;
+    assert_eq!(info["targetInfo"]["targetId"], "TAB-A");
+    harness.finish().await;
+}

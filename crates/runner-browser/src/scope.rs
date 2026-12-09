@@ -413,17 +413,21 @@ impl WindowScope {
             if !inventory.targets.contains_key(id) || !inventory.membership.contains_key(id) {
                 return Ok(false);
             }
-            match location? {
-                Some(window) if window == self.window_id => {
+            match location {
+                Ok(Some(window)) if window == self.window_id => {
                     inventory.admitted.insert(id.into());
                 }
-                None => {
+                Ok(None) => {
                     if forget_target(&mut inventory, id) {
                         self.updated();
                     }
                     return Ok(false);
                 }
-                Some(_) => {}
+                Ok(Some(_)) => {}
+                Err(error) => {
+                    inventory.membership.remove(id);
+                    return Err(error);
+                }
             }
             return Ok(self.admitted(&inventory, id));
         }
@@ -464,10 +468,11 @@ impl WindowScope {
 
     pub(crate) async fn first_page(self: &Arc<Self>) -> Result<TargetInfo, ProtocolError> {
         for info in self.targets() {
-            if info.target_type() == "page" && self.allows(info.target_id()).await? {
-                return self
-                    .target(info.target_id())
-                    .ok_or_else(ProtocolError::unavailable_target);
+            if info.target_type() == "page"
+                && self.allows(info.target_id()).await?
+                && let Some(current) = self.target(info.target_id())
+            {
+                return Ok(current);
             }
         }
         Err(ProtocolError::unavailable_target())
