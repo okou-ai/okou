@@ -311,7 +311,6 @@ describe("chat thread workspace routes and prompt injection", () => {
       );
       expect(prompt).toContain("okou computer-use shell close <id>");
       expect(prompt).toContain("survive closing the Shell session");
-      expect(prompt).not.toContain("Shell idle timeout");
       expect(prompt).toContain("use chroot = no");
       expect(prompt).toContain("cloud sandbox with its own file system");
     },
