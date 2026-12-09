@@ -841,8 +841,8 @@ Keep ordinary links inside Markdown tables.
 ### Cloud Browser authorization and usage resets
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser
-authorization and Codex usage resets. Check the browser request
-against that chat before enabling Allow Cloud Browser. Show failed reads in
+authorization and Codex usage resets. Check the browser request against the
+source chat before enabling Allow Cloud Browser. Show failed reads in
 the card and refresh on reopening or foreground return. Cancel keeps the
 request inert in the current workspace session. After authorization, use the
 request ID to send or reconcile the optional follow-up under shared automatic
@@ -860,9 +860,9 @@ failure. Disable reset until a current account read succeeds.
 Use the shared reset confirmation with the account label and verify the
 account again before submitting. If the workspace reauthorizes while verifying
 the account, reload the card and require another confirmation. Once submission
-starts, an uncertain result can be checked with the link's original idempotency
-key, including when the account has since used its last credit. Show a distinct
-outcome when the request was already redeemed.
+starts, `Check original reset` checks an uncertain result with the link's original
+idempotency key, including when the account has since used its last credit. Show
+a distinct outcome when the request was already redeemed.
 
 ### Billing and Link Wallet handoffs
 

@@ -87,7 +87,8 @@ private fun BrowserAuthorizationCard(
             RecoveryNote(
                 stringResource(it),
                 error =
-                    entry.phase == Phase.ReadFailed ||
+                    entry.phase == Phase.BrowserApprovalUnconfirmed ||
+                        entry.phase == Phase.ReadFailed ||
                         entry.phase == Phase.RetryApply ||
                         entry.phase == Phase.FollowupUnconfirmed,
                 announced = true,
@@ -195,8 +196,7 @@ private fun CodexResetCard(
             when {
                 canReset ||
                     (refreshing || entry.phase == Phase.ReadFailed) &&
-                        account?.canReset() == true ->
-                    R.string.recovery_reset_title
+                        account?.canReset() == true -> R.string.recovery_reset_title
                 entry.phase == Phase.RetryApply -> R.string.recovery_reset_retry
                 else -> null
             }
