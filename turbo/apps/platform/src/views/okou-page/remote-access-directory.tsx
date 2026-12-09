@@ -1,5 +1,15 @@
 import { remoteDraftBoundary$ } from "../../signals/remote-form-draft.ts";
-import { Skeleton } from "@okouai/ui";
+import {
+  Skeleton,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
+import { BookOpen } from "lucide-react";
+import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import {
   useGet,
   useLastLoadable,
@@ -131,6 +141,45 @@ function useResourceLabels() {
   ];
 }
 
+function RemoteGuideButton() {
+  const { t, i18n } = useTranslation();
+  const enabled = useLastLoadable(remoteDevicesEnabled$);
+  if (enabled.state !== "hasData" || !enabled.data) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.remoteAccessGuide.bannerTitle;
+  });
+  return (
+    <TooltipProvider delay={200}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <a
+              href={publicSiteUrl(
+                i18n.resolvedLanguage ?? i18n.language,
+                "docs/connectors/remote-access",
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={label}
+              className={cn(
+                buttonVariants({ variant: "outline", size: "icon" }),
+                "shrink-0 text-muted-foreground hover:text-foreground",
+              )}
+            />
+          }
+        >
+          <BookOpen size={15} aria-hidden />
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="text-xs">{label}</p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 function ResourceControls({ network }: { readonly network: boolean }) {
   const { t } = useTranslation();
   const flag = useLastLoadable(remoteDevicesEnabled$);
@@ -144,9 +193,10 @@ function ResourceControls({ network }: { readonly network: boolean }) {
   return (
     <div
       ref={devices && !network ? mountCreation : undefined}
-      className="flex min-w-0 flex-1 basis-72 items-center gap-2"
+      className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2"
     >
-      <div className="ml-auto min-w-0 max-w-64 flex-1">
+      <RemoteGuideButton />
+      <div className="min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
@@ -270,7 +320,7 @@ function OwnerDirectory({
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <RemoteAccessTabs scope={scope} />
         {scope === "credentials" ? (
-          <RemoteCredentialsToolbar />
+          <RemoteCredentialsToolbar leading={<RemoteGuideButton />} />
         ) : (
           <ResourceControls network={scope === "private-network"} />
         )}

@@ -323,18 +323,14 @@ test.each([
     );
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    expect(
-      screen.getByTestId("connectors-scroll-viewport"),
-    ).not.toContainElement(link);
-    const toolbar = link.parentElement;
-    expect(toolbar).toContainElement(
-      screen.getByTestId("connectors-scope-connected"),
+    const remoteToolbar = link.parentElement;
+    expect(remoteToolbar).toContainElement(
+      screen.getByRole("textbox", { name: "Search devices" }),
     );
     click(screen.getByTestId("connectors-scope-connected"));
-    const search = await screen.findByRole("textbox", {
+    await screen.findByRole("textbox", {
       name: "Find connected connectors",
     });
-    expect(toolbar).toContainElement(search);
     expect(queryFastControl("link", guideLabel)).toBeNull();
   },
 );

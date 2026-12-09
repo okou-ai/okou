@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CreateRemoteCredentialDialog } from "./remote-credential-create.tsx";
 import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import {
@@ -274,7 +275,11 @@ function useFirstAvailableCredential(
  * same slot as the other resources' toolbars, so the section tabs beside it keep
  * one place in the tree while the resource changes.
  */
-export function RemoteCredentialsToolbar() {
+export function RemoteCredentialsToolbar({
+  leading,
+}: {
+  readonly leading?: ReactNode;
+}) {
   const { t } = useTranslation();
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
@@ -284,8 +289,9 @@ export function RemoteCredentialsToolbar() {
   const open = useSet(openDirectoryCredential$);
   const signal = useGet(pageSignal$);
   return (
-    <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
-      <div className="ml-auto min-w-0 max-w-64 flex-1">
+    <div className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2">
+      {leading}
+      <div className="min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
           id="connector-directory-search"
           value={search}
