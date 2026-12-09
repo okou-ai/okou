@@ -1,5 +1,8 @@
 import { CreateRemoteCredentialDialog } from "./remote-credential-create.tsx";
-import { RemoteCancelButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import {
   type LoadableState,
   useGet,

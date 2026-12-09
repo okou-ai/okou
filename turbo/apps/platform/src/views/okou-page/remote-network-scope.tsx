@@ -285,7 +285,7 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
   return (
     <DialogBody className="grid min-h-0 gap-4 overflow-y-auto text-sm">
       <p className="font-medium">{pending.config.name}</p>
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-divider bg-gray-50 p-4">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5">
         <span>
           {`${organization} · ${t(($) => {
             return $.remoteNetworkScope.members;

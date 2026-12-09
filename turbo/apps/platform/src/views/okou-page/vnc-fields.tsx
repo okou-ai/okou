@@ -746,7 +746,7 @@ function VncProfileGuidance({
   }
   return (
     <>
-      <div className="flex items-start gap-3 rounded-lg bg-gray-50 p-3 text-sm text-muted-foreground">
+      <div className="flex items-start gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm text-muted-foreground">
         <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
         <p>{description}</p>
       </div>
@@ -2056,7 +2056,7 @@ export function VncCredentialImpact({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="grid gap-2 rounded-xl bg-nested-fill p-4 text-sm text-muted-foreground">
+    <div className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4 text-sm text-muted-foreground">
       <p>
         {credential.hosts.length > 0
           ? t(

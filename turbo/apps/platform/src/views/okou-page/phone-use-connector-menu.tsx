@@ -94,7 +94,7 @@ function PhoneUseDevices({ signals }: { signals: ComposerConnectorSignals }) {
   });
   const updateUi = useSet(signals.updateConnectorUiState$);
   return (
-    <div className="shrink-0 border-t border-border/50 bg-gray-50 p-1 dark:bg-gray-100">
+    <div className="shrink-0 border-t border-divider bg-gray-50 p-1">
       <div className="px-2 pb-1 pt-1 text-xs text-muted-foreground">
         {t(($) => {
           return $.chat.phoneUse.yourPhone;

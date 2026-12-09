@@ -507,7 +507,7 @@ function GuideFirstStepSkip({ step }: { readonly step: number }) {
     <Button
       type="button"
       variant="quiet"
-      className="h-auto min-h-10 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
+      className="whitespace-normal"
       onClick={() => {
         close();
       }}
@@ -616,7 +616,7 @@ export function RemoteNetworkInlineGuide({
   const { t } = useTranslation();
   const steps = useGuideSteps(provider, tags);
   return (
-    <aside className="grid content-start gap-4 rounded-lg bg-gray-50 p-4 text-sm">
+    <aside className="grid content-start gap-4 rounded-xl border border-divider bg-gray-50 p-4 text-sm">
       <h3 className="font-medium">
         {t(($) => {
           return provider === "tailscale"

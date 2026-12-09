@@ -197,7 +197,9 @@ function ComputerUseGuideContent({
     <>
       <DialogHeader className="shrink-0 gap-2.5 text-left">
         <div className="flex items-center justify-between gap-3 pr-8">
-          <DialogTitle className="min-w-0 break-words">{copy.title}</DialogTitle>
+          <DialogTitle className="min-w-0 break-words">
+            {copy.title}
+          </DialogTitle>
           <span
             aria-live="polite"
             className="shrink-0 text-sm leading-6 tabular-nums text-muted-foreground"

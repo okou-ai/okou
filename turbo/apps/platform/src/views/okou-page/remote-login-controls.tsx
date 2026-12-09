@@ -157,7 +157,7 @@ export function RemoteLoginPicker({
             onChange={setSearch}
           />
         </div>
-        <DialogBody className="grid content-start gap-2">
+        <DialogBody className="-m-1 grid content-start gap-2 p-1">
           {rows.length === 0 && (
             <p
               role="status"
@@ -230,7 +230,7 @@ export function RemoteLoginConfirmation({
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <ul className="grid gap-2 rounded-lg bg-gray-50 p-4">
+          <ul className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4">
             {sortRemoteHosts(impact?.hosts ?? [], collator).map((host) => {
               return (
                 <li key={host.id} className="text-sm">

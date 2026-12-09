@@ -415,7 +415,7 @@ export function RemoteConnectionSetup() {
     >
       {entry?.content}
       {(setup.step === "computer-network" || setup.step === "login") && (
-        <DialogBody>
+        <DialogBody className="-m-1 p-1">
           {setup.step === "computer-network" ? (
             <RemoteComputerNetwork />
           ) : (

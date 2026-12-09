@@ -472,7 +472,7 @@ function VncHostChoiceRow({
             className={cn(
               "ml-9 flex flex-wrap items-center gap-2 px-3 pb-2 text-xs",
               needsSshAccess
-                ? "text-amber-700 dark:text-amber-400"
+                ? "text-brand-text"
                 : "text-muted-foreground",
             )}
           >
@@ -839,7 +839,7 @@ function RemoteAccessNotices({
       {(readFailed || operation.state === "hasError") && (
         <div
           role="alert"
-          className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-gray-50 p-3 text-xs text-foreground"
+          className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-divider bg-gray-50 p-3 text-xs text-foreground"
         >
           <span className="min-w-0 flex-1">
             {readFailed
@@ -877,7 +877,7 @@ function VncConfigurationNotice() {
       {(vncFailed || vncLoading) && (
         <div
           role={vncFailed ? "alert" : "status"}
-          className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-gray-50 p-3 text-xs text-muted-foreground"
+          className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-divider bg-gray-50 p-3 text-xs text-muted-foreground"
         >
           <span className="min-w-0 flex-1">
             {vncFailed ? (

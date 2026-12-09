@@ -512,7 +512,7 @@ function PrivateKeyFields({
           event.currentTarget.open = true;
         }}
       >
-        <summary className="w-fit cursor-default rounded-lg py-1 text-sm text-muted-foreground hover:bg-gray-50 hover:text-foreground">
+        <summary className="w-fit cursor-default rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-gray-50 hover:text-foreground">
           {t(($) => {
             return $.ssh.passphrase;
           })}
@@ -971,7 +971,7 @@ function CredentialImpact({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="grid gap-2 rounded-xl bg-nested-fill p-4 text-sm text-muted-foreground">
+    <div className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4 text-sm text-muted-foreground">
       <p>
         {credential.hosts.length === 0
           ? t(($) => {

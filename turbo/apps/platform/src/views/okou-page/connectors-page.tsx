@@ -1234,8 +1234,8 @@ function RemoteAccessDialogs() {
     return (
       <DialogFlow
         key={session}
-        maxWidth="xl"
-        height={600}
+        maxWidth={creating ? "md" : "xl"}
+        height={creating ? "content" : 600}
         finalFocus={() => {
           return (
             document.getElementById(`remote-device-${deviceId}`) ??

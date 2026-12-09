@@ -216,6 +216,79 @@ export function RemoteCredentialCard({
   );
 }
 
+function CredentialUsedBySection({
+  record,
+}: {
+  readonly record: DirectoryCredential;
+}) {
+  const { t } = useTranslation();
+  const params = useGet(searchParams$);
+  const { credential, protocol } = record;
+  const Icon = protocol === "ssh" ? Terminal : Monitor;
+  return (
+    <section className="grid gap-2 border-t border-divider pt-4">
+      <h3 className="text-sm font-medium text-foreground">
+        {t(($) => {
+          return $.remoteCredentials.usedBy;
+        })}
+      </h3>
+      {credential.hosts.length ? (
+        <>
+          <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">
+            {credential.hosts.map((host) => {
+              return (
+                <li key={host.id} className="px-1.5 py-1">
+                  <Link
+                    pathname="/connectors"
+                    options={{
+                      searchParams: remoteResourceSearchParams(
+                        params,
+                        protocol,
+                        host.id,
+                      ),
+                    }}
+                    className="flex min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
+                      <Icon size={16} aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        {host.displayName}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {t(($) => {
+                          return protocol === "ssh" ? $.ssh.label : $.vnc.label;
+                        })}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      size={14}
+                      aria-hidden
+                      className="shrink-0 text-muted-foreground"
+                    />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {t(($) => {
+              return $.remoteCredentials.inUseHelp;
+            })}
+          </p>
+        </>
+      ) : (
+        <p className="rounded-xl border border-dashed border-divider bg-gray-50 px-4 py-5 text-center text-sm text-muted-foreground">
+          {t(($) => {
+            return $.remoteCredentials.unused;
+          })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function RemoteCredentialDetails({
   record,
   onClose,
@@ -227,8 +300,6 @@ export function RemoteCredentialDetails({
   const action = useCredentialActions(record);
   const { credential, protocol } = record;
   const username = "username" in credential ? credential.username : undefined;
-  const Icon = protocol === "ssh" ? Terminal : Monitor;
-  const params = useGet(searchParams$);
   return (
     <Dialog
       open
@@ -259,7 +330,7 @@ export function RemoteCredentialDetails({
             · <Method record={record} />
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="grid content-start gap-4 text-sm">
+        <DialogBody className="-m-1 grid content-start gap-4 p-1 text-sm">
           {username && (
             <div className="grid gap-1">
               <span className="text-sm font-medium text-foreground">
@@ -284,68 +355,7 @@ export function RemoteCredentialDetails({
               })}
             </span>
           </div>
-          <section className="grid gap-2 border-t border-divider pt-4">
-            <h3 className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.remoteCredentials.usedBy;
-              })}
-            </h3>
-            {credential.hosts.length ? (
-              <>
-                <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">
-                  {credential.hosts.map((host) => {
-                    return (
-                      <li key={host.id} className="px-1.5 py-1">
-                        <Link
-                          pathname="/connectors"
-                          options={{
-                            searchParams: remoteResourceSearchParams(
-                              params,
-                              protocol,
-                              host.id,
-                            ),
-                          }}
-                          className="flex min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-                            <Icon size={16} aria-hidden />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium">
-                              {host.displayName}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              {t(($) => {
-                                return protocol === "ssh"
-                                  ? $.ssh.label
-                                  : $.vnc.label;
-                              })}
-                            </span>
-                          </span>
-                          <ChevronRight
-                            size={14}
-                            aria-hidden
-                            className="shrink-0 text-muted-foreground"
-                          />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {t(($) => {
-                    return $.remoteCredentials.inUseHelp;
-                  })}
-                </p>
-              </>
-            ) : (
-              <p className="rounded-xl border border-dashed border-divider bg-gray-50 px-4 py-5 text-center text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.remoteCredentials.unused;
-                })}
-              </p>
-            )}
-          </section>
+          <CredentialUsedBySection record={record} />
         </DialogBody>
         <RemoteDialogFooter>
           <Button

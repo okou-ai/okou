@@ -205,7 +205,7 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
             event.currentTarget.open = true;
           }}
         >
-          <summary className="flex cursor-default list-none items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-nested-fill [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-default list-none items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-state-hover [&::-webkit-details-marker]:hidden">
             {t(($) => {
               return $.remoteControlSetup.allowedTags;
             })}{" "}
@@ -315,7 +315,7 @@ function PrivateNetworkForm({
         }
       }}
     >
-      <DialogBody className="grid gap-5">
+      <DialogBody className="-m-1 grid gap-5 p-1">
         <PrivateNetworkProvider
           disabled={disabled}
           choose={(value) => {
