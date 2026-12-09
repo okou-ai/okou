@@ -4,6 +4,7 @@ import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.connectors.ConnectorModel
 import androidx.activity.ComponentActivity
@@ -94,6 +95,24 @@ class MailReviewPanelTest {
                 )
                 .assertIsDisplayed()
             compose.runOnIdle { assertEquals(1, fixture.deletes) }
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun initialReadFailureShowsOneMessageAndOffersStatusCheck() {
+        val fixture = Fixture(batchEnabled = false, readFailure = ApiFailure.IncompatibleResponse())
+        try {
+            content(fixture)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            val failure =
+                hasText("Couldn’t load this draft.") and
+                    hasAnyAncestor(hasTestTag("mail-review-panel"))
+            compose.waitUntilAtLeastOneExists(failure, 10_000)
+            compose.onAllNodes(failure).assertCountEquals(1)
+            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.onNodeWithText("Send").assertDoesNotExist()
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -197,6 +216,7 @@ class MailReviewPanelTest {
         batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         authorization: ConnectorModel? = null,
+        private val readFailure: ApiFailure? = null,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val drafts =
@@ -215,7 +235,10 @@ class MailReviewPanelTest {
             authorization?.let { owners.put("authorization", it) }
         }
 
-        override suspend fun get(id: String) = drafts.getValue(id)
+        override suspend fun get(id: String): MailDraft {
+            readFailure?.let { throw it }
+            return drafts.getValue(id)
+        }
 
         override suspend fun send(id: String): MailDraft = error("Unexpected send")
 

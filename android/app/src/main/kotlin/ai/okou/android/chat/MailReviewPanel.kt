@@ -351,10 +351,11 @@ private fun MailDraftDetails(
         ConversationActionSkeleton(id, "mail-review-detail-skeleton")
         return
     }
-    MailDraftStatusText(entry)
+    if (draft != null || entry.unavailable) MailDraftStatusText(entry)
     val error =
         when (entry.error) {
             Error.ReadFailed -> R.string.mail_review_read_failed
+            Error.RateLimited -> R.string.mail_review_rate_limited
             Error.ReviewChanged -> R.string.mail_review_changed
             Error.WriteRejected -> R.string.mail_review_write_rejected
             Error.SendUnconfirmed -> R.string.mail_review_send_unconfirmed
@@ -364,7 +365,13 @@ private fun MailDraftDetails(
     if (error != null && !entry.unavailable) {
         Text(stringResource(error), color = MaterialTheme.colorScheme.error)
         if (
-            entry.error in setOf(Error.ReadFailed, Error.SendUnconfirmed, Error.DeleteUnconfirmed)
+            entry.error in
+                setOf(
+                    Error.ReadFailed,
+                    Error.RateLimited,
+                    Error.SendUnconfirmed,
+                    Error.DeleteUnconfirmed,
+                )
         ) {
             TextButton(onClick = { model.refresh(id) }) {
                 Text(stringResource(R.string.mail_review_check_status))

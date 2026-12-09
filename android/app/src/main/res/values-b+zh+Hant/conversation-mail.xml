@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">已刪除</string>
     <string name="mail_review_unavailable">郵件草稿無法使用</string>
     <string name="mail_review_read_failed">無法載入這封草稿。</string>
+    <string name="mail_review_rate_limited">郵件服務暫時限制請求。請稍後再試。</string>
     <string name="mail_review_write_rejected">操作未完成。請檢查草稿後再試一次。</string>
     <string name="mail_review_changed">草稿已變更。請先檢閱最新版本。</string>
     <string name="mail_review_send_unconfirmed">無法確認郵件是否已傳送。請先檢查狀態。</string>

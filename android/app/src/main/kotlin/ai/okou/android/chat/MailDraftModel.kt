@@ -33,6 +33,7 @@ internal constructor(
 ) : ViewModel() {
     internal enum class Error {
         ReadFailed,
+        RateLimited,
         ReviewChanged,
         WriteRejected,
         SendUnconfirmed,
@@ -207,7 +208,12 @@ internal constructor(
             current.copy(
                 draft =
                     current.draft.takeUnless { unavailable || error.isWorkspaceSessionFailure() },
-                error = if (id in uncertainSends) Error.SendUnconfirmed else Error.ReadFailed,
+                error =
+                    when {
+                        id in uncertainSends -> Error.SendUnconfirmed
+                        error.isMailRateLimited() -> Error.RateLimited
+                        else -> Error.ReadFailed
+                    },
                 unavailable = unavailable,
             ),
         )
@@ -255,17 +261,20 @@ internal constructor(
                 }
             } catch (error: ApiFailure) {
                 val latest = mutable.value[id] ?: current
-                if (error.definitivelyRejectedWrite()) uncertainSends.remove(id)
+                val rateLimited = error.isMailRateLimited()
+                if (rateLimited || error.definitivelyRejectedWrite()) uncertainSends.remove(id)
                 val message =
                     when {
                         id in uncertainSends -> Error.SendUnconfirmed
+                        rateLimited -> Error.RateLimited
                         !submitted || sending || error.definitivelyRejectedWrite() ->
                             Error.WriteRejected
                         else -> Error.DeleteUnconfirmed
                     }
                 put(id, latest.copy(error = message))
                 report(error)
-                pending.add(id)
+                // Readback after a confirmed rate limit adds pressure to the same provider.
+                if (!rateLimited) pending.add(id)
             } finally {
                 val updated = mutable.value[id]
                 if (id !in visible.keys) mutable.value = mutable.value - id
@@ -286,3 +295,6 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }
+
+private fun ApiFailure.isMailRateLimited(): Boolean =
+    this is ApiFailure.Http && code == "MAIL_RATE_LIMITED" && (status == 400 || status == 409)

@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">削除済み</string>
     <string name="mail_review_unavailable">メールの下書きを利用できません</string>
     <string name="mail_review_read_failed">この下書きを読み込めませんでした。</string>
+    <string name="mail_review_rate_limited">メールサービスがリクエストを制限しています。時間をおいて再試行してください。</string>
     <string name="mail_review_write_rejected">操作を完了できませんでした。下書きを確認してやり直してください。</string>
     <string name="mail_review_changed">下書きが変更されました。続行する前に最新版を確認してください。</string>
     <string name="mail_review_send_unconfirmed">送信を確認できませんでした。続行する前に状況を確認してください。</string>

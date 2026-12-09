@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Excluído</string>
     <string name="mail_review_unavailable">Rascunho indisponível</string>
     <string name="mail_review_read_failed">Não foi possível carregar este rascunho.</string>
+    <string name="mail_review_rate_limited">Seu provedor de e-mail está limitando as solicitações. Tente novamente mais tarde.</string>
     <string name="mail_review_write_rejected">Não foi possível concluir a ação. Confira o rascunho e tente novamente.</string>
     <string name="mail_review_changed">O rascunho mudou. Confira a versão mais recente antes de continuar.</string>
     <string name="mail_review_send_unconfirmed">Não foi possível confirmar o envio. Verifique o status antes de continuar.</string>

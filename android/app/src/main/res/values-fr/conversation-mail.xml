@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Supprimé</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>
+    <string name="mail_review_rate_limited">Votre fournisseur de messagerie limite les requêtes. Réessayez plus tard.</string>
     <string name="mail_review_write_rejected">Impossible de terminer l’action. Vérifiez le brouillon et réessayez.</string>
     <string name="mail_review_changed">Ce brouillon a changé. Vérifiez la dernière version avant de continuer.</string>
     <string name="mail_review_send_unconfirmed">Impossible de confirmer l’envoi. Vérifiez son état avant de continuer.</string>

@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Eliminata</string>
     <string name="mail_review_unavailable">Bozza non disponibile</string>
     <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>
+    <string name="mail_review_rate_limited">Il tuo provider di posta sta limitando le richieste. Riprova più tardi.</string>
     <string name="mail_review_write_rejected">Impossibile completare l’azione. Controlla la bozza e riprova.</string>
     <string name="mail_review_changed">La bozza è cambiata. Controlla la versione più recente prima di continuare.</string>
     <string name="mail_review_send_unconfirmed">Impossibile confermare l’invio. Controlla lo stato prima di continuare.</string>

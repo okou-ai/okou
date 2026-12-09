@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">已删除</string>
     <string name="mail_review_unavailable">邮件草稿不可用</string>
     <string name="mail_review_read_failed">无法加载此草稿。</string>
+    <string name="mail_review_rate_limited">邮件服务暂时限制请求。请稍后重试。</string>
     <string name="mail_review_write_rejected">操作未完成。请检查草稿后重试。</string>
     <string name="mail_review_changed">草稿已更改。请审阅最新内容后继续。</string>
     <string name="mail_review_send_unconfirmed">无法确认是否已发送。请先检查状态。</string>

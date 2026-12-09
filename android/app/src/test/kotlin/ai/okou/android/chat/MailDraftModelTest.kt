@@ -60,6 +60,49 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun confirmedSendRateLimitLeavesTheDraftReadyWithoutFetchingItAgain() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            fixture.onSend = { throw ApiFailure.Http(400, "MAIL_RATE_LIMITED", null, 30) }
+
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertEquals(listOf(firstMailId), fixture.sends)
+            assertEquals(MailDraftModel.Error.RateLimited, model.state.value[firstMailId]?.error)
+            assertTrue(checkNotNull(model.state.value[firstMailId]).canSend)
+            assertTrue(model.recoverSends().isEmpty())
+        }
+    }
+
+    @Test
+    fun aRateLimitedPreflightWaitsForFreshDemandWithoutSubmittingTheWrite() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            fixture.readFailure = ApiFailure.Http(409, "MAIL_RATE_LIMITED", null, 30)
+
+            model.send(firstMailId, fixture.drafts.getValue(firstMailId))
+            advanceUntilIdle()
+
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertTrue(fixture.sends.isEmpty())
+            assertEquals(MailDraftModel.Error.RateLimited, model.state.value[firstMailId]?.error)
+
+            fixture.readFailure = null
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
+            assertEquals(null, model.state.value[firstMailId]?.error)
+        }
+    }
+
+    @Test
     fun aProviderEditBetweenReviewAndConfirmationRequiresAnotherExplicitSend() = runTest {
         withFixture { fixture ->
             val model = fixture.model
@@ -132,6 +175,7 @@ class MailDraftModelTest {
         val reads = mutableListOf<String>()
         val sends = mutableListOf<String>()
         val deletes = mutableListOf<String>()
+        var readFailure: ApiFailure? = null
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var beforeDelete: suspend () -> Unit = {}
         val model = newOwner(emptySet())
@@ -148,6 +192,7 @@ class MailDraftModelTest {
 
         override suspend fun get(id: String): MailDraft {
             reads += id
+            readFailure?.let { throw it }
             return drafts.getValue(id)
         }
 

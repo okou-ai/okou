@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">मिटाया गया</string>
     <string name="mail_review_unavailable">ईमेल का ड्राफ़्ट उपलब्ध नहीं है</string>
     <string name="mail_review_read_failed">यह ड्राफ़्ट लोड नहीं हो सका।</string>
+    <string name="mail_review_rate_limited">आपका ईमेल सेवा प्रदाता अनुरोधों की संख्या सीमित कर रहा है। बाद में फिर से कोशिश करें।</string>
     <string name="mail_review_write_rejected">कार्रवाई पूरी नहीं हो सकी। ड्राफ़्ट देखें और फिर कोशिश करें।</string>
     <string name="mail_review_changed">यह ड्राफ़्ट बदल गया है। आगे बढ़ने से पहले नया वर्शन देखें।</string>
     <string name="mail_review_send_unconfirmed">ईमेल भेजे जाने की पुष्टि नहीं हो सकी। आगे बढ़ने से पहले स्थिति जाँचें।</string>

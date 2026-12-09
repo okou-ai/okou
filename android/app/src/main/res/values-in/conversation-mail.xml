@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Dihapus</string>
     <string name="mail_review_unavailable">Draf email tidak tersedia</string>
     <string name="mail_review_read_failed">Draf ini tidak dapat dimuat.</string>
+    <string name="mail_review_rate_limited">Penyedia email Anda sedang membatasi permintaan. Coba lagi nanti.</string>
     <string name="mail_review_write_rejected">Tindakan tidak dapat diselesaikan. Periksa draf dan coba lagi.</string>
     <string name="mail_review_changed">Draf ini telah berubah. Tinjau versi terbaru sebelum melanjutkan.</string>
     <string name="mail_review_send_unconfirmed">Pengiriman tidak dapat dikonfirmasi. Periksa statusnya sebelum melanjutkan.</string>

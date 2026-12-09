@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Eliminado</string>
     <string name="mail_review_unavailable">Borrador de correo no disponible</string>
     <string name="mail_review_read_failed">No se pudo cargar el borrador.</string>
+    <string name="mail_review_rate_limited">Tu proveedor de correo está limitando las solicitudes. Inténtalo de nuevo más tarde.</string>
     <string name="mail_review_write_rejected">No se pudo completar la acción. Revisa el borrador e inténtalo de nuevo.</string>
     <string name="mail_review_changed">El borrador ha cambiado. Revisa la última versión antes de continuar.</string>
     <string name="mail_review_send_unconfirmed">No se pudo confirmar el envío. Comprueba el estado antes de continuar.</string>

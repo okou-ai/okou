@@ -855,6 +855,11 @@ before another action. During a write, disable both write controls. If a send
 cannot be confirmed, keep the panel and offer readback without resubmitting.
 Show sent or deleted state when the canonical result establishes it.
 
+When the mail provider limits requests, retain the reviewed draft and tell
+the user to try again later. Wait for user action or a fresh invalidation
+before requesting the draft again. If the initial read fails, show one
+message and offer a status check.
+
 ### Remote device access
 
 Show a trusted remote-device approval request for this chat in a

@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Gelöscht</string>
     <string name="mail_review_unavailable">E-Mail-Entwurf nicht verfügbar</string>
     <string name="mail_review_read_failed">Dieser Entwurf konnte nicht geladen werden.</string>
+    <string name="mail_review_rate_limited">Ihr E-Mail-Anbieter begrenzt derzeit Anfragen. Versuchen Sie es später erneut.</string>
     <string name="mail_review_write_rejected">Die Aktion konnte nicht abgeschlossen werden. Prüfe den Entwurf und versuche es erneut.</string>
     <string name="mail_review_changed">Der Entwurf wurde geändert. Prüfe vor dem Fortfahren die neueste Version.</string>
     <string name="mail_review_send_unconfirmed">Der Versand konnte nicht bestätigt werden. Prüfe zuerst den Status.</string>

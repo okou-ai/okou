@@ -10,6 +10,7 @@
     <string name="mail_review_deleted">Deleted</string>
     <string name="mail_review_unavailable">Email draft unavailable</string>
     <string name="mail_review_read_failed">Couldn’t load this draft.</string>
+    <string name="mail_review_rate_limited">Your email provider is limiting requests. Try again later.</string>
     <string name="mail_review_write_rejected">Couldn’t complete the action. Check the draft and try again.</string>
     <string name="mail_review_changed">This draft changed. Review the latest version before continuing.</string>
     <string name="mail_review_send_unconfirmed">Send could not be confirmed. Check the status before taking any further action.</string>
