@@ -3173,6 +3173,7 @@
         "default": "考え中..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "実行ログを表示する",
       "waitingIn": "待機中",
       "workedFor": "{{duration}}で働いていました",
       "workingFor": "{{duration}}作業中"

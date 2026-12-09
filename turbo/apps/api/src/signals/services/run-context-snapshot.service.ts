@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import type { PreparedExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import type { RunContextResponse } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -23,6 +24,7 @@ import {
   piModelConfigObservation,
   type PiModelConfigObservation,
 } from "../../lib/pi-model-config-observation";
+import { waitUntil } from "../context/wait-until";
 import { getDatasetName, ingestToAxiom } from "../external/axiom";
 import { safeSync } from "../utils";
 
@@ -97,6 +99,9 @@ type RunContextAxiomSnapshot = Omit<
   Partial<PiModelConfigObservation> & {
     readonly _time: string;
     readonly userId: string;
+    readonly orgId: string;
+    readonly chatThreadId: string | null;
+    readonly triggerSource: string | null;
     readonly cliAgentType?: string;
     readonly environmentEntries: readonly RunContextValueEntry[];
     readonly varEntries: readonly RunContextValueEntry[];
@@ -109,6 +114,9 @@ type RunContextAxiomSnapshot = Omit<
 export function recordRunContextSnapshot(args: {
   readonly runId: string;
   readonly userId: string;
+  readonly orgId: string;
+  readonly chatThreadId: string | null;
+  readonly triggerSource: string | null;
   readonly prompt: string;
   readonly appendSystemPrompt: string | null;
   /** Original admitted variables, before prepared-context overrides. */
@@ -142,6 +150,9 @@ export function recordRunContextSnapshot(args: {
       _time: args.recordedAt.toISOString(),
       runId: args.runId,
       userId: args.userId,
+      orgId: args.orgId,
+      chatThreadId: args.chatThreadId,
+      triggerSource: args.triggerSource,
       prompt: args.prompt,
       appendSystemPrompt: args.appendSystemPrompt,
       sessionId: context.piSessionId ?? context.nativeContinuation.sessionId,
@@ -163,32 +174,64 @@ export function recordRunContextSnapshot(args: {
   });
 }
 
-/** Record terminal completion metadata alongside the run-context Axiom stream. */
-export function recordRunCompletionSnapshot(args: {
+export interface RunCompletionSnapshot {
   readonly runId: string;
   readonly userId: string;
-  readonly status: "completed" | "failed";
+  readonly orgId: string;
+  readonly chatThreadId: string | null;
+  readonly status: "completed" | "failed" | "cancelled" | "timeout";
+  readonly failureReason: string | null;
   readonly sessionId: string | null;
   readonly modelProvider: string | null;
   readonly modelRuntimeProvider: string | null;
+  readonly modelRuntimeModel: string | null;
   readonly selectedModel: string | null;
-  readonly recordedAt: Date;
-}): void {
-  safeSync(() => {
-    return ingestToAxiom(getDatasetName("run-context"), [
-      {
-        _time: args.recordedAt.toISOString(),
-        recordType: "run-completion",
-        runId: args.runId,
-        userId: args.userId,
-        status: args.status,
-        sessionId: args.sessionId,
-        modelProvider: args.modelProvider,
-        modelRuntimeProvider: args.modelRuntimeProvider,
-        selectedModel: args.selectedModel,
-      },
-    ]);
-  });
+  readonly startedAt: Date | null;
+}
+
+export function recordRunCompletionSnapshot(
+  snapshot: RunCompletionSnapshot,
+  recordedAt: Date,
+): void {
+  recordRunCompletionSnapshots([snapshot], recordedAt);
+}
+
+/** Publish committed terminal metadata through the request's background flush. */
+export function recordRunCompletionSnapshots(
+  snapshots: readonly RunCompletionSnapshot[],
+  recordedAt: Date,
+): void {
+  if (snapshots.length === 0) {
+    return;
+  }
+  waitUntil(
+    (async () => {
+      await setImmediate();
+      safeSync(() => {
+        return ingestToAxiom(
+          getDatasetName("run-context"),
+          snapshots.map((snapshot) => {
+            return {
+              _time: recordedAt.toISOString(),
+              recordType: "run-completion",
+              runId: snapshot.runId,
+              userId: snapshot.userId,
+              orgId: snapshot.orgId,
+              chatThreadId: snapshot.chatThreadId,
+              status: snapshot.status,
+              failureReason: snapshot.failureReason,
+              sessionId: snapshot.sessionId,
+              modelProvider: snapshot.modelProvider,
+              modelRuntimeProvider: snapshot.modelRuntimeProvider,
+              modelRuntimeModel: snapshot.modelRuntimeModel,
+              selectedModel: snapshot.selectedModel,
+              startedAt: snapshot.startedAt?.toISOString() ?? null,
+            };
+          }),
+        );
+      });
+    })(),
+  );
 }
 
 function redactedValueEntries(

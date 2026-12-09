@@ -271,6 +271,9 @@ export function completeDirectRunPreparation(
     contextSnapshot: {
       runId: run.id,
       userId: run.userId,
+      orgId: run.orgId,
+      chatThreadId: run.chatThreadId,
+      triggerSource: run.triggerSource,
       prompt: run.prompt,
       appendSystemPrompt: run.appendSystemPrompt,
       vars: run.vars,

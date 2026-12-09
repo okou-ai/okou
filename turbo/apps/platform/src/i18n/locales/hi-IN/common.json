@@ -3190,6 +3190,7 @@
         "default": "सोच रहा हूँ..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "रन लॉग देखें",
       "waitingIn": "प्रतीक्षा कर रहा है",
       "workedFor": "{{duration}} के लिए काम किया",
       "workingFor": "{{duration}} से काम जारी"

@@ -3190,6 +3190,7 @@
         "default": "Thinking..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "View run logs",
       "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
       "workingFor": "Working for {{duration}}"

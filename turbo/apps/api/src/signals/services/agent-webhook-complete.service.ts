@@ -551,18 +551,42 @@ const expireCommittedRunTimeBudget$ = command(
   },
 );
 
-/**
- * Record telemetry for the committed completion: terminal-transition metrics
- * for the first commit, a debug log for a duplicate terminal completion.
- */
+function recordWebhookCompletionSnapshot(
+  input: CompleteAgentRunInput,
+  commit: CompletionCommit,
+  startedAt: Date | null,
+): void {
+  if (!commit.transitioned) {
+    return;
+  }
+  const { run } = commit;
+  recordRunCompletionSnapshot(
+    {
+      runId: run.id,
+      userId: run.userId,
+      orgId: run.orgId,
+      chatThreadId: run.chatThreadId,
+      status: commit.responseStatus,
+      failureReason: commit.transitionFailureReason ?? null,
+      sessionId: input.body.completion?.cliAgentSessionId ?? null,
+      modelProvider: run.modelProvider,
+      modelRuntimeProvider: run.modelRuntimeProvider,
+      modelRuntimeModel: run.modelRuntimeModel,
+      selectedModel: run.selectedModel,
+      startedAt,
+    },
+    nowDate(),
+  );
+}
+
+/** Record terminal-transition metrics and duplicate completion diagnostics. */
 function recordCompletionCommitOutcome(
   input: CompleteAgentRunInput,
   commit: ReleasedCompletionCommit,
 ): void {
   if (commit.transitioned) {
     const terminalCommittedAt = now();
-    const terminalCommittedAtDate = new Date(terminalCommittedAt);
-    const terminalCommittedAtIso = terminalCommittedAtDate.toISOString();
+    const terminalCommittedAtIso = new Date(terminalCommittedAt).toISOString();
     recordSandboxOperation({
       sandboxType: "runner",
       actionType: "run_terminal_transition_committed",
@@ -570,16 +594,6 @@ function recordCompletionCommitOutcome(
       success: true,
       runId: input.body.runId,
       timestamp: terminalCommittedAtIso,
-    });
-    recordRunCompletionSnapshot({
-      runId: input.body.runId,
-      userId: commit.run.userId,
-      status: commit.responseStatus,
-      sessionId: input.body.completion?.cliAgentSessionId ?? null,
-      modelProvider: commit.run.modelProvider,
-      modelRuntimeProvider: commit.run.modelRuntimeProvider,
-      selectedModel: commit.run.selectedModel,
-      recordedAt: terminalCommittedAtDate,
     });
     logAgentRunCompletionOutcome(input, commit);
   } else if (
@@ -673,6 +687,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             row.outputResult ?? undefined,
             releasedSlots,
           );
+          recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
           // Credential collection needs a fresh post-publication snapshot.
           // Completed/failed retries repair a previously failed collection too.
           if (

@@ -3173,6 +3173,7 @@
         "default": "생각 중..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "실행 로그 보기",
       "waitingIn": "대기 중",
       "workedFor": "{{duration}} 동안 작업 완료",
       "workingFor": "{{duration}} 동안 작업 중"
