@@ -94,6 +94,8 @@ final class ApprovalCardRegistry {
 
   var stateStore: CCState.Store { graph }
   let mailBatchEnabled: Computed<Bool>
+  // Every draft card of this conversation reads within one mailbox budget, matching Web.
+  private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
   private var mailDraftBatches = RetainedCards<
     ChatMailDraftBatchAction.Identity, MailDraftBatchStore
@@ -162,7 +164,7 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         MailDraftCardStore(
-          id: key, client: client, graph: graph, didFail: didFail,
+          id: key, client: client, readLimit: mailDraftReads, graph: graph, didFail: didFail,
           didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
           batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true })
       },

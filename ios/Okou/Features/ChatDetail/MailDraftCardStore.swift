@@ -2,6 +2,7 @@ import CCState
 import ChatData
 import ChatDomain
 import Foundation
+import Synchronization
 
 /// One draft's original read Task and explicit, conversation-owned mail operation.
 @MainActor
@@ -69,6 +70,7 @@ final class MailDraftCardStore {
   private let setAvailability: Command<Void, Bool>
   private let confirm: Command<Void, ChatMailDraft?>
   private let client: APIClient
+  private let readLimit: MailDraftReadLimit
   private let didFail: @MainActor (Error) -> Void
   private let didBeginMutation: @MainActor (MailDraftCardStore) -> Void
   private let batchReadAdmission: @MainActor () -> Bool
@@ -92,7 +94,7 @@ final class MailDraftCardStore {
   var failureCode: String? { snapshot(of: attempt).failureCode }
 
   init(
-    id: String, client: APIClient, graph: CCState.Store,
+    id: String, client: APIClient, readLimit: MailDraftReadLimit, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
     didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void,
     batchReadAdmission: @escaping @MainActor () -> Bool = { true }
@@ -100,6 +102,7 @@ final class MailDraftCardStore {
     self.id = id
     stateStore = graph
     self.client = client
+    self.readLimit = readLimit
     self.didFail = didFail
     self.didBeginMutation = didBeginMutation
     self.batchReadAdmission = batchReadAdmission
@@ -168,7 +171,12 @@ final class MailDraftCardStore {
           try Task.checkCancellation()
           let draft: ChatMailDraft?
           switch source {
-          case .remote: draft = try await client.mailDraft(id: self.id)
+          case .remote:
+            try await readLimit.acquire()
+            defer { readLimit.release() }
+            // A waiter cancelled after being handed a slot still returns it unused.
+            try Task.checkCancellation()
+            draft = try await client.mailDraft(id: self.id)
           case .confirmed(let value): draft = value
           }
           try Task.checkCancellation()
@@ -470,5 +478,75 @@ final class MailDraftCardStore {
   isolated deinit {
     current?.cancel()
     operation?.cancel()
+  }
+}
+
+/// The concurrent mail draft reads of one conversation. Its cards share this budget, as on Web,
+/// because Gmail rejects a mailbox's excess concurrent requests with HTTP 429.
+final class MailDraftReadLimit: Sendable {
+  private struct Waiter: Sendable {
+    let id: UUID
+    let continuation: CheckedContinuation<Void, Error>
+  }
+
+  private struct State {
+    var reading = 0
+    var waiters: [Waiter] = []
+  }
+
+  private let maxConcurrent: Int
+  private let state = Mutex(State())
+
+  init(maxConcurrent: Int) {
+    self.maxConcurrent = maxConcurrent
+  }
+
+  /// Waits in arrival order for a read slot. A cancelled waiter leaves without taking one.
+  func acquire() async throws {
+    let id = UUID()
+    try await withTaskCancellationHandler {
+      try Task.checkCancellation()
+      try await withCheckedThrowingContinuation { continuation in
+        admit(id, continuation)
+      }
+    } onCancel: {
+      leave(id)
+    }
+  }
+
+  /// Hands the slot to the longest waiter, or frees it.
+  func release() {
+    let next = state.withLock { state -> Waiter? in
+      guard !state.waiters.isEmpty else {
+        state.reading -= 1
+        return nil
+      }
+      return state.waiters.removeFirst()
+    }
+    next?.continuation.resume()
+  }
+
+  private func admit(_ id: UUID, _ continuation: CheckedContinuation<Void, Error>) {
+    let admitted = state.withLock { state -> Result<Void, Error>? in
+      // The flag is set before `leave` runs, so a cancelled waiter is either refused here or
+      // found in the queue by `leave`.
+      if Task.isCancelled { return .failure(CancellationError()) }
+      guard state.reading < maxConcurrent else {
+        state.waiters.append(Waiter(id: id, continuation: continuation))
+        return nil
+      }
+      state.reading += 1
+      return .success(())
+    }
+    // No continuation resumes while the state lock is held.
+    if let admitted { continuation.resume(with: admitted) }
+  }
+
+  private func leave(_ id: UUID) {
+    let waiter = state.withLock { state -> Waiter? in
+      guard let index = state.waiters.firstIndex(where: { $0.id == id }) else { return nil }
+      return state.waiters.remove(at: index)
+    }
+    waiter?.continuation.resume(throwing: CancellationError())
   }
 }
