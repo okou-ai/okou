@@ -105,6 +105,8 @@ class ConversationLinksTest {
         )
         assertNull(conversationLink("/etc/passwd"))
         assertNull(conversationLink("/connectors/../etc/passwd"))
+        assertNull(conversationLink("/connectors/%2e%2E/etc/passwd"))
+        assertNull(conversationLink("/artifacts/.%2e/j0cekeay38.png"))
     }
 
     @Test

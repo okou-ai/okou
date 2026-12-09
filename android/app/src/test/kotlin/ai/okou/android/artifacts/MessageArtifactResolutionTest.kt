@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -40,17 +41,27 @@ class MessageArtifactResolutionTest {
             val originalUrl = api.server.url("/downloads/original.png").toString()
             val coverUrl = api.server.url("/downloads/cover.png").toString()
             val coverReference = "https://pr-42-platform.vm6.ai/artifacts/$cover"
-            val bitmap =
+            val originalBitmap =
                 Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
-            val bytes =
+            val coverBitmap =
+                Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+            val originalBytes =
                 ByteArrayOutputStream()
-                    .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    .also { originalBitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     .toByteArray()
+            val coverBytes =
+                ByteArrayOutputStream()
+                    .also { coverBitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    .toByteArray()
+            val seenPaths = CopyOnWriteArrayList<String>()
+            val downloadAuthHeaders = CopyOnWriteArrayList<String?>()
             api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                seenPaths += path
+                when (path) {
                     "/api/artifact-references/$reference",
                     "/api/artifact-references/$cover" -> {
-                        val isCover = request.requestUrl?.encodedPath?.endsWith(cover) == true
+                        val isCover = path.endsWith(cover)
                         val url = if (isCover) coverUrl else originalUrl
                         val name = if (isCover) cover else reference
                         val preview = if (isCover) "null" else "\"$coverReference\""
@@ -62,10 +73,11 @@ class MessageArtifactResolutionTest {
                     }
                     "/downloads/original.png",
                     "/downloads/cover.png" -> {
-                        assertNull(request.getHeader("Authorization"))
+                        downloadAuthHeaders += request.getHeader("Authorization")
+                        val payload = if (path.endsWith("cover.png")) coverBytes else originalBytes
                         MockResponse()
                             .setHeader("Content-Type", "image/png")
-                            .setBody(Buffer().write(bytes))
+                            .setBody(Buffer().write(payload))
                     }
                     else -> null
                 }
@@ -84,7 +96,8 @@ class MessageArtifactResolutionTest {
                 assertEquals(originalUrl, info.resolvedAccess?.url?.toString())
                 val file = (info.resource as ArtifactResource.File).copy(url = link)
                 assertEquals(originalUrl, service.fileAccess(file, info.item).url?.toString())
-                assertNotNull(service.thumbnail(link)?.image)
+                val thumb = checkNotNull(service.thumbnail(link)?.image)
+                assertEquals(Color.RED, thumb.bitmap.getPixel(0, 0))
                 val sameImageInfo = info.copy(resource = file.copy(cover = "/artifacts/$reference"))
                 assertNull(service.independentThumbnailUrl(sameImageInfo, info.resolvedAccess?.url))
                 var authorizedName: String? = null
@@ -96,14 +109,25 @@ class MessageArtifactResolutionTest {
                         onCached = {},
                     )
                 assertEquals(reference, authorizedName)
-                assertEquals(Color.RED, checkNotNull(inline).getPixel(0, 0))
+                assertEquals(Color.BLUE, checkNotNull(inline).getPixel(0, 0))
             }
+            assertTrue("/api/artifact-references/$reference" in seenPaths)
+            assertTrue("/api/artifact-references/$cover" in seenPaths)
+            assertTrue("/downloads/original.png" in seenPaths)
+            assertTrue("/downloads/cover.png" in seenPaths)
+            assertTrue(downloadAuthHeaders.isNotEmpty())
+            assertTrue(downloadAuthHeaders.all { it == null })
         }
     }
 
     @Test
     fun signedCanonicalShapedAndExternalFilesKeepDirectTransferIdentity() = runTest {
         ChatListApiFixture().use { api ->
+            val seenPaths = CopyOnWriteArrayList<String>()
+            api.commandResponse = { request ->
+                seenPaths += request.requestUrl?.encodedPath.orEmpty()
+                null
+            }
             val signed =
                 api.server
                     .url("/artifacts/j0cekeay38.png?signature=a%2Bb&to=you@example.org")
@@ -124,6 +148,7 @@ class MessageArtifactResolutionTest {
                     )
                 assertEquals(link, access.url?.toString())
             }
+            assertTrue(seenPaths.isEmpty())
             with(service) {
                 val signedR2 =
                     checkNotNull(
@@ -370,15 +395,21 @@ class MessageArtifactResolutionTest {
                     else -> null
                 }
             }
-            val htmlSlide = api.service.artifacts.info("/artifacts/slidesdeck.html#slide-3")
-            assertEquals(
-                "https://pv-slides.okou.app/index.html#slide-3",
-                htmlSlide.browserUrl?.toString(),
-            )
-            assertEquals(
-                ArtifactResource.ResolvedHtml(checkNotNull(htmlSlide.browserUrl)),
-                htmlSlide.resource,
-            )
+            for (slideLink in
+                listOf(
+                    "/artifacts/slidesdeck.html#slide-3",
+                    "https://pr-42-app.vm7.ai/artifacts/slidesdeck.html#slide-3",
+                )) {
+                val htmlSlide = api.service.artifacts.info(slideLink)
+                assertEquals(
+                    "https://pv-slides.okou.app/index.html#slide-3",
+                    htmlSlide.browserUrl?.toString(),
+                )
+                assertEquals(
+                    ArtifactResource.ResolvedHtml(checkNotNull(htmlSlide.browserUrl)),
+                    htmlSlide.resource,
+                )
+            }
         }
     }
 

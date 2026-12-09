@@ -62,8 +62,8 @@ in [conversation links](conversation.md#links-and-cards), preserving their file
 identity and preview fragment. Keep authenticated Web uploads limited to relative
 paths and the configured web/API origins. Canonical references must be query-free.
 Do not promote paths containing parent-directory traversal into canonical
-references or upload grants. Signed external file URLs retain their query and
-fragment for transfer.
+references, artifact previews, or upload grants. Signed external file URLs retain
+their query and fragment for transfer.
 
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
