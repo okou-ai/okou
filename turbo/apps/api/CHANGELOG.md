@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.3.0](https://github.com/okou-ai/okou/compare/api-v3.2.0...api-v3.3.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.3.0
+    * @okouai/core bumped to 8.927.1
+    * @okouai/db bumped to 3.1.1
+    * @okouai/pi-agent-runtime bumped to 1.53.27
+
 ## [3.2.0](https://github.com/okou-ai/okou/compare/api-v3.1.0...api-v3.2.0) (2026-12-09)
 
 

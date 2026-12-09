@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/okou-ai/okou/compare/runner-network-v0.7.36...runner-network-v0.8.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
 ## [0.7.36](https://github.com/okou-ai/okou/compare/runner-network-v0.7.35...runner-network-v0.7.36) (2026-12-08)
 
 ## [0.7.35](https://github.com/okou-ai/okou/compare/runner-network-v0.7.34...runner-network-v0.7.35) (2026-12-07)

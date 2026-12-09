@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/okou-ai/okou/compare/runner-types-v0.22.23...runner-types-v0.23.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
 ## [0.22.23](https://github.com/okou-ai/okou/compare/runner-types-v0.22.22...runner-types-v0.22.23) (2026-12-08)
 
 ## [0.22.22](https://github.com/okou-ai/okou/compare/runner-types-v0.22.21...runner-types-v0.22.22) (2026-12-07)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.12...runner-provider-v0.27.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
 ## [0.26.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.11...runner-provider-v0.26.12) (2026-12-08)
 
 ## [0.26.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.10...runner-provider-v0.26.11) (2026-12-08)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.17...runner-executor-v0.30.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
 ## [0.29.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.16...runner-executor-v0.29.17) (2026-12-08)
 
 ## [0.29.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.15...runner-executor-v0.29.16) (2026-12-08)
