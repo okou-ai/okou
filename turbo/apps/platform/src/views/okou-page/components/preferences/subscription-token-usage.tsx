@@ -242,7 +242,7 @@ function SubscriptionTokenChart({
             className="fill-muted-foreground text-xs"
           />
           <RechartsTooltip
-            cursor={{ fill: "var(--state-hover)" }}
+            cursor={{ fill: "var(--color-state-hover)" }}
             content={
               <SubscriptionTokenChartTooltip
                 bucketByKey={bucketByKey}
@@ -283,7 +283,7 @@ function SubscriptionTokenModelList({
   const { t } = useTranslation();
   return (
     <ul
-      className="grid grid-cols-1 gap-2 border-t border-border/50 pt-3 sm:grid-cols-2"
+      className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border/50 pt-3 sm:grid-cols-2"
       data-testid="subscription-token-model-list"
     >
       {series.map(({ model, color }) => {
