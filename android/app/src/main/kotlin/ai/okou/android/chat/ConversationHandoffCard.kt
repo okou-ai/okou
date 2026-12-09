@@ -5,6 +5,7 @@ import ai.okou.android.openWebLink
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -12,12 +13,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+internal val LocalConversationBrowserUnavailable = compositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
-internal fun ConversationHandoffCard(
-    request: ConversationHandoff,
-    modifier: Modifier,
-    onBrowserUnavailable: (() -> Unit)?,
-) {
+internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
     val model = LocalWorkspaceConversationActions.current?.handoffs
     if (model == null) {
         ConversationUnavailableActionCard(modifier)
@@ -39,6 +38,7 @@ internal fun ConversationHandoffCard(
             else -> false
         }
     val context = LocalContext.current
+    val onBrowserUnavailable = LocalConversationBrowserUnavailable.current
     val callback = stringResource(R.string.handoff_wallet_callback)
     val title =
         when (request) {
