@@ -3754,7 +3754,9 @@ internal fun OkouApp(
                                 detailRoute,
                                 detailViewport,
                                 detailModifier,
-                                animateNavigation && !conversationMissing && !lostInMemoryArtifactPreview,
+                                animateNavigation &&
+                                    !conversationMissing &&
+                                    !lostInMemoryArtifactPreview,
                             ) detailPane@{
                                 val interactive = LocalWorkspacePaneInteractive.current
                                 if (searchActive && activeHubDetailKind != null) {
