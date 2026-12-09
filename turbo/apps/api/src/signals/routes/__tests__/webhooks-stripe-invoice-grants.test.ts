@@ -15,6 +15,7 @@ import {
   mockBase44OAuthProvider,
 } from "./helpers/api-bdd-connectors";
 import { taskProgress } from "./helpers/get-started-progress";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   createInvoiceGrantFixture,
   grantInvoice,
@@ -642,7 +643,7 @@ test.each([
   },
 );
 
-test("settles a paid member credit invoice to purchased credits and preserves the workspace balance", async () => {
+test("settles concurrent paid member credit invoices once and preserves the workspace balance", async () => {
   const w = await workspace();
   const initialWorkspace = await w.status();
   const initialMember = await w.credits();
@@ -658,14 +659,144 @@ test("settles a paid member credit invoice to purchased credits and preserves th
     },
     "paid",
   );
-  await deliver("invoice.paid", invoice);
+  await Promise.all([
+    deliver("invoice.paid", invoice),
+    deliver("invoice.paid", invoice),
+  ]);
   await deliver("invoice.paid", invoice);
   await expect(w.credits()).resolves.toMatchObject({
     purchasedCredits: initialMember.purchasedCredits + 2000,
     bonusCredits: initialMember.bonusCredits,
   });
+  const member = await w.credits();
+  expect(member.creditGrants).toHaveLength(
+    initialMember.creditGrants.length + 1,
+  );
   await expect(w.status()).resolves.toStrictEqual(initialWorkspace);
 });
+
+test.each(["amount", "line"] as const)(
+  "preserves the original paid member invoice refund source after a conflicting %s replay",
+  async (conflict) => {
+    const w = await workspace();
+    const invoice = grantInvoice(
+      w.customer,
+      singleCreditPrice,
+      2000,
+      {
+        type: "credit_purchase",
+        orgId: w.orgId,
+        userId: w.admin.userId,
+        creditsExpiresAt: ends,
+      },
+      "paid",
+    );
+    await deliver("invoice.paid", invoice);
+    const credited = await w.credits();
+    await deliver(
+      "invoice.paid",
+      {
+        ...invoice,
+        amount_paid: conflict === "amount" ? 100 : invoice.amount_paid,
+        lines: {
+          ...invoice.lines,
+          data: invoice.lines.data.map((line) => {
+            return {
+              ...line,
+              id: conflict === "line" ? `il_${randomUUID()}` : line.id,
+            };
+          }),
+        },
+      },
+      500,
+    );
+    await deliver("invoice.paid", invoice);
+    await expect(w.credits()).resolves.toStrictEqual(credited);
+
+    const paymentIntentId = `pi_${randomUUID()}`;
+    const refundId = `re_${randomUUID()}`;
+    context.mocks.stripe.creditNotes.preview.mockResolvedValue({
+      pre_payment_amount: 0,
+      post_payment_amount: invoice.amount_paid,
+    });
+    context.mocks.stripe.invoices.retrieve.mockResolvedValue({
+      ...invoice,
+      payments: {
+        data: [
+          {
+            status: "paid",
+            amount_paid: invoice.amount_paid,
+            payment: {
+              type: "payment_intent",
+              payment_intent: paymentIntentId,
+            },
+          },
+        ],
+      },
+    });
+    context.mocks.stripe.refunds.create.mockResolvedValue({
+      id: refundId,
+      status: "succeeded",
+      amount: invoice.amount_paid,
+      payment_intent: paymentIntentId,
+    });
+    context.mocks.stripe.creditNotes.create.mockResolvedValue({
+      id: `cn_${randomUUID()}`,
+      status: "issued",
+      post_payment_amount: invoice.amount_paid,
+      refunds: [{ refund: refundId, amount_refunded: invoice.amount_paid }],
+    });
+    const remaining = `user_${randomUUID()}`;
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [
+          {
+            role: "org:admin",
+            publicUserData: { userId: remaining },
+            createdAt: now(),
+          },
+        ],
+        totalCount: 1,
+      },
+    );
+    const webhooks = createWebhookCallbackApi(context);
+    webhooks.configureClerkWebhookSecret();
+    const removed = {
+      type: "organizationMembership.deleted",
+      data: {
+        organization: { id: w.orgId },
+        public_user_data: { user_id: w.admin.userId },
+      },
+    };
+    webhooks.verifyNextClerkWebhook(removed);
+    await webhooks.requestClerkWebhook(JSON.stringify(removed), {}, [200]);
+    await flushWaitUntilForTest();
+
+    expect(context.mocks.stripe.refunds.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        payment_intent: paymentIntentId,
+        amount: invoice.amount_paid,
+      }),
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    );
+    expect(
+      context.mocks.stripe.creditNotes.create,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        invoice: invoice.id,
+        lines: invoice.lines.data.map((line) => {
+          return {
+            type: "invoice_line_item",
+            invoice_line_item: line.id,
+            amount: invoice.amount_paid,
+          };
+        }),
+        refunds: [{ refund: refundId, amount_refunded: invoice.amount_paid }],
+      }),
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    );
+  },
+);
 
 test("ignores an unknown credit price and a registered credit price for another customer", async () => {
   const w = await workspace();
