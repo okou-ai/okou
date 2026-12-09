@@ -19,7 +19,7 @@ internal sealed interface WorkspaceDetailPage {
 
     data class Resources(val threadId: String) : WorkspaceDetailPage
 
-    data class InlineArtifact(val link: String, val threadId: String?) : WorkspaceDetailPage
+    data class InlineArtifact(val stateKey: String, val threadId: String?) : WorkspaceDetailPage
 
     data class FullCode(val threadId: String, val target: ConversationCodeTarget) :
         WorkspaceDetailPage
@@ -44,7 +44,7 @@ internal data class WorkspaceDetailRoute(
             when (page) {
                 is WorkspaceDetailPage.Hub -> "hub:${page.kind.name}"
                 is WorkspaceDetailPage.Main -> page.composerKey ?: page
-                is WorkspaceDetailPage.InlineArtifact -> "inline-artifact:${page.link}"
+                is WorkspaceDetailPage.InlineArtifact -> page.stateKey
                 else -> page
             }
 }

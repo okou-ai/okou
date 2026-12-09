@@ -115,6 +115,7 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.state.rememberChatConnectorVisit
 import ai.okou.android.state.rememberChatSearchState
 import ai.okou.android.state.rememberConnectorDirectory
@@ -280,10 +281,6 @@ private fun workspaceScreenDirection(
 }
 
 private fun resourcesPageKey(id: String) = "chat-resources:$id"
-
-private fun WorkspaceNavigation.inlineArtifactPageKey(): String? = chatArtifactLink?.let {
-    "chat-artifact-link:$it"
-}
 
 private data class NotificationRouteOrigin(
     val navigation: WorkspaceNavigation,
@@ -3193,14 +3190,15 @@ internal fun OkouApp(
         chatArtifacts?.previewVisit?.takeIf {
             it.initialLink == inlineArtifactLink && it.threadId == inlineArtifactThreadId
         }
-    val inlineArtifactStateKey = navigation.inlineArtifactPageKey()
+    val inlineArtifactStateKey =
+        remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
     val detailPage =
         when {
             searchActive && activeHubDetailKind != null ->
                 WorkspaceDetailPage.Hub(activeHubDetailKind)
             codeVisit != null -> WorkspaceDetailPage.FullCode(codeVisit.threadId, codeVisit.target)
-            inlineArtifactLink != null && !conversationMissing ->
-                WorkspaceDetailPage.InlineArtifact(inlineArtifactLink, inlineArtifactThreadId)
+            inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
+                WorkspaceDetailPage.InlineArtifact(inlineArtifactStateKey, inlineArtifactThreadId)
             resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
             showingFind -> WorkspaceDetailPage.Find(findVisit.threadId)
             else ->

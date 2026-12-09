@@ -769,6 +769,9 @@ internal const val RetainedExternalImagePreview = "external-image"
 private fun String.restorableArtifactLink() =
     if (isInMemoryOnlyArtifactLink()) RetainedExternalImagePreview else this
 
+internal fun WorkspaceNavigation.inlineArtifactPageKey(): String? =
+    chatArtifactLink?.restorableArtifactLink()?.let { "chat-artifact-link:$it" }
+
 internal data class ArtifactsDestination(
     val sourceId: String? = null,
     val searchResultId: String? = null,
