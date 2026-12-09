@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">前往 Web 設定工作區</string>
     <string name="auth_access_removed">已無法存取此工作區</string>
     <string name="auth_access_removed_detail">檢查後可選擇此帳號仍能存取的工作區。</string>
-    <string name="auth_update_required">請更新 Okou 後繼續。</string>
+    <string name="auth_update_required">請更新 Okou 後繼續</string>
     <string name="auth_unavailable">暫時無法載入工作區</string>
     <string name="auth_check_workspace">檢查工作區</string>
     <string name="auth_check_access">檢查存取權限</string>

@@ -6,7 +6,6 @@ import ai.okou.android.SettingsRow
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 
 internal enum class NotificationSettingStatus(@StringRes val labelRes: Int) {
@@ -37,9 +36,9 @@ internal fun NotificationsSettings(
     SettingsRow(
         title = stringResource(R.string.settings_notifications),
         leading = { SettingsIcon(R.drawable.ic_notifications) },
-        modifier = if (available) modifier else modifier.alpha(0.38f),
+        modifier = modifier,
         value = stringResource(status.labelRes),
-        onClick = if (available) onClick else ({}),
+        onClick = onClick,
         enabled = available,
         showChevron = available,
         supportingText =

@@ -56,6 +56,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -65,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -83,6 +86,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -787,6 +791,154 @@ class FormAndChoiceControlsTest {
         compose.runOnIdle { enabled = false }
         compose.onNodeWithTag("test_tool_filter").assertIsNotEnabled()
         compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+    }
+
+    @Test
+    fun disabledSettingsRowsMuteTheirContentAndKeepReadOnlyInfoLegible() {
+        val colors = lightColorScheme(onSurface = Color.Black, surface = Color.White)
+        val disabledContent = colors.onSurface.copy(alpha = 0.38f)
+        compose.setContent {
+            MaterialTheme(colorScheme = colors) {
+                Surface {
+                    Column {
+                        SettingsRow(
+                            title = "Disabled choice",
+                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            value = "Choice value",
+                            supportingText = "Choice detail",
+                            modifier = Modifier.testTag("disabled_choice"),
+                            onClick = {},
+                            enabled = false,
+                        )
+                        SettingsSwitchRow(
+                            title = "Disabled switch",
+                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            checked = true,
+                            onCheckedChange = null,
+                            supportingText = "Switch detail",
+                        )
+                        SettingsRow(
+                            title = "Read-only info",
+                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            value = "Info value",
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Disabled choice").assertIsNotEnabled()
+        compose
+            .onNodeWithText("Disabled switch")
+            .assertIsNotEnabled()
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ToggleableState,
+                    ToggleableState.On,
+                ),
+            )
+        for (text in
+            listOf(
+                "Disabled choice",
+                "Choice value",
+                "Choice detail",
+                "Disabled switch",
+                "Switch detail",
+            )) {
+            assertEquals(text, disabledContent, textColor(text))
+        }
+        val row = compose.onNodeWithTag("disabled_choice").captureToImage().toPixelMap()
+        val disabledOnWhite = disabledContent.compositeOver(colors.surface)
+        assertTrue(
+            (8 until 28).any { x ->
+                (0 until row.height).any { y ->
+                    sameColor(row[x, y], disabledOnWhite)
+                }
+            },
+        )
+        compose.onNodeWithText("Read-only info").assertIsEnabled().assert(hasClickAction().not())
+        assertEquals(colors.onSurface, textColor("Read-only info"))
+        assertEquals(colors.onSurfaceVariant, textColor("Info value"))
+    }
+
+    @Test
+    fun disablingThePickerMovesFocusToItsFallbackWithoutRemovingTheRow() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val enabled = mutableStateOf(true)
+            compose.setContent {
+                OkouTheme(false) {
+                    Column {
+                        val fallback = androidx.compose.runtime.remember { FocusRequester() }
+                        SettingsRow(
+                            title = "Image generation",
+                            leading = { SettingsIcon(R.drawable.ic_image) },
+                            modifier = Modifier.focusRequester(fallback),
+                            onClick = {},
+                        )
+                        SettingsPickerRow(
+                            title = "Image model",
+                            leading = { SettingsIcon(R.drawable.ic_memory) },
+                            value = "Model",
+                            enabled = enabled.value,
+                            fallbackFocus = fallback,
+                        ) {}
+                    }
+                }
+            }
+            val picker = compose.onNodeWithText("Image model")
+            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.runOnIdle { enabled.value = false }
+            picker.assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Image generation").assertIsFocused()
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            val pending = mutableStateOf(false)
+            var calls = 0
+            compose.setContent {
+                OkouTheme(false) {
+                    OkouConfirmationDialog(
+                        title = "Disconnect account?",
+                        confirm = "Disconnect",
+                        onDismiss = {},
+                        onConfirm = {
+                            calls++
+                            pending.value = true
+                        },
+                        dismissEnabled = !pending.value,
+                        destructive = true,
+                        pendingConfirmLabel = "Disconnecting…",
+                        confirmPending = pending.value,
+                    ) {
+                        Text("This account is used by a workflow.")
+                    }
+                }
+            }
+            val confirm = compose.onNodeWithText("Disconnect")
+            confirm.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val original = confirm.getUnclippedBoundsInRoot()
+            confirm.performClick()
+            val progress = compose.onNodeWithText("Disconnecting…")
+            progress.assertIsFocused().assertIsNotEnabled()
+            assertEquals(original, progress.getUnclippedBoundsInRoot())
+            progress.performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                pending.value = false
+            }
+            confirm.assertIsEnabled().assertIsFocused()
+        } finally {
+            input.resetInTouchMode()
+        }
     }
 
     private fun sameColor(actual: Color, expected: Color): Boolean =

@@ -5,7 +5,10 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouMotion
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -26,7 +29,7 @@ import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
@@ -602,7 +605,6 @@ private fun ModelAccountRow(
     val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
-    val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
@@ -667,7 +669,6 @@ private fun ModelAccountRow(
                         selection,
                         color = foreground,
                         style = selectionStyle,
-                        fontWeight = selectionWeight,
                     )
                 }
             }
@@ -681,7 +682,7 @@ private fun ModelAccountRow(
 
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-            .animateContentSize(),
+            .animateContentSize(OkouMotion.ContentSize),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {
@@ -771,26 +772,18 @@ private fun ModelAccountResetSection(
         val resetLabelText = stringResource(R.string.settings_account_reset_action)
         val resettingLabelText = stringResource(R.string.settings_account_resetting)
         WithButtonFocusOutline(colors.onSurface) {
-            TextButton(
+            OkouActionButton(
+                label = if (resetting) resettingLabelText else resetLabelText,
                 onClick = onRequestReset,
                 enabled = enabled,
+                treatment = OkouActionTreatment.Text,
+                layoutLabels = listOf(resetLabelText, resettingLabelText),
                 modifier =
                     Modifier.focusRequester(resetButtonFocus)
                         .onFocusChanged { onResetFocusChanged(it.isFocused) }
                         .heightIn(min = 48.dp)
                         .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val hidden = Modifier.clearAndSetSemantics {}.alpha(0f)
-                    if (resetting) {
-                        Text(resetLabelText, hidden)
-                        Text(resettingLabelText)
-                    } else {
-                        Text(resettingLabelText, hidden)
-                        Text(resetLabelText)
-                    }
-                }
-            }
+            )
         }
     }
     SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
@@ -847,7 +840,6 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: L
                 Text(
                     percent,
                     style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }

@@ -46,6 +46,7 @@
     <string name="connector_loading_permissions">正在載入權限…</string>
     <string name="connector_loading_impact">正在檢查帳號使用情況…</string>
     <string name="connector_load_failed">暫時無法載入連接器。</string>
+    <string name="connector_load_failed_title">暫時無法載入連接器</string>
     <string name="connector_refresh_failed">暫時無法重新整理連接器。</string>
     <string name="connector_accounts_failed">暫時無法載入帳號。</string>
     <string name="connector_permissions_failed">暫時無法載入權限。</string>

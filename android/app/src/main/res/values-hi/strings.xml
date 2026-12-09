@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">वेब पर कार्यक्षेत्र सेट अप करें</string>
     <string name="auth_access_removed">अब इस कार्यक्षेत्र का ऐक्सेस नहीं है</string>
     <string name="auth_access_removed_detail">देखें कि यह खाता अब भी किन कार्यक्षेत्रों को ऐक्सेस कर सकता है।</string>
-    <string name="auth_update_required">जारी रखने के लिए Okou अपडेट करें।</string>
+    <string name="auth_update_required">जारी रखने के लिए Okou अपडेट करें</string>
     <string name="auth_unavailable">सत्र या कार्यक्षेत्र लोड नहीं हो सका</string>
     <string name="auth_check_workspace">कार्यक्षेत्र जाँचें</string>
     <string name="auth_check_access">ऐक्सेस जाँचें</string>

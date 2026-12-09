@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.snap
@@ -22,14 +22,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
-private const val EntranceMillis = 150
-private const val PlacementMillis = 200
-private val EnterEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
-internal val ConversationJumpEnter = tween<Float>(EntranceMillis, easing = EnterEasing)
-internal val ConversationJumpExit =
-    tween<Float>(EntranceMillis, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
-private val RoomForArrival =
-    tween<IntOffset>(PlacementMillis, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+internal val ConversationJumpEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
+internal val ConversationJumpExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+private val RoomForArrival = tween<IntOffset>(OkouMotion.Short4, easing = OkouMotion.Standard)
 private val ImmediatePlacement = snap<IntOffset>()
 
 internal enum class ConversationEntrance {
@@ -172,14 +167,17 @@ internal class ConversationArrivalAnimation(
     val hasFollowup: Boolean,
 ) {
     private val progress = Animatable(0f)
-    private val duration = if (placementTimeline != null) PlacementMillis else EntranceMillis
+    private val duration = if (placementTimeline != null) OkouMotion.Short4 else OkouMotion.Short3
 
     suspend fun play() {
         progress.animateTo(1f, tween(duration, easing = LinearEasing))
     }
 
     val entered: Float
-        get() = EnterEasing.transform((progress.value * duration / EntranceMillis).coerceAtMost(1f))
+        get() =
+            OkouMotion.Enter.transform(
+                (progress.value * duration / OkouMotion.Short3).coerceAtMost(1f),
+            )
 }
 
 internal fun Modifier.conversationEntrance(

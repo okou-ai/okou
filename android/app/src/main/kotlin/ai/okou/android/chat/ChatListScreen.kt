@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
@@ -15,10 +16,10 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.rememberReducedMotion
+import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -64,14 +65,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -123,14 +122,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 
-private const val ProjectMotionMillis = 250
 private val ChatListContentInset = 16.dp
 private val ChatListLeadingIconSize = 18.dp
 private val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
-internal val ChatListMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-private val projectPlacement = tween<IntOffset>(ProjectMotionMillis, easing = ChatListMotionEasing)
-private val projectChildFade = tween<Float>(ProjectMotionMillis, easing = ChatListMotionEasing)
+private val projectPlacement = tween<IntOffset>(OkouMotion.Medium1, easing = OkouMotion.Standard)
+private val projectChildFade = tween<Float>(OkouMotion.Medium1, easing = OkouMotion.Standard)
 private val immediatePlacement = snap<IntOffset>()
 internal const val ForYouRowKey = "for-you"
 
@@ -256,7 +253,7 @@ internal fun ChatListScreen(
         remember(listState, projectExpansion, state.filter) {
             mutableStateMapOf<String, ChatArchiveSwipe>()
         }
-    val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    val reducedMotion = rememberReducedMotion()
     for ((id, swipe) in archiveSwipes) {
         val current = state.threads.firstOrNull { it.id == id }
         val sameRow =
@@ -914,7 +911,7 @@ internal fun ChatListScreen(
                                         if (
                                             performRowAction(id, action) &&
                                                 thread != null &&
-                                                motionScale?.scaleFactor != 0f
+                                                !reducedMotion
                                         ) {
                                             val leavesFilter =
                                                 when (state.filter) {
@@ -1717,18 +1714,6 @@ private fun ChatStatusGlyph(status: ChatRowStatus, runningFrame: LongState, row:
                 )
             ChatRowStatus.None -> Unit
         }
-    }
-}
-
-@Composable
-private fun ChatAction(label: Int, action: () -> Unit, enabled: Boolean = true) {
-    TextButton(
-        onClick = action,
-        enabled = enabled,
-        colors =
-            ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    ) {
-        Text(stringResource(label))
     }
 }
 

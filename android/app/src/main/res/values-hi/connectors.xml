@@ -46,6 +46,7 @@
     <string name="connector_loading_permissions">अनुमतियाँ लोड हो रही हैं…</string>
     <string name="connector_loading_impact">खाते का इस्तेमाल जाँचा जा रहा है…</string>
     <string name="connector_load_failed">कनेक्टर लोड नहीं हो सके।</string>
+    <string name="connector_load_failed_title">कनेक्टर लोड नहीं हो सके</string>
     <string name="connector_refresh_failed">कनेक्टर रीफ़्रेश नहीं हो सके।</string>
     <string name="connector_accounts_failed">खाते लोड नहीं हो सके।</string>
     <string name="connector_permissions_failed">अनुमतियाँ लोड नहीं हो सकीं।</string>

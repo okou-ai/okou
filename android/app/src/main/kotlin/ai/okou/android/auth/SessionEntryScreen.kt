@@ -1,8 +1,10 @@
 package ai.okou.android.auth
 
+import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
@@ -13,7 +15,7 @@ import ai.okou.android.entryTitleStyle
 import ai.okou.android.entryTopPadding
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settingsRowRipple
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
@@ -48,15 +49,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -366,30 +364,13 @@ private fun SessionEntryHeading(
 
 @Composable
 private fun SessionEntryProgress() {
-    var animate by remember { mutableStateOf<Boolean?>(null) }
+    var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(250)
-        val motion = coroutineContext[MotionDurationScale]
-        // Android starts its scale observer on first access, before snapshotFlow can read it.
-        animate = motion?.scaleFactor != 0f
-        snapshotFlow { motion?.scaleFactor != 0f }.collect { animate = it }
+        delay(ContentReadFeedbackDelayMillis)
+        visible = true
     }
     Box(Modifier.size(20.dp).clearAndSetSemantics {}) {
-        when (animate) {
-            true ->
-                CircularProgressIndicator(
-                    modifier = Modifier.fillMaxSize(),
-                    strokeWidth = 2.dp,
-                )
-            false ->
-                CircularProgressIndicator(
-                    progress = { 0.25f },
-                    modifier = Modifier.fillMaxSize(),
-                    trackColor = Color.Transparent,
-                    strokeWidth = 2.dp,
-                )
-            null -> Unit
-        }
+        if (visible) OkouCircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 2.dp)
     }
 }
 
@@ -439,7 +420,8 @@ private fun SessionTextAction(
         shape = shape,
         colors =
             defaults.copy(
-                contentColor = if (enabled) colors.onSurface else defaults.disabledContentColor,
+                contentColor =
+                    if (enabled) defaults.contentColor else defaults.disabledContentColor,
             ),
     ) {
         Text(stringResource(label), textAlign = TextAlign.Center)

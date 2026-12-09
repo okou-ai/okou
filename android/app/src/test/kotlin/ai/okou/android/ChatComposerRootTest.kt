@@ -857,9 +857,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         assertEquals(0, app.fixture.chats.readRequests.get())
         compose.onNodeWithText("Personal chat").performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("No messages yet.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("No messages yet").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("No messages yet.").assertExists()
+        compose.onNodeWithText("No messages yet").assertExists()
         val input = compose.onNodeWithTag("message_input").assertIsEnabled()
         val send = compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
 

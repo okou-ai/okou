@@ -2,23 +2,20 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.state.rememberArtifactImageViewerState
-import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.infiniteRepeatable
@@ -126,7 +123,7 @@ internal fun ArtifactImageViewer(
 ) {
     val zoom = rememberZoomState()
     val viewer = rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
-    val animationScale = rememberImageViewerAnimationScale()
+    val animationScale = rememberSystemAnimationScale()
     ImageViewerSurface(
         wide,
         viewer.expanded,
@@ -174,28 +171,6 @@ internal fun ArtifactImageViewer(
             startupLoading = startupLoading,
         )
     }
-}
-
-@Composable
-internal fun rememberImageViewerAnimationScale(): Float {
-    val resolver = LocalContext.current.applicationContext.contentResolver
-    val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-    fun readScale() = Settings.Global.getFloat(resolver, setting, 1f)
-
-    // A new window can inherit Compose's cached scale after a setting change between windows.
-    var scale by remember(resolver) { mutableFloatStateOf(readScale()) }
-    DisposableEffect(resolver) {
-        val observer =
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    scale = readScale()
-                }
-            }
-        resolver.registerContentObserver(Settings.Global.getUriFor(setting), false, observer)
-        scale = readScale()
-        onDispose { resolver.unregisterContentObserver(observer) }
-    }
-    return scale
 }
 
 @Composable
@@ -737,8 +712,7 @@ internal fun ArtifactImageStartupPlaceholder(loading: Boolean, modifier: Modifie
         modifier.background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
     ) {
-        if (loading)
-            ViewerLoadingSkeleton(4f / 3f, rememberImageViewerAnimationScale(), announce = true)
+        if (loading) ViewerLoadingSkeleton(4f / 3f, rememberSystemAnimationScale(), announce = true)
     }
 }
 
@@ -766,7 +740,7 @@ internal fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
                         targetValue = .6f,
                         animationSpec =
                             infiniteRepeatable(
-                                tween(800, easing = CubicBezierEasing(.2f, 0f, 0f, 1f)),
+                                tween(800, easing = OkouMotion.Standard),
                                 RepeatMode.Reverse,
                             ),
                     ) { value, _ ->

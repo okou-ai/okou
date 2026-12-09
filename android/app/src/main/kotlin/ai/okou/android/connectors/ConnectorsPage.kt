@@ -18,7 +18,7 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -416,6 +416,7 @@ internal fun ConnectorCatalogBody(
                 failure,
                 R.string.connector_load_failed,
                 viewport.fillMaxWidth().padding(horizontal = 16.dp).testTag("connector-directory"),
+                failureTitle = R.string.connector_load_failed_title,
             )
             return@directoryContent
         }

@@ -667,6 +667,7 @@ internal fun ChatConnectorOptionsButton(
                     ChatConnectorReadPlaceholder(
                         coldFailure,
                         R.string.connector_load_failed,
+                        failureTitle = R.string.connector_load_failed_title,
                     ) {
                         if (rememberContentReadSkeleton(overview?.startedAt)) {
                             ConnectorDirectorySkeleton(
@@ -770,6 +771,7 @@ internal fun ChatConnectorOptionsButton(
 private fun ChatConnectorReadPlaceholder(
     failure: ConnectorReadFailure?,
     @StringRes unavailable: Int,
+    @StringRes failureTitle: Int = R.string.chat_list_first_load_failed,
     skeleton: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().heightIn(min = 160.dp), propagateMinConstraints = true) {
@@ -780,6 +782,7 @@ private fun ChatConnectorReadPlaceholder(
                 unavailable,
                 Modifier,
                 ContentIllustrationLayout.Panel,
+                failureTitle = failureTitle,
             )
     }
 }

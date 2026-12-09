@@ -10,10 +10,11 @@ import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -63,7 +64,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -835,7 +835,7 @@ internal fun ConversationRoute(
                 readingReady &&
                 sourceFocus == null &&
                 returningCode == null
-        val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+        val reducedMotion = rememberReducedMotion()
         val motion =
             if (settledForMotion) {
                 // Use the read that produced the displayed rows, even when the route and its

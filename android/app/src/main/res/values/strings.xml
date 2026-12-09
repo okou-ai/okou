@@ -22,7 +22,7 @@
     <string name="auth_workspace_setup">Set up a workspace on the web</string>
     <string name="auth_access_removed">Workspace access lost</string>
     <string name="auth_access_removed_detail">Check which workspaces this account can still access.</string>
-    <string name="auth_update_required">Update Okou to continue.</string>
+    <string name="auth_update_required">Update Okou to continue</string>
     <string name="auth_unavailable">Couldn’t load your session or workspace</string>
     <string name="auth_check_workspace">Check workspaces</string>
     <string name="auth_check_access">Check access</string>

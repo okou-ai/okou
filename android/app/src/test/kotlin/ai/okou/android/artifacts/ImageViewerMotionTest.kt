@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.rememberSystemAnimationScale
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.layout.size
@@ -65,7 +66,7 @@ class ImageViewerMotionTest {
                                 zoom = rememberZoomState(),
                                 viewer = null,
                                 modifier = Modifier,
-                                animationScale = rememberImageViewerAnimationScale(),
+                                animationScale = rememberSystemAnimationScale(),
                             )
                         }
                     }

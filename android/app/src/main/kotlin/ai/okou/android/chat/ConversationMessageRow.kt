@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -34,7 +36,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,7 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -64,7 +64,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
@@ -1197,48 +1196,37 @@ private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -
 
 @Composable
 private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() -> Unit)?) {
-    val interaction =
-        if (retry == null) Modifier.clearAndSetSemantics {}
-        else {
-            val label = stringResource(R.string.composer_retry)
-            Modifier.clickable(role = Role.Button, onClick = retry).semantics {
-                contentDescription = label
-            }
-        }
     Box(
-        modifier.size(16.dp).testTag("message_delivery_indicator").then(interaction),
+        modifier.size(16.dp).testTag("message_delivery_indicator"),
         contentAlignment = Alignment.Center,
     ) {
-        if (rejected)
-            Icon(
-                painterResource(R.drawable.ic_error),
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.error,
-            )
-        else SendingProgress()
+        if (retry != null) {
+            val label = stringResource(R.string.composer_retry)
+            // Shift the hit area away from the bubble while leaving the glyph in its 16dp slot.
+            Box(
+                Modifier.offset(x = (-8).dp)
+                    .requiredSize(48.dp)
+                    .clickable(role = Role.Button, onClick = retry)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                RejectedDeliveryIcon(Modifier.offset(x = 8.dp))
+            }
+        } else {
+            Box(Modifier.clearAndSetSemantics {}) {
+                if (rejected) RejectedDeliveryIcon()
+                else OkouCircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            }
+        }
     }
 }
 
 @Composable
-private fun SendingProgress() {
-    val color = MaterialTheme.colorScheme.primary
-    val reducedMotion =
-        rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-    if (reducedMotion) {
-        Canvas(Modifier.size(14.dp)) {
-            val inset = 1.dp.toPx()
-            drawArc(
-                color,
-                startAngle = -90f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - 2 * inset, size.height - 2 * inset),
-                style = Stroke(2.dp.toPx()),
-            )
-        }
-    } else {
-        CircularProgressIndicator(Modifier.size(14.dp), color = color, strokeWidth = 2.dp)
-    }
+private fun RejectedDeliveryIcon(modifier: Modifier = Modifier) {
+    Icon(
+        painterResource(R.drawable.ic_error),
+        contentDescription = null,
+        modifier = modifier.size(14.dp),
+        tint = MaterialTheme.colorScheme.error,
+    )
 }

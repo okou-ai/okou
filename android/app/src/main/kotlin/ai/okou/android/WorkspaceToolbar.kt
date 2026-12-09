@@ -8,7 +8,6 @@ import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
-import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent

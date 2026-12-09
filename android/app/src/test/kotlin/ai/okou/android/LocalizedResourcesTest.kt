@@ -126,6 +126,54 @@ class LocalizedResourcesTest {
         assertEquals("Supprimer la discussion\u202F?", french.getString(R.string.chat_delete_title))
     }
 
+    @Test
+    fun shortTitlesAndFullSentenceConnectorFeedbackUseLocalePunctuation() {
+        val locales =
+            listOf(
+                "en-US",
+                "de-DE",
+                "es-ES",
+                "fr-FR",
+                "hi-IN",
+                "id-ID",
+                "it-IT",
+                "ja-JP",
+                "ko-KR",
+                "pt-BR",
+                "zh-Hans",
+                "zh-Hant",
+            )
+        val punctuation = setOf('.', '。', '।')
+        for (locale in locales) {
+            val copy = resourcesFor(locale)
+            val sentence = copy.getString(R.string.connector_load_failed)
+            assertTrue(locale, sentence.last() in punctuation)
+            assertEquals(
+                locale,
+                sentence.dropLast(1),
+                copy.getString(R.string.connector_load_failed_title),
+            )
+            assertTrue(locale, copy.getString(R.string.auth_update_required).last() !in punctuation)
+            assertTrue(locale, copy.getString(R.string.history_empty).last() !in punctuation)
+        }
+        val english = resourcesFor("en-US")
+        assertEquals("No messages yet", english.getString(R.string.history_empty))
+        assertEquals("Update Okou to continue", english.getString(R.string.auth_update_required))
+        assertEquals(
+            "Couldn’t load connectors",
+            english.getString(R.string.connector_load_failed_title),
+        )
+        assertEquals(
+            "Couldn’t refresh feature switches. Showing the last loaded feature switches.",
+            english.getString(R.string.settings_feature_switches_refresh_failed),
+        )
+        assertEquals(
+            "Calendar event canceled",
+            english.getString(R.string.workflow_event_cancelled),
+        )
+        assertTrue(english.getString(R.string.settings_morning_brief_detail).contains("time zone"))
+    }
+
     private fun resourcesFor(tag: String): Resources {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val configuration =

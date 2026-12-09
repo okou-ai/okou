@@ -7,7 +7,7 @@ import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes

@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">Siapkan ruang kerja di web</string>
     <string name="auth_access_removed">Ruang kerja ini tidak lagi dapat diakses</string>
     <string name="auth_access_removed_detail">Periksa ruang kerja yang masih dapat diakses oleh akun ini.</string>
-    <string name="auth_update_required">Perbarui Okou untuk melanjutkan.</string>
+    <string name="auth_update_required">Perbarui Okou untuk melanjutkan</string>
     <string name="auth_unavailable">Sesi atau ruang kerja tidak dapat dimuat</string>
     <string name="auth_check_workspace">Periksa ruang kerja</string>
     <string name="auth_check_access">Periksa akses</string>

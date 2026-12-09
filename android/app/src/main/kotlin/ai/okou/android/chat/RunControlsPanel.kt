@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size

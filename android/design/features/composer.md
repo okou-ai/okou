@@ -422,8 +422,10 @@ a terminal rejection, loss of access, or the end of the app process.
   the bubble. Keep the bubble's content and position. When the send request
   was definitively rejected and the original submission remains safely
   replayable in memory, the icon is a button labeled `Retry this same message`.
-  Tap it to retry the frozen submission with its original identifiers.
-  Return the same bubble and slot to `Sending…`. Keep any newer draft and
+  Keep the 16dp visual slot 8dp from the bubble and give Retry a 48 × 48dp
+  target extending toward the start of the row. Tap it to retry the frozen
+  submission with its original identifiers. Return the same bubble and slot
+  to `Sending…`. Keep any newer draft and
   allow only one send at a time for the chat. Another definitive rejection
   restores the retry button while the submission remains eligible.
 - Receipt or queue acknowledgement confirms acceptance. Remove progress

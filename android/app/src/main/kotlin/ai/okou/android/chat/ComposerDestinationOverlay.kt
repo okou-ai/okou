@@ -1,9 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -19,10 +20,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,8 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
 private val CardTop = HorizontalAlignmentLine(::minOf)
-private val DestinationEnter = tween<Float>(200, easing = CubicBezierEasing(0f, 0f, 0f, 1f))
-private val DestinationExit = tween<Float>(200, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val DestinationEnter = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Enter)
+private val DestinationExit = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Exit)
 private val DestinationGap = 6.dp
 private val CardAnchor = Modifier.layout { measurable, constraints ->
     val card = measurable.measure(constraints)
@@ -86,8 +85,7 @@ internal fun ComposerDestinationOverlay(
     destination: ComposerDestination?,
     composer: @Composable (cardAnchor: Modifier) -> Unit,
 ) {
-    val reduceMotion =
-        rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val reduceMotion = rememberReducedMotion()
     val visible = destination != null
     val progress = remember { Animatable(if (visible) 1f else 0f) }
     var lastDestination by remember { mutableStateOf(destination) }

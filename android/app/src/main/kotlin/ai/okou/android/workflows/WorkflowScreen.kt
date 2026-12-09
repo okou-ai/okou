@@ -5,6 +5,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
@@ -32,7 +33,7 @@ import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -58,7 +59,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1369,7 +1369,7 @@ internal fun WorkflowAction(
                 if (showProgress) {
                     // Keep button measurement tied to the label while the request is pending.
                     Box(Modifier.matchParentSize().wrapContentSize(unbounded = true)) {
-                        CircularProgressIndicator(
+                        OkouCircularProgressIndicator(
                             Modifier.size(16.dp).clearAndSetSemantics {},
                             color = LocalContentColor.current,
                             strokeWidth = 2.dp,

@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">Arbeitsbereich im Web einrichten</string>
     <string name="auth_access_removed">Dieser Arbeitsbereich ist nicht mehr zugänglich</string>
     <string name="auth_access_removed_detail">Prüfe, auf welche Arbeitsbereiche dieses Konto noch Zugriff hat.</string>
-    <string name="auth_update_required">Aktualisiere Okou, um fortzufahren.</string>
+    <string name="auth_update_required">Aktualisiere Okou, um fortzufahren</string>
     <string name="auth_unavailable">Sitzung oder Arbeitsbereich konnte nicht geladen werden</string>
     <string name="auth_check_workspace">Arbeitsbereiche prüfen</string>
     <string name="auth_check_access">Zugriff prüfen</string>

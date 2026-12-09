@@ -46,6 +46,7 @@
     <string name="connector_loading_permissions">Caricamento autorizzazioni…</string>
     <string name="connector_loading_impact">Verifica dell’utilizzo dell’account…</string>
     <string name="connector_load_failed">Impossibile caricare i connettori.</string>
+    <string name="connector_load_failed_title">Impossibile caricare i connettori</string>
     <string name="connector_refresh_failed">Impossibile aggiornare i connettori.</string>
     <string name="connector_accounts_failed">Impossibile caricare gli account.</string>
     <string name="connector_permissions_failed">Impossibile caricare le autorizzazioni.</string>

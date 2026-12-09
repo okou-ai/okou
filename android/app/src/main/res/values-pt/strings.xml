@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">Configurar um espaço de trabalho na web</string>
     <string name="auth_access_removed">Este espaço de trabalho não está mais acessível</string>
     <string name="auth_access_removed_detail">Verifique quais espaços de trabalho esta conta ainda pode acessar.</string>
-    <string name="auth_update_required">Atualize o Okou para continuar.</string>
+    <string name="auth_update_required">Atualize o Okou para continuar</string>
     <string name="auth_unavailable">Não foi possível carregar sua sessão ou seu espaço de trabalho</string>
     <string name="auth_check_workspace">Verificar espaços de trabalho</string>
     <string name="auth_check_access">Verificar acesso</string>

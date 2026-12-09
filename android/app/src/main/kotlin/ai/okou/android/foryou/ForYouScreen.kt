@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.OkouActionButton
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -620,14 +621,14 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
     if (event.recoveryScheduled)
         ForYouParagraph(stringResource(R.string.for_you_automation_recovery))
     ForYouActionRow {
-        Button(
+        val enable = stringResource(R.string.for_you_enable)
+        val working = stringResource(R.string.for_you_action_processing)
+        OkouActionButton(
+            label = if (state.busy) working else enable,
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
-        ) {
-            val label =
-                if (state.busy) R.string.for_you_action_processing else R.string.for_you_enable
-            Text(stringResource(label))
-        }
+            layoutLabels = listOf(enable, working),
+        )
         TextButton(
             onClick = { model.act(card.id, ForYouAction.DismissEvent) },
             enabled = !state.busy,

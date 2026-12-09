@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatSkeletonBlock
-import ai.okou.android.updates.updateFocusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer

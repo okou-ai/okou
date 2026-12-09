@@ -7,7 +7,6 @@ import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
-import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
@@ -29,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
@@ -196,62 +194,50 @@ private fun ImageModelPicker(
     val selected = imageToolOptions.firstOrNull { it.id == selectedModel }
     val value = selected?.title ?: selectedModel
     val enabled = actionsEnabled && selectedModel != null && imageEnabled
-    Box {
-        if (!enabled) {
-            SettingsRow(
-                title,
-                leading = { SettingsIcon(R.drawable.ic_memory) },
-                modifier = Modifier.alpha(0.38f),
-                value = value,
-                onClick = {},
-                enabled = false,
-            )
+    SettingsPickerRow(
+        title,
+        value = value,
+        leading = { SettingsIcon(R.drawable.ic_memory) },
+        enabled = enabled,
+        fallbackFocus = generationFocus,
+    ) { dismiss ->
+        val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
+        DisposableEffect(Unit) {
+            routeFeedback(true)
+            onDispose { routeFeedback(false) }
         }
-        SettingsPickerRow(
+        // Keep an older saved model available until its replacement is confirmed.
+        val legacy = imageToolOptions.firstOrNull {
+            (it.id == state.confirmedImage || it.id == selectedModel) &&
+                it !in publicImageToolOptions
+        }
+        val options =
+            if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
+        SettingsChoiceSheet(
             title,
-            value = value,
-            leading = { SettingsIcon(R.drawable.ic_memory) },
-            visible = enabled,
-            fallbackFocus = generationFocus,
-        ) { dismiss ->
-            val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
-            DisposableEffect(Unit) {
-                routeFeedback(true)
-                onDispose { routeFeedback(false) }
-            }
-            // Keep an older saved model available until its replacement is confirmed.
-            val legacy = imageToolOptions.firstOrNull {
-                (it.id == state.confirmedImage || it.id == selectedModel) &&
-                    it !in publicImageToolOptions
-            }
-            val options =
-                if (legacy == null) publicImageToolOptions else publicImageToolOptions + legacy
-            SettingsChoiceSheet(
-                title,
-                dismiss,
-                options,
-                options.indexOf(selected),
-                { it.id },
-                snackbar = snackbar,
-            ) { option, position ->
-                SettingsChoiceRow(
-                    option.title,
-                    selected = option.id == selected?.id,
-                    enabled = true,
-                    onClick = {
-                        dismiss()
-                        model?.chooseImage(option.id)
-                    },
-                    modifier = position,
-                    trailing = { foreground ->
-                        Text(
-                            option.price,
-                            color = foreground,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                )
-            }
+            dismiss,
+            options,
+            options.indexOf(selected),
+            { it.id },
+            snackbar = snackbar,
+        ) { option, position ->
+            SettingsChoiceRow(
+                option.title,
+                selected = option.id == selected?.id,
+                enabled = true,
+                onClick = {
+                    dismiss()
+                    model?.chooseImage(option.id)
+                },
+                modifier = position,
+                trailing = { foreground ->
+                    Text(
+                        option.price,
+                        color = foreground,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+            )
         }
     }
     if (state.imageUnavailable && imageEnabled)

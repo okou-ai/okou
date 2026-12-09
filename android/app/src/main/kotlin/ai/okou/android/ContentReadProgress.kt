@@ -2,7 +2,6 @@ package ai.okou.android
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,9 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -30,8 +27,8 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-private val ReadProgressEnter = tween<Float>(150, easing = CubicBezierEasing(0f, 0f, 0f, 1f))
-private val ReadProgressExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val ReadProgressEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
+private val ReadProgressExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
 
 @Composable
 internal fun ContentReadProgress(
@@ -43,8 +40,7 @@ internal fun ContentReadProgress(
     val hasOpacity by remember { derivedStateOf { opacity.value > 0f } }
     if (!visible && !hasOpacity) return
 
-    val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]
-    val reducedMotion = motion?.scaleFactor == 0f
+    val reducedMotion = rememberReducedMotion()
     LaunchedEffect(visible, reducedMotion) {
         val target = if (visible) 1f else 0f
         if (opacity.value == target) return@LaunchedEffect

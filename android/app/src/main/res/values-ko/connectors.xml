@@ -46,6 +46,7 @@
     <string name="connector_loading_permissions">권한 불러오는 중…</string>
     <string name="connector_loading_impact">계정 사용 현황 확인 중…</string>
     <string name="connector_load_failed">커넥터를 불러오지 못했습니다.</string>
+    <string name="connector_load_failed_title">커넥터를 불러오지 못했습니다</string>
     <string name="connector_refresh_failed">커넥터를 새로고침하지 못했습니다.</string>
     <string name="connector_accounts_failed">계정을 불러오지 못했습니다.</string>
     <string name="connector_permissions_failed">권한을 불러오지 못했습니다.</string>
