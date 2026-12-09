@@ -620,6 +620,8 @@ internal fun ConversationRoute(
                 tail is ConversationMessage &&
                     tail.message.isTurnFeedback() &&
                     !tailHasReplyActions -> ConversationTaskEndSpace
+                tailHasReplyActions ->
+                    (DefaultTimelineEndClearance - ReplyActionTouchInset).coerceAtLeast(0.dp)
                 else -> DefaultTimelineEndClearance
             }
         val waitingForTimeline = waitingForHistory || !showTimeline
@@ -1007,12 +1009,20 @@ internal fun ConversationRoute(
                                 )
                         val entrance = motion.entrance(entry, ConversationEntrance.Row)
                         when (entry) {
-                            is ConversationCompletion ->
+                            is ConversationCompletion -> {
+                                val anchored =
+                                    (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
+                                        ?.takeIf { it.key == entry.anchorKey }
+                                val completionTop =
+                                    if (anchored != null && entryHasReplyActions(anchored)) 4.dp
+                                    else 16.dp
                                 ConversationCompletionRow(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 16.dp).conversationEntrance(entrance),
+                                    trackSize
+                                        .padding(top = completionTop)
+                                        .conversationEntrance(entrance),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
                                     followupModifier =
@@ -1021,18 +1031,25 @@ internal fun ConversationRoute(
                                             lift = false,
                                         ),
                                 )
-                            is ConversationActivityRow ->
+                            }
+                            is ConversationActivityRow -> {
+                                val previousHasReplyActions =
+                                    (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
+                                        ?.let(::entryHasReplyActions) == true
+                                val activityTop =
+                                    when {
+                                        index == timeline.lastIndex -> 0.dp
+                                        entry.showHeader -> 20.dp
+                                        else -> 8.dp
+                                    }.let { gap ->
+                                        if (previousHasReplyActions)
+                                            (gap - ReplyActionTouchInset).coerceAtLeast(0.dp)
+                                        else gap
+                                    }
                                 Column(
                                     trackSize
                                         .fillMaxWidth()
-                                        .padding(
-                                            top =
-                                                when {
-                                                    index == timeline.lastIndex -> 0.dp
-                                                    entry.showHeader -> 20.dp
-                                                    else -> 8.dp
-                                                },
-                                        )
+                                        .padding(top = activityTop)
                                         .conversationEntrance(entrance),
                                 ) {
                                     if (entry.showHeader) {
@@ -1061,6 +1078,7 @@ internal fun ConversationRoute(
                                         )
                                     }
                                 }
+                            }
                             is ConversationMessage -> {
                                 if (sharing != null && shareReady) {
                                     val message = entry.message
@@ -1088,6 +1106,8 @@ internal fun ConversationRoute(
                                             )
                                         }
                                 val previous = timeline.getOrNull(index + 1) as? ConversationMessage
+                                val previousHasReplyActions =
+                                    previous != null && entryHasReplyActions(previous)
                                 val statusWithReply =
                                     entry.feedbackHeaderPhase == null &&
                                         entry.message.runId != null &&
@@ -1097,17 +1117,20 @@ internal fun ConversationRoute(
                                 val followedByFinish =
                                     (timeline.getOrNull(index - 1) as? ConversationCompletion)
                                         ?.anchorKey == entry.key
+                                val messageTop =
+                                    when {
+                                        index == timeline.lastIndex -> 0.dp
+                                        statusWithReply -> 8.dp
+                                        else -> 20.dp
+                                    }.let { gap ->
+                                        if (previousHasReplyActions)
+                                            (gap - ReplyActionTouchInset).coerceAtLeast(0.dp)
+                                        else gap
+                                    }
                                 // Keep a message's lower edge independent of a new reply below it.
                                 Column(
                                     trackSize
-                                        .padding(
-                                            top =
-                                                when {
-                                                    index == timeline.lastIndex -> 0.dp
-                                                    statusWithReply -> 8.dp
-                                                    else -> 20.dp
-                                                },
-                                        )
+                                        .padding(top = messageTop)
                                         .then(
                                             if (followedByFinish) Modifier.spaceAfterFinalFrame()
                                             else Modifier,

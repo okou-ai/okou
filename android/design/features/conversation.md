@@ -416,10 +416,12 @@ while a second reply turns a static row into an expandable one.
 Keep the reply header.
 
 Center the finish row after the final reply and results. At default text
-size, target 24dp from the last line's visible text or the last frame's
-outer edge to the visible finish group. Use a 16dp layout gap after text
-and 20dp after an outlined code, table, image, or artifact frame. Text
-leading can change the apparent gap at larger sizes. From start to end,
+size, target 24dp from the last line's visible text, the last frame's
+outer edge, or the reply action glyphs to the visible finish group. Use a
+16dp layout gap after text, 20dp after an outlined code, table, image, or
+artifact frame, and 4dp after visible [reply actions](#reply-actions) so
+the Extra Small controls' 8dp lower touch-target inset counts toward the
+visible gap. Text leading can change the apparent gap at larger sizes. From start to end,
 show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
@@ -592,12 +594,25 @@ artifact cards, and any failure or stopped status. Keep the finish mark and
 follow-up below the actions. Present Copy reply, Share reply, and Credit usage
 in that order. Hide the action row during Share conversation selection.
 
-Use Material 3 icon buttons for `content_copy` and `share`, and a text action
-with `paid` and the total for Credit usage. Use 16dp glyphs, `OnSurfaceVariant`
-at rest, native ripple and focus indication, and targets of at least 48 × 48dp.
-Align the first visible glyph with the start of the reply text. Wrap the actions
-at constrained widths and font sizes. Android selection owns text long press.
-Links, cards, tables and text selection have independent interaction bounds.
+Use Material 3 Extra Small `IconButton` controls for `content_copy` and
+`share` (`32 × 32dp` circular visual containers, `20dp` glyphs, default
+`OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
+`paid` and the total for Credit usage (`32dp` minimum visual height,
+full-pill `ButtonDefaults.textShape`, `12dp` horizontal and `6dp` vertical
+content padding, `20dp` glyph, `4dp` icon-to-label gap, and `bodySmall`
+tabular numbers in `OnSurfaceVariant`; see
+[color exceptions](../shared/components.md#color-exceptions)). Keep native
+ripple and focus indication clipped to each `32dp` visual container inside
+non-overlapping touch targets of at least `48 × 48dp` (`8dp` vertical
+touch-target inset at default scale). Align the first visible glyph with
+the start of the reply text (`14dp` start outset when an icon button leads,
+`12dp` when Credit usage stands alone). Keep `0dp` layout gap above the
+action row so its upper touch inset does not overlap links, cards, or
+recovery buttons, and count its `8dp` lower touch inset toward the gap
+before the finish row, following messages or activity rows, and the
+transcript end clearance. Wrap the actions at constrained widths and font
+sizes. Android selection owns text long press. Links, cards, tables and
+text selection have independent interaction bounds.
 
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image

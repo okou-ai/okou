@@ -9,8 +9,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -18,13 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -54,9 +56,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val ReplyActionSize = 48.dp
-private val ReplyGlyphSize = 16.dp
-private val ReplyActionInset = (ReplyActionSize - ReplyGlyphSize) / 2
+private val ReplyActionTouchSize = 48.dp
+internal val ReplyActionTouchInset =
+    (ReplyActionTouchSize - ButtonDefaults.ExtraSmallContainerHeight) / 2
+private val ReplyIconButtonStartInset =
+    (ReplyActionTouchSize - IconButtonDefaults.extraSmallIconSize) / 2
+private val UsageHorizontalPadding =
+    ButtonDefaults.ExtraSmallContentPadding.calculateStartPadding(LayoutDirection.Ltr)
 private val UsageSlotWidth = 88.dp
 
 private enum class ReplyPanel {
@@ -116,12 +122,14 @@ internal fun ConversationReplyActions(
         returnFocus = null
     }
 
+    val leadingInset =
+        if (copy != null || onShare != null) ReplyIconButtonStartInset else UsageHorizontalPadding
     FlowRow(
         Modifier.testTag("conversation_reply_actions")
             .layout { measurable, constraints ->
                 // Use the timeline's side inset to align the glyph without reducing the touch
                 // target.
-                val inset = ReplyActionInset.roundToPx()
+                val inset = leadingInset.roundToPx()
                 val actions = measurable.measure(constraints.offset(horizontal = inset))
                 layout(constraints.constrainWidth(actions.width - inset), actions.height) {
                     actions.placeRelative(-inset, 0)
@@ -168,7 +176,7 @@ internal fun ConversationReplyActions(
                     onUsage()
                 },
                 modifier =
-                    Modifier.heightIn(min = ReplyActionSize)
+                    Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
                         .widthIn(min = UsageSlotWidth)
                         .focusRequester(usageFocus)
                         .onFocusChanged {
@@ -179,19 +187,23 @@ internal fun ConversationReplyActions(
                             contentDescription = label
                             stateDescription = total
                         },
-                shape = RoundedCornerShape(12.dp),
                 colors =
                     ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
-                contentPadding = PaddingValues(horizontal = ReplyActionInset, vertical = 4.dp),
+                contentPadding = ButtonDefaults.ExtraSmallContentPadding,
             ) {
                 Row(
-                    Modifier.widthIn(min = UsageSlotWidth - ReplyActionInset * 2),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.widthIn(min = UsageSlotWidth - UsageHorizontalPadding * 2),
+                    horizontalArrangement =
+                        Arrangement.spacedBy(ButtonDefaults.ExtraSmallIconSpacing),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(painterResource(R.drawable.ic_paid), null, Modifier.size(ReplyGlyphSize))
+                    Icon(
+                        painterResource(R.drawable.ic_paid),
+                        null,
+                        Modifier.size(ButtonDefaults.ExtraSmallIconSize),
+                    )
                     Text(
                         total,
                         style =
@@ -201,14 +213,14 @@ internal fun ConversationReplyActions(
             }
         } else if (waiting) {
             Box(
-                Modifier.size(width = UsageSlotWidth, height = ReplyActionSize)
-                    .padding(start = ReplyActionInset),
+                Modifier.size(width = UsageSlotWidth, height = ReplyActionTouchSize)
+                    .padding(start = UsageHorizontalPadding),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (rememberPreparationSkeleton(true, usageHint)) {
                     ChatSkeletonBlock(
-                        Modifier.width(UsageSlotWidth - ReplyActionInset * 2)
-                            .height(16.dp)
+                        Modifier.width(UsageSlotWidth - UsageHorizontalPadding * 2)
+                            .height(ButtonDefaults.ExtraSmallIconSize)
                             .testTag("conversation_usage_loading"),
                     )
                 }
@@ -224,12 +236,17 @@ private fun ReplyIconButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, modifier.size(ReplyActionSize)) {
+    IconButton(
+        onClick = onClick,
+        modifier =
+            modifier
+                .minimumInteractiveComponentSize()
+                .size(IconButtonDefaults.extraSmallContainerSize()),
+    ) {
         Icon(
             painterResource(icon),
             stringResource(label),
-            Modifier.size(ReplyGlyphSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Modifier.size(IconButtonDefaults.extraSmallIconSize),
         )
     }
 }
