@@ -9,6 +9,9 @@ import {
   Popover,
   PopoverClose,
   PopoverContent,
+  PopoverItem,
+  PopoverLabel,
+  PopoverSeparator,
   PopoverTrigger,
 } from "../popover";
 import {
@@ -247,5 +250,37 @@ describe("Popover", () => {
     expect(popoverPortal).toBeInTheDocument();
     expect(dialogPortal).not.toBe(popoverPortal);
     expect(dialogPortal).toContainElement(popoverPortal);
+  });
+
+  it("renders popover rows as native actions that honor disabled", async () => {
+    const user = userEvent.setup();
+    const choose = vi.fn();
+    const connect = vi.fn();
+    render(
+      <Popover open>
+        <PopoverContent aria-label="Workspace" initialFocus={false}>
+          <PopoverLabel>Choose computer</PopoverLabel>
+          <PopoverItem onClick={choose}>Studio Mac</PopoverItem>
+          <PopoverSeparator />
+          <PopoverItem disabled onClick={connect}>
+            Connect a computer
+          </PopoverItem>
+        </PopoverContent>
+      </Popover>,
+    );
+
+    const popover = await screen.findByRole("dialog", { name: "Workspace" });
+    expect(popover).toHaveTextContent("Choose computer");
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+
+    const row = screen.getByRole("button", { name: "Studio Mac" });
+    expect(row).toHaveAttribute("type", "button");
+    await user.click(row);
+    expect(choose).toHaveBeenCalledOnce();
+
+    const disabled = screen.getByRole("button", { name: "Connect a computer" });
+    expect(disabled).toBeDisabled();
+    await user.click(disabled);
+    expect(connect).not.toHaveBeenCalled();
   });
 });

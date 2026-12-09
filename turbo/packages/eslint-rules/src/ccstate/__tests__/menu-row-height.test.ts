@@ -59,6 +59,10 @@ ruleTester.run("menu-row-height", rule, {
       code: `<SelectItem className="h-8 pl-2 pr-8">{label}</SelectItem>`,
       errors: [{ messageId: "menuRowHeight" }],
     },
+    {
+      code: `<PopoverItem className="px-2 py-1.5">{label}</PopoverItem>`,
+      errors: [{ messageId: "menuRowHeight" }],
+    },
     // A variant prefix still sets the height on some viewport or state.
     {
       code: `<DropdownMenuItem className="sm:py-3">{label}</DropdownMenuItem>`,

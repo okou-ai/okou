@@ -29,6 +29,9 @@ import {
   Input,
   Popover,
   PopoverContent,
+  PopoverItem,
+  PopoverLabel,
+  PopoverSeparator,
   PopoverTrigger,
   Tooltip,
   TooltipContent,
@@ -173,7 +176,7 @@ function WorkspaceBoundMenu({
     ? `${deviceName} · ${workspace.path}`
     : workspace.path;
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col">
       <div className="mb-1 rounded-lg border border-divider bg-gray-50 px-2.5 py-2">
         <div className="flex items-center gap-2">
           <Folder
@@ -193,51 +196,31 @@ function WorkspaceBoundMenu({
           {locationLine}
         </p>
       </div>
-      <button
-        type="button"
-        onClick={onChangeFolder}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover"
-      >
-        <FolderOpen
-          size={15}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden
-        />
+      <PopoverItem onClick={onChangeFolder}>
+        <FolderOpen className="text-muted-foreground" aria-hidden />
         <span className="truncate">
           {t(($) => {
             return $.chat.workspace.changeFolder;
           })}
         </span>
-      </button>
-      <button
-        type="button"
-        onClick={onSwitchComputer}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover"
-      >
-        <Laptop
-          size={15}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden
-        />
+      </PopoverItem>
+      <PopoverItem onClick={onSwitchComputer}>
+        <Laptop className="text-muted-foreground" aria-hidden />
         <span className="truncate">
           {t(($) => {
             return $.chat.workspace.switchComputer;
           })}
         </span>
-      </button>
-      <div className="my-1 h-px bg-divider" />
-      <button
-        type="button"
-        onClick={onRemove}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover hover:text-destructive"
-      >
-        <X size={15} className="shrink-0" aria-hidden />
+      </PopoverItem>
+      <PopoverSeparator />
+      <PopoverItem onClick={onRemove} className="hover:text-destructive">
+        <X aria-hidden />
         <span className="truncate">
           {t(($) => {
             return $.chat.workspace.remove;
           })}
         </span>
-      </button>
+      </PopoverItem>
     </div>
   );
 }
@@ -253,12 +236,12 @@ function WorkspaceDevicePicker({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-0.5">
-      <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+    <div className="flex flex-col">
+      <PopoverLabel>
         {t(($) => {
           return $.chat.workspace.chooseComputer;
         })}
-      </div>
+      </PopoverLabel>
       {options.length === 0 ? (
         <p className="px-2 py-3 text-sm text-muted-foreground">
           {t(($) => {
@@ -268,49 +251,31 @@ function WorkspaceDevicePicker({
       ) : (
         options.map((option) => {
           return (
-            <button
+            <PopoverItem
               key={option.connection.id}
-              type="button"
               onClick={() => {
                 onSelectDevice(option.connection.id);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover"
             >
-              <Laptop
-                size={15}
-                className="shrink-0 text-muted-foreground"
-                aria-hidden
-              />
+              <Laptop className="text-muted-foreground" aria-hidden />
               <span className="min-w-0 flex-1 truncate">
                 {option.device.displayName}
               </span>
               <StatusDot status={option.status} />
-              <ChevronRight
-                size={14}
-                className="shrink-0 text-muted-foreground"
-                aria-hidden
-              />
-            </button>
+              <ChevronRight className="text-muted-foreground" aria-hidden />
+            </PopoverItem>
           );
         })
       )}
-      <div className="my-1 h-px bg-divider" />
-      <button
-        type="button"
-        onClick={onConnectComputer}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover"
-      >
-        <Plus
-          size={15}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden
-        />
+      <PopoverSeparator />
+      <PopoverItem onClick={onConnectComputer}>
+        <Plus className="text-muted-foreground" aria-hidden />
         <span className="truncate">
           {t(($) => {
             return $.chat.workspace.connectComputer;
           })}
         </span>
-      </button>
+      </PopoverItem>
     </div>
   );
 }
@@ -473,8 +438,8 @@ function WorkspaceDirectoryEntries({
     <>
       <div
         className={cn(
-          "flex max-h-52 flex-col gap-0.5 overflow-y-auto",
-          isLoading && "pointer-events-none opacity-60",
+          "flex max-h-52 flex-col overflow-y-auto",
+          isLoading && "pointer-events-none",
         )}
       >
         {listing.directories.length === 0 ? (
@@ -486,27 +451,17 @@ function WorkspaceDirectoryEntries({
         ) : (
           listing.directories.map((entry) => {
             return (
-              <button
+              <PopoverItem
                 key={entry.path}
-                type="button"
                 disabled={isLoading}
                 onClick={() => {
                   onNavigateFolder(entry.path);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover"
               >
-                <Folder
-                  size={15}
-                  className="shrink-0 text-muted-foreground"
-                  aria-hidden
-                />
+                <Folder className="text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                <ChevronRight
-                  size={14}
-                  className="shrink-0 text-muted-foreground"
-                  aria-hidden
-                />
-              </button>
+                <ChevronRight className="text-muted-foreground" aria-hidden />
+              </PopoverItem>
             );
           })
         )}
@@ -582,11 +537,11 @@ function WorkspaceFolderBrowser({
   return (
     <div className="flex flex-col gap-1">
       {!drilledIn && (
-        <div className="px-2 py-0.5 text-xs font-medium text-muted-foreground">
+        <PopoverLabel>
           {t(($) => {
             return $.chat.workspace.folders;
           })}
-        </div>
+        </PopoverLabel>
       )}
       {listing && (
         <WorkspaceDirectoryBar
@@ -663,7 +618,7 @@ function WorkspaceFolderPicker({
     return item.connectionId === connectionId;
   });
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col">
       <div className="flex items-center gap-1 pb-1">
         <Button
           type="button"
@@ -682,45 +637,34 @@ function WorkspaceFolderPicker({
       </div>
       {!drilledIn && deviceRecent.length > 0 && (
         <>
-          <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+          <PopoverLabel>
             {t(($) => {
               return $.chat.workspace.recent;
             })}
-          </div>
+          </PopoverLabel>
           {deviceRecent.map((item) => {
             const selected =
               current?.connectionId === connectionId &&
               current.path === item.path;
             return (
-              <button
+              <PopoverItem
                 key={item.path}
-                type="button"
                 onClick={() => {
                   onPickPath(item.path);
                 }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover",
-                  selected && "bg-muted",
-                )}
               >
-                <Folder
-                  size={15}
-                  className="shrink-0 text-muted-foreground"
-                  aria-hidden
-                />
+                <Folder className="text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">
                   {folderBasename(item.path)}
                 </span>
                 <span className="max-w-28 shrink-0 truncate font-mono text-xs text-muted-foreground">
                   {folderParent(item.path)}
                 </span>
-                {selected && (
-                  <Check size={14} className="shrink-0 text-foreground" />
-                )}
-              </button>
+                {selected && <Check className="text-foreground" />}
+              </PopoverItem>
             );
           })}
-          <div className="my-1 h-px bg-divider" />
+          <PopoverSeparator />
         </>
       )}
       <WorkspaceFolderBrowser
@@ -734,23 +678,15 @@ function WorkspaceFolderPicker({
         onRetryBrowse={onRetryBrowse}
         onPickPath={onPickPath}
       />
-      <div className="my-1 h-px bg-divider" />
-      <button
-        type="button"
-        onClick={onOpenPathInput}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-state-hover"
-      >
-        <Terminal
-          size={15}
-          className="shrink-0 text-muted-foreground"
-          aria-hidden
-        />
+      <PopoverSeparator />
+      <PopoverItem onClick={onOpenPathInput}>
+        <Terminal className="text-muted-foreground" aria-hidden />
         <span className="truncate">
           {t(($) => {
             return $.chat.workspace.enterPath;
           })}
         </span>
-      </button>
+      </PopoverItem>
     </div>
   );
 }
@@ -1167,7 +1103,7 @@ function ComposerWorkspacePopover({
           aria-label={t(($) => {
             return $.chat.workspace.label;
           })}
-          className="w-80 max-w-[var(--available-width)] p-1.5"
+          className="w-80 max-w-[var(--available-width)] p-1"
         >
           <WorkspacePopoverBody
             step={view.step}
