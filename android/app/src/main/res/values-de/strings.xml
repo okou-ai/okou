@@ -154,4 +154,9 @@
     <string name="chat_remote_cancelled">Anfrage abgebrochen</string>
     <string name="chat_remote_browser_handoff">Autorisiere %1$s in deinem Browser.</string>
     <string name="chat_continue_authorization">Autorisierung fortsetzen</string>
+    <string name="conversation_browser_session_title">Cloud-Browser</string>
+    <string name="conversation_browser_session_live">Aktiv</string>
+    <string name="conversation_browser_session_stopped">Gestoppt</string>
+    <string name="conversation_browser_session_authorization">Autorisierung erforderlich</string>
+    <string name="conversation_browser_session_read_failed">Browserdetails konnten nicht geladen werden.</string>
 </resources>

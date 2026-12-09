@@ -153,4 +153,9 @@
     <string name="chat_remote_cancelled">Permintaan dibatalkan</string>
     <string name="chat_remote_browser_handoff">Otorisasi %1$s di browser Anda.</string>
     <string name="chat_continue_authorization">Lanjutkan otorisasi</string>
+    <string name="conversation_browser_session_title">Browser Cloud</string>
+    <string name="conversation_browser_session_live">Aktif</string>
+    <string name="conversation_browser_session_stopped">Dihentikan</string>
+    <string name="conversation_browser_session_authorization">Otorisasi diperlukan</string>
+    <string name="conversation_browser_session_read_failed">Tidak dapat memuat detail browser.</string>
 </resources>

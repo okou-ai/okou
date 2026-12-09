@@ -155,4 +155,9 @@
     <string name="chat_remote_cancelled">Demande annulée</string>
     <string name="chat_remote_browser_handoff">Autorisez %1$s dans votre navigateur.</string>
     <string name="chat_continue_authorization">Poursuivre l’autorisation</string>
+    <string name="conversation_browser_session_title">Navigateur cloud</string>
+    <string name="conversation_browser_session_live">En direct</string>
+    <string name="conversation_browser_session_stopped">Arrêté</string>
+    <string name="conversation_browser_session_authorization">Autorisation requise</string>
+    <string name="conversation_browser_session_read_failed">Impossible de charger les détails du navigateur.</string>
 </resources>

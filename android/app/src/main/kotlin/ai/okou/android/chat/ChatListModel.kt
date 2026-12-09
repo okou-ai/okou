@@ -432,6 +432,8 @@ class ChatListModel(
     internal val connectorAccessInvalidations = connectorAccessChanges.asSharedFlow()
     private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
     internal val mailDraftInvalidations = mailChanges.asSharedFlow()
+    private val browserChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val browserSessionInvalidations = browserChanges.asSharedFlow()
     private val modelChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val modelInvalidations = modelChanges.asSharedFlow()
     private val readMutations =
@@ -690,6 +692,11 @@ class ChatListModel(
                 if (changes.resync || changes.connectorAccountAccess)
                     connectorAccessChanges.tryEmit(Unit)
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
+                if (changes.resync || changes.browserSessionThreads.isNotEmpty()) {
+                    if (!browserChanges.tryEmit(changes)) {
+                        viewModelScope.launch { browserChanges.emit(changes) }
+                    }
+                }
                 if (
                     changes.resync ||
                         changes.mailDraftIds.isNotEmpty() ||

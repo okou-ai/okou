@@ -206,6 +206,7 @@ internal class AblyRealtimeConnection(
                         when (message.name) {
                             "wallet:changed" -> walletChange(message.data, workspaceId)
                             "connector:changed" -> mailConnectorChange(message.data)
+                            "browserSessionChanged" -> browserSessionChange(message.data)
                             else -> chatChanges(message.name)
                         }
                     if (changes == null) return@subscribe
@@ -357,6 +358,11 @@ internal fun mailConnectorChange(data: Any?): ChatChanges? {
         "outlook-mail" -> ChatChanges(mailConnectorSlugs = setOf(slug))
         else -> null
     }
+}
+
+internal fun browserSessionChange(data: Any?): ChatChanges? {
+    val threadId = payloadString(data, "threadId")?.takeIf(::isChatId) ?: return null
+    return ChatChanges(browserSessionThreads = setOf(threadId.lowercase()))
 }
 
 private fun payloadString(data: Any?, field: String): String? {

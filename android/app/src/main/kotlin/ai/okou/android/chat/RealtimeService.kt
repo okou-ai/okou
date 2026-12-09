@@ -42,6 +42,7 @@ data class ChatChanges(
     val runModels: Boolean = false,
     val mailDraftIds: Set<String> = emptySet(),
     val mailConnectorSlugs: Set<String> = emptySet(),
+    val browserSessionThreads: Set<String> = emptySet(),
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -59,6 +60,7 @@ data class ChatChanges(
             runModels || other.runModels,
             mailDraftIds + other.mailDraftIds,
             mailConnectorSlugs + other.mailConnectorSlugs,
+            browserSessionThreads + other.browserSessionThreads,
         )
 }
 
