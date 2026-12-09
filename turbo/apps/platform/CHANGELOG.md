@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1251.0](https://github.com/okou-ai/okou/compare/app-v0.1250.1...app-v0.1251.0) (2026-12-09)
+
+
+### Features
+
+* **mail:** add server-side batch send and minute gmail send queue ([#55320](https://github.com/okou-ai/okou/issues/55320)) ([59692e1](https://github.com/okou-ai/okou/commit/59692e1a4a0eaea619e937766aab6cb56fdb1f50))
+* **usage:** add gated subscription token usage chart ([#55326](https://github.com/okou-ai/okou/issues/55326)) ([111f836](https://github.com/okou-ai/okou/commit/111f83693b73c56735eb364efc14b432ab82212b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.7.0
+    * @okouai/core bumped to 8.932.0
+    * @okouai/ui bumped to 1.27.27
+
 ## [0.1250.1](https://github.com/okou-ai/okou/compare/app-v0.1250.0...app-v0.1250.1) (2026-12-09)
 
 

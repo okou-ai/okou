@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.37...sandbox-firecracker-v0.55.0) (2026-12-09)
+
+
+### Features
+
+* **sandbox:** add lazy vsock 52002 browser cdp listener ([#55323](https://github.com/okou-ai/okou/issues/55323)) ([208c543](https://github.com/okou-ai/okou/commit/208c5438e91ed088d941d44f77d9c297e8c3e983))
+
 ## [0.54.37](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.36...sandbox-firecracker-v0.54.37) (2026-12-09)
 
 ## [0.54.36](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.35...sandbox-firecracker-v0.54.36) (2026-12-09)

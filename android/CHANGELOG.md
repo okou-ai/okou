@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.0](https://github.com/okou-ai/okou/compare/android-v0.114.0...android-v0.115.0) (2026-12-09)
+
+
+### Features
+
+* **mail:** add server-side batch send and minute gmail send queue ([#55320](https://github.com/okou-ai/okou/issues/55320)) ([59692e1](https://github.com/okou-ai/okou/commit/59692e1a4a0eaea619e937766aab6cb56fdb1f50))
+
 ## [0.114.0](https://github.com/okou-ai/okou/compare/android-v0.113.0...android-v0.114.0) (2026-12-09)
 
 
