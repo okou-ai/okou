@@ -2117,8 +2117,15 @@ async fn combined_warm_and_fresh_inline_delivery_records_both_telemetry_metrics(
         let (closed_tx, closed_rx) = tokio::sync::oneshot::channel();
         let server_task = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut req = [0u8; 1024];
-            let _ = stream.read(&mut req).await.unwrap();
+            let mut req = Vec::new();
+            let mut chunk = [0u8; 512];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                req.extend_from_slice(&chunk[..n]);
+            }
             let header = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()

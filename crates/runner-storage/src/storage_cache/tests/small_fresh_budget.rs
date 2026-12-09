@@ -102,9 +102,7 @@ impl GatedHttpBatchServer {
     async fn assert_no_pending_request(&mut self) {
         tokio::task::yield_now().await;
         assert!(
-            tokio::time::timeout(Duration::from_millis(50), self.requests.recv())
-                .await
-                .is_err(),
+            self.requests.try_recv().is_err(),
             "unexpected HTTP request exceeded concurrency limit"
         );
     }
@@ -118,6 +116,95 @@ impl GatedHttpBatchServer {
 }
 
 impl Drop for GatedHttpBatchServer {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        if let Some(task) = &self.task {
+            task.abort();
+        }
+    }
+}
+
+/// Deterministic `Connection: close` test server that emits an event only after
+/// the Runner HTTP client finishes reading the body and closes the socket.
+struct CloseSyncServer {
+    address: std::net::SocketAddr,
+    completed: mpsc::Receiver<()>,
+    cancel: CancellationToken,
+    task: Option<JoinHandle<()>>,
+}
+
+impl CloseSyncServer {
+    async fn start(body: Vec<u8>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (done_tx, completed) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let body = Arc::new(body);
+        let task = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
+            loop {
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => break,
+                    accepted = listener.accept() => {
+                        let (mut socket, _) = accepted.unwrap();
+                        let done_tx = done_tx.clone();
+                        let body = Arc::clone(&body);
+                        connections.spawn(async move {
+                            if read_http_request(&mut socket).await.is_err() {
+                                return;
+                            }
+                            let head = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            );
+                            if socket.write_all(head.as_bytes()).await.is_err()
+                                || socket.write_all(&body).await.is_err()
+                                || socket.flush().await.is_err()
+                            {
+                                return;
+                            }
+                            let mut eof = [0u8; 1];
+                            let _ = socket.read(&mut eof).await;
+                            let _ = done_tx.send(()).await;
+                        });
+                    }
+                }
+            }
+            connections.abort_all();
+            while connections.join_next().await.is_some() {}
+        });
+        Self {
+            address,
+            completed,
+            cancel,
+            task: Some(task),
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://{}{path}", self.address)
+    }
+
+    async fn wait_completed(&mut self, count: usize) {
+        for _ in 0..count {
+            tokio::time::timeout(Duration::from_secs(5), self.completed.recv())
+                .await
+                .expect("expected client socket close after body download")
+                .expect("close sync server exited early");
+        }
+    }
+
+    async fn stop(mut self) {
+        self.cancel.cancel();
+        if let Some(task) = self.task.take() {
+            join_raw_http_task(task, "close sync server shutdown").await;
+        }
+    }
+}
+
+impl Drop for CloseSyncServer {
     fn drop(&mut self) {
         self.cancel.cancel();
         if let Some(task) = &self.task {
@@ -767,15 +854,7 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         let home = home_at(&temp);
         let cache = decoded::DecodedCache::new(home.clone());
         write_cached_archive(&home, "warm-fast", "v1", &warm_bytes);
-        let server = MockServer::start_async().await;
-        for i in 0..4 {
-            server
-                .mock_async(|when, then| {
-                    when.method(GET).path(format!("/fast-{i}.tar.gz"));
-                    then.status(200).body(small_bytes.clone());
-                })
-                .await;
-        }
+        let mut server = CloseSyncServer::start(small_bytes.clone()).await;
         let mut entries = vec![storage_entry_with_archive_size(
             "/home/user/warm-fast".into(),
             "https://example.invalid/warm-fast.tar.gz".into(),
@@ -786,7 +865,7 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         for i in 0..4 {
             entries.push(storage_entry_with_archive_size(
                 format!("/home/user/fast-{i}"),
-                server.url(format!("/fast-{i}.tar.gz")),
+                server.url(&format!("/fast-{i}.tar.gz")),
                 &format!("fast-{i}"),
                 "v1",
                 Some(small_bytes.len() as u64),
@@ -805,25 +884,9 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         )
         .await
         .unwrap();
-        // Wait until all 4 HTTP fetches finish body download (simulating boot overlap).
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let bodies = delivery
-                    .phase_records
-                    .records
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|r| r.operation.action_type == STORAGE_CACHE_FRESH_DELIVERY_BODY)
-                    .count();
-                if bodies == 4 {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        // Wait for all 4 HTTP responses to complete and drop sockets (boot overlap).
+        server.wait_completed(4).await;
+        tokio::task::yield_now().await;
 
         let sandbox = MockSandbox::new("blank-fast-combined-inline");
         let (send, receive) = oneshot::channel();
@@ -865,6 +928,7 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
             admission.small_permits.available_permits(),
             FRESH_DELIVERY_SMALL_RUNNER_LIMIT
         );
+        server.stop().await;
         cache.shutdown().await;
         admission.shutdown().await;
     }
@@ -885,13 +949,7 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         write_cached_archive(&home, "warm-7m-a", "v1", &warm_half);
         write_cached_archive(&home, "warm-7m-b", "v1", &warm_half);
 
-        let server = MockServer::start_async().await;
-        server
-            .mock_async(|when, then| {
-                when.method(GET).path("/fresh-1m.tar.gz");
-                then.status(200).body(med_fresh.clone());
-            })
-            .await;
+        let mut server = CloseSyncServer::start(med_fresh.clone()).await;
         let mut plan = plan_from_entries(
             vec![
                 storage_entry_with_archive_size(
@@ -931,24 +989,8 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         )
         .await
         .unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let bodies = delivery
-                    .phase_records
-                    .records
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|r| r.operation.action_type == STORAGE_CACHE_FRESH_DELIVERY_BODY)
-                    .count();
-                if bodies == 1 {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        server.wait_completed(1).await;
+        tokio::task::yield_now().await;
 
         let sandbox = MockSandbox::new("blank-warm-inline-fresh-stage");
         let (send, receive) = oneshot::channel();
@@ -998,6 +1040,7 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
             .finish_without_staging(&mut telemetry);
         let ops = telemetry.pending_ops_snapshot();
         assert_op_count(&ops, STORAGE_CACHE_STAGE_TOTAL, 1);
+        server.stop().await;
         cache.shutdown().await;
         admission.shutdown().await;
     }
@@ -1137,4 +1180,203 @@ async fn shutdown_waits_for_retained_small_permits_and_closes_both_tiers() {
     tokio::time::timeout(Duration::from_secs(5), shutdown)
         .await
         .expect("shutdown must wait for retained small permit");
+}
+
+#[tokio::test]
+async fn small_archive_suffix_expansion_admits_complete_bounded_suffix_past_scan_limit() {
+    let warm_bytes = tarball_bytes();
+    let small_bytes = tarball_with_contents(b"suffix small skill\n");
+    assert!(small_bytes.len() as u64 <= FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES);
+
+    for (suffix_count, expect_admitted) in [
+        (6usize, true),
+        (FRESH_DELIVERY_SMALL_PER_RUN_LIMIT + 1, false),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = home_at(&temp);
+        let server = MockServer::start_async().await;
+        let get_suffix = server
+            .mock_async(|when, then| {
+                when.method(GET).path_includes("/suffix-");
+                then.status(200).body(small_bytes.clone());
+            })
+            .await;
+
+        let mut entries = Vec::with_capacity(FRESH_DELIVERY_SCAN_LIMIT + suffix_count);
+        for i in 0..FRESH_DELIVERY_SCAN_LIMIT {
+            let name = format!("warm-prefix-{i}");
+            write_cached_archive(&home, &name, "v1", &warm_bytes);
+            entries.push(storage_entry_with_archive_size(
+                format!("/home/user/{name}"),
+                format!("https://example.invalid/{name}.tar.gz"),
+                &name,
+                "v1",
+                Some(warm_bytes.len() as u64),
+            ));
+        }
+        for i in 0..suffix_count {
+            let name = format!("suffix-small-{i}");
+            entries.push(storage_entry_with_archive_size(
+                format!("/home/user/{name}"),
+                server.url(format!("/suffix-{i}.tar.gz")),
+                &name,
+                "v1",
+                Some(small_bytes.len() as u64),
+            ));
+        }
+
+        let mut plan = plan_from_entries(entries, Vec::new(), None);
+        let admission = FreshArchiveDeliveryAdmission::new();
+        let mut telemetry = new_telemetry();
+        let mut delivery = prepare_fresh_archive_delivery(
+            &mut plan,
+            &home,
+            &admission,
+            &CancellationToken::new(),
+            &mut telemetry,
+            None,
+        )
+        .await
+        .unwrap();
+
+        if expect_admitted {
+            assert_eq!(delivery.apply.len(), suffix_count);
+            assert_eq!(delivery.regular_owned_count(), 0);
+            let sandbox = MockSandbox::new("suffix-small-ok");
+            populate_cache_with_fresh_delivery(
+                &mut plan,
+                &sandbox,
+                &home,
+                &mut telemetry,
+                Some(&mut delivery),
+                None,
+            )
+            .await
+            .unwrap();
+            get_suffix.assert_calls_async(suffix_count).await;
+            for i in 0..suffix_count {
+                let idx = FRESH_DELIVERY_SCAN_LIMIT + i;
+                assert_eq!(
+                    storage_archive_url(&plan, idx),
+                    Some(
+                        format!(
+                            "file://{}",
+                            guest_archive_path(&format!("suffix-small-{i}"), "v1")
+                        )
+                        .as_str()
+                    )
+                );
+            }
+        } else {
+            assert!(delivery.apply.is_empty());
+            get_suffix.assert_calls_async(0).await;
+            let ops = telemetry.pending_ops_snapshot();
+            assert!(ops.iter().any(|(action, _, err)| {
+                action == STORAGE_CACHE_FRESH_DELIVERY_CAPACITY && err.as_deref() == Some("per-run")
+            }));
+            delivery.cancel_and_drain(&mut telemetry).await;
+        }
+        assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+        );
+        admission.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn blank_saturated_regular_fresh_retains_single_batch_warm_inline() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let cache = decoded::DecodedCache::new(home.clone());
+    let warm_bytes = tarball_with_contents(b"warm archive retained after saturated regular\n");
+    let regular_bytes = regular_tarball_bytes();
+    write_cached_archive(&home, "warm-late", "v1", &warm_bytes);
+
+    let mut server = CloseSyncServer::start(regular_bytes.clone()).await;
+    let mut entries = vec![storage_entry_with_archive_size(
+        "/home/user/warm-late".into(),
+        "https://example.invalid/warm-late.tar.gz".into(),
+        "warm-late",
+        "v1",
+        Some(warm_bytes.len() as u64),
+    )];
+    for i in 0..FRESH_DELIVERY_PER_RUN_LIMIT {
+        entries.push(storage_entry_with_archive_size(
+            format!("/home/user/reg-{i}"),
+            server.url(&format!("/reg-{i}.tar.gz")),
+            &format!("reg-{i}"),
+            "v1",
+            Some(regular_bytes.len() as u64),
+        ));
+    }
+
+    let mut plan = plan_from_entries(entries, Vec::new(), None);
+    let admission = FreshArchiveDeliveryAdmission::new();
+    let mut telemetry = new_telemetry();
+    let delivery = prepare_fresh_archive_delivery(
+        &mut plan,
+        &home,
+        &admission,
+        &CancellationToken::new(),
+        &mut telemetry,
+        Some(&cache),
+    )
+    .await
+    .unwrap();
+    assert_eq!(delivery.regular_owned_count(), FRESH_DELIVERY_PER_RUN_LIMIT);
+    server.wait_completed(FRESH_DELIVERY_PER_RUN_LIMIT).await;
+    tokio::task::yield_now().await;
+
+    let sandbox = MockSandbox::new("blank-saturated-regular-warm-inline");
+    let (send, receive) = oneshot::channel();
+    let application = GuestApplication::new(
+        send,
+        temp.path().join("runtime"),
+        "blank-saturated-regular-warm-inline".into(),
+        Duration::from_secs(300),
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap()
+    .with_blank_startup();
+    let mut prepared = PreparedStorage { plan, delivery };
+    populate_cache_for_guest(
+        &mut prepared,
+        &sandbox,
+        &home,
+        &mut telemetry,
+        &cache,
+        application,
+    )
+    .await
+    .unwrap();
+
+    let input = receive.await.unwrap();
+    let warm_path = guest_archive_path("warm-late", "v1");
+    assert!(input.initial.manifest.archive_readiness.is_none());
+    assert_eq!(input.pending_archives.source_count(), 1);
+    assert_eq!(input.pending_archives.fresh_source_count(), 0);
+    assert_eq!(
+        input.pending_archives.inline_source_bytes(&warm_path),
+        Some(warm_bytes.as_slice())
+    );
+    let staged_paths: HashSet<_> = sandbox
+        .write_files_calls()
+        .into_iter()
+        .flat_map(|c| c.files.into_iter().map(|f| f.path))
+        .collect();
+    assert!(!staged_paths.contains(&warm_path));
+    assert_eq!(staged_paths.len(), FRESH_DELIVERY_PER_RUN_LIMIT);
+    input
+        .pending_archives
+        .finish_without_staging(&mut telemetry);
+    let ops = telemetry.pending_ops_snapshot();
+    assert_op_count(&ops, STORAGE_CACHE_STAGE_TOTAL, 1);
+    assert_eq!(
+        admission.permits.available_permits(),
+        FRESH_DELIVERY_RUNNER_LIMIT
+    );
+    server.stop().await;
+    cache.shutdown().await;
+    admission.shutdown().await;
 }
