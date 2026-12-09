@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
@@ -9,9 +10,10 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createDeferredPromise, settleIncludingAbort } from "../../utils";
+import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,
@@ -30,6 +32,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const routes = Object.freeze([
+  ...cronRefreshCodexTokensRoutes,
   ...meThirdPartySubscriptionsListRoutes,
   ...meModelProvidersListRoutes,
   ...meModelProvidersUpsertRoutes,
@@ -475,207 +478,95 @@ describe("DB-backed subscription usage cache", () => {
     });
   });
 
-  it("recovers from a 401 on a cached Codex access token with one forced refresh, reuses concurrently rotated tokens, and surfaces terminal refresh rejection", async () => {
+  it("does not refresh a Codex token on usage 401 and surfaces reconnect state set by scheduled refresh", async () => {
+    mockEnv("CRON_SECRET", "usage-cache-cron-secret");
     const start = Date.UTC(2030, 0, 3, 12, 0, 0);
     mockNow(start);
+    const isolated = await setupApp({ context, routes, isolatePg: true });
     const actor = createBddApi(context).user({
-      orgId: `org_codex_401_recovery_${randomUUID()}`,
+      orgId: `org_codex_401_no_refresh_${randomUUID()}`,
     });
     const codexAccountId = `codex-401-${randomUUID()}`;
-    const codexId = await connectCodexAccount(actor, codexAccountId);
+    const codexRefreshToken = `rt_codex_401_${randomUUID()}`;
+    mockCodexDeviceAuthProvider({
+      accountId: codexAccountId,
+      refreshToken: codexRefreshToken,
+      accessTokenExpiresAt: Math.floor(start / 1000) + 3600,
+    });
+    const authDevice = createAuthDeviceApiActions(context);
+    const started = await authDevice.requestCodexStart(
+      actor,
+      "personal",
+      [200],
+      { mode: "add" },
+    );
+    if (started.status !== 200) {
+      throw new Error("Expected Codex connection to start");
+    }
+    const completed = await authDevice.requestCodexComplete(
+      actor,
+      started.body.sessionToken,
+      [200],
+    );
+    if (!("status" in completed.body) || completed.body.status !== "complete") {
+      throw new Error("Expected Codex connection to complete");
+    }
+    const codexId = completed.body.provider.id;
 
     const seenAuthHeaders: string[] = [];
     let refreshCount = 0;
-    let minAcceptedGeneration = 1;
-    let rejectRefreshGrant = false;
-    let initialUsageCalls = 0;
-    const firstInitialUsageEntered = createDeferredPromise<void>(
-      context.signal,
-    );
-    const secondInitialUsageEntered = createDeferredPromise<void>(
-      context.signal,
-    );
-    const releaseFirstInitialUsage = createDeferredPromise<void>(
-      context.signal,
-    );
-    const releaseSecondInitialUsage = createDeferredPromise<void>(
-      context.signal,
-    );
-    const creditExpiryIso = new Date(start + 120_000).toISOString();
 
     server.use(
-      http.post("https://auth.openai.com/oauth/token", () => {
-        refreshCount += 1;
-        if (rejectRefreshGrant) {
-          return HttpResponse.json(
-            {
-              error: {
-                code: "refresh_token_reused",
-                message: "Refresh token already used",
-              },
-            },
-            { status: 401 },
-          );
+      http.post("https://auth.openai.com/oauth/token", async ({ request }) => {
+        const body = (await request.json()) as { refresh_token?: unknown };
+        if (body.refresh_token === codexRefreshToken) {
+          refreshCount += 1;
         }
-        return HttpResponse.json({
-          access_token: `refreshed-codex-usage-token-${refreshCount}`,
-          refresh_token: `rotated-codex-refresh-${refreshCount}`,
-          expires_in: 3600,
-        });
+        return HttpResponse.json(
+          {
+            error: {
+              code: "refresh_token_reused",
+              message: "Refresh token already used",
+            },
+          },
+          { status: 401 },
+        );
       }),
-      http.get(
-        "https://chatgpt.com/backend-api/wham/usage",
-        async ({ request }) => {
-          const auth = request.headers.get("authorization") ?? "";
-          seenAuthHeaders.push(auth);
-          const match = /^Bearer refreshed-codex-usage-token-(\d+)$/.exec(auth);
-          const generation = match ? Number(match[1]) : 0;
-          if (generation === 0) {
-            initialUsageCalls += 1;
-            if (initialUsageCalls === 1) {
-              if (!firstInitialUsageEntered.settled()) {
-                firstInitialUsageEntered.resolve();
-              }
-              await releaseFirstInitialUsage.promise;
-            } else if (initialUsageCalls === 2) {
-              if (!secondInitialUsageEntered.settled()) {
-                secondInitialUsageEntered.resolve();
-              }
-              await releaseSecondInitialUsage.promise;
-            }
-          }
-          if (generation < minAcceptedGeneration) {
-            return HttpResponse.json({ detail: "revoked" }, { status: 401 });
-          }
-          return HttpResponse.json({
-            plan_type: "pro",
-            credits: {
-              has_credits: true,
-              unlimited: false,
-              balance: "250.0000",
-            },
-            rate_limit_reset_credits: { available_count: 1 },
-            rate_limit: {
-              primary_window: {
-                used_percent: 35,
-                limit_window_seconds: 18_000,
-                reset_at: 1_900_000_000,
-              },
-            },
-          });
-        },
-      ),
-      http.get(
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-        () => {
-          return HttpResponse.json({
-            credits: [{ status: "available", expires_at: creditExpiryIso }],
-          });
-        },
-      ),
+      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
+        seenAuthHeaders.push(request.headers.get("authorization") ?? "");
+        return HttpResponse.json({ detail: "revoked" }, { status: 401 });
+      }),
     );
 
-    // 1. Two concurrent list() calls read the same cached initial token and get 401:
-    //    caller 1 forces 1 refresh; caller 2 adopts the rotated stored token via
-    //    rejectedAccessToken without calling OpenAI token refresh a second time.
-    const pendingRequests: Promise<unknown>[] = [];
-    const concurrentRecovery = await settleIncludingAbort(async () => {
-      const firstPending = accept(
-        app()(thirdPartySubscriptionsMainContract).list({ headers }),
-        [200],
-      );
-      pendingRequests.push(firstPending);
-      await Promise.race([
-        firstInitialUsageEntered.promise,
-        firstPending.then(() => {
-          if (!firstInitialUsageEntered.settled()) {
-            throw new Error(
-              "The first Codex usage request did not reach upstream",
-            );
-          }
-        }),
-      ]);
-      const secondPending = accept(
-        app()(thirdPartySubscriptionsMainContract).list({ headers }),
-        [200],
-      );
-      pendingRequests.push(secondPending);
-      await Promise.race([
-        secondInitialUsageEntered.promise,
-        secondPending.then(() => {
-          if (!secondInitialUsageEntered.settled()) {
-            throw new Error(
-              "The second Codex usage request did not reach upstream",
-            );
-          }
-        }),
-      ]);
-      releaseFirstInitialUsage.resolve();
-      const recovered = await firstPending;
-      expect(refreshCount).toBe(1);
-      releaseSecondInitialUsage.resolve();
-      const coalesced = await secondPending;
-      return { recovered, coalesced };
-    });
-    if (!releaseFirstInitialUsage.settled()) {
-      releaseFirstInitialUsage.resolve();
-    }
-    if (!releaseSecondInitialUsage.settled()) {
-      releaseSecondInitialUsage.resolve();
-    }
-    await Promise.allSettled(pendingRequests);
-    if (!concurrentRecovery.ok) {
-      throw concurrentRecovery.error;
-    }
-    const { recovered, coalesced } = concurrentRecovery.value;
-    expect(refreshCount).toBe(1);
-    expect(seenAuthHeaders).toHaveLength(4);
-    expect(seenAuthHeaders.slice(2)).toStrictEqual([
-      "Bearer refreshed-codex-usage-token-1",
-      "Bearer refreshed-codex-usage-token-1",
-    ]);
-    for (const response of [recovered, coalesced]) {
-      expect(response.body.subscriptions[0]).toMatchObject({
-        id: codexId,
-        needsReconnect: false,
-        subscriptionUsage: expect.objectContaining({
-          fiveHour: expect.objectContaining({ usedPercent: 35 }),
-        }),
-        subscriptionResetCredits: 1,
-        subscriptionResetCreditsNextExpiresAt: creditExpiryIso,
-        subscriptionUsageCachedAt: new Date(start).toISOString(),
-      });
-    }
-
-    // 2. If the freshly refreshed token also returns 401, do not loop a second refresh.
-    mockNow(start + CACHE_TTL_MS);
-    minAcceptedGeneration = 99;
-    const authHeadersBeforePersistent401 = seenAuthHeaders.length;
-    const persistent401 = await accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
+    // 1. Usage 401 does not trigger an on-demand OpenAI refresh.
+    const during401 = await accept(
+      isolated(thirdPartySubscriptionsMainContract).list({ headers }),
       [200],
     );
-    expect(refreshCount).toBe(2);
-    expect(seenAuthHeaders.slice(authHeadersBeforePersistent401)).toStrictEqual(
-      [
-        "Bearer refreshed-codex-usage-token-1",
-        "Bearer refreshed-codex-usage-token-2",
-      ],
-    );
-    expect(persistent401.body.subscriptions[0]).toMatchObject({
+    expect(refreshCount).toBe(0);
+    expect(seenAuthHeaders).toHaveLength(1);
+    expect(during401.body.subscriptions[0]).toMatchObject({
       id: codexId,
       needsReconnect: false,
       subscriptionUsageCachedAt: null,
     });
 
-    // 3. When the forced refresh itself hits a terminal grant rejection, immediately surface needsReconnect.
-    mockNow(start + 2 * CACHE_TTL_MS);
-    rejectRefreshGrant = true;
-    const terminal = await accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
+    // 2. Once the scheduled refresh cron hits a terminal rejection, list() surfaces needsReconnect.
+    await accept(
+      isolated(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
       [200],
     );
-    expect(refreshCount).toBe(3);
+    expect(refreshCount).toBe(1);
+
+    mockNow(start + CACHE_TTL_MS);
+    const terminal = await accept(
+      isolated(thirdPartySubscriptionsMainContract).list({ headers }),
+      [200],
+    );
+    expect(refreshCount).toBe(1);
+    expect(seenAuthHeaders).toHaveLength(1);
     expect(terminal.body.subscriptions[0]).toMatchObject({
       id: codexId,
       needsReconnect: true,

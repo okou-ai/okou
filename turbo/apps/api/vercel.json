@@ -131,6 +131,10 @@
     {
       "path": "/api/cron/steer-run-time-budget",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/refresh-codex-tokens",
+      "schedule": "0 * * * *"
     }
   ]
 }

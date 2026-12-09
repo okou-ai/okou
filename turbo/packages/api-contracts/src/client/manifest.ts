@@ -274,6 +274,7 @@ export const clientDescriptorManifest = [
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
+      "cronRefreshCodexTokensContract",
       "cronRenewGmailWatchesContract",
       "cronRenewGoogleCalendarWatchesContract",
       "cronRenewGoogleFormsWatchesContract",

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
+import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract,
@@ -8,8 +9,10 @@ import {
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
@@ -424,9 +427,8 @@ test("me-model-providers-upsert-011 consumes a Codex reset credit with the idemp
   ]);
 });
 
-test("me-model-providers-upsert-012 refreshes an expired Codex token once before consuming a reset credit", async () => {
-  const fresh = freshTokens();
-  const seen = codexProvider({ refresh: fresh.response });
+test("me-model-providers-upsert-012 consumes a reset credit using the stored Codex token without on-demand refresh", async () => {
+  const seen = codexProvider({});
   const auth = expiredCredentials();
   const fixture = await codexFixture({ auth });
   const idempotencyKey = randomUUID();
@@ -435,17 +437,25 @@ test("me-model-providers-upsert-012 refreshes an expired Codex token once before
   const result = await accept(resetByType(idempotencyKey), [200]);
 
   expect(result.body).toMatchObject({ outcome: "reset" });
-  expect(seen.refreshTokens).toStrictEqual([storedRefreshToken(auth)]);
+  expect(seen.refreshTokens).toHaveLength(0);
   expect(seen.consumed).toStrictEqual([
     {
-      bearer: `Bearer ${fresh.accessToken}`,
+      bearer: `Bearer ${auth.accessToken}`,
       accountId: auth.accountId,
       body: { redeem_request_id: idempotencyKey },
     },
   ]);
 });
 
-test("me-model-providers-upsert-013 marks the account for reconnect without consuming after a terminal refresh failure", async () => {
+test("me-model-providers-upsert-013 rejects reset-credit consumption after scheduled refresh marks the account for reconnect", async () => {
+  mockEnv("CRON_SECRET", "upsert-cron-secret");
+  const cron = (
+    await setupApp({
+      context,
+      routes: cronRefreshCodexTokensRoutes,
+      isolatePg: true,
+    })
+  )(cronRefreshCodexTokensContract);
   const seen = codexProvider({
     refresh: () => {
       return HttpResponse.json(
@@ -459,7 +469,15 @@ test("me-model-providers-upsert-013 marks the account for reconnect without cons
       );
     },
   });
-  const fixture = await codexFixture({ auth: expiredCredentials() });
+  const auth = expiredCredentials();
+  const fixture = await codexFixture({ auth });
+
+  await accept(
+    cron.refresh({
+      headers: { authorization: "Bearer upsert-cron-secret" },
+    }),
+    [200],
+  );
 
   fixture.session();
   const reset = await setupApp({
@@ -470,11 +488,13 @@ test("me-model-providers-upsert-013 marks the account for reconnect without cons
     params: { id: fixture.id },
     body: { idempotencyKey: randomUUID() },
   });
-  const refreshesAfterReset = seen.refreshTokens.length;
+  const refreshesForAccount = seen.refreshTokens.filter((token) => {
+    return token === storedRefreshToken(auth);
+  });
   const providers = await fixture.list();
 
   expect(reset.status).toBe(500);
-  expect(refreshesAfterReset).toBe(1);
+  expect(refreshesForAccount).toHaveLength(1);
   expect(seen.consumed).toHaveLength(0);
   expect(providers).toHaveLength(1);
   expect(providers[0]).toMatchObject({
@@ -484,20 +504,32 @@ test("me-model-providers-upsert-013 marks the account for reconnect without cons
   });
 });
 
-test("me-model-providers-upsert-015 refreshes an expired Codex account once and reuses the rotated token", async () => {
+test("me-model-providers-upsert-015 uses the stored rotated token after scheduled refresh without triggering refresh during list", async () => {
+  mockEnv("CRON_SECRET", "upsert-cron-secret");
+  const cron = (
+    await setupApp({
+      context,
+      routes: cronRefreshCodexTokensRoutes,
+      isolatePg: true,
+    })
+  )(cronRefreshCodexTokensContract);
   const fresh = freshTokens();
   const usage = usageBody();
   const seen = codexProvider({
     refresh: fresh.response,
-    usage: (call) => {
-      return call === 1
-        ? HttpResponse.json({ detail: "expired" }, { status: 401 })
-        : HttpResponse.json(usage.body);
+    usage: () => {
+      return HttpResponse.json(usage.body);
     },
   });
   const auth = expiredCredentials();
 
   const imported = await importCodex(auth.raw);
+  await accept(
+    cron.refresh({
+      headers: { authorization: "Bearer upsert-cron-secret" },
+    }),
+    [200],
+  );
   const first = await imported.list(true);
   const second = await imported.list(true);
 
@@ -514,7 +546,11 @@ test("me-model-providers-upsert-015 refreshes an expired Codex account once and 
       },
     });
   }
-  expect(seen.refreshTokens).toHaveLength(1);
+  expect(
+    seen.refreshTokens.filter((token) => {
+      return token === storedRefreshToken(auth);
+    }),
+  ).toStrictEqual([storedRefreshToken(auth)]);
   expect(seen.usageTokens).toStrictEqual([
     `Bearer ${auth.accessToken}`,
     `Bearer ${fresh.accessToken}`,

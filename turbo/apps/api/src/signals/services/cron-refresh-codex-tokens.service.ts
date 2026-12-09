@@ -1,0 +1,580 @@
+import {
+  getChatgptRefreshSecretName,
+  getChatgptSecretName,
+  isChatgptRefreshError,
+  isTerminalChatgptRefreshErrorCode,
+  refreshChatgptToken,
+} from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
+import {
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+} from "@okouai/db/schema/model-provider-account";
+import { command } from "ccstate";
+import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+
+import { optionalEnv } from "../../lib/env";
+import { logger } from "../../lib/log";
+import { now, nowDate } from "../../lib/time";
+import { db$ } from "../external/db";
+import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { settle } from "../utils";
+import { readJwtExp } from "./codex-auth-json-parser";
+import { decryptStoredSecretValue } from "./crypto.utils";
+import {
+  markPersonalSubscriptionGrantRejected$,
+  persistPersonalSubscriptionRefresh$,
+  type PersonalSubscriptionSecretWrite,
+} from "./personal-subscription-refresh-persistence.service";
+
+const L = logger("cron-refresh-codex-tokens");
+
+const CODEX_ACCOUNT_TYPE = "codex-oauth-token" as const;
+const CODEX_TOKEN_REFRESH_HORIZON_MS = 24 * 60 * 60 * 1000;
+const OAUTH_REFRESH_TIMEOUT_MS = 15_000;
+const FALLBACK_ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+interface CodexRefreshAccountRow {
+  readonly id: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly tokenExpiresAt: Date | null;
+}
+
+interface CodexRefreshGroupMember extends CodexRefreshAccountRow {
+  readonly encryptedRefreshToken: string;
+}
+
+interface MissingRefreshAccount {
+  readonly account: CodexRefreshAccountRow;
+  readonly expectedRefreshSecretEncryptedValue: string | null;
+}
+
+export interface RefreshCodexTokensResult {
+  readonly checked: number;
+  readonly groups: number;
+  readonly refreshed: number;
+  readonly updatedAccounts: number;
+  readonly reconnectMarked: number;
+  readonly failedGroups: number;
+}
+
+function emptyResult(): RefreshCodexTokensResult {
+  return {
+    checked: 0,
+    groups: 0,
+    refreshed: 0,
+    updatedAccounts: 0,
+    reconnectMarked: 0,
+    failedGroups: 0,
+  };
+}
+
+function accountNeedsRefresh(
+  account: CodexRefreshAccountRow,
+  refreshBefore: Date,
+): boolean {
+  return (
+    account.tokenExpiresAt === null ||
+    account.tokenExpiresAt.getTime() <= refreshBefore.getTime()
+  );
+}
+
+function resolveRefreshedTokenExpiresAt(args: {
+  readonly startedAtMs: number;
+  readonly accessToken: string;
+  readonly expiresIn?: number;
+}): Date {
+  if (
+    typeof args.expiresIn === "number" &&
+    Number.isFinite(args.expiresIn) &&
+    args.expiresIn > 0
+  ) {
+    return new Date(args.startedAtMs + args.expiresIn * 1000);
+  }
+  const jwtExp = readJwtExp(args.accessToken);
+  if (jwtExp !== null && Number.isFinite(jwtExp) && jwtExp > 0) {
+    return new Date(jwtExp * 1000);
+  }
+  return new Date(args.startedAtMs + FALLBACK_ACCESS_TOKEN_TTL_MS);
+}
+
+function buildCodexRefreshSecretWrites(args: {
+  readonly accessToken: string;
+  readonly refreshToken: string | null;
+}): readonly PersonalSubscriptionSecretWrite[] {
+  const accessTokenSecretName = getChatgptSecretName();
+  const refreshTokenSecretName = getChatgptRefreshSecretName();
+  const writes: PersonalSubscriptionSecretWrite[] = [
+    {
+      name: accessTokenSecretName,
+      value: args.accessToken,
+      description: `Personal ${CODEX_ACCOUNT_TYPE} account secret: ${accessTokenSecretName}`,
+    },
+  ];
+  const rotatedRefreshToken = args.refreshToken?.trim();
+  if (rotatedRefreshToken) {
+    writes.push({
+      name: refreshTokenSecretName,
+      value: rotatedRefreshToken,
+      description: `Personal ${CODEX_ACCOUNT_TYPE} account secret: ${refreshTokenSecretName}`,
+    });
+  }
+  return writes;
+}
+
+async function groupCodexAccountsByRefreshToken(
+  args: {
+    readonly accounts: readonly CodexRefreshAccountRow[];
+    readonly encryptedRefreshByAccountId: ReadonlyMap<string, string>;
+    readonly refreshBefore: Date;
+  },
+  signal: AbortSignal,
+) {
+  const groupsByRefreshToken = new Map<string, CodexRefreshGroupMember[]>();
+  const missingRefreshDueAccounts: MissingRefreshAccount[] = [];
+  let decryptFailures = 0;
+
+  for (const account of args.accounts) {
+    signal.throwIfAborted();
+    const isDue = accountNeedsRefresh(account, args.refreshBefore);
+    const encryptedRefreshToken = args.encryptedRefreshByAccountId.get(
+      account.id,
+    );
+    if (!encryptedRefreshToken) {
+      if (isDue) {
+        missingRefreshDueAccounts.push({
+          account,
+          expectedRefreshSecretEncryptedValue: null,
+        });
+      }
+      continue;
+    }
+
+    const decrypted = await settle(
+      decryptStoredSecretValue(encryptedRefreshToken),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!decrypted.ok) {
+      L.warn("Failed to decrypt Codex refresh token", {
+        accountId: account.id,
+        orgId: account.orgId,
+        error:
+          decrypted.error instanceof Error
+            ? decrypted.error.message
+            : String(decrypted.error),
+      });
+      if (isDue) {
+        decryptFailures += 1;
+      }
+      continue;
+    }
+
+    const plaintextRefreshToken = decrypted.value.trim();
+    if (!plaintextRefreshToken) {
+      if (isDue) {
+        missingRefreshDueAccounts.push({
+          account,
+          expectedRefreshSecretEncryptedValue: encryptedRefreshToken,
+        });
+      }
+      continue;
+    }
+
+    const members = groupsByRefreshToken.get(plaintextRefreshToken) ?? [];
+    members.push({ ...account, encryptedRefreshToken });
+    groupsByRefreshToken.set(plaintextRefreshToken, members);
+  }
+
+  return { groupsByRefreshToken, missingRefreshDueAccounts, decryptFailures };
+}
+
+const markMissingCodexRefreshAccounts$ = command(
+  async (
+    { set },
+    args: {
+      readonly accounts: readonly MissingRefreshAccount[];
+      readonly changedUserIds: Set<string>;
+    },
+    signal: AbortSignal,
+  ): Promise<number> => {
+    const refreshSecretName = getChatgptRefreshSecretName();
+    const accessSecretName = getChatgptSecretName();
+    let reconnectMarked = 0;
+    for (const missing of args.accounts) {
+      signal.throwIfAborted();
+      const marked = await set(
+        markPersonalSubscriptionGrantRejected$,
+        {
+          orgId: missing.account.orgId,
+          userId: missing.account.userId,
+          accountId: missing.account.id,
+          type: CODEX_ACCOUNT_TYPE,
+          refreshSecretName,
+          expectedRefreshSecretEncryptedValue:
+            missing.expectedRefreshSecretEncryptedValue,
+          accessTokenSecretName: accessSecretName,
+          errorCode: null,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!marked) {
+        continue;
+      }
+      reconnectMarked += 1;
+      if (marked.disconnectedAt === null) {
+        args.changedUserIds.add(missing.account.userId);
+      }
+    }
+    return reconnectMarked;
+  },
+);
+
+const markCodexGroupRejected$ = command(
+  async (
+    { set },
+    args: {
+      readonly members: readonly CodexRefreshGroupMember[];
+      readonly errorCode: string;
+      readonly changedUserIds: Set<string>;
+    },
+    signal: AbortSignal,
+  ): Promise<number> => {
+    const refreshSecretName = getChatgptRefreshSecretName();
+    const accessSecretName = getChatgptSecretName();
+    let reconnectMarked = 0;
+    for (const member of args.members) {
+      signal.throwIfAborted();
+      const marked = await set(
+        markPersonalSubscriptionGrantRejected$,
+        {
+          orgId: member.orgId,
+          userId: member.userId,
+          accountId: member.id,
+          type: CODEX_ACCOUNT_TYPE,
+          refreshSecretName,
+          expectedRefreshSecretEncryptedValue: member.encryptedRefreshToken,
+          accessTokenSecretName: accessSecretName,
+          errorCode: args.errorCode,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!marked) {
+        continue;
+      }
+      reconnectMarked += 1;
+      if (marked.disconnectedAt === null) {
+        args.changedUserIds.add(member.userId);
+      }
+    }
+    return reconnectMarked;
+  },
+);
+
+const persistCodexGroupRefresh$ = command(
+  async (
+    { set },
+    args: {
+      readonly members: readonly CodexRefreshGroupMember[];
+      readonly tokenExpiresAt: Date;
+      readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
+      readonly changedUserIds: Set<string>;
+    },
+    signal: AbortSignal,
+  ): Promise<number> => {
+    const refreshSecretName = getChatgptRefreshSecretName();
+    let updatedAccounts = 0;
+    for (const member of args.members) {
+      signal.throwIfAborted();
+      const persisted = await set(
+        persistPersonalSubscriptionRefresh$,
+        {
+          orgId: member.orgId,
+          userId: member.userId,
+          accountId: member.id,
+          type: CODEX_ACCOUNT_TYPE,
+          expectedRefreshSecret: {
+            name: refreshSecretName,
+            encryptedValue: member.encryptedRefreshToken,
+          },
+          requireNotNeedsReconnect: true,
+          clearReconnectState: false,
+          tokenExpiresAt: args.tokenExpiresAt,
+          secretWrites: args.secretWrites,
+          featureSwitchContext: {},
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!persisted) {
+        continue;
+      }
+      updatedAccounts += 1;
+      if (persisted.disconnectedAt === null) {
+        args.changedUserIds.add(member.userId);
+      }
+    }
+    return updatedAccounts;
+  },
+);
+
+const refreshCodexGroup$ = command(
+  async (
+    { set },
+    args: {
+      readonly clientId: string;
+      readonly refreshToken: string;
+      readonly members: readonly CodexRefreshGroupMember[];
+      readonly changedUserIds: Set<string>;
+    },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly refreshed: number;
+    readonly updatedAccounts: number;
+    readonly reconnectMarked: number;
+    readonly failedGroups: number;
+  }> => {
+    const startedAtMs = now();
+    const attemptSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS),
+    ]);
+    const refreshResult = await settle(
+      refreshChatgptToken(args.clientId, args.refreshToken, attemptSignal),
+      signal,
+    );
+    signal.throwIfAborted();
+
+    if (!refreshResult.ok) {
+      const { error } = refreshResult;
+      if (
+        isChatgptRefreshError(error) &&
+        isTerminalChatgptRefreshErrorCode(error.code)
+      ) {
+        const reconnectMarked = await set(
+          markCodexGroupRejected$,
+          {
+            members: args.members,
+            errorCode: error.code,
+            changedUserIds: args.changedUserIds,
+          },
+          signal,
+        );
+        return {
+          refreshed: 0,
+          updatedAccounts: 0,
+          reconnectMarked,
+          failedGroups: 0,
+        };
+      }
+      L.warn("Scheduled Codex token refresh failed", {
+        accountCount: args.members.length,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return {
+        refreshed: 0,
+        updatedAccounts: 0,
+        reconnectMarked: 0,
+        failedGroups: 1,
+      };
+    }
+
+    const tokenExpiresAt = resolveRefreshedTokenExpiresAt({
+      startedAtMs,
+      accessToken: refreshResult.value.accessToken,
+      expiresIn: refreshResult.value.expiresIn,
+    });
+    const secretWrites = buildCodexRefreshSecretWrites({
+      accessToken: refreshResult.value.accessToken,
+      refreshToken: refreshResult.value.refreshToken,
+    });
+    const updatedAccounts = await set(
+      persistCodexGroupRefresh$,
+      {
+        members: args.members,
+        tokenExpiresAt,
+        secretWrites,
+        changedUserIds: args.changedUserIds,
+      },
+      signal,
+    );
+    return {
+      refreshed: 1,
+      updatedAccounts,
+      reconnectMarked: 0,
+      failedGroups: 0,
+    };
+  },
+);
+
+const loadConnectedCodexAccountsWithRefreshSecrets$ = command(
+  async (
+    { get },
+    refreshBefore: Date,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly accounts: readonly CodexRefreshAccountRow[];
+    readonly encryptedRefreshByAccountId: ReadonlyMap<string, string>;
+  } | null> => {
+    const db = get(db$);
+    const [dueAccount] = await db
+      .select({ id: modelProviderAccounts.id })
+      .from(modelProviderAccounts)
+      .where(
+        and(
+          eq(modelProviderAccounts.type, CODEX_ACCOUNT_TYPE),
+          eq(modelProviderAccounts.needsReconnect, false),
+          isNull(modelProviderAccounts.disconnectedAt),
+          or(
+            isNull(modelProviderAccounts.tokenExpiresAt),
+            lte(modelProviderAccounts.tokenExpiresAt, refreshBefore),
+          ),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!dueAccount) {
+      return null;
+    }
+
+    // Load every connected Codex account so sibling rows sharing the same
+    // refresh token rotate together even if their tokenExpiresAt values differ.
+    const accounts = await db
+      .select({
+        id: modelProviderAccounts.id,
+        orgId: modelProviderAccounts.orgId,
+        userId: modelProviderAccounts.userId,
+        tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
+      })
+      .from(modelProviderAccounts)
+      .where(
+        and(
+          eq(modelProviderAccounts.type, CODEX_ACCOUNT_TYPE),
+          eq(modelProviderAccounts.needsReconnect, false),
+          isNull(modelProviderAccounts.disconnectedAt),
+        ),
+      )
+      .orderBy(
+        asc(modelProviderAccounts.tokenExpiresAt),
+        asc(modelProviderAccounts.id),
+      );
+    signal.throwIfAborted();
+    if (accounts.length === 0) {
+      return null;
+    }
+
+    const refreshSecretRows = await db
+      .select({
+        modelProviderAccountId:
+          modelProviderAccountSecrets.modelProviderAccountId,
+        encryptedValue: modelProviderAccountSecrets.encryptedValue,
+      })
+      .from(modelProviderAccountSecrets)
+      .where(
+        and(
+          inArray(
+            modelProviderAccountSecrets.modelProviderAccountId,
+            accounts.map((account) => {
+              return account.id;
+            }),
+          ),
+          eq(modelProviderAccountSecrets.name, getChatgptRefreshSecretName()),
+        ),
+      );
+    signal.throwIfAborted();
+
+    return {
+      accounts,
+      encryptedRefreshByAccountId: new Map(
+        refreshSecretRows.map((row) => {
+          return [row.modelProviderAccountId, row.encryptedValue] as const;
+        }),
+      ),
+    };
+  },
+);
+
+export const refreshCodexTokens$ = command(
+  async ({ set }, signal: AbortSignal): Promise<RefreshCodexTokensResult> => {
+    const clientId = optionalEnv("CODEX_OAUTH_CLIENT_ID")?.trim();
+    if (!clientId) {
+      L.warn("CODEX_OAUTH_CLIENT_ID is not configured; skipping Codex refresh");
+      return emptyResult();
+    }
+
+    const refreshBefore = new Date(
+      nowDate().getTime() + CODEX_TOKEN_REFRESH_HORIZON_MS,
+    );
+    const loaded = await set(
+      loadConnectedCodexAccountsWithRefreshSecrets$,
+      refreshBefore,
+      signal,
+    );
+    if (!loaded) {
+      return emptyResult();
+    }
+
+    const { groupsByRefreshToken, missingRefreshDueAccounts, decryptFailures } =
+      await groupCodexAccountsByRefreshToken(
+        {
+          accounts: loaded.accounts,
+          encryptedRefreshByAccountId: loaded.encryptedRefreshByAccountId,
+          refreshBefore,
+        },
+        signal,
+      );
+
+    const changedUserIds = new Set<string>();
+    let reconnectMarked = await set(
+      markMissingCodexRefreshAccounts$,
+      { accounts: missingRefreshDueAccounts, changedUserIds },
+      signal,
+    );
+
+    const dueGroups = [...groupsByRefreshToken.entries()].filter(
+      ([, members]) => {
+        return members.some((member) => {
+          return accountNeedsRefresh(member, refreshBefore);
+        });
+      },
+    );
+
+    let refreshed = 0;
+    let updatedAccounts = 0;
+    let failedGroups = decryptFailures;
+
+    for (const [refreshToken, members] of dueGroups) {
+      signal.throwIfAborted();
+      const outcome = await set(
+        refreshCodexGroup$,
+        { clientId, refreshToken, members, changedUserIds },
+        signal,
+      );
+      refreshed += outcome.refreshed;
+      updatedAccounts += outcome.updatedAccounts;
+      reconnectMarked += outcome.reconnectMarked;
+      failedGroups += outcome.failedGroups;
+    }
+
+    for (const userId of changedUserIds) {
+      await publishPersonalModelProvidersChangedSafely(userId);
+    }
+
+    const checked =
+      missingRefreshDueAccounts.length +
+      dueGroups.reduce((total, [, members]) => {
+        return total + members.length;
+      }, 0);
+
+    return {
+      checked,
+      groups: dueGroups.length,
+      refreshed,
+      updatedAccounts,
+      reconnectMarked,
+      failedGroups,
+    };
+  },
+);

@@ -23,6 +23,7 @@ import type {
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
+  cronRefreshCodexTokensContract as OriginalCronRefreshCodexTokensContract,
   cronRenewGmailWatchesContract as OriginalCronRenewGmailWatchesContract,
   cronRenewGoogleCalendarWatchesContract as OriginalCronRenewGoogleCalendarWatchesContract,
   cronRenewGoogleFormsWatchesContract as OriginalCronRenewGoogleFormsWatchesContract,
@@ -312,6 +313,19 @@ export const cronReconcileImageGenerationsContract: ClientDescriptor<
   process: {
     method: "GET",
     path: "/api/cron/reconcile-image-generations",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronRefreshCodexTokensContract: ClientDescriptor<
+  typeof OriginalCronRefreshCodexTokensContract
+> = {
+  refresh: {
+    method: "GET",
+    path: "/api/cron/refresh-codex-tokens",
     statuses: {
       200: true,
       401: true,

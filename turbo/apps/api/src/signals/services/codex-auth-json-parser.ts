@@ -191,7 +191,7 @@ interface ParsedCodexAuth {
   planType: string;
 }
 
-function readJwtExp(token: string): number | null {
+export function readJwtExp(token: string): number | null {
   const decoded = safeSync(() => {
     return decodeJwtPayload(token);
   });

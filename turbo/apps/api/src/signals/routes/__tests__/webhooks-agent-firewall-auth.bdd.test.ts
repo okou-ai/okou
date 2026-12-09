@@ -8,6 +8,7 @@ import {
   builtinConnectorOauthStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
+import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -36,13 +37,14 @@ import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise, settleIncludingAbort } from "../../utils";
+import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "../connectors-oauth-device-auth";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
+import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
@@ -1890,37 +1892,6 @@ describe("FW-9: Codex model provider firewall", () => {
     };
   }
 
-  async function reconnectCodexAccount(
-    actor: ApiTestUser,
-    providerId: string,
-    accountId: string,
-  ): Promise<string> {
-    const authDevice = createAuthDeviceApiActions(context);
-    const reconnected = mockCodexDeviceAuthProvider({
-      accountId,
-      accessTokenExpiresAt: Math.floor(now() / 1000) + 7200,
-    });
-    const started = await authDevice.requestCodexStart(
-      actor,
-      "personal",
-      [200],
-      { mode: "reconnect", modelProviderId: providerId },
-    );
-    if (started.status !== 200) {
-      throw new Error("Expected Codex reconnect to start");
-    }
-    await authDevice.requestCodexComplete(
-      actor,
-      started.body.sessionToken,
-      [200],
-    );
-    const accessToken = reconnected.oauthTokenResponses[0]?.access_token;
-    if (!accessToken) {
-      throw new Error("Expected reconnected Codex access token");
-    }
-    return accessToken;
-  }
-
   function tokenBody(alias: string, sourceUserId: string, sourceId?: string) {
     return {
       authHeaders: { Authorization: `Bearer ${secretTemplate(alias)}` },
@@ -1937,36 +1908,66 @@ describe("FW-9: Codex model provider firewall", () => {
   }
 
   it(
-    "webhooks-agent-firewall-auth.bdd-060 refreshes and serves only the owned Codex account",
+    "webhooks-agent-firewall-auth.bdd-060 serves the owned Codex account token without on-demand refresh and picks up cron-refreshed tokens",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      mockEnv("CRON_SECRET", "firewall-codex-cron-secret");
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronRefreshCodexTokensRoutes,
+          isolatePg: true,
+        })
+      )(cronRefreshCodexTokensContract);
       const { actor, headers } = await codexRun();
       const providerId = await connectExpiredCodex(actor, "owned");
-      createFirewallApi(context).mockCodexTokenRefresh(() => {
-        return HttpResponse.json({
-          access_token: "fresh-chatgpt-token",
-          refresh_token: "rotated-chatgpt-refresh",
-          expires_in: 3600,
-        });
-      });
+      let refreshCalls = 0;
+      server.use(
+        http.post(
+          "https://auth.openai.com/oauth/token",
+          async ({ request }) => {
+            const raw = await request.text();
+            if (raw.includes("chatgpt-refresh-owned")) {
+              refreshCalls += 1;
+            }
+            return HttpResponse.json({
+              access_token: "fresh-chatgpt-token",
+              refresh_token: "rotated-chatgpt-refresh",
+              expires_in: 3600,
+            });
+          },
+        ),
+      );
       const body = tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId, providerId);
-      const refresh = await accept(
+
+      // Even with forceRefresh=true, firewall auth reads the stored token without refreshing.
+      const beforeCron = await accept(
+        firewallAuthApi.firewallAuth({
+          headers,
+          body: { ...body, forceRefresh: true },
+        }),
+        [200],
+      );
+      expect(refreshCalls).toBe(0);
+      expect(beforeCron.body.refreshedConnectors).toStrictEqual([]);
+
+      await accept(
+        cron.refresh({
+          headers: { authorization: "Bearer firewall-codex-cron-secret" },
+        }),
+        [200],
+      );
+      expect(refreshCalls).toBe(1);
+
+      const afterCron = await accept(
         firewallAuthApi.firewallAuth({ headers, body }),
         [200],
       );
-      expect(refresh.body).toMatchObject({
-        headers: { Authorization: "Bearer fresh-chatgpt-token" },
-        refreshedConnectors: ["codex-oauth-token"],
-        refreshedSecrets: ["CHATGPT_ACCESS_TOKEN"],
-      });
-      const cached = await accept(
-        firewallAuthApi.firewallAuth({ headers, body }),
-        [200],
-      );
-      expect(cached.body).toMatchObject({
+      expect(afterCron.body).toMatchObject({
         headers: { Authorization: "Bearer fresh-chatgpt-token" },
         refreshedConnectors: [],
       });
+      expect(refreshCalls).toBe(1);
     },
   );
 
@@ -2009,60 +2010,34 @@ describe("FW-9: Codex model provider firewall", () => {
   );
 
   it(
-    "webhooks-agent-firewall-auth.bdd-066 stops retrying terminal ChatGPT refresh errors",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, headers } = await codexRun();
-      const firewall = createFirewallApi(context);
-      for (const code of [
-        "refresh_token_reused",
-        "refresh_token_expired",
-        "refresh_token_invalidated",
-      ]) {
-        const providerId = await connectExpiredCodex(actor, code);
-        let refreshes = 0;
-        firewall.mockCodexTokenRefresh(() => {
-          refreshes += 1;
-          return HttpResponse.json(
-            { error: { code, message: code } },
-            { status: 401 },
-          );
-        });
-        const body = tokenBody(
-          "CHATGPT_ACCESS_TOKEN",
-          actor.userId,
-          providerId,
-        );
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const failure = await accept(
-            firewallAuthApi.firewallAuth({ headers, body }),
-            [502],
-          );
-          expect(failure.body.error).toMatchObject({
-            code: "TOKEN_REFRESH_FAILED",
-            failureReason: "reconnect_required",
-            connectors: ["codex-oauth-token"],
-          });
-        }
-        expect(refreshes).toBe(1);
-      }
-    },
-  );
-  it(
     "webhooks-agent-firewall-auth.bdd-067 retains an exact Codex account failure until the account reconnects",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      mockEnv("CRON_SECRET", "firewall-codex-cron-secret");
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronRefreshCodexTokensRoutes,
+          isolatePg: true,
+        })
+      )(cronRefreshCodexTokensContract);
       const fw = createFirewallApi(context);
       const authDevice = createAuthDeviceApiActions(context);
       const support = createAuthDeviceSupportApi(context);
       const { actor, headers } = await codexRun();
+      const expiredRefreshToken = `rt_expired_${randomUUID()}`;
+      const healthyRefreshToken = `rt_healthy_${randomUUID()}`;
       const accounts: string[] = [];
       for (const accountId of ["expired-account", "healthy-account"]) {
         mockCodexDeviceAuthProvider({
           accountId,
+          refreshToken:
+            accountId === "expired-account"
+              ? expiredRefreshToken
+              : healthyRefreshToken,
           accessTokenExpiresAt:
             Math.floor(now() / 1000) +
-            (accountId === "expired-account" ? -60 : 7200),
+            (accountId === "expired-account" ? -60 : 7 * 24 * 3600),
         });
         const started = await authDevice.requestCodexStart(
           actor,
@@ -2095,13 +2070,35 @@ describe("FW-9: Codex model provider firewall", () => {
         healthyAccountId,
       );
       let refreshCalls = 0;
-      fw.mockCodexTokenRefresh(() => {
-        refreshCalls += 1;
-        return HttpResponse.json(
-          { error: { code: "refresh_token_reused", message: "reused token" } },
-          { status: 401 },
-        );
-      });
+      server.use(
+        http.post(
+          "https://auth.openai.com/oauth/token",
+          async ({ request }) => {
+            const raw = await request.text();
+            if (raw.includes(expiredRefreshToken)) {
+              refreshCalls += 1;
+            }
+            return HttpResponse.json(
+              {
+                error: {
+                  code: "refresh_token_reused",
+                  message: "reused token",
+                },
+              },
+              { status: 401 },
+            );
+          },
+        ),
+      );
+
+      await accept(
+        cron.refresh({
+          headers: { authorization: "Bearer firewall-codex-cron-secret" },
+        }),
+        [200],
+      );
+      expect(refreshCalls).toBe(1);
+
       const body = tokenBody(
         "CHATGPT_ACCESS_TOKEN",
         actor.userId,
@@ -2182,187 +2179,6 @@ describe("FW-9: Codex model provider firewall", () => {
   );
 
   it(
-    "webhooks-agent-firewall-auth.bdd-073 enforces a 15s Codex refresh deadline without retrying or marking reconnect",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const fw = createFirewallApi(context);
-      const support = createAuthDeviceSupportApi(context);
-      const { actor, headers } = await codexRun();
-      const providerId = await connectExpiredCodex(actor, "timeout");
-      let refreshCalls = 0;
-      let timeoutDeadline: AbortController | undefined;
-      context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
-        if (milliseconds !== 15_000) {
-          return undefined;
-        }
-        timeoutDeadline = new AbortController();
-        return timeoutDeadline.signal;
-      });
-      server.use(
-        http.post("https://auth.openai.com/oauth/token", ({ request }) => {
-          refreshCalls += 1;
-          const deadline = timeoutDeadline;
-          timeoutDeadline = undefined;
-          context.mocks.abortSignal.timeout.mockReset();
-          deadline?.abort(
-            new DOMException("Codex refresh deadline", "TimeoutError"),
-          );
-          expect(request.signal.aborted).toBeTruthy();
-          return HttpResponse.json({
-            access_token: "must-not-succeed-after-timeout",
-            refresh_token: "must-not-rotate-after-timeout",
-            expires_in: 3600,
-          });
-        }),
-      );
-
-      const body = tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId, providerId);
-      const failed = await fw.requestFirewallAuth(headers, body, [502]);
-      context.mocks.abortSignal.timeout.mockReset();
-      expect(failed.body).toMatchObject({
-        error: {
-          code: "TOKEN_REFRESH_FAILED",
-          connectors: ["codex-oauth-token"],
-          failureReason: "upstream_provider",
-        },
-      });
-      expect(refreshCalls).toBe(1);
-
-      const listed = await support.listPersonalModelProviders(actor, [200]);
-      expect(listed.body).toMatchObject({
-        modelProviders: expect.arrayContaining([
-          expect.objectContaining({
-            id: providerId,
-            needsReconnect: false,
-            lastRefreshErrorCode: null,
-          }),
-        ]),
-      });
-    },
-  );
-
-  it(
-    "webhooks-agent-firewall-auth.bdd-074 protects a concurrent Codex reconnect from stale refresh persistence and rejection",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const fw = createFirewallApi(context);
-      const support = createAuthDeviceSupportApi(context);
-      const { actor, headers } = await codexRun();
-
-      // 1. Stale terminal rejection during an overlapping reconnect must not mark needsReconnect.
-      const rejectProviderId = await connectExpiredCodex(actor, "race-reject");
-      const rejectEntered = createDeferredPromise<void>(context.signal);
-      const rejectRelease = createDeferredPromise<void>(context.signal);
-      fw.mockCodexTokenRefresh(async () => {
-        rejectEntered.resolve();
-        await rejectRelease.promise;
-        return HttpResponse.json(
-          {
-            error: {
-              code: "refresh_token_reused",
-              message: "stale grant rejected",
-            },
-          },
-          { status: 401 },
-        );
-      });
-      const rejectBody = tokenBody(
-        "CHATGPT_ACCESS_TOKEN",
-        actor.userId,
-        rejectProviderId,
-      );
-      const pendingReject = fw.requestFirewallAuth(headers, rejectBody, [200]);
-      await rejectEntered.promise;
-      const reconnectedTokenAfterReject = await reconnectCodexAccount(
-        actor,
-        rejectProviderId,
-        "codex-account-race-reject",
-      );
-      rejectRelease.resolve();
-      const rejectResolved = await pendingReject;
-      expect(rejectResolved.body).toMatchObject({
-        headers: { Authorization: `Bearer ${reconnectedTokenAfterReject}` },
-        refreshedConnectors: [],
-      });
-      const listedAfterReject = await support.listPersonalModelProviders(
-        actor,
-        [200],
-      );
-      expect(listedAfterReject.body).toMatchObject({
-        modelProviders: expect.arrayContaining([
-          expect.objectContaining({
-            id: rejectProviderId,
-            needsReconnect: false,
-            lastRefreshErrorCode: null,
-          }),
-        ]),
-      });
-
-      // 2. Stale successful refresh during an overlapping reconnect must not overwrite the new token.
-      const successProviderId = await connectExpiredCodex(
-        actor,
-        "race-success",
-      );
-      const successEntered = createDeferredPromise<void>(context.signal);
-      const successRelease = createDeferredPromise<void>(context.signal);
-      fw.mockCodexTokenRefresh(async () => {
-        successEntered.resolve();
-        await successRelease.promise;
-        return HttpResponse.json({
-          access_token: "stale-refreshed-chatgpt-token",
-          refresh_token: "stale-rotated-chatgpt-refresh",
-          expires_in: 3600,
-        });
-      });
-      const successBody = tokenBody(
-        "CHATGPT_ACCESS_TOKEN",
-        actor.userId,
-        successProviderId,
-      );
-      const pendingSuccess = fw.requestFirewallAuth(
-        headers,
-        successBody,
-        [200],
-      );
-      await successEntered.promise;
-      const reconnectedTokenAfterSuccess = await reconnectCodexAccount(
-        actor,
-        successProviderId,
-        "codex-account-race-success",
-      );
-      successRelease.resolve();
-      const successResolved = await pendingSuccess;
-      expect(successResolved.body).toMatchObject({
-        headers: { Authorization: `Bearer ${reconnectedTokenAfterSuccess}` },
-        refreshedConnectors: [],
-      });
-      const followUp = await fw.requestFirewallAuth(
-        headers,
-        successBody,
-        [200],
-      );
-      expect(followUp.body).toMatchObject({
-        headers: { Authorization: `Bearer ${reconnectedTokenAfterSuccess}` },
-        refreshedConnectors: [],
-      });
-
-      const listedAfterSuccess = await support.listPersonalModelProviders(
-        actor,
-        [200],
-      );
-      expect(listedAfterSuccess.body).toMatchObject({
-        modelProviders: expect.arrayContaining([
-          expect.objectContaining({
-            id: successProviderId,
-            needsReconnect: false,
-            lastRefreshErrorCode: null,
-          }),
-        ]),
-      });
-    },
-  );
-
-  it(
     "webhooks-agent-firewall-auth.bdd-075 keeps disconnected retained Codex runs working without Settings realtime broadcasts",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -2395,63 +2211,22 @@ describe("FW-9: Codex model provider firewall", () => {
       let refreshAttempt = 0;
       fw.mockCodexTokenRefresh(() => {
         refreshAttempt += 1;
-        if (refreshAttempt === 1) {
-          return HttpResponse.json({
-            access_token: "retained-fresh-chatgpt-token",
-            refresh_token: "retained-rotated-chatgpt-refresh",
-            expires_in: 3600,
-          });
-        }
-        return HttpResponse.json(
-          {
-            error: {
-              code: "refresh_token_reused",
-              message: "retained token revoked",
-            },
-          },
-          { status: 401 },
-        );
+        return HttpResponse.json({
+          access_token: "must-not-refresh-on-demand",
+          refresh_token: "must-not-rotate-on-demand",
+          expires_in: 3600,
+        });
       });
 
-      const refreshed = await fw.requestFirewallAuth(headers, body, [200]);
+      const resolved = await fw.requestFirewallAuth(headers, body, [200]);
       await flushWaitUntilForTest();
-      expect(refreshed.body).toMatchObject({
-        headers: { Authorization: "Bearer retained-fresh-chatgpt-token" },
-        refreshedConnectors: ["codex-oauth-token"],
+      expect(resolved.body).toMatchObject({
+        refreshedConnectors: [],
       });
+      expect(refreshAttempt).toBe(0);
       expect(
         channelsPublishedTo(context.mocks, "runModelsChanged"),
       ).toHaveLength(realtimeCountAfterDelete);
-
-      // Force a terminal rejection on the disconnected retained account:
-      // cached access token is cleared and no Settings realtime broadcast fires.
-      const rejected = await fw.requestFirewallAuth(
-        headers,
-        { ...body, forceRefresh: true },
-        [502],
-      );
-      await flushWaitUntilForTest();
-      expect(rejected.body).toMatchObject({
-        error: {
-          code: "TOKEN_REFRESH_FAILED",
-          connectors: ["codex-oauth-token"],
-          failureReason: "reconnect_required",
-        },
-      });
-      expect(
-        channelsPublishedTo(context.mocks, "runModelsChanged"),
-      ).toHaveLength(realtimeCountAfterDelete);
-
-      // Subsequent non-forced lookup sees cleared access token + needsReconnect without re-calling upstream.
-      const persisted = await fw.requestFirewallAuth(headers, body, [502]);
-      expect(persisted.body).toMatchObject({
-        error: {
-          code: "TOKEN_REFRESH_FAILED",
-          connectors: ["codex-oauth-token"],
-          failureReason: "reconnect_required",
-        },
-      });
-      expect(refreshAttempt).toBe(2);
     },
   );
 });

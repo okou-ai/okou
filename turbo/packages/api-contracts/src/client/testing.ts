@@ -253,6 +253,7 @@ import {
   cronPruneStoragePresignedUrlsContract as OriginalCronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract as OriginalCronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract as OriginalCronReconcileImageGenerationsContract,
+  cronRefreshCodexTokensContract as OriginalCronRefreshCodexTokensContract,
   cronRenewGmailWatchesContract as OriginalCronRenewGmailWatchesContract,
   cronRenewGoogleCalendarWatchesContract as OriginalCronRenewGoogleCalendarWatchesContract,
   cronRenewGoogleFormsWatchesContract as OriginalCronRenewGoogleFormsWatchesContract,
@@ -285,6 +286,7 @@ import {
   cronPruneStoragePresignedUrlsContract,
   cronReconcileBillingEntitlementsContract,
   cronReconcileImageGenerationsContract,
+  cronRefreshCodexTokensContract,
   cronRenewGmailWatchesContract,
   cronRenewGoogleCalendarWatchesContract,
   cronRenewGoogleFormsWatchesContract,
@@ -1020,6 +1022,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronReconcileImageGenerationsContract,
     OriginalCronReconcileImageGenerationsContract,
   ],
+  [cronRefreshCodexTokensContract, OriginalCronRefreshCodexTokensContract],
   [cronRenewGmailWatchesContract, OriginalCronRenewGmailWatchesContract],
   [
     cronRenewGoogleCalendarWatchesContract,

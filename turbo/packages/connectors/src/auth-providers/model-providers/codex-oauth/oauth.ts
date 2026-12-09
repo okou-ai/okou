@@ -12,6 +12,19 @@ export type ChatgptRefreshErrorCode =
   | "refresh_token_invalidated"
   | "refresh_token_other";
 
+export function isTerminalChatgptRefreshErrorCode(
+  errorCode: string | null | undefined,
+): errorCode is
+  | "refresh_token_expired"
+  | "refresh_token_reused"
+  | "refresh_token_invalidated" {
+  return (
+    errorCode === "refresh_token_expired" ||
+    errorCode === "refresh_token_reused" ||
+    errorCode === "refresh_token_invalidated"
+  );
+}
+
 /**
  * Typed error for refresh-token failures so the firewall pipeline can
  * distinguish stale-token cases (must re-auth) from transient HTTP errors
