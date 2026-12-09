@@ -12,6 +12,8 @@ import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
 import { performance } from "node:perf_hooks";
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
+import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
+import type { RunConnectorCatalogCapture } from "../connector-catalog-entries.service";
 import { createConnectorsContext } from "../connectors-context.service";
 import {
   launchFrameworkForProviderType,
@@ -147,6 +149,39 @@ function createIntegrationPrompts(
   };
 }
 
+function recordConnectorCatalogQuery(
+  timing: ApiDispatchTimingCollector,
+  query: RunConnectorCatalogCapture["query"] | null,
+  finishedAt: number,
+): void {
+  const action = "api_dispatch_prepare_prompt_connector_catalog_query";
+  if (query === null) {
+    timing.recordDuration(action, "nested", 0, finishedAt, {
+      prompt_connector_catalog_query: "none",
+    });
+    return;
+  }
+  const mode =
+    query.cacheOutcome === "hit"
+      ? "cache_hit"
+      : query.snapshotHitSlugCount > 0
+        ? query.snapshotHitSlugCount === query.cacheMissSlugCount
+          ? "snapshot_hit"
+          : "snapshot_partial_read"
+        : query.cacheOutcome === "partial"
+          ? "folded_partial_read"
+          : "folded_read";
+  timing.recordDuration(action, "nested", query.durationMs, query.finishedAt, {
+    prompt_connector_catalog_query: mode,
+    prompt_connector_catalog_requested_slugs: query.requestedSlugCount,
+    prompt_connector_catalog_returned_entries: query.returnedEntryCount,
+    prompt_connector_catalog_cache_hit_slugs: query.cacheHitSlugCount,
+    prompt_connector_catalog_cache_miss_slugs: query.cacheMissSlugCount,
+    prompt_connector_catalog_snapshot_hit_slugs: query.snapshotHitSlugCount,
+    prompt_connector_catalog_materialize_ms: query.materializeMs,
+  });
+}
+
 function createSharedPromptSources(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
@@ -203,34 +238,7 @@ function createSharedPromptSources(
         prompt_connector_joined_offset_ms: joinedAt - startedAt,
       },
     );
-    const catalogQueryMode =
-      catalogQuery === null
-        ? "none"
-        : catalogQuery.cacheOutcome === "hit"
-          ? "cache_hit"
-          : catalogQuery.cacheOutcome === "partial"
-            ? "folded_partial_read"
-            : "folded_read";
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_connector_catalog_query",
-      "nested",
-      catalogQuery?.durationMs ?? 0,
-      catalogQuery?.finishedAt ?? finishedAt,
-      catalogQuery
-        ? {
-            prompt_connector_catalog_query: catalogQueryMode,
-            prompt_connector_catalog_requested_slugs:
-              catalogQuery.requestedSlugCount,
-            prompt_connector_catalog_returned_entries:
-              catalogQuery.returnedEntryCount,
-            prompt_connector_catalog_cache_hit_slugs:
-              catalogQuery.cacheHitSlugCount,
-            prompt_connector_catalog_cache_miss_slugs:
-              catalogQuery.cacheMissSlugCount,
-            prompt_connector_catalog_materialize_ms: catalogQuery.materializeMs,
-          }
-        : { prompt_connector_catalog_query: "none" },
-    );
+    recordConnectorCatalogQuery(timing, catalogQuery, finishedAt);
     return scoped;
   });
   const connectors$ = createConnectorsContext(authorizedConnectors$);

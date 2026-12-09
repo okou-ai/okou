@@ -233,6 +233,7 @@
     "src/signals/services/connector-catalog-reader.service.ts",
     "src/signals/services/connector-catalog-runtime.service.ts",
     "src/signals/services/connector-catalog-entries.service.ts",
+    "src/signals/services/connector-catalog-run-snapshot.service.ts",
     "src/signals/services/connector-catalog-view.ts",
     "src/signals/services/connector-catalog-columns.ts",
     "src/signals/services/connector-catalog-slug-source.service.ts",

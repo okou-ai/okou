@@ -57,6 +57,7 @@ import {
   createRunConnectorCatalogCapture,
   currentRunCatalogBootstrapCapture,
 } from "./connector-catalog-entries.service";
+import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { createAuthorizedConnectors } from "./authorized-connectors.service";
@@ -547,14 +548,32 @@ function createIdentityContext(
  * Cached failures remain authoritative.
  */
 export const preloadAgentRunContext$ = command(
-  ({ get }, signals: AgentRunContextSignals, signal: AbortSignal): void => {
+  (
+    { get, set },
+    signals: AgentRunContextSignals,
+    signal: AbortSignal,
+  ): void => {
     signal.throwIfAborted();
     // Start the execution snapshot before launch-only prefetches.
     // Normal sends have already captured the organization/member and Chat row.
     // All nodes start in this turn; the starter awaits none of them.
+    waitUntil(settle(get(signals.modelFacts$)));
+    const catalogRead = get(signals.catalog$);
+    waitUntil(
+      settle(
+        (async () => {
+          const catalog = await catalogRead;
+          if (catalog !== null) {
+            const { schemaVersion, catalogDigest } = catalog.catalogIdentity;
+            await set(warmRunCatalogSnapshot$, {
+              schemaVersion,
+              hash: catalogDigest,
+            });
+          }
+        })(),
+      ),
+    );
     const nodes: readonly Computed<Promise<unknown>>[] = [
-      signals.modelFacts$,
-      signals.catalog$,
       signals.authorizedConnectors$,
       signals.connectors$,
       signals.requestTemplateSources$,
@@ -788,7 +807,7 @@ function createAgentEnvironment(
         catalogEntries: bootstrapConnectorCatalogEntriesColumn({
           catalogIdentity,
           candidateSlugs: catalogSlugs,
-          cacheHint: catalogBootstrap.hint,
+          capture: catalogBootstrap,
         }),
       })
       .from(variableSnapshot);
