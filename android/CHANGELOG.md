@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.108.0](https://github.com/okou-ai/okou/compare/android-v0.107.0...android-v0.108.0) (2026-12-09)
+
+
+### Features
+
+* **android:** surface tool matches in workspace search ([#55179](https://github.com/okou-ai/okou/issues/55179)) ([8ed59be](https://github.com/okou-ai/okou/commit/8ed59be34dd4ebad250222b2fdd52c807c2c535c))
+
 ## [0.107.0](https://github.com/okou-ai/okou/compare/android-v0.106.1...android-v0.107.0) (2026-12-09)
 
 

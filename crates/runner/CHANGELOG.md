@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.260.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.24...runner-rs-v0.260.0) (2026-12-09)
+
+
+### Features
+
+* **runner:** report subscription llm usage to axiom ([#55166](https://github.com/okou-ai/okou/issues/55166)) ([f255e7f](https://github.com/okou-ai/okou/commit/f255e7fef886bd93a79d805087e1c534f3f87bb5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.23...runner-rs-v0.259.24) (2026-12-09)
 
 ### Release Dependencies
