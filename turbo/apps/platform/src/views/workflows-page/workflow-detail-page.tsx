@@ -1674,15 +1674,7 @@ function WorkflowMetadataFields({
           className={WORKFLOW_EDIT_TEXTAREA_CLASS}
         />
       </InlineSettingsRow>
-      <InlineSettingsRow
-        label={copy.visibility}
-        description={copy.visibilityHelp}
-        alignControls="center"
-      >
-        <div className="w-full max-w-72">
-          <WorkflowPublicToggle detail={detail} />
-        </div>
-      </InlineSettingsRow>
+      <WorkflowAccessSetting detail={detail} />
     </div>
   );
 }
@@ -1821,17 +1813,42 @@ function ShadowWarning({
   );
 }
 
-function WorkflowPublicToggle({
+function WorkflowAccessSetting({
   detail,
 }: {
   readonly detail: WorkflowDetailResponse;
 }) {
   const features = useLastResolved(featureSwitches$);
-  return features?.[FeatureSwitchKey.WorkflowSharingRoles] &&
-    !detail.official ? (
-    <WorkflowSharingControl detail={detail} />
-  ) : (
-    <LegacyWorkflowPublicToggle detail={detail} />
+  const sharingEnabled =
+    !!features?.[FeatureSwitchKey.WorkflowSharingRoles] && !detail.official;
+  const copy = workflowMetadataCopy();
+  return (
+    <InlineSettingsRow
+      label={
+        sharingEnabled
+          ? i18n.t(($) => {
+              return $.workflows.detail.access.label;
+            })
+          : copy.visibility
+      }
+      description={
+        sharingEnabled
+          ? i18n.t(($) => {
+              return $.workflows.detail.access.help;
+            })
+          : copy.visibilityHelp
+      }
+      wideControls={sharingEnabled}
+      alignControls="center"
+    >
+      <div className={sharingEnabled ? "w-full" : "w-full max-w-72"}>
+        {sharingEnabled ? (
+          <WorkflowSharingControl detail={detail} />
+        ) : (
+          <LegacyWorkflowPublicToggle detail={detail} />
+        )}
+      </div>
+    </InlineSettingsRow>
   );
 }
 

@@ -18,7 +18,19 @@ import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
 
 const context = testContext();
 
-test("a workflow owner chooses workspace viewers or editors using the artifact sharing role menu", async () => {
+function findAccessChoice(label: string) {
+  return waitFor(() => {
+    const choice = queryAllByRoleFast("menuitemradio").find((item) => {
+      return item.textContent?.startsWith(label);
+    });
+    if (!choice) {
+      throw new Error(`Access choice not found: ${label}`);
+    }
+    return choice;
+  });
+}
+
+test("an owner sets all three access levels with one selector and confirms withdrawing access", async () => {
   const work = salesWorkflow(context);
   serveWorkflows(context, () => {
     return [work];
@@ -46,28 +58,39 @@ test("a workflow owner chooses workspace viewers or editors using the artifact s
     path: `/workflows/${work.id}/info`,
     featureSwitches: { [FeatureSwitchKey.WorkflowSharingRoles]: true },
   });
-  click(await screen.findByRole("radio", { name: "Workspace" }));
-  const role = await findAction("button", "Workspace");
-  click(role);
-  click(await screen.findByText("Can edit"));
+  const selector = await findAction("button", "Access");
+  expect(selector).toHaveTextContent("Only me");
+  click(selector);
+  click(await findAccessChoice("Workspace · Can edit"));
   await waitFor(() => {
-    return expect(
-      queryAllByRoleFast("button").find((button) => {
-        return button.getAttribute("aria-label") === "Workspace";
-      }),
-    ).toHaveTextContent("Can edit");
+    return expect(selector).toHaveTextContent("Can edit");
   });
   expect(access).toMatchObject({
     visibility: "organization",
     organizationRole: "editor",
   });
-  click(await screen.findByRole("radio", { name: "Only me" }));
+  click(selector);
+  click(await findAccessChoice("Workspace · Can view"));
+  await waitFor(() => {
+    return expect(selector).toHaveTextContent("Can view");
+  });
+  click(selector);
+  click(await findAccessChoice("Only me"));
+  const cancelled = await screen.findByRole("dialog");
+  click(await findAction("button", "Cancel", cancelled));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(selector).toHaveTextContent("Can view");
+  click(selector);
+  click(await findAccessChoice("Only me"));
   const confirm = await screen.findByRole("dialog");
   click(await findAction("button", "Make private", confirm));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
   expect(access.visibility).toBe("private");
+  expect(selector).toHaveTextContent("Only me");
 });
 
 test("a shared editor can save the original instructions while sharing and deletion remain owner-only", async () => {
@@ -110,8 +133,9 @@ test("a shared editor can save the original instructions while sharing and delet
   });
   expect(work.instruction).toBe("Shared revision");
   click(await findAction("tab", "Settings"));
-  const workspace = await screen.findByRole("radio", { name: "Workspace" });
-  expect(workspace).toHaveAttribute("aria-disabled", "true");
+  const access = await findAction("button", "Access");
+  expect(access).toHaveTextContent("Can edit");
+  expect(access).toBeDisabled();
   expect(
     queryAllByRoleFast("button").find((button) => {
       return button.textContent?.trim() === "Delete workflow";

@@ -188,6 +188,8 @@ test("renders workspace examples and nested help", async () => {
   workflowCommand.outputHelp();
   const rootHelp = help.join("\n");
   expect(rootHelp).toContain("publish");
+  expect(rootHelp).toContain("access");
+  expect(rootHelp).toContain("[private|viewer|editor]");
   expect(rootHelp).toContain("Make a private copy");
   expect(rootHelp).toContain("/home/user/.gemini/skills");
 

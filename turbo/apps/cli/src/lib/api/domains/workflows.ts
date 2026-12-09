@@ -206,6 +206,18 @@ export async function setWorkflowVisibility(
   );
 }
 
+export async function getWorkflowAccess(
+  workflowId: string,
+): Promise<WorkflowAccess> {
+  const client = initClient(
+    workflowVisibilityContract,
+    await getClientConfig(),
+  );
+  const result = await client.getAccess({ params: { workflowId } });
+  if (result.status === 200) return result.body;
+  handleError(result, `Failed to read access for workflow "${workflowId}"`);
+}
+
 export async function setWorkflowAccess(
   workflowId: string,
   body: WorkflowAccessUpdate,

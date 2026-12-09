@@ -75,6 +75,47 @@ async function actors() {
   return { owner, editor, admin, params: { workflowId: created.body.id } };
 }
 
+test("the same sharing switch gates both reading and changing access", async () => {
+  const { owner, params } = await actors();
+  await accept(
+    app(featureSwitchesContract).update({
+      headers: as(owner),
+      body: { switches: { [FeatureSwitchKey.WorkflowSharingRoles]: false } },
+    }),
+    [200],
+  );
+  await accept(
+    app(workflowVisibilityContract).getAccess({ headers: as(owner), params }),
+    [403],
+  );
+  await accept(
+    app(workflowVisibilityContract).updateAccess({
+      headers: as(owner),
+      params,
+      body: { visibility: "organization", organizationRole: "editor" },
+    }),
+    [403],
+  );
+  const detail = await accept(
+    app(workflowsDetailContract).get({ headers: as(owner), params }),
+    [200],
+  );
+  expect(detail.body.visibility).toBe("private");
+  await enabled(owner);
+  const access = await accept(
+    app(workflowVisibilityContract).updateAccess({
+      headers: as(owner),
+      params,
+      body: { visibility: "organization", organizationRole: "editor" },
+    }),
+    [200],
+  );
+  expect(access.body).toMatchObject({
+    visibility: "organization",
+    organizationRole: "editor",
+  });
+});
+
 test("a member owner grants workspace editing while retaining exclusive deletion and sharing control", async () => {
   const { owner, editor, admin, params } = await actors();
   const shared = await accept(
