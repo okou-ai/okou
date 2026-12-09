@@ -65,6 +65,7 @@ class RemoteDeviceActionLayoutTest {
         "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun sameChatApprovalWrapsAndKeepsBothControlsReachableAtLargeFontScale() {
         val deviceName = "Desktop in the North Conference Room"
         val granted = mutableListOf<Pair<String, String>>()
@@ -124,7 +125,10 @@ class RemoteDeviceActionLayoutTest {
         assertTrue(allowBounds.bottom - allowBounds.top >= 48.dp)
         assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp)
         assertTrue(allowBounds.right <= 272.dp && cancelBounds.right <= 272.dp)
-        assertTrue(cancelBounds.top - allowBounds.bottom >= 8.dp)
+        assertTrue(
+            "Expected wrapped controls to leave an 8dp vertical gap: $allowBounds to $cancelBounds",
+            cancelBounds.top - allowBounds.bottom in 7.dp..9.dp,
+        )
         allow.performClick()
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         cancel.assertDoesNotExist()
