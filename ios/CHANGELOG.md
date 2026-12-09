@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.1](https://github.com/okou-ai/okou/compare/ios-v0.92.0...ios-v0.92.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ios:** load batch email cards from one batch read and cap draft reads ([#55248](https://github.com/okou-ai/okou/issues/55248)) ([9253964](https://github.com/okou-ai/okou/commit/9253964fb02cb04691325dbe3582d14547707afb))
+
 ## [0.92.0](https://github.com/okou-ai/okou/compare/ios-v0.91.1...ios-v0.92.0) (2026-12-09)
 
 

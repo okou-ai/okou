@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.5.1](https://github.com/okou-ai/okou/compare/api-v3.5.0...api-v3.5.1) (2026-12-09)
+
+
+### Refactoring
+
+* **api:** retire the legacy gift page response field ([#54143](https://github.com/okou-ai/okou/issues/54143)) ([b3f9c6d](https://github.com/okou-ai/okou/commit/b3f9c6d0a23ab6e412e12d636735a85a846d8eac))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.2
+    * @okouai/core bumped to 8.929.1
+    * @okouai/db bumped to 3.2.3
+    * @okouai/pi-agent-runtime bumped to 1.54.3
+
 ## [3.5.0](https://github.com/okou-ai/okou/compare/api-v3.4.4...api-v3.5.0) (2026-12-09)
 
 
