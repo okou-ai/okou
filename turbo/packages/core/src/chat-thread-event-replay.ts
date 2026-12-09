@@ -42,11 +42,12 @@ function compareThreadOrder(
  * Updates that can arrive before the `created` event they belong to. They are
  * queued and replayed once the thread exists; every other kind is dropped.
  */
-function isDeferrableUpdate(kind: ReplayChatThreadEvent["kind"]): boolean {
+function isDeferrableUpdate(event: ReplayChatThreadEvent): boolean {
   return (
-    kind === "model_selection_updated" ||
-    kind === "service_tier_updated" ||
-    kind === "project_updated"
+    event.kind === "model_selection_updated" ||
+    event.kind === "service_tier_updated" ||
+    event.kind === "project_updated" ||
+    (event.kind === "sort_touched" && event.workspace !== undefined)
   );
 }
 
@@ -161,7 +162,7 @@ function applyEvent(
 
   const thread = threads.get(event.chatThreadId);
   if (!thread) {
-    if (isDeferrableUpdate(event.kind)) {
+    if (isDeferrableUpdate(event)) {
       const pendingUpdates = pendingThreadUpdates.get(event.chatThreadId) ?? [];
       pendingThreadUpdates.set(event.chatThreadId, [...pendingUpdates, event]);
     }

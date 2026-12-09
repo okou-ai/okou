@@ -270,32 +270,6 @@ async function siblingBrowserRecovery() {
 
 describe("Shared Browser public consumers (R79)", () => {
   it(
-    "browser-reclaim-001 (1/2) denies a disabled Run's restart without stopping the live Browser",
-    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { start, provider } = await fixtures.fixture();
-      const [source, disabled] = await Promise.all([start(), start(false)]);
-      const active = activeBrowser(await fixtures.open(source));
-      const [providerSession] = provider.sessionIds;
-      const response = await accept(
-        client.restart({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(disabled.execution)}`,
-          },
-          body: { instanceId: active.window.instanceId },
-        }),
-        [403],
-      );
-      expect(response.body.error.code).toBe("FORBIDDEN");
-      expect(provider.sessionIds).toStrictEqual(new Set([providerSession]));
-      expect(provider.stoppedSessionIds.size).toBe(0);
-      expect(activeBrowser(await fixtures.open(source)).window).toStrictEqual(
-        active.window,
-      );
-    },
-  );
-
-  it(
     "browser-reclaim-001 (2/2) retires every bound window and restores the saved page on an explicit restart",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {

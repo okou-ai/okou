@@ -421,4 +421,25 @@ describe("workspace event replay", () => {
       workspace: null,
     });
   });
+
+  it("replays a deferred workspace update received before its creation event", () => {
+    const replayed = replayChatThreadEvents(
+      [],
+      [
+        {
+          ...created,
+          id: "00000000-0000-4000-8000-000000000086",
+          kind: "sort_touched",
+          workspace: workspaceB,
+          createdAt: "2026-09-09T00:05:00.000Z",
+        },
+        created,
+      ],
+    );
+    expect(replayed[0]).toMatchObject({
+      id: created.chatThreadId,
+      workspace: workspaceB,
+      sortAt: created.createdAt,
+    });
+  });
 });

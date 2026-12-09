@@ -2608,12 +2608,9 @@
     "computerUse": {
       "authorization": "Autorización para el uso de ordenadores",
       "checkingCompatibility": "Comprobación de compatibilidad",
-      "cloudBrowser": "Navegador en la nube",
       "connectMyComputer": "Conectar mi ordenador",
       "downloadMacos": "Descargar para macOS",
-      "hosts": "Hosts para el uso de ordenadores",
       "macosRequirement": "Requiere un Mac Apple Silicon con macOS 14 o más reciente. No se soportan Macs Intel.",
-      "noOnlineComputers": "No hay ordenadores en línea",
       "offline": "Sin conexión",
       "setupSteps": {
         "chatDescription": "Abre Conectores en el cuadro del chat y activa tu dispositivo en Tu ordenador.",
@@ -6743,10 +6740,6 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "Activa el navegador en la nube de forma predeterminada en los chats nuevos. Puedes cambiarlo en cualquier chat.",
-          "title": "Navegador en la nube"
-        },
         "defaultModel": {
           "description": "Se usa a menos que un chat o una ejecución elija otro modelo.",
           "title": "Modelo predeterminado"
