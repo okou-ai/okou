@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.110.0](https://github.com/okou-ai/okou/compare/android-v0.109.1...android-v0.110.0) (2026-12-09)
+
+
+### Features
+
+* **android:** animate the full workspace search transition ([#55218](https://github.com/okou-ai/okou/issues/55218)) ([cd7d72a](https://github.com/okou-ai/okou/commit/cd7d72af8c9e0ae0faf4c2b5a7f6c6963b26f120))
+
+
+### Bug Fixes
+
+* **android:** align retry controls and write reconciliation with the design spec ([#55213](https://github.com/okou-ai/okou/issues/55213)) ([19e8f3c](https://github.com/okou-ai/okou/commit/19e8f3cf3f4f8ba72ce45b93b0713e4fadbe3d41))
+* **android:** unify external link handling and browser feedback ([#55208](https://github.com/okou-ai/okou/issues/55208)) ([67edd2e](https://github.com/okou-ai/okou/commit/67edd2e18cc81345fa6588da7bbbc18565a6c9bf))
+
 ## [0.109.1](https://github.com/okou-ai/okou/compare/android-v0.109.0...android-v0.109.1) (2026-12-09)
 
 
