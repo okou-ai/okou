@@ -15,7 +15,7 @@ import { i18n } from "../../i18n/index.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
-import { resetSignal } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   createInPlaceThreadComposerSignals,
@@ -115,10 +115,55 @@ export const suggestionDirectionComposer$ = computed((get) => {
   return get(internalDirectionComposer$);
 });
 
+// A direction set aside by a click elsewhere keeps its composer and draft; it
+// folds back to the card's input row until the member opens it again.
+const directionCollapsed$ = state(false);
+
+/** The card whose direction composer is open and unfolded, if any. */
+export const suggestionDirectionExpanded$ = computed((get) => {
+  return (
+    get(get(suggestionDirectionSession$)) !== null && !get(directionCollapsed$)
+  );
+});
+
+/** Folds an open direction back to its input row without discarding it. */
+const collapseSuggestionDirection$ = command(({ get, set }) => {
+  if (get(get(suggestionDirectionSession$)) !== null) {
+    set(directionCollapsed$, true);
+  }
+});
+
+/**
+ * A press anywhere else on the page folds the open direction. Menus and dialogs
+ * the composer opens are layered outside the page, so using them keeps it open.
+ */
+export const foldSuggestionDirectionOnOutsidePressOnRef$ = onRef<HTMLElement>(
+  command(({ get, set }, panel: HTMLElement, signal: AbortSignal) => {
+    const page = panel.closest("main");
+    panel.ownerDocument.addEventListener(
+      "pointerdown",
+      (event) => {
+        const target = event.target;
+        if (
+          !(target instanceof Node) ||
+          panel.contains(target) ||
+          !page?.contains(target) ||
+          !get(suggestionDirectionExpanded$)
+        ) {
+          return;
+        }
+        set(collapseSuggestionDirection$);
+      },
+      { capture: true, signal },
+    );
+  }),
+);
+
 const closeSuggestionDirection$ = command(({ get, set }) => {
   set(resetDirection$);
   set(internalDirectionComposer$, null);
   set(get(suggestionDirectionSession$), null);
+  set(directionCollapsed$, false);
 });
 
 /**
@@ -243,6 +288,18 @@ const prepareDirectionComposer$ = command(
 );
 
 /**
+ * Unfolds a direction that was folded away, with the draft it already holds.
+ */
+export const unfoldSuggestionDirection$ = command(
+  ({ set }, composer: ComposerSignals) => {
+    set(directionCollapsed$, false);
+    requestAnimationFrame(() => {
+      set(composer.editor.focus$);
+    });
+  },
+);
+
+/**
  * Opens the custom direction editor for a card. The card decides where the
  * member's direction goes: the chat it names, or a new chat of the default
  * Agent when it names none or that chat is gone.
@@ -258,6 +315,7 @@ export const openSuggestionDirection$ = command(
       eventName: "suggestion_card_action_clicked",
       properties: { ...impression, action: "open_custom" },
     });
+    set(directionCollapsed$, false);
     const signal = set(resetDirection$, pageSignal);
     set(internalDirectionComposer$, null);
     signal.throwIfAborted();

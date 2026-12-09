@@ -24,9 +24,12 @@ import {
   submitSuggestionFeedbackWithUndo$,
 } from "../../signals/okou-page/agent-suggestion-session.ts";
 import {
+  foldSuggestionDirectionOnOutsidePressOnRef$,
   openSuggestionDirection$,
   startAgentSuggestion$,
   suggestionDirectionComposer$,
+  suggestionDirectionExpanded$,
+  unfoldSuggestionDirection$,
 } from "../../signals/okou-page/agent-suggestions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -58,11 +61,6 @@ const SUGGESTION_ROW_RADIUS = "rounded-surface-compact";
 // timing.
 const SUGGESTION_OPTION =
   "relative bg-card text-foreground shadow-[0_1px_2px_rgb(37_33_33/0.04)] transition-[background-color,box-shadow] duration-150 ease-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border after:transition-[border-color] after:duration-150 after:ease-surface hover:bg-card hover:shadow-surface hover:after:border-control-border active:bg-state-pressed-overlay";
-
-// Hover lays the state overlay over the row's own fill, so the row darkens
-// instead of losing it.
-const SUGGESTION_DIRECTION_TRIGGER =
-  "bg-muted text-muted-foreground hover:bg-muted [&:hover]:bg-state-hover-overlay";
 
 /**
  * A pointer click that leaves text selected inside the option ends a drag to
@@ -245,127 +243,90 @@ export function SuggestionSaveErrors() {
   });
 }
 
-function SuggestionDirectionEntry({
-  entry,
-}: {
-  readonly entry: AgentSuggestionEntry;
-}) {
-  const { t } = useTranslation();
-  const open = useSet(openSuggestionDirection$);
-  const signal = useGet(pageSignal$);
-  return (
-    <Button
-      type="button"
-      variant="quiet"
-      className={cn(
-        SUGGESTION_ROW,
-        SUGGESTION_ROW_RADIUS,
-        SUGGESTION_DIRECTION_TRIGGER,
-      )}
-      aria-description={t(($) => {
-        return $.chat.agentSuggestions.customDirectionDescription;
-      })}
-      onClick={() => {
-        detach(open(entry, signal), Reason.DomCallback);
-      }}
-    >
-      <span className="min-w-0 flex-1 leading-6">
-        {t(($) => {
-          return $.chat.agentSuggestions.customPlaceholder;
-        })}
-      </span>
-      <SquarePen aria-hidden className="shrink-0 text-muted-foreground" />
-    </Button>
-  );
-}
-
+/**
+ * The card's own direction: an input row that unfolds into the composer in
+ * place and folds back when the member presses elsewhere on the page. Folding
+ * keeps the composer and its draft, so opening it again resumes the writing.
+ */
 function SuggestionDirection({
   entry,
 }: {
   readonly entry: AgentSuggestionEntry;
 }) {
-  const itemId = useGet(suggestionDirectionItemId$);
-  return itemId === entry.item.id ? (
-    <SuggestionDirectionComposer entry={entry} />
-  ) : (
-    <SuggestionDirectionEntry entry={entry} />
-  );
-}
-
-function SuggestionDirectionComposer({
-  entry,
-}: {
-  readonly entry: AgentSuggestionEntry;
-}) {
   const { t } = useTranslation();
+  const itemId = useGet(suggestionDirectionItemId$);
+  const expanded = useGet(suggestionDirectionExpanded$);
   const prepared = useLoadable(suggestionDirectionComposer$);
   const open = useSet(openSuggestionDirection$);
+  const unfold = useSet(unfoldSuggestionDirection$);
+  const foldOnOutsidePress = useSet(
+    foldSuggestionDirectionOnOutsidePressOnRef$,
+  );
   const signal = useGet(pageSignal$);
+  const mine = itemId === entry.item.id;
   const composer =
-    prepared.state === "hasData" && prepared.data ? prepared.data : null;
-  const ready = composer !== null || prepared.state === "hasError";
+    mine && prepared.state === "hasData" && prepared.data
+      ? prepared.data
+      : null;
+  const failed = mine && prepared.state === "hasError";
+  const unfolded = mine && expanded && (composer !== null || failed);
+  const preparing = mine && expanded && !unfolded;
+  const placeholder = t(($) => {
+    return $.chat.agentSuggestions.customPlaceholder;
+  });
   return (
     <section
-      aria-label={t(($) => {
-        return $.chat.agentSuggestions.customPlaceholder;
-      })}
-      aria-busy={!ready}
-      className="min-w-0"
-    >
-      {/* The trigger's row stays in place, label and all, while the composer
-          is prepared; a spinner takes the pen's place only if that takes a
-          noticeable moment. */}
-      {!ready && (
-        <div
-          className={cn(
-            "flex items-center text-sm text-muted-foreground",
-            SUGGESTION_ROW,
-            SUGGESTION_ROW_RADIUS,
-            SUGGESTION_DIRECTION_TRIGGER,
-          )}
-        >
-          <span className="min-w-0 flex-1 leading-6">
-            {t(($) => {
-              return $.chat.agentSuggestions.customPlaceholder;
-            })}
-          </span>
-          <span className="relative size-4 shrink-0">
-            <SquarePen
-              aria-hidden
-              className="absolute inset-0 size-4 animate-suggestion-direction-pen-out"
-            />
-            <Loader2
-              aria-hidden
-              className="absolute inset-0 size-4 opacity-0 animate-suggestion-direction-spinner-in"
-            />
-          </span>
-        </div>
+      ref={mine ? foldOnOutsidePress : undefined}
+      aria-label={placeholder}
+      aria-busy={preparing || undefined}
+      data-open={unfolded}
+      // The panel clips its contents only while it folds or unfolds, so the
+      // open composer's focus veil and inline menus are never cut.
+      onTransitionRun={(event) => {
+        if (event.target === event.currentTarget) {
+          delete event.currentTarget.dataset.settled;
+        }
+      }}
+      onTransitionEnd={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          event.propertyName === "grid-template-rows"
+        ) {
+          event.currentTarget.dataset.settled = "";
+        }
+      }}
+      className={cn(
+        "group/direction relative grid min-h-14 min-w-0 transition-[grid-template-rows,background-color] duration-[420ms] ease-capability motion-reduce:transition-none",
+        SUGGESTION_ROW_RADIUS,
+        unfolded
+          ? "grid-rows-[1fr] bg-transparent"
+          : "grid-rows-[0fr] bg-muted",
       )}
+    >
       <div
-        className={cn(
-          "grid min-w-0",
-          SUGGESTION_ROW_RADIUS,
-          ready
-            ? "grid-rows-[1fr] motion-safe:animate-suggestion-direction-expand"
-            : "grid-rows-[0fr] overflow-clip",
-        )}
+        inert={!unfolded}
+        className="min-h-0 min-w-0 overflow-clip group-data-[open=true]/direction:group-data-settled/direction:overflow-visible motion-reduce:group-data-[open=true]/direction:overflow-visible"
       >
         <div
           className={cn(
-            "min-h-0 min-w-0",
-            ready && "motion-safe:animate-suggestion-direction-content-in",
+            "transition-[opacity,translate] ease-out motion-reduce:transition-none",
+            unfolded
+              ? "translate-y-0 opacity-100 delay-100 duration-300"
+              : "-translate-y-1 opacity-0 duration-150",
           )}
         >
-          {prepared.state === "hasError" ? (
+          {failed ? (
             <div
               role="alert"
-              className="px-3 pb-3 text-sm text-muted-foreground"
+              className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground"
             >
-              {prepared.error instanceof Error
-                ? prepared.error.message
-                : t(($) => {
-                    return $.global.errors.requestFailed;
-                  })}
+              <span className="min-w-0 flex-1">
+                {prepared.error instanceof Error
+                  ? prepared.error.message
+                  : t(($) => {
+                      return $.global.errors.requestFailed;
+                    })}
+              </span>
               <Button
                 type="button"
                 variant="quiet"
@@ -390,6 +351,49 @@ function SuggestionDirectionComposer({
           ) : null}
         </div>
       </div>
+      {/* The input row stays in place while the composer is prepared; a
+          spinner takes the pen's place only once the wait is noticeable. */}
+      <Button
+        type="button"
+        variant="quiet"
+        inert={unfolded}
+        aria-hidden={unfolded || undefined}
+        className={cn(
+          SUGGESTION_ROW,
+          SUGGESTION_ROW_RADIUS,
+          "absolute inset-x-0 top-0 bg-transparent text-muted-foreground transition-opacity ease-out hover:bg-transparent [&:hover]:bg-state-hover-overlay",
+          unfolded
+            ? "pointer-events-none opacity-0 duration-150"
+            : "opacity-100 delay-150 duration-200",
+        )}
+        aria-description={t(($) => {
+          return $.chat.agentSuggestions.customDirectionDescription;
+        })}
+        onClick={() => {
+          if (composer) {
+            unfold(composer);
+            return;
+          }
+          detach(open(entry, signal), Reason.DomCallback);
+        }}
+      >
+        <span className="min-w-0 flex-1 leading-6">{placeholder}</span>
+        <span className="relative size-4 shrink-0">
+          <SquarePen
+            aria-hidden
+            className={cn(
+              "absolute inset-0 size-4 text-muted-foreground",
+              preparing && "animate-suggestion-direction-pen-out",
+            )}
+          />
+          {preparing && (
+            <Loader2
+              aria-hidden
+              className="absolute inset-0 size-4 animate-suggestion-direction-spinner-in text-muted-foreground opacity-0"
+            />
+          )}
+        </span>
+      </Button>
     </section>
   );
 }

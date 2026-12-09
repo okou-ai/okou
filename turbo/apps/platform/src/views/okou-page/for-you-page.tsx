@@ -26,12 +26,9 @@ import {
   reloadSuggestionSession$,
 } from "../../signals/okou-page/agent-suggestion-session.ts";
 import {
-  finishForYouPaginationOnRef$,
   type ForYouDeck,
   forYouDeck$,
-  forYouPagination$,
   markForYouCardHandledOnRef$,
-  pageForYouWithKeysOnRef$,
   settleForYouCardOnRef$,
 } from "../../signals/okou-page/for-you.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -87,21 +84,13 @@ function SuggestionSendStatus({
 }
 
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
-  const pagination = useGet(forYouPagination$);
   const settleCard = useSet(settleForYouCardOnRef$);
   const markHandled = useSet(markForYouCardHandledOnRef$);
-  const finishPagination = useSet(finishForYouPaginationOnRef$);
   const { cards, settled } = deck;
   const count = deck.remainingIds?.length;
   const complete = count === 0 && cards.length === 0;
   const foreground = cards[0];
-  const departure =
-    foreground?.entry.item.id === pagination?.to ? pagination : null;
-  const displayed = [
-    ...(foreground ? [foreground] : []),
-    ...(departure ? [departure.from] : []),
-    ...settled,
-  ];
+  const displayed = [...(foreground ? [foreground] : []), ...settled];
   return (
     <div className={STACK_FRAME}>
       {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
@@ -117,21 +106,12 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
       })}
       {displayed.map((card) => {
         const { entry, outcome } = card;
-        const outgoing = card === departure?.from;
         const active = card === foreground;
         return (
           <Card
             key={entry.item.id}
             data-slot="suggestion-stack-card"
-            ref={
-              outgoing
-                ? finishPagination
-                : active
-                  ? settleCard
-                  : outcome
-                    ? markHandled
-                    : undefined
-            }
+            ref={active ? settleCard : outcome ? markHandled : undefined}
             inert={!active}
             aria-hidden={!active || undefined}
             className={cn(
@@ -146,23 +126,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
                       ? "relative"
                       : "absolute",
                   )
-                : outgoing && departure
-                  ? cn(
-                      // Out of flow, so the card arriving under it keeps its
-                      // own height instead of stretching to this one's; it
-                      // still fills the deck, so it leaves at its own size.
-                      "absolute inset-x-0 top-0 z-5 min-h-full pointer-events-none",
-                      departure.direction === "next"
-                        ? "motion-safe:animate-card-page-next-out"
-                        : "motion-safe:animate-card-page-previous-out",
-                    )
-                  : cn(
-                      "pointer-events-auto relative z-4 motion-safe:data-[for-you-settle=rise]:animate-card-rise motion-safe:data-[for-you-settle=return]:animate-card-return",
-                      departure &&
-                        (departure.direction === "next"
-                          ? "motion-safe:animate-card-page-next-in"
-                          : "motion-safe:animate-card-page-previous-in"),
-                    ),
+                : "pointer-events-auto relative z-4 motion-safe:data-[for-you-settle=rise]:animate-card-rise motion-safe:data-[for-you-settle=return]:animate-card-return",
             )}
           >
             <ForYouCardContents entry={entry} active={active}>
@@ -329,15 +293,15 @@ function headerProgressVars(
 }
 
 function ForYouProgress({
-  steps,
   firstStep,
+  steps,
   position,
   total,
 }: {
-  readonly steps: readonly string[];
   readonly firstStep: number;
+  readonly steps: number;
   readonly position: number;
-  readonly total: number | undefined;
+  readonly total: number;
 }) {
   const { t } = useTranslation();
   return (
@@ -351,18 +315,18 @@ function ForYouProgress({
       aria-valuenow={position + 1}
       className="flex min-w-0 flex-1 items-center"
     >
-      {steps.map((id, offset) => {
+      {Array.from({ length: steps }, (_, offset) => {
         const index = firstStep + offset;
         return (
           <span
-            key={id}
+            key={index}
             aria-hidden
             className="flex h-11 min-w-0 flex-1 items-center px-1.5 sm:px-2"
           >
             <span
               className={cn(
-                "h-1 w-full rounded-full transition-colors",
-                index === position
+                "h-1 w-full rounded-full transition-colors duration-300",
+                index <= position
                   ? "bg-[rgb(var(--for-you-bar))]"
                   : "bg-[rgb(var(--for-you-track))]",
               )}
@@ -374,18 +338,23 @@ function ForYouProgress({
   );
 }
 
+/**
+ * The header counts this visit's cards: those already handled, the one in
+ * hand, and those still waiting behind it.
+ */
 function ForYouHeader({
-  ids,
+  remaining,
   position,
+  total,
 }: {
-  readonly ids: readonly string[] | undefined;
+  readonly remaining: number | undefined;
   readonly position: number;
+  readonly total: number | undefined;
 }) {
   const { t } = useTranslation();
   // Keep a seven-step window around the current card, even for a large feed.
-  const total = ids?.length;
   const firstStep = Math.max(0, Math.min(position - 3, (total ?? 0) - 7));
-  const steps = ids?.slice(firstStep, firstStep + 7);
+  const steps = Math.min(7, (total ?? 0) - firstStep);
   const cover = useLastResolved(forYouPaintedCover$);
   if (!cover) {
     return null;
@@ -411,25 +380,15 @@ function ForYouHeader({
         </p>
       </div>
       <div className="flex min-w-0 items-center gap-2 sm:gap-5">
-        {steps && steps.length > 0 && (
+        {total !== undefined && steps > 0 && position >= 0 && (
           <ForYouProgress
-            steps={steps}
             firstStep={firstStep}
+            steps={steps}
             position={position}
             total={total}
           />
         )}
-        {position >= 0 && (total ?? 0) > 1 && (
-          // Browsing is by the arrow keys alone, so the count says how.
-          <span
-            aria-hidden
-            className="-mr-0.5 hidden shrink-0 items-center gap-0.5 text-[11px] leading-none text-[rgb(var(--for-you-ink)/0.6)] pointer-fine:flex"
-          >
-            <kbd className="font-sans">←</kbd>
-            <kbd className="font-sans">→</kbd>
-          </span>
-        )}
-        {position >= 0 && (
+        {total !== undefined && position >= 0 && (
           <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-[rgb(var(--for-you-ink))]">
             <span>{position + 1}</span>
             <span
@@ -442,13 +401,13 @@ function ForYouHeader({
           </span>
         )}
         <span role="status" className="sr-only">
-          {ids
+          {remaining !== undefined
             ? t(
                 ($) => {
                   return $.chat.agentSuggestions.forYou.remaining;
                 },
                 {
-                  total,
+                  total: remaining,
                 },
               )
             : null}
@@ -463,21 +422,23 @@ export function ForYouPage() {
   const deck = useGet(forYouDeck$);
   const listState = useLoadableState(forYouListRequest$);
   const remaining = deck.remainingIds;
-  const currentId = deck.cards[0]?.entry.item.id;
-  const position = remaining?.indexOf(currentId ?? "") ?? -1;
+  const handled = deck.settled.length;
+  const total =
+    remaining === undefined ? undefined : handled + remaining.length;
+  const position = deck.cards.length > 0 ? handled : -1;
   const reload = useSet(reloadSuggestionSession$);
-  const pageWithKeys = useSet(pageForYouWithKeysOnRef$);
   const signal = useGet(pageSignal$);
   const hasStack =
     deck.cards.length > 0 || deck.settled.length > 0 || remaining !== undefined;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-workspace-canvas-recessed">
-      <main
-        ref={pageWithKeys}
-        className="@container/for-you relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 pb-safe-offset-8 sm:px-8"
-      >
+      <main className="@container/for-you relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-4 pb-safe-offset-8 sm:px-8">
         {/* The header sits on the banner and scrolls away with it. */}
-        <ForYouHeader ids={remaining} position={position} />
+        <ForYouHeader
+          remaining={remaining?.length}
+          position={position}
+          total={total}
+        />
         <ForYouCover />
         {hasStack ? (
           <>
