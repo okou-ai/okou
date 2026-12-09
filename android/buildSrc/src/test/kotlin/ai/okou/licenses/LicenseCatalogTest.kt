@@ -62,17 +62,49 @@ class LicenseCatalogTest {
     }
 
     @Test
+    fun preservesTheBundledMermaidApacheLicenseAndCopyright() {
+        val fixture = fixture()
+        val copyright = "Copyright 2026 Botiverse"
+        val apacheText = "Mermaid Native Apache terms.\n\n$copyright"
+        fixture.bundled.resolve("Mermaid-Native-LICENSE.txt").writeText(apacheText)
+        fixture.bundled.resolve("Mermaid-Native-LICENSE-mermaid.txt").writeText("MIT terms.")
+        fixture.bundled.resolve("Mermaid-Native-LICENSE-unicode.txt").writeText("Unicode terms.")
+        fixture.bundled.resolve("Mermaid-Native-NOTICE.txt").writeText("Mermaid Native notices.")
+        fixture.policy.resolve("Mermaid-Native-LICENSE-d3-sankey.txt").writeText("BSD terms.")
+        val dependency =
+            MavenLicenseInput(
+                "build.raft.mermaid:mermaid-core-android:0.1.21",
+                null,
+                listOf(archive("mermaid.aar", mapOf("AndroidManifest.xml" to "<manifest />"))),
+                listOf(pom("mermaid.pom", "Apache-2.0")),
+            )
+        val result = parse(fixture.create().generate(listOf(dependency), fixture.geist))
+        val entry = result.entry(dependency.coordinate)
+        assertTrue(apacheText in result.texts(entry, "licenses"))
+        assertEquals(listOf(copyright), entry["copyright"])
+    }
+
+    @Test
     fun readsGoogleByteRangesAndSharesIdenticalNotices() {
         val fixture = fixture()
         val text = "Copyright © Example"
+        val distinct = "Copyright © Another Author"
         val prefix = "À\n"
         val start = prefix.toByteArray().size
         val size = text.toByteArray().size
-        val index = """{"Vendor":{"start":$start,"length":$size}}"""
+        val index =
+            """
+            {
+              "Vendor":{"start":$start,"length":$size},
+              "Companion library":{"start":$start,"length":$size},
+              "Separate library":{"start":${start + size},"length":${distinct.toByteArray().size}}
+            }
+            """
+                .trimIndent()
         val files =
             mapOf(
                 "third_party_licenses.json" to index,
-                "third_party_licenses.txt" to "$prefix${text}ignored",
+                "third_party_licenses.txt" to "$prefix$text${distinct}ignored",
             )
         val pom = pom("google.pom", "Android Software Development Kit License")
         val google =
@@ -91,7 +123,10 @@ class LicenseCatalogTest {
             )
         val result = parse(fixture.create().generate(listOf(google, other), fixture.geist))
         val entry = result.entry(google.coordinate)
-        assertEquals(listOf("Vendor\n\n$text"), result.texts(entry, "notices"))
+        assertEquals(
+            setOf("Companion library\nVendor\n\n$text", "Separate library\n\n$distinct"),
+            result.texts(entry, "notices").toSet(),
+        )
         assertEquals(entry["notices"], result.entry(other.coordinate)["notices"])
 
         val invalidIndex = """{"Vendor":{"start":$start,"length":999}}"""

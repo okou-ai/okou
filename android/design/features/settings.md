@@ -563,7 +563,8 @@ source names wrap in monospace. Show Project website with `open_in_new` when
 the project has a valid HTTPS URL, using the shared external link behavior.
 Show a Notices group when the library includes notices. Show the full License
 text in its own group. Both use selectable `bodyMedium` text and 16dp card
-insets. Preserve the original language and wording of all attribution.
+insets. Show identical vendor notice text once, with all covered library names
+above it. Preserve the original language and wording of all attribution.
 
 Load the catalog from the installed app on first entry. Keep a successful
 read for the current process and use the shared read-failure treatment if it

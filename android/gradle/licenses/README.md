@@ -25,8 +25,10 @@ checked-in texts are bound to their exact Maven versions in the policy.
 The catalog also includes the [Android SDK License](https://developer.android.com/studio/terms)
 dated April 28, 2026, [SPDX CC0 1.0](https://github.com/spdx/license-list-data/blob/v3.28.0/text/CC0-1.0.txt),
 and the [d3-sankey license](https://github.com/botiverse/mermaid-native/blob/v0.1.21/compatibility/d3-sankey/LICENSE)
-distributed with the Mermaid Native source. The other bundled notice files are
-next to the Android assets or the shared Geist font.
+distributed with the Mermaid Native source. The Mermaid Native AARs omit their
+primary license, so the catalog uses the bundled `Mermaid-Native-LICENSE.txt`
+with its upstream copyright. The other bundled notice files are next to the
+Android assets or the shared Geist font.
 
 When a dependency update introduces an unapproved license, review its
 distribution terms before updating the policy. For a missing attribution,

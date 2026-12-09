@@ -181,6 +181,7 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
         val notices = archive.notices.toMutableList()
         val licensed = mutableListOf<LicenseText>()
         val upstream = policy.upstreamLicenses[input.coordinate]
+        val mermaidNative = input.coordinate.startsWith("build.raft.mermaid:")
         if (ids.size == 1 && archive.licenses.isNotEmpty()) {
             archive.licenses.forEach { licensed.add(licenseText(ids.single(), it)) }
         } else {
@@ -188,6 +189,8 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
                 val text =
                     when {
                         id == "MIT" && upstream != null -> licenses.resolve(upstream).readText()
+                        id == "Apache-2.0" && mermaidNative ->
+                            bundled.resolve("Mermaid-Native-LICENSE.txt").readText()
                         id == "Apache-2.0" -> apacheText()
                         id == googleSdk || id == "CC0-1.0" -> licenses.resolve("$id.txt").readText()
                         else ->
@@ -199,7 +202,7 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
             }
             notices.addAll(archive.licenses)
         }
-        if (input.coordinate.startsWith("build.raft.mermaid:")) {
+        if (mermaidNative) {
             licensed.add(
                 licenseText(
                     "MIT",
@@ -353,6 +356,7 @@ private fun isNoticeFile(name: String): Boolean {
 
 private fun readArchiveNotices(files: List<File>): ArchiveNotices {
     val result = ArchiveNotices()
+    val vendorNamesByText = mutableMapOf<String, MutableSet<String>>()
     for (file in files) {
         ZipFile(file).use { archive ->
             for (entry in archive.entries().asSequence().filterNot { it.isDirectory }) {
@@ -397,11 +401,18 @@ private fun readArchiveNotices(files: List<File>): ArchiveNotices {
                         "Invalid Google license data for $name in ${file.name}"
                     }
                     val text =
-                        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes, start, length))
-                    result.notices.add("$name\n\n$text")
+                        Charsets.UTF_8.newDecoder()
+                            .decode(ByteBuffer.wrap(bytes, start, length))
+                            .toString()
+                            .replace("\r\n", "\n")
+                            .trimEnd()
+                    vendorNamesByText.getOrPut(text) { sortedSetOf() }.add(name as String)
                 }
             }
         }
+    }
+    for ((text, names) in vendorNamesByText) {
+        result.notices.add(names.joinToString("\n") + "\n\n" + text)
     }
     return result
 }
