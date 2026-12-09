@@ -94,7 +94,11 @@ internal constructor(
     }
 
     internal fun activate(threadId: String) {
-        if (visible.enter(threadId)) refresh(threadId)
+        if (visible.enter(threadId)) {
+            // Retain foreground handoff content without accumulating hidden conversations.
+            mutable.update { entries -> entries.filterKeys { it in visible.keys } }
+            refresh(threadId)
+        }
     }
 
     internal fun deactivate(threadId: String) {

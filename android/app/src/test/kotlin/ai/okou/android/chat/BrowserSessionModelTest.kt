@@ -26,6 +26,54 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserSessionModelTest {
     @Test
+    fun summariesFollowMountedConversationsAndRetainForegroundHandoffContent() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val other = "55555555-5555-4555-8555-555555555555"
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse().setBody(browserSessionWire()))
+                server.enqueue(
+                    MockResponse()
+                        .setBody(browserSessionWire(threadId = other, name = "Other browser")),
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setBody(browserSessionWire(threadId = other, name = "Refreshed browser")),
+                )
+                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                    val model =
+                        BrowserSessionModel(
+                            BrowserSessionService(api),
+                            MutableSharedFlow(),
+                            { fail("Unexpected session failure") },
+                        )
+                    store.put("browser", model)
+                    model.activate(CHAT_PERSONAL)
+                    model.state.first { it[CHAT_PERSONAL]?.summary != null }
+                    model.activate(other)
+                    model.state.first { it[other]?.summary != null }
+                    assertEquals(
+                        "Research browser",
+                        model.state.value[CHAT_PERSONAL]?.summary?.name,
+                    )
+                    model.deactivate(CHAT_PERSONAL)
+                    model.deactivate(other)
+                    model.activate(other)
+                    assertEquals(setOf(other), model.state.value.keys)
+                    assertEquals("Other browser", model.state.value[other]?.summary?.name)
+                    model.state.first { it[other]?.summary?.name == "Refreshed browser" }
+                    store.clear()
+                }
+            }
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun hiddenOrRetiredReadsCannotOverwriteTheNextForegroundResult() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
