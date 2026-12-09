@@ -195,15 +195,6 @@ private fun WorkspaceSearchDirectoryCard(
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val (iconContainer, iconContent) =
-        when (entry) {
-            WorkspaceSearchDirectory.Workflows ->
-                colors.tertiaryContainer to colors.onTertiaryContainer
-            WorkspaceSearchDirectory.Connectors ->
-                colors.primaryContainer to colors.onPrimaryContainer
-            WorkspaceSearchDirectory.Artifacts ->
-                colors.secondaryContainer to colors.onSecondaryContainer
-        }
     Card(
         onClick = onClick,
         modifier = modifier.workspaceSearchFocusOutline(cardShape).semantics { role = Role.Button },
@@ -213,14 +204,14 @@ private fun WorkspaceSearchDirectoryCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(cardPadding)) {
             Box(
-                Modifier.size(28.dp).background(iconContainer, iconShape),
+                Modifier.size(28.dp).background(colors.secondaryContainer, iconShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painterResource(entry.icon),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = iconContent,
+                    tint = colors.onSecondaryContainer,
                 )
             }
             Spacer(Modifier.height(4.dp))

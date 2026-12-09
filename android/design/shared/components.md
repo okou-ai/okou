@@ -183,10 +183,10 @@ Use equal-width Material 3 cards for the
 [blank workspace search directories](../features/inbox.md#workspace-search).
 Inset the group 16dp horizontally and 8dp below the filter strip. Use an
 8dp gap, 16dp corners, `SurfaceContainerLow`, the default ripple, and the
-shared keyboard focus outline. Place each 20dp glyph in a 28dp tonal
-container. Workflows uses `TertiaryContainer`, Connectors uses
-`PrimaryContainer`, and Artifacts uses `SecondaryContainer`, each paired
-with its matching foreground. Use a single line each of `labelLarge` and
+shared keyboard focus outline. Place each 20dp glyph in a 28dp
+`SecondaryContainer` with `OnSecondaryContainer`. Use the same color pair
+for all three entries and identify each directory by its glyph and title.
+Use a single line each of `labelLarge` and
 `bodySmall` for the title and subtitle, with `OnSurfaceVariant` for the
 enabled subtitle.
 
