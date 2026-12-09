@@ -8,6 +8,31 @@ import XCTest
 
 @MainActor
 final class ChatIndicatorRefreshTests: XCTestCase {
+  func testRejectedSnapshotRequestsCannotAdvanceTheReadOrItsCallback() async throws {
+    let rejected = Mutex<[String]>([])
+    let callbacks = Mutex<[String]>([])
+    let fixture = IndicatorListFixture(
+      onUnhandledRequest: { message in rejected.withLock { $0.append(message) } },
+      beforeRead: { path in callbacks.withLock { $0.append(path) } })
+    let path = "/api/chat-threads/snapshot"
+    let client = fixture.http.client
+    for (method, query) in [("PATCH", []), ("GET", [URLQueryItem(name: "unexpected", value: "1")])] {
+      do {
+        _ = try await client.data(path, method: method, query: query)
+        XCTFail("Expected the fixture to reject \(method) \(path) \(query)")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .unsupportedURL)
+      }
+    }
+    XCTAssertEqual(rejected.withLock { $0.count }, 2)
+    XCTAssertTrue(callbacks.withLock { $0.isEmpty })
+    XCTAssertEqual(fixture.reads(path), 0)
+
+    _ = try await client.data(path)
+    XCTAssertEqual(callbacks.withLock { $0 }, [path])
+    XCTAssertEqual(fixture.reads(path), 1)
+  }
+
   func testListChangesKeepIndicatorsUntilTheirOwnInvalidationArrives() async throws {
     let fixture = IndicatorListFixture()
     let workspace = fixture.workspace()
@@ -33,12 +58,12 @@ final class ChatIndicatorRefreshTests: XCTestCase {
   func testSlowIndicatorsDoNotHoldTheFreshChatList() async throws {
     let gate = ModelResponseGate()
     let began = expectation(description: "The indicator response is held")
-    let fixture = IndicatorListFixture { path in
+    let fixture = IndicatorListFixture(beforeRead: { path in
       if path == "/api/indicators" {
         began.fulfill()
         await gate.wait()
       }
-    }
+    })
     let workspace = fixture.workspace()
     let refresh = Task { await workspace.refresh() }
     addTeardownBlock {
@@ -59,12 +84,12 @@ final class ChatIndicatorRefreshTests: XCTestCase {
   func testIndicatorsArrivingBeforeMetadataStillMarkTheNewChatAsRunning() async throws {
     let gate = ModelResponseGate()
     let began = expectation(description: "The list response is held")
-    let fixture = IndicatorListFixture { path in
+    let fixture = IndicatorListFixture(beforeRead: { path in
       if path == "/api/chat-threads/snapshot" {
         began.fulfill()
         await gate.wait()
       }
-    }
+    })
     let workspace = fixture.workspace()
     let refresh = Task { await workspace.refresh() }
     addTeardownBlock {
@@ -97,11 +122,15 @@ private final class IndicatorListFixture: Sendable {
   let threadID = UUID().uuidString.lowercased()
   let http: ChatHTTPFixture
 
-  init(beforeRead: @escaping @Sendable (String) async -> Void = { _ in }) {
+  init(
+    onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) },
+    beforeRead: @escaping @Sendable (String) async -> Void = { _ in }
+  ) {
     let state = state
     let threadID = threadID
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let path = request.url!.path
+      if path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
       let current = state.values.withLock { value in
         value.requests[path, default: 0] += 1
         return (value.title, value.indicator)

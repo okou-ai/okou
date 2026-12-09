@@ -231,6 +231,7 @@ private func unreadResponse(later: Bool = false, running: Bool = false) -> ChatH
 private func indicatorMetadata(_ request: URLRequest) throws -> ChatHTTPResponse {
   switch request.url?.path {
   case "/api/chat-threads/snapshot":
+    try requireChatThreadListSnapshot(request)
     return ChatHTTPResponse(
       body: """
         {"chatThreads":[{"id":"\(indicatorThread)","title":"Unread","createdAt":"2026-11-09T00:00:00Z","updatedAt":"2026-11-09T00:00:00Z","sortAt":"2026-11-09T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}

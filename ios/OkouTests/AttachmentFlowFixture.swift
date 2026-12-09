@@ -86,7 +86,7 @@ final class AttachmentFlowFixture: Sendable {
           status: 404,
           body:
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
-      case let path where path.hasSuffix("/event-rows"):
+      case "/api/chat-threads/\(Self.threadID)/event-rows":
         return try Self.historyResponse(request, state: state)
       case "/api/chat-threads/\(Self.threadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
@@ -236,12 +236,14 @@ final class AttachmentFlowFixture: Sendable {
   private static func historyResponse(
     _ request: URLRequest, state: AttachmentFlowState
   ) throws -> ChatHTTPResponse {
-    if let accepted = state.value.withLock({ $0.accepted }) {
-      let message = try JSONDecoder().decode(PersistedMessage.self, from: accepted)
-      let after =
-        URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-        .queryItems?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
-      if after >= 1 {
+    let message = try state.value.withLock { $0.accepted }.map {
+      try JSONDecoder().decode(PersistedMessage.self, from: $0)
+    }
+    let cursor = try requireChatEventRowsRequest(request, threadID: threadID) { sequence in
+      sequence == 1 ? message?.clientEventId : nil
+    }
+    if let message {
+      if cursor.after == 1 {
         return ChatHTTPResponse(
           body:
             "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(message.clientEventId)\",\"lastSeqId\":1},\"hasMore\":false}"
@@ -262,13 +264,14 @@ final class AttachmentFlowFixture: Sendable {
     acceptBeforeFailure: Bool, sending: @Sendable () async -> Void
   ) async -> ChatHTTPResponse {
     await sending()
+    let body = chatRequestBody(request)
     let failed = state.value.withLock {
-      $0.messages.append(chatRequestBody(request))
+      $0.messages.append(body)
       if failSend && $0.messages.count == 1 {
-        if acceptBeforeFailure { $0.accepted = chatRequestBody(request) }
+        if acceptBeforeFailure { $0.accepted = body }
         return true
       }
-      $0.accepted = chatRequestBody(request)
+      $0.accepted = body
       return false
     }
     return ChatHTTPResponse(

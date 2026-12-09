@@ -185,6 +185,7 @@ private final class SidebarDraftFixture: Sendable {
     http = ChatHTTPFixture { request in
       switch request.url!.path {
       case "/api/chat-threads/snapshot":
+        try requireChatThreadListSnapshot(request)
         let title = state.values.withLock { $0.title }
         return ChatHTTPResponse(
           body: """

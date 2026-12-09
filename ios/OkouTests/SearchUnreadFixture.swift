@@ -22,11 +22,21 @@ func query(_ request: URLRequest, _ name: String) -> String? {
 
 /// Search also lists workflows and asks the artifact catalog; the fixtures answer both with
 /// nothing, so each test exercises only the message search it is about.
-func emptySearchResources(_ request: URLRequest) -> ChatHTTPResponse? {
+func emptySearchResources(_ request: URLRequest) throws -> ChatHTTPResponse? {
   switch request.url?.path {
-  case "/api/workflows": ChatHTTPResponse(body: "[]")
-  case "/api/artifacts/catalog": ChatHTTPResponse(body: "{\"artifacts\":[],\"nextCursor\":null}")
-  default: nil
+  case "/api/workflows":
+    guard matchesChatRequest(request, method: "GET", path: "/api/workflows") else {
+      throw URLError(.unsupportedURL)
+    }
+    return ChatHTTPResponse(body: "[]")
+  case "/api/artifacts/catalog":
+    guard let keyword = query(request, "keyword"), !keyword.isEmpty,
+      matchesChatRequest(
+        request, method: "GET", path: "/api/artifacts/catalog",
+        query: ["keyword": keyword, "limit": "25"])
+    else { throw URLError(.unsupportedURL) }
+    return ChatHTTPResponse(body: #"{"artifacts":[],"nextCursor":null}"#)
+  default: return nil
   }
 }
 
@@ -84,7 +94,7 @@ final class SearchUnreadFixture: Sendable {
     let state = LockedState()
     self.state = state
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { [state] request in
-      if request.httpMethod == "GET", let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       let path = request.url?.path ?? ""
       switch (request.httpMethod, path) {
       case ("GET", "/api/feature-switches/enabled"):
