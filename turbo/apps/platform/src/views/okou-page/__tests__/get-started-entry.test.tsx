@@ -883,6 +883,33 @@ test("native check-in updates the row and streak with Marketing unavailable and 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("check-in updates the row and streak on a 202 completion receipt when DailyCheckins is disabled", async () => {
+  const data = rewards(["connector", "checkin"]);
+  data.checkinStreak = 4;
+  serve(data);
+  context.mocks.api(getStartedContract.checkin, ({ respond }) => {
+    data.claimedToday = true;
+    data.checkinStreak = 5;
+    Object.assign(record(data, "checkin"), { canEarnMore: false });
+    return respond(202, {
+      status: "pending",
+      requestId: "e9ab3599-56e2-4ed9-ab59-590fa0401efd",
+      checkin: { utcDay: "2026-09-10", checkedInToday: true, streak: 5 },
+    });
+  });
+  await home(false, false);
+  const entry = await open();
+  expect(entry).toHaveTextContent("1/2");
+  click(await quest("checkin"));
+  const done = await screen.findByText("Checked in", { exact: true });
+  expect(done).toBeVisible();
+  await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(entry).toHaveTextContent("2/2");
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("hides the invite quest on a limited-free workspace", async () => {
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {

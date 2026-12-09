@@ -65,13 +65,18 @@ const observedCheckin$ = computed(async (get) => {
 export const dailyCheckin$ = computed(async (get) => {
   const observed = await get(observedCheckin$);
   const latest = get(completedCheckin$);
-  if (
-    latest &&
-    latest.userId === (await get(authenticatedIdentity$)).userId &&
-    observed &&
-    latest.receipt.utcDay >= observed.utcDay
-  ) {
-    return latest.receipt;
+  if (latest && latest.userId === (await get(authenticatedIdentity$)).userId) {
+    if (observed) {
+      if (latest.receipt.utcDay >= observed.utcDay) {
+        return latest.receipt;
+      }
+    } else {
+      const status = await get(getStartedStatus$);
+      const currentUtcDay = status?.serverNow.slice(0, 10);
+      if (!currentUtcDay || latest.receipt.utcDay >= currentUtcDay) {
+        return latest.receipt;
+      }
+    }
   }
   return observed;
 });
@@ -403,6 +408,10 @@ const claimGetStartedCheckin$ = command(
         userId: identity.userId,
         receipt: result.body.checkin,
       });
+      if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
+        signal.throwIfAborted();
+        set(reloadGetStarted$);
+      }
       return;
     }
     const granted = result.status === 200 && result.body.status === "granted";
