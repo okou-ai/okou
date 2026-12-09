@@ -291,6 +291,56 @@ interface MailDraftResourceSignals extends Pick<
   readonly draftOverride$: State<MailDraft | null | undefined>;
   readonly attempt$: State<MailDraftAttempt>;
   readonly reloadDeferred$: State<boolean>;
+  readonly mutation$: State<Promise<MailDraftMutationResult> | null>;
+  readonly unconfirmedSend$: State<UnconfirmedSend | null>;
+}
+
+/**
+ * A send the API answered without confirming. The request no longer runs, so
+ * a provider read started after that answer can still prove it did not send.
+ */
+interface UnconfirmedSend {
+  /** Reads reloaded after the answer use this version or a later one. */
+  readonly fromVersion: number;
+  readonly error: unknown;
+}
+
+/**
+ * Gmail removes a draft when it sends it, and the API marks an Outlook draft
+ * sending before submitting it. A send the API answered whose draft a later
+ * read still finds was therefore not sent, and can be sent again.
+ */
+function createUnconfirmedSendSignals(
+  attempt$: State<MailDraftAttempt>,
+  draftOverride$: State<MailDraft | null | undefined>,
+) {
+  const mutation$ = state<Promise<MailDraftMutationResult> | null>(null);
+  const unconfirmedSend$ = state<UnconfirmedSend | null>(null);
+  const settleUnconfirmedSend$ = command(
+    ({ get, set }, version: number, draft: MailDraft | null) => {
+      const unconfirmed = get(unconfirmedSend$);
+      if (
+        !unconfirmed ||
+        version < unconfirmed.fromVersion ||
+        get(attempt$) !== "unknown" ||
+        get(draftOverride$) !== undefined ||
+        !isProviderDraft(draft)
+      ) {
+        return;
+      }
+      set(unconfirmedSend$, null);
+      set(attempt$, "idle");
+      set(
+        mutation$,
+        Promise.resolve<MailDraftMutationResult>({
+          action: "send",
+          outcome: "failed",
+          error: unconfirmed.error,
+        }),
+      );
+    },
+  );
+  return { mutation$, unconfirmedSend$, settleUnconfirmedSend$ };
 }
 
 function createMailDraftResourceSignals(
@@ -301,6 +351,8 @@ function createMailDraftResourceSignals(
   const readSummary$ = state<MailDraftSummary | undefined>(undefined);
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
+  const { mutation$, unconfirmedSend$, settleUnconfirmedSend$ } =
+    createUnconfirmedSendSignals(attempt$, draftOverride$);
   const draftReloadVersion$ = state(0);
   const readRemote$ = state<
     ((client: ApiClientFactory) => Promise<MailDraft | null>) | null
@@ -369,6 +421,7 @@ function createMailDraftResourceSignals(
             status: draft?.status ?? null,
             ready: isMailDraftReady(draft),
           });
+          set(settleUnconfirmedSend$, version, draft);
         }
         return draft;
       });
@@ -398,6 +451,8 @@ function createMailDraftResourceSignals(
     draftOverride$,
     attempt$,
     reloadDeferred$,
+    mutation$,
+    unconfirmedSend$,
     draft$,
     sidebarDraft$,
     reloadDraft$,
@@ -419,12 +474,19 @@ function createMailDraftResourceSignals(
   };
 }
 
-function isMailDraftReady(draft: MailDraft | null): draft is MailDraft {
+/** The provider was read and still holds this unsent draft. */
+function isProviderDraft(draft: MailDraft | null): draft is MailDraft {
   return (
     draft !== null &&
     draft.status === "draft" &&
     draft.detailAvailable &&
-    draft.accessStatus !== "reconnect" &&
+    draft.accessStatus !== "reconnect"
+  );
+}
+
+function isMailDraftReady(draft: MailDraft | null): draft is MailDraft {
+  return (
+    isProviderDraft(draft) &&
     draft.to.length + draft.cc.length + draft.bcc.length > 0
   );
 }
@@ -434,12 +496,16 @@ function canMutateDraft(
   action: "send" | "delete",
 ): boolean {
   return (
-    draft !== null &&
-    draft.status === "draft" &&
-    draft.detailAvailable &&
-    draft.accessStatus !== "reconnect" &&
-    (action !== "send" || isMailDraftReady(draft))
+    isProviderDraft(draft) && (action !== "send" || isMailDraftReady(draft))
   );
+}
+
+/**
+ * The API itself answered, so the request no longer runs. A network failure,
+ * a cancellation or a gateway 502/503/504 can leave it still running.
+ */
+function isApiAnswer(error: unknown): boolean {
+  return error instanceof ApiError && error.status < 502;
 }
 
 function classifyMutationRejection(
@@ -538,12 +604,31 @@ function createMailDraftMutationOperation(
       signal.removeEventListener("abort", markInterrupted);
       if (write.status === "rejected") {
         const error: unknown = write.reason;
+        const answeredVersion = get(resources.reloadVersion$);
         const classified = classifyMutationRejection(action, error);
         set(finish$, classified.attempt);
         if (classified.reload) {
           set(resources.reloadDraft$);
         }
         signal.throwIfAborted();
+        if (
+          action === "send" &&
+          classified.outcome === "unknown" &&
+          isApiAnswer(error)
+        ) {
+          const unconfirmed: UnconfirmedSend = {
+            fromVersion: answeredVersion + 1,
+            error,
+          };
+          set(resources.unconfirmedSend$, unconfirmed);
+          // Wait for the fresh read so a batch counts a draft it still finds
+          // as a failed send. If this read cannot tell, a later one can.
+          await Promise.allSettled([get(resources.draft$)]);
+          signal.throwIfAborted();
+          if (get(resources.unconfirmedSend$) !== unconfirmed) {
+            return { action, outcome: "failed", error };
+          }
+        }
         return { action, outcome: classified.outcome, error };
       }
       if (write.value.status === 204) {
@@ -570,7 +655,6 @@ function createMailDraftMutationSignals(
   MailDraftSignals,
   "delete$" | "send$" | "mutate$" | "mutation$" | "attempt$" | "ready$"
 > {
-  const mutation$ = state<Promise<MailDraftMutationResult> | null>(null);
   const ready$ = computed(async (get) => {
     const attempt = get(resources.attempt$);
     const draft = await get(resources.draft$);
@@ -594,7 +678,7 @@ function createMailDraftMutationSignals(
       // Acquire before the first await: all cards/panels for this ID share it.
       set(resources.attempt$, action === "send" ? "sending" : "deleting");
       const pending = set(perform$, request, signal);
-      set(mutation$, pending);
+      set(resources.mutation$, pending);
       return pending;
     },
   );
@@ -628,7 +712,7 @@ function createMailDraftMutationSignals(
     send$,
     mutate$,
     mutation$: computed((get) => {
-      return get(mutation$);
+      return get(resources.mutation$);
     }),
     attempt$: computed((get) => {
       return get(resources.attempt$);

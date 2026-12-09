@@ -772,7 +772,175 @@ test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends
   expect(new Set(mailbox.sends).size).toBe(4);
 });
 
-test("A partial send keeps a 409 outcome unknown across close, reopen, and a read that still reports draft", async () => {
+test("A send the API answers with a 500 becomes a retryable failure when its readback still finds the draft", async () => {
+  const ids = [batchMailId(1), batchMailId(2), batchMailId(3)] as const;
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, index) => {
+      return [id, batchGmailDraft(index + 1)] as const;
+    }),
+  );
+  let failSecond = true;
+  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
+    const id = params.mailDraftId;
+    mailbox.sends.push(id);
+    if (id === ids[1] && failSecond) {
+      failSecond = false;
+      // The API's answer to an unexpected provider error.
+      return respond(500, { error: "Internal server error" });
+    }
+    const draft = mailbox.drafts.get(id)!;
+    const sent: MailDraft = {
+      ...draft,
+      status: "sent",
+      sentAt: MAIL_BATCH_TIMESTAMP,
+    };
+    mailbox.drafts.set(id, sent);
+    return respond(200, mailResponse(id, sent));
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, ids, "Server error review"),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 3" });
+  click(await findBatchSendButton(panel, "Send 3 emails"));
+  const dialog = await sendConfirmation(3);
+  click(await findMailButton("Send", dialog));
+
+  await findBatchStatus(panel, ids[1], "Failed");
+  const footer = panel.querySelector("footer")!;
+  await waitFor(() => {
+    expect(within(footer).getByRole("status")).toHaveTextContent(
+      "2 completed · 1 failed",
+    );
+  });
+  expect(
+    within(batchRow(panel, ids[1])).getByRole("checkbox", {
+      name: "Select Proposal 2",
+    }),
+  ).toBeChecked();
+  expect(
+    within(batchRow(panel, ids[1])).queryByText("Outcome unknown"),
+  ).toBeNull();
+  expect(mailbox.sends).toHaveLength(3);
+  expect(new Set(mailbox.sends)).toStrictEqual(new Set(ids));
+
+  click(await findBatchSendButton(panel, "Send 1 email"));
+  const retry = await sendConfirmation(1);
+  click(await findMailButton("Send", retry));
+
+  await findBatchStatus(panel, ids[1], "Sent");
+  expect(mailbox.sends).toHaveLength(4);
+  expect(mailbox.sends.at(-1)).toBe(ids[1]);
+});
+
+test("A send conflict stays unknown until a later readback finds the draft, then can be sent again", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  let readsFail = false;
+  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
+    const draftId = params.mailDraftId.toLowerCase();
+    mailbox.reads.push(draftId);
+    const draft = mailbox.drafts.get(draftId);
+    if (readsFail || !draft) {
+      return respond(503, {
+        error: {
+          code: "PROVIDER_UNAVAILABLE",
+          message: "Gmail is unavailable",
+        },
+      });
+    }
+    return respond(200, mailResponse(draftId, draft));
+  });
+  let conflict = true;
+  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
+    mailbox.sends.push(params.mailDraftId);
+    if (conflict) {
+      conflict = false;
+      readsFail = true;
+      return respond(409, {
+        error: {
+          code: "CONFLICT",
+          message: "This mail draft can no longer be sent",
+        },
+      });
+    }
+    const sent: MailDraft = {
+      ...mailbox.drafts.get(id)!,
+      status: "sent",
+      sentAt: MAIL_BATCH_TIMESTAMP,
+    };
+    mailbox.drafts.set(id, sent);
+    return respond(200, mailResponse(id, sent));
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, [id], "Conflict review"),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  click(
+    await findMailButton(
+      "Expand reviewer@example.com · Proposal 1",
+      batchRow(panel, id),
+    ),
+  );
+  await within(panel).findByText("Message contents 1");
+  click(await findBatchSendButton(panel, "Send 1 email"));
+  const dialog = await sendConfirmation(1);
+  click(await findMailButton("Send", dialog));
+
+  // The readback after the conflict failed, so the batch could not settle it.
+  const footer = panel.querySelector("footer")!;
+  await waitFor(() => {
+    expect(within(footer).getByRole("status")).toHaveTextContent(
+      "0 completed · 1 awaiting confirmation · 0 failed",
+    );
+  });
+  let row = batchRow(panel, id);
+  expect(within(row).getByRole("status")).toHaveTextContent("Outcome unknown");
+  expect(within(row).getByRole("checkbox")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  expectMailActionBlocked("Send", row);
+  const refresh = await findMailButton("Refresh status", row);
+
+  readsFail = false;
+  click(refresh);
+
+  await findBatchStatus(panel, id, "Failed");
+  row = batchRow(panel, id);
+  expect(
+    within(row).getByRole("checkbox", { name: "Select Proposal 1" }),
+  ).toBeEnabled();
+  expect(mailbox.sends).toStrictEqual([id]);
+  click(await findMailButton("Send", row));
+  const retry = await sendConfirmation(1);
+  click(await findMailButton("Send", retry));
+
+  await findBatchStatus(panel, id, "Sent");
+  expect(mailbox.sends).toStrictEqual([id, id]);
+});
+
+test("A partial send keeps a gateway timeout unknown across close, reopen, and a read that still reports draft", async () => {
   const first = batchMailId(1);
   const uncertain = batchMailId(2);
   const remaining = batchMailId(3);
@@ -785,8 +953,9 @@ test("A partial send keeps a 409 outcome unknown across close, reopen, and a rea
     const id = params.mailDraftId;
     mailbox.sends.push(id);
     if (id === uncertain) {
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Provider outcome not confirmed" },
+      // A gateway can answer while the API is still sending.
+      return respond(504, {
+        error: { code: "GATEWAY_TIMEOUT", message: "Upstream timeout" },
       });
     }
     const draft = mailbox.drafts.get(id);
@@ -943,8 +1112,8 @@ test("An unknown batch member also blocks the existing single email sidebar afte
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
   context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
     mailbox.sends.push(params.mailDraftId);
-    return respond(409, {
-      error: { code: "CONFLICT", message: "Send outcome not confirmed" },
+    return respond(504, {
+      error: { code: "GATEWAY_TIMEOUT", message: "Upstream timeout" },
     });
   });
   installCapabilityChat({
