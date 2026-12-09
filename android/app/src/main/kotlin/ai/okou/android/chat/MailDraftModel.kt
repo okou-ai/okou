@@ -99,6 +99,7 @@ internal constructor(
     private val unconfirmedWrites = recoveredWrites.toMutableMap()
     private var batchObservers = 0
     private var switchRead: Job? = null
+    private var pendingSwitchRead = false
 
     init {
         viewModelScope.launch {
@@ -148,19 +149,40 @@ internal constructor(
     }
 
     internal fun stopObservingBatch() {
-        batchObservers--
+        if (--batchObservers <= 0) {
+            batchObservers = 0
+            pendingSwitchRead = false
+            switchRead?.cancel()
+            switchRead = null
+        }
     }
 
     private fun refreshBatchSwitch() {
-        if (switchRead?.isActive == true) return
-        switchRead = viewModelScope.launch {
-            try {
-                batch.value = readBatchSwitch()
-            } catch (error: ApiFailure) {
-                if (error.isWorkspaceSessionFailure()) batch.value = false
-                report(error)
-            }
+        if (batchObservers <= 0) return
+        if (switchRead?.isActive == true) {
+            pendingSwitchRead = true
+            return
         }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    batch.value = readWithBoundedRetry({ batchObservers > 0 }) { readBatchSwitch() }
+                } catch (error: ApiFailure) {
+                    currentCoroutineContext().ensureActive()
+                    if (error.isWorkspaceSessionFailure()) batch.value = false
+                    report(error)
+                } finally {
+                    if (switchRead === currentCoroutineContext()[Job]) {
+                        switchRead = null
+                        if (pendingSwitchRead && batchObservers > 0) {
+                            pendingSwitchRead = false
+                            refreshBatchSwitch()
+                        }
+                    }
+                }
+            }
+        switchRead = job
+        job.start()
     }
 
     internal fun activateBatch(id: String, reviewing: Boolean = false) {
@@ -184,9 +206,10 @@ internal constructor(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val latest = batchEntries.value[id]
                 try {
-                    val batch = permits.withPermit {
-                        readWithBoundedRetry({ id in visibleBatches.keys }) { service.getBatch(id) }
-                    }
+                    val batch =
+                        readWithBoundedRetry({ id in visibleBatches.keys }) {
+                            permits.withPermit { service.getBatch(id) }
+                        }
                     currentCoroutineContext().ensureActive()
                     if (batchEntries.value[id] == latest) {
                         acceptBatch(id, batch)
@@ -283,9 +306,10 @@ internal constructor(
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val draft = permits.withPermit {
-                        readWithBoundedRetry({ id in visible.keys }) { service.get(id) }
-                    }
+                    val draft =
+                        readWithBoundedRetry({ id in visible.keys }) {
+                            permits.withPermit { service.get(id) }
+                        }
                     currentCoroutineContext().ensureActive()
                     acceptRead(id, draft)
                 } catch (error: ApiFailure) {
