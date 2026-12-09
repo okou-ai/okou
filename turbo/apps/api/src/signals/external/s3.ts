@@ -1624,7 +1624,7 @@ function putS3ObjectReturningEtagWithClient(
 
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
-function isS3PreconditionFailedError(error: unknown): boolean {
+export function isS3PreconditionFailedError(error: unknown): boolean {
   const candidate = error as {
     readonly name?: string;
     readonly $metadata?: { readonly httpStatusCode?: number };

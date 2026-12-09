@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   builtinConnectorManualGrantContract,
@@ -38,6 +40,7 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const CATALOG_R2_ENDPOINT = "https://connector-catalog.r2.example.com";
+const RUN_SNAPSHOT_PREFIX = `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/run-snapshots/v1/`;
 
 function catalogR2ObjectUrl(bucket: string, key: string): string {
   const encodedKey = key
@@ -58,6 +61,22 @@ function useCatalogR2Http(): {
   mockEnv("S3_FORCE_PATH_STYLE", "true");
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   context.mocks.s3.useRealGetObject.mockReturnValue(true);
+  function missingObject() {
+    return HttpResponse.xml(
+      "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>",
+      { status: 404 },
+    );
+  }
+  server.use(
+    http.get(
+      catalogR2ObjectUrl(bucket, CONNECTOR_CATALOG_ACTIVE_KEY),
+      missingObject,
+    ),
+    http.get(
+      `${catalogR2ObjectUrl(bucket, RUN_SNAPSHOT_PREFIX)}:snapshot`,
+      missingObject,
+    ),
+  );
   return {
     registerObject(key: string, bytes: Buffer): void {
       server.use(
@@ -72,14 +91,7 @@ function useCatalogR2Http(): {
       );
     },
     registerMissing(key: string): void {
-      server.use(
-        http.get(catalogR2ObjectUrl(bucket, key), () => {
-          return HttpResponse.xml(
-            "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>",
-            { status: 404 },
-          );
-        }),
-      );
+      server.use(http.get(catalogR2ObjectUrl(bucket, key), missingObject));
     },
   };
 }
@@ -601,6 +613,32 @@ describe("connector catalog v4 preparation", () => {
       catalogStorage.registerObject(rotatedCatalogKey, rotatedCatalogBytes);
       catalogStorage.registerObject(rotatedReceiptKey, rotatedReceiptBytes);
 
+      const runtimeSnapshotKey = `${RUN_SNAPSHOT_PREFIX}${rotatedDigest}.json.gz`;
+      const snapshotObjects = new Map<string, Buffer>();
+      const sendStorage = context.mocks.s3.send.getMockImplementation();
+      context.mocks.s3.send.mockImplementation(async (command, options) => {
+        if (
+          command instanceof HeadObjectCommand &&
+          command.input.Key === runtimeSnapshotKey
+        ) {
+          if (!snapshotObjects.has(runtimeSnapshotKey)) {
+            throw Object.assign(new Error("Missing runtime snapshot"), {
+              name: "NotFound",
+            });
+          }
+          return {};
+        }
+        if (
+          command instanceof PutObjectCommand &&
+          command.input.Key === runtimeSnapshotKey &&
+          Buffer.isBuffer(command.input.Body)
+        ) {
+          snapshotObjects.set(runtimeSnapshotKey, command.input.Body);
+          catalogStorage.registerObject(runtimeSnapshotKey, command.input.Body);
+          return {};
+        }
+        return await sendStorage?.(command, options);
+      });
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -608,6 +646,30 @@ describe("connector catalog v4 preparation", () => {
       expect(rotatedSync.body).toStrictEqual({
         outcome: "accepted",
         failureCode: null,
+      });
+      const snapshot = snapshotObjects.get(runtimeSnapshotKey);
+      expect(snapshot).toBeDefined();
+      if (snapshot === undefined) {
+        throw new Error("Catalog sync did not publish its runtime snapshot");
+      }
+      expect(JSON.parse(gunzipSync(snapshot).toString("utf8"))).toMatchObject({
+        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
+        hash: rotatedDigest,
+        entries: expect.arrayContaining([
+          {
+            entry: expect.objectContaining({
+              slug: "figma",
+              skillSourceVersionId: rotatedFigmaSkillVersionId,
+            }),
+            skillPublication: {
+              sourceVersionId: rotatedFigmaSkillVersionId,
+              bundle: { sha256: rotatedFigmaBundleSha, archiveBytes: 256 },
+            },
+          },
+          expect.objectContaining({
+            entry: expect.objectContaining({ slug: "reap" }),
+          }),
+        ]),
       });
 
       const fourthExecution = await launchAndComplete(
