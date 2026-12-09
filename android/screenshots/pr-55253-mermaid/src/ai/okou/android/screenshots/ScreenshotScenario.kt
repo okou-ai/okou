@@ -22,6 +22,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.time.Instant
@@ -82,6 +83,13 @@ class ScreenshotScenario {
                                 runCatching { ScreenshotCapture.capture("diagnostic-$image.png") }
                                     .exceptionOrNull()
                                     ?.let(error::addSuppressed)
+                                runCatching {
+                                        TestStorage().openOutputFile("diagnostic-$image.xml").use {
+                                            device.dumpWindowHierarchy(it)
+                                        }
+                                    }
+                                    .exceptionOrNull()
+                                    ?.let(error::addSuppressed)
                                 throw error
                             }
                         }
@@ -108,16 +116,12 @@ class ScreenshotScenario {
 
     private fun capture(activity: ActivityScenario<MainActivity>, image: String, dark: Boolean) {
         device.awaitChatList(app)
-        navigation
-            .reveal(
-                chatListRegion(app),
-                By.pkg(app.packageName).text("Personal chat"),
-                requireFullAction = true,
-            )
-            .click()
+        val chatTitle = By.text("Personal chat")
+        val chatRow = By.pkg(app.packageName).clickable(true).hasDescendant(chatTitle)
+        navigation.reveal(chatListRegion(app), chatRow, requireFullAction = true).click()
         val diagram = By.pkg(app.packageName).desc("Mermaid 图表")
-        val chart = navigation.await(By.copy(diagram).clickable(true)) { it.isEnabled }
         navigation.await(By.pkg(app.packageName).text("查看源码"))
+        val chart = navigation.await(By.copy(diagram).clickable(true)) { it.isEnabled }
         check(!device.hasObject(By.pkg(app.packageName).text("暂时无法渲染此图表")))
         check(chart.visibleBounds.height() in 48..240) {
             "Unexpected preview height ${chart.visibleBounds}"
