@@ -188,15 +188,16 @@ private fun BrowserSessionScreenshot(
         val cached =
             remember(images, version, edge) {
                 if (images != null && version != null && edge > 0)
-                    images.cachedBitmap(version, edge)
+                    images.cachedBitmap(version, edge)?.let {
+                        LoadedBrowserScreenshot(version, edge, it, newlyLoaded = false)
+                    }
                 else null
             }
         var loaded by remember(images, threadId) { mutableStateOf<LoadedBrowserScreenshot?>(null) }
         val displayed =
             when {
                 images == null || url == null || version == null || edge <= 0 -> null
-                cached != null ->
-                    LoadedBrowserScreenshot(version, edge, cached, newlyLoaded = false)
+                cached != null -> cached
                 else -> loaded
             }
         LaunchedEffect(images, source, version, edge, resumed) {
@@ -205,7 +206,7 @@ private fun BrowserSessionScreenshot(
                 return@LaunchedEffect
             }
             if (cached != null) {
-                loaded = LoadedBrowserScreenshot(version, edge, cached, newlyLoaded = false)
+                loaded = cached
                 return@LaunchedEffect
             }
             if (!resumed || (loaded?.version == version && loaded?.edge == edge)) {
@@ -237,7 +238,7 @@ private fun BrowserSessionScreenshot(
         val opacity by
             animateFloatAsState(
                 if (displayed != null) 1f else 0f,
-                if (reducedMotion || displayed?.newlyLoaded == false) snap()
+                if (reducedMotion || displayed?.newlyLoaded != true) snap()
                 else tween(OkouMotion.Short3, easing = OkouMotion.Enter),
                 label = "browser-session-screenshot",
             )

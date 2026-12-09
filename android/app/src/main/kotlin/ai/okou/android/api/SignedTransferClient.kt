@@ -84,9 +84,9 @@ class SignedTransferClient(
         maximumBytes: Long,
         streamingBody: Boolean = false,
     ): ByteArray {
+        currentCoroutineContext().ensureActive()
         check(!closed.get()) { "Transfer owner has closed" }
         validateTransportUrl(request.url)
-        currentCoroutineContext().ensureActive()
         return try {
             val call = http.newCall(request)
             // A file body can make steady progress past the small-request deadline.
