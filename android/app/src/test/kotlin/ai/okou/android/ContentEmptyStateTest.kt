@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -88,6 +89,9 @@ class ContentEmptyStateTest {
         label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(fallbackLayouts))
         }
-        assertEquals(FontWeight.SemiBold, fallbackLayouts.single().layoutInput.style.fontWeight)
+        assertEquals(
+            illustratedStyle.copy(textAlign = TextAlign.Start),
+            fallbackLayouts.single().layoutInput.style,
+        )
     }
 }

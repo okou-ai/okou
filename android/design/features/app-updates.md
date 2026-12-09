@@ -43,8 +43,8 @@ action. Clip hover and ripple to the visible shape. Keep the search width
 and second action slot stable as Settings switches to More.
 
 The Settings row uses the shared geometry and 20dp `update` icon.
-Its 14/20sp supporting state uses the same slot. For group width
-at most 17 base-font units, place it below the title. Allow ellipsis
+Its 14/20sp supporting state follows the shared
+[Settings row wrapping rule](settings.md#settings-layout). Allow ellipsis
 with complete accessible status. Use an 8dp theme dot with 6dp gap
 for a new version. Checking or failure takes precedence over the
 known update status. At unknown check status with no known update,

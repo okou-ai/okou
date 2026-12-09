@@ -209,8 +209,8 @@ overlay would leave less than a 48dp touch target in the body, let the
 notice scroll with the reasons. When Cancel cannot be pinned, scroll the
 entire panel.
 Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
-When the direction editor's Options or Model panel takes over Snackbar
-feedback, show the notice in that panel until it closes or the notice ends.
+When the direction editor's `Chat Options` or its `Workflows` panel takes over
+Snackbar feedback, show the notice there until the panel closes or the notice ends.
 
 `Later` and `Dismiss this reminder` update the card list on confirmation. For an
 automation pause, name the affected rule and reason, and use a filled

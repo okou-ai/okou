@@ -155,8 +155,8 @@ Use an indeterminate Material 3 `LinearProgressIndicator` at the region
 width with 4dp height and 2dp corners. The default `Primary` active segment
 has at least 3:1 contrast with the `SecondaryContainer` track. Overlay the
 content edge without taking its touches or layout height. Position below
-the practical header, tool shortcuts, or filters. Conversation, resources,
-accounts and balance use the app bar edge. Mail uses the panel title edge.
+the practical header or filters. Conversation, resources, accounts and balance
+use the app bar edge. Mail uses the panel title edge.
 Give the bar a read-specific accessibility label.
 
 Use Compose `AnimatedVisibility` for the entire bar, with 150ms decelerating
@@ -182,9 +182,9 @@ above and below 2:3. In a panel align an empty group to the body start.
 Use the same transparent art and frame in both themes. Dark theme draws a
 soft edge beneath the original alpha contour at the rendered size, with
 1dp blur and 38% `OnSurface`. Allow the text to wrap and shrink art when
-needed. For very small empty regions use plain start-aligned text. In a list
-use 24dp top padding and 16/24sp semibold title. Announce status and actions.
-Illustrations are decorative.
+needed. For very small empty regions use plain, start-aligned `titleMedium`
+text (16/24sp, weight 500). In a list use 24dp top padding. Announce status
+and actions. Illustrations are decorative.
 
 Use full empty states for the four chat filters, completed workspace search
 or Find, tool directories, an empty existing conversation, wholly empty

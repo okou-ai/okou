@@ -1077,6 +1077,8 @@ are reached through Find.
   conversation Snackbar overlays the transcript without changing the
   scroll range, places reading jump 8dp above the Snackbar, and hands off
   an occluded inline Stop action to the app bar.
+- Scroll away from the end, then receive a reply while reading older content.
+  Verify `Back to latest` and `New reply` both use `SurfaceContainerLow`.
 - In light and dark appearance, verify the enabled and retained inline
   Stop glyphs, activity text, and Okou completion mark all use the active
   palette's `OnSurfaceVariant`, and that the app bar Stop uses the

@@ -71,7 +71,7 @@
     <string name="settings_credits_less_than">&lt; %1$s</string>
     <string name="settings_credit_balance">Credit balance</string>
     <string name="settings_credit_scope">Okou credits in “%1$s”</string>
-    <string name="settings_credit_unavailable">Couldn’t load the balance.</string>
+    <string name="settings_credit_unavailable">Couldn’t refresh the balance. Showing the last loaded balance.</string>
     <string name="settings_credit_member">Personal usage pack</string>
     <string name="settings_credit_workspace">Workspace balance</string>
     <string name="settings_credit_purchased">Purchased credits</string>

@@ -170,9 +170,9 @@ it without affecting content position or focus.
 
 Show personal workspace subscriptions in ChatGPT, Claude, then Google AI
 order. Show Google AI whenever at least one linked Google AI account is
-available, matching `/api/v2/models` and Web without waiting on or gating
-already-linked accounts behind `_geminiAntigravity`. Keep the loading skeletons
-and per-provider `No accounts connected` rows limited to ChatGPT and Claude.
+available, matching `/api/v2/models` and Web. Use the linked accounts returned
+by the server to determine visibility. Keep the loading skeletons and
+per-provider `No accounts connected` rows limited to ChatGPT and Claude.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
 Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
@@ -257,7 +257,8 @@ Show zero only when confirmed.
 Restore confirmed scoped caches and refresh on open, foreground and
 return from Web. Revalidate administrator scope and remove the card
 after confirmed loss. Use top bar loading and shared terminal status,
-with `Couldn’t load the balance.` Snackbar if previous balance remains readable.
+with `Couldn’t refresh the balance. Showing the last loaded balance.` in a
+Snackbar if the previous balance remains readable.
 Use a default `TextButton` for `View credit details on Web` for expiration,
 purchase and history. For expiration reminders see [For You](for-you.md#purchased-credit-expiration).
 
@@ -505,8 +506,8 @@ account changes or cross-device immediate propagation.
   cold open, and with no linked Google AI account. Verify the Google AI group
   appears below Claude whenever at least one linked Google AI account exists
   (without flashing `No model accounts connected`), stays hidden when unlinked,
-  and supports plan, quota, reconnect and account switching regardless of
-  `_geminiAntigravity`. Verify `Reconnect required` supporting text on a
+  and supports plan, quota, reconnect and account switching for linked
+  accounts. Verify `Reconnect required` supporting text on a
   selectable reconnect-required model in the model panel.
 - In light and dark themes, verify active and standby accounts share the same
   card surface from header to details. Only the confirmed account has a
