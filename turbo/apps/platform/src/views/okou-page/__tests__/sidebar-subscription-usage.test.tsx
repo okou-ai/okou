@@ -65,6 +65,38 @@ async function preview(label: string) {
   click(rail);
   return { rail, panel: await screen.findByRole("dialog", { name: ordinary }) };
 }
+
+test("Opening the subscription usage popover refreshes usage on every click without a cooldown", async () => {
+  mockNow(new Date(timestamp), context.signal);
+  const remaining = [82, 64, 41];
+  let calls = 0;
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    const value = remaining[Math.min(calls, remaining.length - 1)]!;
+    calls += 1;
+    return respond(200, {
+      subscriptions: [
+        account("ChatGPT", { weekly: quota(value, 168), fiveHour: null }),
+      ],
+    });
+  });
+  await visit();
+  const rail = await action(ordinary);
+  expect(rail).toHaveAccessibleDescription("ChatGPT: 82% left");
+
+  click(rail);
+  const firstPanel = await screen.findByRole("dialog", { name: ordinary });
+  await within(firstPanel).findByText("64% left");
+
+  click(rail);
+  await waitFor(() => {
+    return expect(firstPanel).not.toBeInTheDocument();
+  });
+
+  click(rail);
+  const secondPanel = await screen.findByRole("dialog", { name: ordinary });
+  await within(secondPanel).findByText("41% left");
+});
+
 test.each([
   {
     id: "sidebar-subscription-usage-004",

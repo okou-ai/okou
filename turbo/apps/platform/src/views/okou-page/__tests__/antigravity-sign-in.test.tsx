@@ -186,23 +186,8 @@ test("keeps connected accounts visible without offering to add another", async (
   expect(group.queryByText("Connect account")).toBeNull();
 });
 
-test("the composer shows the Google AI icon and tighter remaining quota for Gemini models", async () => {
-  const account = antigravityAccount({
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 75,
-        remainingPercent: 25,
-        resetAt: "2026-12-05T15:00:00Z",
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 20,
-        remainingPercent: 80,
-        resetAt: "2026-12-10T00:00:00Z",
-        windowSeconds: 604_800,
-      },
-    },
-  });
+test("the composer shows the Google AI plan group and icon for Gemini models", async () => {
+  const account = antigravityAccount();
   context.mocks.data.personalModelProviders([account]);
   context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {
@@ -237,8 +222,6 @@ test("the composer shows the Google AI icon and tighter remaining quota for Gemi
   const panelEl = await screen.findByRole("dialog", { name: "Chat models" });
   const panel = within(panelEl);
   expect(panel.getByText("Your Google AI plan")).toBeInTheDocument();
-  const quota = await panel.findByText("25% left");
-  expect(quota.parentElement).toHaveTextContent("5h · 25% left");
 
   const geminiRow = queryAllByRoleFast("radio", panelEl).find((row) => {
     return row.textContent?.includes("Gemini 4 Neon");

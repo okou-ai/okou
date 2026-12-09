@@ -28,7 +28,7 @@ import {
   useLastResolved,
   useSet,
 } from "ccstate-react";
-import { ChevronDown, Loader2, Settings, Zap } from "lucide-react";
+import { ChevronDown, Settings, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -42,7 +42,6 @@ import {
   PERSONAL_SUBSCRIPTION_PROVIDERS,
   SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
-  subscriptionPlanUsage$,
 } from "../../../signals/okou-page/subscription-linking.ts";
 import { pageSignal$ } from "../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../signals/utils.ts";
@@ -215,7 +214,7 @@ function ComposerModelPanelBody({
   );
 }
 
-/** Model routes determine the groups without waiting for subscription usage. */
+/** Model routes determine the plan groups. */
 function ComposerModelRadioRows({
   models,
   selectedModel,
@@ -342,67 +341,15 @@ function usePlanGroupTitle() {
   };
 }
 
-function ComposerPlanRemainingUsage({
-  providerType,
-}: {
-  providerType: PersonalSubscriptionProviderType;
-}) {
-  const { t } = useTranslation();
-  const usageLoadable = useLastLoadable(subscriptionPlanUsage$);
-  const usages = useLastResolved(subscriptionPlanUsage$);
-  const usage = usages?.find((entry) => {
-    return entry.type === providerType;
-  });
-  return (
-    <span className="flex h-4 w-28 shrink-0 items-center justify-end whitespace-nowrap tabular-nums">
-      {usages === undefined && usageLoadable.state === "loading" ? (
-        <Loader2
-          size={12}
-          className="animate-spin motion-reduce:animate-none"
-          aria-label={t(($) => {
-            return $.settings.shared.loading;
-          })}
-        />
-      ) : usage !== undefined && usage.remainingPercent !== null ? (
-        <span>
-          {usage.limitingWindow !== null &&
-            `${
-              usage.limitingWindow === "week"
-                ? t(($) => {
-                    return $.settings.models.personal.status.week;
-                  })
-                : t(($) => {
-                    return $.settings.models.personal.status.fiveHour;
-                  })
-            } · `}
-          <span className="text-foreground">
-            {t(
-              ($) => {
-                return $.settings.models.personal.status.left;
-              },
-              {
-                percent: `${String(Math.round(usage.remainingPercent))}%`,
-              },
-            )}
-          </span>
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
 function ComposerModelPlanCaption({
   providerType,
-  showUsage = false,
 }: {
   providerType: PersonalSubscriptionProviderType;
-  showUsage?: boolean;
 }) {
   const groupTitle = usePlanGroupTitle();
   return (
-    <p className="flex items-center justify-between gap-2 px-2 pb-1 pt-2 text-xs text-muted-foreground">
-      <span className="truncate">{groupTitle(providerType)}</span>
-      {showUsage && <ComposerPlanRemainingUsage providerType={providerType} />}
+    <p className="truncate px-2 pb-1 pt-2 text-xs text-muted-foreground">
+      {groupTitle(providerType)}
     </p>
   );
 }
@@ -417,7 +364,7 @@ function ComposerModelPlanGroup({
   return (
     <>
       {providerType !== null && (
-        <ComposerModelPlanCaption providerType={providerType} showUsage />
+        <ComposerModelPlanCaption providerType={providerType} />
       )}
       {children}
     </>

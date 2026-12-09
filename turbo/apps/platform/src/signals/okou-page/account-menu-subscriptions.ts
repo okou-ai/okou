@@ -8,7 +8,7 @@ import {
   subscriptionUsageWindowRemainingPercent,
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
-import { refreshThirdPartySubscriptionsIfStale$ } from "../external/third-party-subscriptions.ts";
+import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import {
   accountMenuCodexResetDialog$,
   personalConfiguredProviders$,
@@ -96,7 +96,7 @@ export const reloadAccountMenuSubscriptionUsageRows$ = command(
     set(internalAccountMenuSubscriptionUsageRowsRequestId$, requestId);
 
     const promise = (async () => {
-      set(refreshThirdPartySubscriptionsIfStale$);
+      set(reloadThirdPartySubscriptions$);
       const providers = await get(personalConfiguredProviders$);
       signal.throwIfAborted();
       if (
