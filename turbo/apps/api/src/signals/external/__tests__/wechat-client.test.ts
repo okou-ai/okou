@@ -10,6 +10,7 @@ import { expect, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 
 const context = testContext();
 
@@ -80,4 +81,49 @@ test("wechat-client-003 reports an expired WeChat session distinctly", async () 
   );
 
   await expect(polled).rejects.toBeInstanceOf(WechatSessionExpiredError);
+});
+
+test("wechat-client-004 returns null when getWechatUpdates hits its own 40-second idle deadline", async () => {
+  let deadline: AbortController | undefined;
+  context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+    if (milliseconds !== 40_000) {
+      return undefined;
+    }
+    deadline = new AbortController();
+    return deadline.signal;
+  });
+
+  server.use(
+    http.post(`${WECHAT_ORIGIN}/ilink/bot/getupdates`, async ({ request }) => {
+      if (!deadline) {
+        throw new Error("Expected a pending WeChat long-poll deadline");
+      }
+      const aborted = createDeferredPromise<void>(context.signal);
+      request.signal.addEventListener(
+        "abort",
+        () => {
+          aborted.resolve();
+        },
+        { once: true },
+      );
+      context.mocks.abortSignal.timeout.mockReset();
+      deadline.abort(
+        new DOMException(
+          "The operation was aborted due to timeout",
+          "TimeoutError",
+        ),
+      );
+      await aborted.promise;
+      return HttpResponse.json({ ret: 0, msgs: [] });
+    }),
+  );
+
+  await expect(
+    getWechatUpdates(
+      WECHAT_ORIGIN,
+      `wechat-session-${randomUUID()}`,
+      "cursor-1",
+      context.signal,
+    ),
+  ).resolves.toBeNull();
 });
