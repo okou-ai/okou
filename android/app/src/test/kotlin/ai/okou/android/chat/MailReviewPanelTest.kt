@@ -5,6 +5,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.connectors.ConnectorModel
 import androidx.activity.ComponentActivity
@@ -51,9 +52,18 @@ class MailReviewPanelTest {
         try {
             content(fixture)
             compose.waitUntilNodeCount(hasTestTag("mail-review-card"), 2, 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Release campaign"), 10_000)
+            compose.runOnIdle {
+                assertEquals(listOf(mailBatchId), fixture.batchReads)
+                assertEquals(listOf(firstMailId), fixture.reads)
+            }
             compose.onNodeWithText("Release campaign").performClick()
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
             compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
+            compose.onNodeWithText("Email draft unavailable").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(listOf(firstMailId, secondMailId), fixture.reads)
+            }
             compose.onNodeWithText("Quarterly follow-up").performClick()
             compose.onNodeWithText("Review this email before sending.").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
@@ -63,6 +73,30 @@ class MailReviewPanelTest {
             compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
             compose.onNodeWithText("Read the inline draft here.").performFirstLinkClick()
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun unavailableStoredBatchKeepsItsMarkdownLink() {
+        val fixture =
+            Fixture(
+                batchEnabled = true,
+                batchFailure = ApiFailure.Http(404, null, null, null),
+            )
+        try {
+            content(fixture)
+            compose.waitUntil(10_000) {
+                fixture.model.batches.value[mailBatchId]?.unavailable == true
+            }
+            compose.onAllNodesWithTag("mail-review-card").assertCountEquals(1)
+            compose.onNodeWithText("Release campaign").performFirstLinkClick()
+            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            compose.runOnIdle {
+                assertEquals(listOf(mailBatchId), fixture.batchReads)
+                assertEquals(listOf(firstMailId), fixture.reads)
+            }
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -191,7 +225,7 @@ class MailReviewPanelTest {
 
                                 - [In a list](/mail/drafts/$firstMailId)
 
-                                [Release campaign](/mail/drafts/batch?ids=$firstMailId,$secondMailId&title=Release+campaign)
+                                [Release campaign](/mail/drafts/batch?batch=$mailBatchId)
                             """
                                     .trimIndent(),
                             style = MaterialTheme.typography.bodyLarge,
@@ -202,7 +236,12 @@ class MailReviewPanelTest {
                                 ConversationLinkActions(
                                     open = { link, _ ->
                                         val url = (link as ConversationLink.Web).url.toString()
-                                        open = mailReviewLink(url, enabled)
+                                        open =
+                                            mailReviewLink(url, enabled)?.takeUnless {
+                                                it is MailReviewLink.Batch &&
+                                                    fixture.model.batches.value[it.id]
+                                                        ?.unavailable == true
+                                            }
                                     },
                                     restoreKey = null,
                                     restored = {},
@@ -222,6 +261,7 @@ class MailReviewPanelTest {
         draft: MailDraft = mailDraft(),
         authorization: ConnectorModel? = null,
         var readFailure: ApiFailure? = null,
+        private val batchFailure: ApiFailure? = null,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val drafts =
@@ -230,6 +270,8 @@ class MailReviewPanelTest {
                 secondMailId to mailDraft("Quarterly follow-up"),
             )
         var deletes = 0
+        val reads = mutableListOf<String>()
+        val batchReads = mutableListOf<String>()
         val model =
             MailDraftModel(this, { batchEnabled }, { throw AssertionError(it) }, authorization)
                 .also {
@@ -241,8 +283,15 @@ class MailReviewPanelTest {
         }
 
         override suspend fun get(id: String): MailDraft {
+            reads += id
             readFailure?.let { throw it }
             return drafts.getValue(id)
+        }
+
+        override suspend fun getBatch(id: String): MailDraftBatch {
+            batchReads += id
+            batchFailure?.let { throw it }
+            return mailBatch(drafts + (unavailableMailId to null))
         }
 
         override suspend fun send(id: String): MailDraft = error("Unexpected send")

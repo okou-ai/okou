@@ -124,6 +124,29 @@ class ApiClientTest {
     }
 
     @Test
+    fun mailBatchReadsOrderedStatusesFromTheCanonicalRoute() = runTest {
+        val batchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
+        val first = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+        val second = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
+                ),
+        )
+        client().use { api ->
+            val batch = CanonicalMailDraftService(api).getBatch(batchId)
+            assertEquals("Launch", batch.title)
+            assertEquals(listOf(second, first), batch.drafts.map { it.mailDraftId })
+            assertEquals(listOf("SENT", null), batch.drafts.map { it.status?.name })
+            val request = server.takeRequest()
+            assertEquals("GET", request.method)
+            assertEquals("/api/mail/batches/$batchId", request.path)
+            assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
+        }
+    }
+
+    @Test
     fun closingAMailPartReadWhileItsBodyIsIncompleteReleasesTheDownload() = runTest {
         server.enqueue(MockResponse().setBody("partial").setHeader("Content-Length", "1024"))
         val directory = Files.createTempDirectory("okou-mail-preview")

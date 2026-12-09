@@ -626,6 +626,8 @@ class ApiClient(
 
     internal suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
 
+    internal suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
+
     internal suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
 
     internal suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }

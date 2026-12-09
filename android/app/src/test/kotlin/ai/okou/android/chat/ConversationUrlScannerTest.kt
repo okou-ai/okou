@@ -233,36 +233,23 @@ class ConversationUrlScannerTest {
             "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
         assertEquals(multiScopeWallet, destination("$multiScopeWallet."))
 
-        val batchWithPunctuatedTitle = "/mail/drafts/batch?ids=$actionId&title=Q4+Update."
-        assertEquals(batchWithPunctuatedTitle, destination(batchWithPunctuatedTitle))
-        val batchWithStarTitle = "https://app.okou.ai/mail/drafts/batch?ids=$actionId&title=Hot*"
-        assertEquals(batchWithStarTitle, destination(batchWithStarTitle))
-        val batchWithoutTitlePeriod = "/mail/drafts/batch?ids=$actionId."
-        assertEquals("/mail/drafts/batch?ids=$actionId", destination(batchWithoutTitlePeriod))
-        assertEquals(
-            MailReviewLink.Batch(listOf(actionId), null),
-            mailReviewLink(
-                "/mail/drafts/batch?ids=${List(21) { actionId }.joinToString(",")}",
-                batchEnabled = true,
-            ),
-        )
-        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title=+++"))
-        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title"))
-        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId#frag"))
+        val storedBatch = "/mail/drafts/batch?batch=$actionId"
+        assertEquals(storedBatch, destination("$storedBatch."))
+        assertEquals(storedBatch, destination("$storedBatch）"))
     }
 
     @Test
-    fun mailReviewUsesTrustedIdsAndRejectsPartialCountedBatches() {
-        val ids =
-            (1..90).map { value ->
-                "11111111-1111-4111-8111-${value.toString().padStart(12, '0')}"
-            }
-        val fragment = "/mail/drafts/batch?title=Q4+Review#mailBatchIds=90,${ids.joinToString(",")}"
-        assertEquals(MailReviewLink.Batch(ids, "Q4 Review"), mailReviewLink(fragment, true))
-        assertEquals(fragment, bareLinks(fragment).single().destination)
-        assertNull(mailReviewLink(fragment, false))
-        assertNull(mailReviewLink(fragment.substringBeforeLast(','), true))
-        assertNull(mailReviewLink(fragment.replace("?title", "?ids=$actionId&title"), true))
+    fun mailReviewUsesTrustedStoredBatchIdsAndLeavesRetiredLinksOrdinary() {
+        val shortLink = "/mail/drafts/batch?batch=$actionId"
+        assertEquals(MailReviewLink.Batch(actionId), mailReviewLink(shortLink, true))
+        assertNull(mailReviewLink(shortLink, false))
+        assertNull(mailReviewLink("$shortLink&batch=$actionId", true))
+        assertNull(mailReviewLink("$shortLink&title=Other", true))
+        assertNull(mailReviewLink("$shortLink#frag", true))
+        assertNull(mailReviewLink("/mail/drafts/batch?batch=not-a-uuid", true))
+        assertNull(mailReviewLink("/mail/drafts/batch?ids=$actionId&title=Older", true))
+        assertNull(mailReviewLink("/mail/drafts/batch?title=Older#mailBatchIds=1,$actionId", true))
+        assertNull(mailReviewLink("https://example.com$shortLink", true))
         assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId", true))
         assertEquals(
             MailReviewLink.Single(actionId),

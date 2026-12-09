@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.connectors.ConnectorBrandIcon
@@ -64,18 +66,29 @@ internal constructor(
                     (draft.to.isNotEmpty() || draft.cc.isNotEmpty() || draft.bcc.isNotEmpty())
     }
 
+    internal data class BatchEntry(
+        val batch: MailDraftBatch? = null,
+        val failed: Boolean = false,
+        val unavailable: Boolean = false,
+    )
+
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
+    private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
+    internal val batches = batchEntries.asStateFlow()
     private val batch = MutableStateFlow(false)
     internal val batchEnabled = batch.asStateFlow()
     private val marks = MutableStateFlow<Map<MailDraftProvider, ConnectorBrandIcon?>>(emptyMap())
     internal val icons = marks.asStateFlow()
     private val loadingMarks = mutableSetOf<MailDraftProvider>()
     private val visible = VisibleConversationCards<String>()
+    private val visibleBatches = VisibleConversationCards<String>()
     private val permits = Semaphore(4)
     private val partPermits = Semaphore(2)
     private val reads = mutableMapOf<String, Job>()
     private val pending = mutableSetOf<String>()
+    private val batchReads = mutableMapOf<String, Job>()
+    private val pendingBatches = mutableSetOf<String>()
     private val uncertainSends = recoveredSends.toMutableSet()
     private var batchObservers = 0
     private var switchRead: Job? = null
@@ -84,6 +97,20 @@ internal constructor(
         viewModelScope.launch {
             changes.collect { change ->
                 if (change.resync && batchObservers > 0) refreshBatchSwitch()
+                visibleBatches.keys.toList().forEach { id ->
+                    val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
+                    if (
+                        change.resync ||
+                            members.any {
+                                it.mailDraftId in change.mailDraftIds ||
+                                    it.draftProvider?.connectorSlug?.let { slug ->
+                                        slug in change.mailConnectorSlugs
+                                    } == true
+                            }
+                    ) {
+                        refreshBatch(id)
+                    }
+                }
                 visible.keys.toList().forEach { id ->
                     val provider = mutable.value[id]?.draft?.provider?.connectorSlug
                     if (
@@ -125,6 +152,80 @@ internal constructor(
             } catch (error: ApiFailure) {
                 if (error.isWorkspaceSessionFailure()) batch.value = false
                 report(error)
+            }
+        }
+    }
+
+    internal fun activateBatch(id: String, reviewing: Boolean = false) {
+        if (visibleBatches.enter(id) || reviewing && id !in batchReads) refreshBatch(id)
+    }
+
+    internal fun deactivateBatch(id: String) {
+        visibleBatches.leave(id)
+        if (id in visibleBatches.keys) return
+        pendingBatches.remove(id)
+        batchReads.remove(id)?.cancel()
+        batchEntries.value = batchEntries.value - id
+    }
+
+    private fun refreshBatch(id: String) {
+        if (id in batchReads) {
+            pendingBatches.add(id)
+            return
+        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val latest = batchEntries.value[id]
+                try {
+                    val batch = permits.withPermit {
+                        readWithBoundedRetry({ id in visibleBatches.keys }) { service.getBatch(id) }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (batchEntries.value[id] == latest) {
+                        acceptBatch(id, batch)
+                    } else {
+                        // A member reached a terminal status during this read.
+                        pendingBatches.add(id)
+                    }
+                } catch (error: ApiFailure) {
+                    currentCoroutineContext().ensureActive()
+                    val unavailable = error is ApiFailure.Http && error.status in setOf(403, 404)
+                    val cached = batchEntries.value[id]?.batch
+                    val entry =
+                        BatchEntry(
+                            batch =
+                                cached.takeUnless {
+                                    unavailable || error.isWorkspaceSessionFailure()
+                                },
+                            failed = true,
+                            unavailable = unavailable,
+                        )
+                    batchEntries.value = batchEntries.value + (id to entry)
+                    report(error)
+                } finally {
+                    if (batchReads[id] === currentCoroutineContext()[Job]) {
+                        batchReads.remove(id)
+                        if (pendingBatches.remove(id)) refreshBatch(id)
+                    }
+                }
+            }
+        batchReads[id] = job
+        job.start()
+    }
+
+    private fun acceptBatch(id: String, batch: MailDraftBatch) {
+        batchEntries.value = batchEntries.value + (id to BatchEntry(batch))
+        batch.commonProvider?.let(::readProviderMark)
+        for (member in batch.drafts) {
+            val status = member.draftStatus ?: continue
+            val entry = mutable.value[member.mailDraftId] ?: continue
+            if (
+                entry.draft != null &&
+                    entry.draft.status != status &&
+                    !entry.busy &&
+                    member.mailDraftId !in reads
+            ) {
+                refresh(member.mailDraftId)
             }
         }
     }
@@ -190,8 +291,10 @@ internal constructor(
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {
-        if (draft.status == MailDraftStatus.SENT || draft.status == MailDraftStatus.DELETED)
+        if (draft.status == MailDraftStatus.SENT || draft.status == MailDraftStatus.DELETED) {
             uncertainSends.remove(id)
+            confirmBatchMember(id, MailDraftBatchDraftsItemStatus.valueOf(draft.status.name))
+        }
         val existing = mutable.value[id]
         val error =
             when {
@@ -204,6 +307,21 @@ internal constructor(
             }
         put(id, Entry(draft, error, busy = existing?.busy == true))
         readProviderMark(draft.provider)
+    }
+
+    private fun confirmBatchMember(id: String, status: MailDraftBatchDraftsItemStatus) {
+        batchEntries.value =
+            batchEntries.value.mapValues { (_, entry) ->
+                val batch = entry.batch ?: return@mapValues entry
+                val index =
+                    batch.drafts.indexOfFirst {
+                        it.mailDraftId == id && it.status != null && it.status != status
+                    }
+                if (index < 0) return@mapValues entry
+                val drafts = batch.drafts.toMutableList()
+                drafts[index] = drafts[index].copy(status = status)
+                entry.copy(batch = batch.copy(drafts = drafts))
+            }
     }
 
     private fun readProviderMark(provider: MailDraftProvider) {

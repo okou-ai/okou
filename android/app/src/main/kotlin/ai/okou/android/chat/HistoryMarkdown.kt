@@ -620,7 +620,15 @@ private fun HistoryMarkdownContent(
                                 "$focusPrefix/${insert.start}",
                                 links,
                                 Modifier.conversationFrame(),
-                            )
+                            ) {
+                                ConversationLinkText(
+                                    text.subSequence(insert.start, insert.end),
+                                    style,
+                                    "$focusPrefix/${insert.start}",
+                                    links,
+                                    alignment = alignment,
+                                )
+                            }
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"

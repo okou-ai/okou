@@ -442,26 +442,17 @@ internal const val BankingAccessPath = "/banking/access"
 internal const val MailDraftBatchPath = "/mail/drafts/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
-private const val MaxMailDraftBatchTitleLength = 120
 private const val MaxConnectorSlugLength = 64
 private const val MaxPermissionLength = 128
 private const val MaxReasonLength = 500
 private const val MaxBrowserCallbackPromptLength = 200
 
-internal fun isMailDraftBatchUrl(
-    value: String,
-    webOrigin: String = BuildConfig.WEB_ORIGIN,
-    apiOrigin: String = BuildConfig.API_ORIGIN,
-): Boolean = mailReviewLink(value, true, webOrigin, apiOrigin) is MailReviewLink.Batch
-
 internal sealed interface MailReviewLink {
-    val ids: List<String>
+    val id: String
 
-    data class Single(val id: String) : MailReviewLink {
-        override val ids = listOf(id)
-    }
+    data class Single(override val id: String) : MailReviewLink
 
-    data class Batch(override val ids: List<String>, val title: String?) : MailReviewLink
+    data class Batch(override val id: String) : MailReviewLink
 }
 
 internal fun mailReviewLink(
@@ -479,26 +470,9 @@ internal fun mailReviewLink(
         val id = path.removePrefix("/mail/drafts/").removeSuffix("/")
         return if (isStrictUuid(id)) MailReviewLink.Single(id.lowercase(Locale.ROOT)) else null
     }
-    if (!batchEnabled) return null
-    val searchUrl = url.withFormQuerySpaces()
-    val idsParams = searchUrl.queryParameterValues("ids")
-    val titles = searchUrl.queryParameterValues("title")
-    if (idsParams.size > 1 || titles.size > 1) return null
-    val fragment = url.encodedFragment
-    val ids =
-        if (fragment.isNullOrEmpty()) {
-            idsParams.singleOrNull()?.split(',') ?: return null
-        } else {
-            val prefix = "mailBatchIds="
-            if (idsParams.isNotEmpty() || !fragment.startsWith(prefix)) return null
-            val parts = fragment.removePrefix(prefix).split(',')
-            if (parts.size < 2 || parts.first() != (parts.size - 1).toString()) return null
-            parts.drop(1)
-        }
-    if (!ids.all(::isStrictUuid)) return null
-    val title = if (titles.isEmpty()) null else titles.single()?.trim() ?: return null
-    if (title != null && title.length !in 1..MaxMailDraftBatchTitleLength) return null
-    return MailReviewLink.Batch(ids.map { it.lowercase(Locale.ROOT) }.distinct(), title)
+    if (!batchEnabled || url.querySize != 1 || !url.encodedFragment.isNullOrEmpty()) return null
+    val id = url.queryParameter("batch") ?: return null
+    return if (isStrictUuid(id)) MailReviewLink.Batch(id.lowercase(Locale.ROOT)) else null
 }
 
 private fun isStrictUuid(value: String?): Boolean =

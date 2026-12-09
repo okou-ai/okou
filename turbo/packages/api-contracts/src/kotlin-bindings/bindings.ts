@@ -355,6 +355,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: mailContract.getDraft,
   },
   {
+    name: "mailDraftBatch",
+    response: "MailDraftBatch",
+    route: mailContract.getBatch,
+  },
+  {
     name: "sendMailDraft",
     response: "MailDraftResponse",
     route: mailContract.sendDraft,
@@ -1006,6 +1011,11 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "MailDraftBatch",
+    schema: mailContract.getBatch.responses[200],
+    direction: "output",
+  },
   {
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],

@@ -1,6 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.MailDraftBatchDraftsItem
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemProvider
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.IOException
@@ -22,6 +26,75 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MailDraftModelTest {
+    @Test
+    fun storedBatchCardSharesOneSummaryWithoutReadingItsDrafts() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activateBatch(mailBatchId)
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            assertEquals(listOf(mailBatchId), fixture.batchReads)
+            assertTrue(fixture.reads.isEmpty())
+            assertEquals(
+                fixture.drafts.keys.toList(),
+                model.batches.value[mailBatchId]?.batch?.drafts?.map { it.mailDraftId },
+            )
+
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(secondMailId)))
+            advanceUntilIdle()
+
+            assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReads)
+            assertTrue(fixture.reads.isEmpty())
+        }
+    }
+
+    @Test
+    fun newerBatchStatusRefreshesAnAlreadyVisibleDraft() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.SENT)
+
+            model.activateBatch(mailBatchId)
+            advanceUntilIdle()
+
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertEquals(listOf(mailBatchId), fixture.batchReads)
+        }
+    }
+
+    @Test
+    fun olderBatchReadCannotOverwriteAMemberSendConfirmedDuringTheRead() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activateBatch(mailBatchId)
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val release = CompletableDeferred<Unit>()
+            fixture.beforeBatch = { release.await() }
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            runCurrent()
+            model.send(firstMailId, fixture.drafts.getValue(firstMailId))
+            runCurrent()
+            assertEquals(
+                MailDraftStatus.SENT,
+                model.batches.value[mailBatchId]?.batch?.drafts?.first()?.draftStatus,
+            )
+
+            release.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(
+                MailDraftStatus.SENT,
+                model.batches.value[mailBatchId]?.batch?.drafts?.first()?.draftStatus,
+            )
+            assertEquals(listOf(mailBatchId, mailBatchId, mailBatchId), fixture.batchReads)
+        }
+    }
+
     @Test
     fun sameDraftAcrossSurfacesCannotSendAgainAfterAnUnconfirmedWrite() = runTest {
         withFixture { fixture ->
@@ -260,9 +333,11 @@ class MailDraftModelTest {
         val changes = MutableSharedFlow<ChatChanges>()
         val drafts = mutableMapOf(firstMailId to mailDraft(), secondMailId to mailDraft("Second"))
         val reads = mutableListOf<String>()
+        val batchReads = mutableListOf<String>()
         val sends = mutableListOf<String>()
         val deletes = mutableListOf<String>()
         var readFailure: ApiFailure? = null
+        var beforeBatch: suspend () -> Unit = {}
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var beforeDelete: suspend () -> Unit = {}
         val model = newOwner(emptySet())
@@ -281,6 +356,13 @@ class MailDraftModelTest {
             reads += id
             readFailure?.let { throw it }
             return drafts.getValue(id)
+        }
+
+        override suspend fun getBatch(id: String): MailDraftBatch {
+            batchReads += id
+            val snapshot = mailBatch(drafts)
+            beforeBatch()
+            return snapshot
         }
 
         override suspend fun send(id: String): MailDraft {
@@ -307,6 +389,20 @@ class MailDraftModelTest {
 
 internal const val firstMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
 internal const val secondMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
+internal const val mailBatchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
+internal const val unavailableMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23114"
+
+internal fun mailBatch(drafts: Map<String, MailDraft?>) =
+    MailDraftBatch(
+        "Release campaign",
+        drafts.map { (id, draft) ->
+            MailDraftBatchDraftsItem(
+                id,
+                draft?.provider?.let { MailDraftBatchDraftsItemProvider.valueOf(it.name) },
+                draft?.status?.let { MailDraftBatchDraftsItemStatus.valueOf(it.name) },
+            )
+        },
+    )
 
 internal fun mailDraft(
     subject: String = "Release review",

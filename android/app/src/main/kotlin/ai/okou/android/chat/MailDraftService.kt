@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.api.generated.MailDraftResponse
 import ai.okou.android.api.generated.MailDraftResponseMailDraft
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
@@ -21,6 +23,15 @@ internal typealias MailDraftAttachment = MailDraftResponseMailDraftAttachmentsIt
 
 internal typealias MailDraftImage = MailDraftResponseMailDraftInlineImagesItem
 
+internal val MailDraftBatchDraftsItem.draftProvider: MailDraftProvider?
+    get() = provider?.let { MailDraftProvider.valueOf(it.name) }
+
+internal val MailDraftBatchDraftsItem.draftStatus: MailDraftStatus?
+    get() = status?.let { MailDraftStatus.valueOf(it.name) }
+
+internal val MailDraftBatch.commonProvider: MailDraftProvider?
+    get() = drafts.map { it.draftProvider }.distinct().singleOrNull()
+
 internal val MailDraft.needsReconnect: Boolean
     get() = accessStatus == MailDraftResponseMailDraftAccessStatus.RECONNECT
 
@@ -34,6 +45,8 @@ internal val MailDraftProvider.connectorSlug: String
 interface MailDraftService {
     suspend fun get(id: String): MailDraft
 
+    suspend fun getBatch(id: String): MailDraftBatch
+
     suspend fun send(id: String): MailDraft
 
     suspend fun delete(id: String)
@@ -45,6 +58,8 @@ interface MailDraftService {
 
 internal class CanonicalMailDraftService(private val api: ApiClient) : MailDraftService {
     override suspend fun get(id: String) = api.getMailDraft(id).draftFor(id)
+
+    override suspend fun getBatch(id: String) = api.getMailDraftBatch(id)
 
     override suspend fun send(id: String) = api.submitMailDraft(id).draftFor(id)
 

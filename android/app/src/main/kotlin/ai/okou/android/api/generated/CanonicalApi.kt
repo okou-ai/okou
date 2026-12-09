@@ -29,6 +29,12 @@ internal interface CanonicalApi {
         @Path("mailDraftId") `pathMailDraftId`: String,
     ): Response<MailDraftResponse>
 
+    @GET("/api/mail/batches/{batchId}")
+    suspend fun `mailDraftBatch`(
+        @Header("Authorization") token: String,
+        @Path("batchId") `pathBatchId`: String,
+    ): Response<MailDraftBatch>
+
     @POST("/api/mail/drafts/{mailDraftId}/send")
     suspend fun `sendMailDraft`(
         @Header("Authorization") token: String,

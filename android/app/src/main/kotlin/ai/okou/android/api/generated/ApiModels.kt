@@ -26,6 +26,33 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+enum class MailDraftBatchDraftsItemProvider {
+    @SerialName("gmail") GMAIL,
+    @SerialName("outlook") OUTLOOK,
+}
+
+@Serializable
+enum class MailDraftBatchDraftsItemStatus {
+    @SerialName("draft") DRAFT,
+    @SerialName("sending") SENDING,
+    @SerialName("sent") SENT,
+    @SerialName("deleted") DELETED,
+}
+
+@Serializable
+data class MailDraftBatchDraftsItem(
+    val `mailDraftId`: String,
+    val `provider`: MailDraftBatchDraftsItemProvider?,
+    val `status`: MailDraftBatchDraftsItemStatus?,
+)
+
+@Serializable
+data class MailDraftBatch(
+    val `title`: String,
+    val `drafts`: List<MailDraftBatchDraftsItem>,
+)
+
+@Serializable
 data class MailDraftResponseMailDraftInlineImagesItem(
     val `contentId`: String,
     val `partId`: String,
