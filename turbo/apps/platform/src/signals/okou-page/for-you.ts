@@ -211,59 +211,6 @@ export const finishForYouPaginationOnRef$ = onRef(
   }),
 );
 
-/** Swipe is scoped to the card; native text inputs and links keep their gestures. */
-export const swipeForYouOnRef$ = onRef<HTMLElement>(
-  command(({ get, set }, card: HTMLElement, signal: AbortSignal) => {
-    let origin: { x: number; y: number; id: number } | null = null;
-    card.addEventListener(
-      "pointerdown",
-      (event) => {
-        if (
-          event.button !== 0 ||
-          !(event.target instanceof Element) ||
-          event.target.closest(
-            "button,a,input,textarea,select,[contenteditable],form",
-          )
-        ) {
-          return;
-        }
-        origin = { x: event.clientX, y: event.clientY, id: event.pointerId };
-      },
-      { signal },
-    );
-    card.addEventListener(
-      "pointercancel",
-      () => {
-        origin = null;
-      },
-      { signal },
-    );
-    card.addEventListener(
-      "pointerup",
-      (event: PointerEvent) => {
-        const start = origin;
-        origin = null;
-        if (!start || start.id !== event.pointerId) {
-          return;
-        }
-        const dx = event.clientX - start.x;
-        const dy = event.clientY - start.y;
-        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) {
-          return;
-        }
-        const { cards } = get(forYouDeck$);
-        signal.throwIfAborted();
-        const direction = dx < 0 ? "next" : "previous";
-        const target = direction === "next" ? cards[1] : cards.at(-1);
-        if (target && target !== cards[0]) {
-          set(browseForYou$, target.entry.item.id, direction, signal);
-        }
-      },
-      { signal },
-    );
-  }),
-);
-
 // Arrow keys already mean something inside these: moving the caret, choosing a
 // cover or a menu item, scrolling a list.
 const ARROW_KEY_OWNERS = [
