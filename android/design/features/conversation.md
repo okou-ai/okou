@@ -584,18 +584,67 @@ displayed card and actions available during the read and on transient failure.
 
 ## Reply actions
 
-When usable reply content exists, show reply actions at the end of the
-identity row, including during streaming. Use default `IconButton`,
-24dp `more_vert`, 48 × 48dp target, and expanded semantics on its
-anchored menu. Long press on the identity or blank region also opens
-the menu. Android selection owns text long press. Give links, cards,
-tables and text selection separate interaction bounds.
+Keep the identity row for the avatar and Okou name. Place available actions
+in a transparent `FlowRow` at the end of the display turn, after the reply,
+artifact cards, and any failure or stopped status. Keep the finish mark and
+follow-up below the actions. Present Copy reply, Share reply, and Credit usage
+in that order. Hide the action row during Share conversation selection.
 
-The menu offers `Copy reply`. Copy reply reads paragraphs, lists and
-table rows and columns in order. Insert an image description and stable
-permitted link where the image occurred. A linked image copies the outer
-destination. Android 13 and later supply the system clipboard feedback.
-Earlier releases use `Reply copied` once in a Snackbar.
+Use Material 3 icon buttons for `content_copy` and `share`, and a text action
+with `paid` and the total for Credit usage. Use 16dp glyphs, `OnSurfaceVariant`
+at rest, native ripple and focus indication, and targets of at least 48 × 48dp.
+Align the first visible glyph with the start of the reply text. Wrap the actions
+at constrained widths and font sizes. Android selection owns text long press.
+Links, cards, tables and text selection have independent interaction bounds.
+
+Show Copy reply when there is copyable text, including during streaming. Copy
+reads paragraphs, lists and table rows and columns in order. Insert an image
+description and stable permitted link where the image occurred. A linked image
+copies the outer destination. Android 13 and later supply system clipboard
+feedback. Earlier releases use `Reply copied` once in a Snackbar.
+
+Show Share reply for a persisted, shareable assistant reply. Open the shared
+Preview with the reply and its preceding shareable prompt, when one exists
+for that turn. The preview uses a fixed selection. Closing it returns to the
+same draft and reading position, and restores keyboard focus to Share reply.
+Creation, uncertain write recovery, access and confirmed link actions follow
+[Share conversation](#share-conversation).
+
+### Credit usage
+
+Show settled usage once per run, at its last visible assistant turn, including
+failed and stopped turns. A steer can split a run into several display turns.
+Use the latest non-revoked usage event as a refresh hint and the settled usage
+read as the source of the total and breakdown. Read hinted runs in batches of
+at most 100 from the visible timeline. A run without a hint takes no space.
+Show a confirmed zero.
+
+Reserve the action slot on a cold eligible read and show a
+`SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
+account and workspace's process memory while refreshing a newer hint.
+Clear it when access is lost. Use the shared bounded automatic retries. On
+exhaustion without settled usage, remove the placeholder silently.
+
+Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+with the title Credit usage and a Total credits row. Use locale-formatted
+tabular numbers. Combine Auto and presets under Okou, use the server name for
+recorded run models when available, identify generation models by product name,
+and merge managed capabilities such as Data Search. Stack label and value on
+narrow windows or with large fonts. Return keyboard focus to the usage action
+when the panel closes.
+
+### Reply action acceptance
+
+- Copy a reply with a table and an authorized inline image. Share a persisted
+  reply after a steer and verify Preview contains the corresponding prompt
+  and reply. Dismiss Preview to the same draft and reading position.
+- For a run with multiple display turns, check that only the last has usage.
+  Verify a textless failed run, a stopped run, zero credits, and a run without
+  a usage hint. Hold a cold read through 250ms and verify the action slot keeps
+  its height when the amount arrives.
+- View the details in phone, wide, and short layouts, in light and dark themes,
+  and at 320dp and 200% font scale. Verify focus return and that Share conversation
+  selection hides the reply actions.
 
 ## Share conversation
 

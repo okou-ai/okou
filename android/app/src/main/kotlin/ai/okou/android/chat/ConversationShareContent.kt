@@ -153,7 +153,6 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
     val state = visit.state.collectAsStateWithLifecycle().value
     val inputMode = LocalInputModeManager.current
     val previewFocus = remember { FocusRequester() }
-    val panelFocus = remember { FocusRequester() }
     var previewFocused by remember { mutableStateOf(false) }
     var restorePreviewFocus by remember { mutableStateOf(false) }
     LaunchedEffect(state.panel) {
@@ -213,10 +212,23 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
             }
         }
     }
+    ConversationShareSheet(visit, onDone)
+}
+
+@Composable
+internal fun ConversationShareSheet(visit: ConversationShareVisit, onDone: () -> Unit) {
+    val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
+    val inputMode = LocalInputModeManager.current
+    val panelFocus = remember { FocusRequester() }
     val busy = state.progress != null
     val close =
-        if (panel == ConversationSharePanel.Link || state.outcomeUnconfirmed) onDone
+        if (
+            panel == ConversationSharePanel.Link ||
+                state.outcomeUnconfirmed ||
+                panel == ConversationSharePanel.Review && visit.replyId != null
+        )
+            onDone
         else visit::backFromPanel
     val label =
         when (state.progress) {

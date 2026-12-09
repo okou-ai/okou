@@ -20,6 +20,36 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
     @Test
+    fun aSteerReplySharesOnlyItsOwnPromptAndUsesTheSameReceiptRecovery() = runTest {
+        val first = message(1, HistoryRole.User)
+        val firstReply = message(2, HistoryRole.Assistant)
+        val steer = message(3, HistoryRole.User)
+        val answer = message(4, HistoryRole.Assistant)
+        val history = transcript(first, firstReply, steer, answer)
+        val service = ShareService().apply { loseResponse = true }
+        val visit =
+            ConversationShareVisit(
+                "chat",
+                service,
+                this,
+                { history },
+                { true },
+                {},
+                {},
+                replyId = answer.id,
+            )
+        visit.prepare()
+        val preview = visit.settled()
+        assertEquals(ConversationSharePanel.Review, preview.panel)
+        assertEquals(listOf(steer.id, answer.id), preview.rows.map { it.message.id })
+        visit.create()
+        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
+        val request = service.attempts.single()
+        assertEquals(listOf(steer.id, answer.id), request.eventIds)
+        assertEquals(listOf(request.id), service.reads)
+    }
+
+    @Test
     fun onlyVisibleSettledEventsEnterTheSelectionAndNewRowsDoNotJoinIt() = runTest {
         val question = message(1, HistoryRole.User)
         val work = message(2, HistoryRole.Assistant)
