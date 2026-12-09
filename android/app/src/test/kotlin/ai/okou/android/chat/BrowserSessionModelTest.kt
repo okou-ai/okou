@@ -197,18 +197,18 @@ class BrowserSessionModelTest {
         try {
             MockWebServer().use { server ->
                 val entered = CompletableDeferred<Unit>()
-                var reads = 0
+                val reads = java.util.concurrent.atomic.AtomicInteger()
                 server.dispatcher =
                     object : Dispatcher() {
                         override fun dispatch(request: RecordedRequest): MockResponse {
-                            reads++
-                            if (reads == 1) {
+                            val count = reads.incrementAndGet()
+                            if (count == 1) {
                                 entered.complete(Unit)
                                 gate.await()
                             }
                             return MockResponse()
                                 .setBody(
-                                    browserSessionWire(name = if (reads == 1) "Old" else "Latest"),
+                                    browserSessionWire(name = if (count == 1) "Old" else "Latest"),
                                 )
                         }
                     }
@@ -232,7 +232,7 @@ class BrowserSessionModelTest {
                         it[CHAT_PERSONAL]?.summary?.name == "Latest" &&
                             it[CHAT_PERSONAL]?.reading == false
                     }
-                    assertEquals(2, reads)
+                    assertEquals(2, reads.get())
                     model.deactivate(CHAT_PERSONAL)
                     changes.emit(
                         ChatChanges(
@@ -241,12 +241,12 @@ class BrowserSessionModelTest {
                     )
                     runCurrent()
                     assertEquals("Latest", model.state.value[CHAT_PERSONAL]?.summary?.name)
-                    assertEquals(2, reads)
+                    assertEquals(2, reads.get())
                     model.deactivate(CHAT_PERSONAL)
                     model.activate(CHAT_PERSONAL)
                     runCurrent()
                     model.state.first { it[CHAT_PERSONAL]?.reading == false }
-                    assertEquals(3, reads)
+                    assertEquals(3, reads.get())
                     store.clear()
                 }
             }

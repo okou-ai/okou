@@ -424,4 +424,100 @@ class BrowserSessionCardTest {
             }
         }
     }
+
+    @Test
+    fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
+        ChatListApiFixture().use { api ->
+            val phase = AtomicInteger(0)
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser") {
+                    when (phase.get()) {
+                        0 ->
+                            MockResponse()
+                                .setResponseCode(403)
+                                .setBody("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
+                        else ->
+                            MockResponse()
+                                .setResponseCode(403)
+                                .setBody(
+                                    """{"error":{"code":"BROWSER_AUTHORIZATION_REQUIRED","message":"Enable"}}""",
+                                )
+                    }
+                } else null
+            }
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+            val store = ViewModelStore()
+            val owner =
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = store
+                }
+            val unavailableCount = AtomicInteger()
+            val block =
+                mutableStateOf(
+                    ConversationActionBlock.BrowserSession(
+                        "/browsers/$CHAT_PERSONAL",
+                        CHAT_PERSONAL,
+                    ),
+                )
+            try {
+                compose.setContent {
+                    val model =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            BrowserSessionModel(
+                                checkNotNull(api.service.browserSessions),
+                                changes,
+                                { throw it },
+                            )
+                        }
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalBrowserSessions provides model,
+                            LocalConversationBrowserUnavailable provides
+                                {
+                                    unavailableCount.incrementAndGet()
+                                },
+                        ) {
+                            BrowserSessionCard(block.value)
+                        }
+                    }
+                }
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t load browser details."),
+                    5_000,
+                )
+                compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
+                compose.onNodeWithTag("browser-session-card").performClick()
+                assertEquals(
+                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+                    shadowOf(compose.activity).nextStartedActivity.dataString,
+                )
+
+                phase.set(1)
+                assertTrue(
+                    changes.tryEmit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL))),
+                )
+                compose.waitUntilAtLeastOneExists(hasText("Authorization required"), 5_000)
+                compose.onNodeWithTag("browser-session-card").performClick()
+                assertEquals(
+                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+                    shadowOf(compose.activity).nextStartedActivity.dataString,
+                )
+
+                // If the link cannot be resolved/opened, notify the conversation Snackbar host.
+                compose.runOnIdle {
+                    block.value =
+                        ConversationActionBlock.BrowserSession(
+                            "https://untrusted.example/browsers/$CHAT_PERSONAL",
+                            CHAT_PERSONAL,
+                        )
+                }
+                compose.onNodeWithTag("browser-session-card").performClick()
+                assertEquals(1, unavailableCount.get())
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
 }
