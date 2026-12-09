@@ -81,6 +81,13 @@ internal fun SettingsSection(title: String, content: @Composable ColumnScope.() 
 private val LocalSettingsCardWidth = compositionLocalOf<Dp?> { null }
 
 @Composable
+internal fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalSettingsCardWidth provides maxWidth, content = content)
+    }
+}
+
+@Composable
 internal fun SettingsGroup(
     color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable ColumnScope.() -> Unit,
@@ -91,11 +98,7 @@ internal fun SettingsGroup(
         color = color,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            CompositionLocalProvider(LocalSettingsCardWidth provides maxWidth) {
-                Column(content = content)
-            }
-        }
+        ProvideDetailsCardWidth { Column(content = content) }
     }
 }
 
@@ -105,7 +108,8 @@ internal fun SettingsIcon(@DrawableRes icon: Int) {
 }
 
 @Composable
-internal fun settingsDetailsStacked(cardWidth: Dp? = LocalSettingsCardWidth.current): Boolean {
+internal fun settingsDetailsStacked(): Boolean {
+    val cardWidth = LocalSettingsCardWidth.current
     val narrow = if (cardWidth != null) cardWidth < 312.dp else currentWindowSizeDp().width < 360
     return narrow || LocalDensity.current.fontScale > 1.3f
 }

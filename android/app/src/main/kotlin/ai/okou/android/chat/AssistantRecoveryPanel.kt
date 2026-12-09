@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.R
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
@@ -11,7 +12,6 @@ import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -318,26 +318,27 @@ private fun RecoveryFacts(facts: List<RecoveryFact>) {
     if (facts.isEmpty()) return
     val style = MaterialTheme.typography.bodyMedium
     val valueStyle = style.copy(fontFeatureSettings = "tnum")
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        val stacked = settingsDetailsStacked(maxWidth)
-        Column(verticalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 4.dp)) {
-            for (fact in facts) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    maxItemsInEachRow = if (stacked) 1 else 2,
-                ) {
-                    Text(
-                        fact.label,
-                        style = style,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        fact.value,
-                        style = valueStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+    val stacked = settingsDetailsStacked()
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 4.dp),
+    ) {
+        for (fact in facts) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                maxItemsInEachRow = if (stacked) 1 else 2,
+            ) {
+                Text(
+                    fact.label,
+                    style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    fact.value,
+                    style = valueStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -373,19 +374,21 @@ internal fun FailureFeedbackCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(
-                stringResource(title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (description != null)
+        ProvideDetailsCardWidth {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
-                    stringResource(description),
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    stringResource(title),
+                    style = MaterialTheme.typography.titleMedium,
                 )
-            content()
+                if (description != null)
+                    Text(
+                        stringResource(description),
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                content()
+            }
         }
     }
 }

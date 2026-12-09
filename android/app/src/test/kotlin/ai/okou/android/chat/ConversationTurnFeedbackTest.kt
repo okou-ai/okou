@@ -294,7 +294,7 @@ class ConversationTurnFeedbackTest {
             CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme {
                     Box(Modifier.width(width.value)) {
-                        RecoveryInformation(data)
+                        AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
                     }
                 }
             }
