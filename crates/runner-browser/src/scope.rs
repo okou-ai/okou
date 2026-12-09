@@ -313,6 +313,72 @@ impl WindowScope {
 
     pub(crate) async fn allows(self: &Arc<Self>, id: &str) -> Result<bool, ProtocolError> {
         loop {
+            let (owner, physical_targets, openers) = {
+                let inventory = self.lock();
+                if self.admitted(&inventory, id) {
+                    return Ok(true);
+                }
+                let owner = inventory.ownership;
+                let mut stack = vec![id.to_owned()];
+                let mut visited = HashSet::new();
+                let mut physical_targets = Vec::new();
+                let mut openers = Vec::new();
+                let mut viable = true;
+                while let Some(current) = stack.pop() {
+                    if !visited.insert(current.clone()) {
+                        continue;
+                    }
+                    let Some(info) = inventory.targets.get(&current) else {
+                        viable = false;
+                        break;
+                    };
+                    if !self.eligible(&inventory, info) {
+                        viable = false;
+                        break;
+                    }
+                    if inventory.admitted.contains(&current) || is_global(info.target_type()) {
+                        continue;
+                    }
+                    if is_physical(info.target_type()) {
+                        physical_targets.push(current);
+                        continue;
+                    }
+                    if let Some(parents) = inventory.descendants.get(&current) {
+                        stack.extend(parents.iter().cloned());
+                    } else if let Some(opener) = info.opener_id() {
+                        openers.push((info.clone(), opener.to_owned()));
+                        stack.push(opener.to_owned());
+                    } else {
+                        viable = false;
+                        break;
+                    }
+                }
+                if !viable {
+                    return Ok(false);
+                }
+                (owner, physical_targets, openers)
+            };
+
+            for target_id in physical_targets {
+                if !self.allows_physical(&target_id).await? {
+                    return Ok(false);
+                }
+            }
+            for (info, opener) in openers.into_iter().rev() {
+                self.inherit(&info, vec![opener]);
+            }
+            let inventory = self.lock();
+            if self.admitted(&inventory, id) {
+                return Ok(true);
+            }
+            if inventory.ownership == owner {
+                return Ok(false);
+            }
+        }
+    }
+
+    async fn allows_physical(self: &Arc<Self>, id: &str) -> Result<bool, ProtocolError> {
+        loop {
             let (owner, membership) = {
                 let mut inventory = self.lock();
                 let Some(info) = inventory.targets.get(id) else {
@@ -325,13 +391,7 @@ impl WindowScope {
                     return Ok(true);
                 }
                 if !is_physical(info.target_type()) {
-                    let opener = info.opener_id().map(str::to_owned);
-                    let info = info.clone();
-                    drop(inventory);
-                    if let Some(opener) = opener {
-                        self.inherit(&info, vec![opener]);
-                    }
-                    return Ok(self.admits(id));
+                    return Ok(false);
                 }
                 let owner = inventory.ownership;
                 let pending = inventory

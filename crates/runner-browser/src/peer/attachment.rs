@@ -280,7 +280,7 @@ impl Peer {
             _ => {}
         }
         let result = self
-            .inject(
+            .inject_ordered(
                 "Target.attachToTarget",
                 json!({"targetId": target, "flatten": true}),
                 channel,

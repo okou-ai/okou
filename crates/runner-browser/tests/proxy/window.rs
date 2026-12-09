@@ -911,3 +911,45 @@ async fn discovery_reply_waiting_for_filtering_settles_after_its_page_retires() 
     );
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn root_related_iframe_survives_an_unrelated_tab_move_during_revalidation() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    client
+        .result(
+            "Target.autoAttachRelated",
+            json!({
+                "targetId": "A",
+                "waitForDebuggerOnStart": false,
+                "filter": [{"type": "iframe"}]
+            }),
+            None,
+        )
+        .await;
+    let attached = client
+        .event("Target.attachedToTarget", |event| {
+            event["params"]["targetInfo"]["targetId"] == "IFRAME-A"
+        })
+        .await;
+    let frame_session = attached["params"]["sessionId"].as_str().unwrap().to_owned();
+    let mut probe_a = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("A"))
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("B", 0))
+        .await;
+    probe_a.observed().await;
+    let req = client
+        .send("Runtime.enable", json!({}), Some(&frame_session))
+        .await;
+    probe_a.resume(&harness.provider).await;
+    assert_eq!(client.reply(req).await["result"], json!({}));
+    assert!(!client.pending().iter().any(|event| {
+        event["method"] == "Target.detachedFromTarget"
+            && event["params"]["sessionId"] == frame_session
+    }));
+    harness.finish().await;
+}

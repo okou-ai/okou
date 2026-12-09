@@ -17,7 +17,7 @@ use self::attachment::AutoAttachment;
 use crate::policy::blocked_command;
 use crate::proxy::Lifecycle;
 use crate::scope::WindowScope;
-use crate::wire::{DispatchCheck, PeerConnection, PeerWire, QueuedEvent};
+use crate::wire::{DispatchCheck, PeerConnection, PeerEvent, PeerWire, QueuedEvent};
 use crate::{Object, PolicyDecision, ProtocolError, ProxyLimits, TargetInfo, text_field};
 
 type Channel = Option<String>;
@@ -41,6 +41,7 @@ struct PendingAttach {
 struct State {
     sessions: HashMap<String, Session>,
     pending: HashMap<RequestKey, Option<PendingAttach>>,
+    rejected_attachments: HashSet<String>,
     discovery: HashMap<Channel, Arc<Object>>,
     visible: HashMap<Channel, HashSet<String>>,
     automatic: HashMap<Channel, AutoAttachment>,
@@ -99,7 +100,15 @@ struct InFlight {
 
 impl Drop for InFlight {
     fn drop(&mut self) {
-        self.peer.lock().pending.remove(&self.key);
+        let mut state = self.peer.lock();
+        state.pending.remove(&self.key);
+        if !state
+            .pending
+            .values()
+            .any(|attach| attach.as_ref().is_some_and(|attach| !attach.automatic))
+        {
+            state.rejected_attachments.clear();
+        }
     }
 }
 
@@ -142,22 +151,40 @@ pub(crate) async fn serve<S>(
         }
     };
     let router = async {
-        while let Some(mut message) = connection.events.recv().await {
-            let method = text_field(&message.value, "method").unwrap_or_default();
-            let channel = text_field(&message.value, "sessionId").map(str::to_owned);
-            if method.starts_with("Target.") {
-                if target_events.try_send(message).is_err() {
-                    return;
+        while let Some(event) = connection.events.recv().await {
+            match event {
+                PeerEvent::Message(mut message) => {
+                    let method = text_field(&message.value, "method").unwrap_or_default();
+                    let channel = text_field(&message.value, "sessionId").map(str::to_owned);
+                    let fast = !method.starts_with("Target.")
+                        && channel
+                            .as_deref()
+                            .is_none_or(|id| peer.live_session(&peer.lock(), id));
+                    if fast {
+                        peer.emit(&channel, std::mem::take(&mut message.value));
+                    } else if target_events.try_send(PeerEvent::Message(message)).is_err() {
+                        return;
+                    }
                 }
-            } else {
-                peer.emit(&channel, std::mem::take(&mut message.value));
+                PeerEvent::Barrier(done) => {
+                    if target_events.try_send(PeerEvent::Barrier(done)).is_err() {
+                        return;
+                    }
+                }
             }
         }
     };
     let ordered = async {
         while let Some(event) = adapted.recv().await {
-            if peer.event(event).await.is_err() {
-                return;
+            match event {
+                PeerEvent::Message(event) => {
+                    if peer.event(event).await.is_err() {
+                        return;
+                    }
+                }
+                PeerEvent::Barrier(done) => {
+                    let _ = done.send(());
+                }
             }
         }
     };
@@ -650,9 +677,25 @@ impl Peer {
             } else {
                 None
             };
-        self.wire
-            .request(method, params, channel.as_deref(), false, dispatch)
-            .await
+        let ordered = matches!(
+            method,
+            "Target.getTargets"
+                | "Target.getTargetInfo"
+                | "Target.attachToTarget"
+                | "Target.attachToBrowserTarget"
+                | "Target.setDiscoverTargets"
+                | "Target.setAutoAttach"
+                | "Target.detachFromTarget"
+        );
+        if ordered {
+            self.wire
+                .ordered_request(method, params, channel.as_deref(), false, dispatch)
+                .await
+        } else {
+            self.wire
+                .request(method, params, channel.as_deref(), false, dispatch)
+                .await
+        }
     }
 
     /// Finish already-dispatched window mutations even if their client goes
@@ -732,17 +775,25 @@ impl Peer {
                 let session = result
                     .get("sessionId")
                     .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
                     .ok_or_else(ProtocolError::unconfirmed)?;
                 let target = params.get("targetId").and_then(Value::as_str);
+                if self.lock().rejected_attachments.remove(session) {
+                    return Err(ProtocolError::unavailable_target());
+                }
                 if let Some(target) = target
                     && !self.scope.allows(target).await?
                 {
-                    self.inject(
-                        "Target.detachFromTarget",
-                        json!({"sessionId": session}),
-                        channel,
-                    )
-                    .await?;
+                    let detached = self
+                        .inject_ordered(
+                            "Target.detachFromTarget",
+                            json!({"sessionId": session}),
+                            channel,
+                        )
+                        .await;
+                    if self.forget(session) {
+                        detached?;
+                    }
                     return Err(ProtocolError::unavailable_target());
                 }
                 self.remember(session, target, channel, flatten, true)?;
@@ -852,6 +903,12 @@ impl Peer {
             .await
     }
 
+    async fn inject_ordered(&self, method: &str, params: Value, channel: &Channel) -> Reply {
+        self.wire
+            .ordered_request(method, params, channel.as_deref(), true, None)
+            .await
+    }
+
     async fn event(&self, event: QueuedEvent) -> Result<(), ProtocolError> {
         let mut event = event.value;
         let channel = text_field(&event, "sessionId").map(str::to_owned);
@@ -862,6 +919,9 @@ impl Peer {
             .unwrap_or_default();
         match text_field(&event, "method") {
             Some("Target.targetCreated" | "Target.targetInfoChanged") => {
+                if self.session_available(&channel).await.is_err() {
+                    return Ok(());
+                }
                 let Some(info) = params
                     .get("targetInfo")
                     .cloned()
@@ -889,6 +949,9 @@ impl Peer {
                 replace_target_info(&mut event, self.scope.public_info(info));
             }
             Some("Target.targetDestroyed") => {
+                if self.session_available(&channel).await.is_err() {
+                    return Ok(());
+                }
                 if !text_field(&params, "targetId").is_some_and(|id| {
                     self.lock()
                         .visible
@@ -909,11 +972,17 @@ impl Peer {
                 let Some(session) = text_field(&params, "sessionId") else {
                     return Err(ProtocolError::unconfirmed());
                 };
-                let (parents, flatten) = self.attachment_provenance(&channel, &info, session);
-                self.scope.inherit(&info, parents);
-                if self.session_available(&channel).await.is_err()
-                    || !self.scope.contains(info.clone()).await?
-                {
+                let channel_ok = self.session_available(&channel).await.is_ok();
+                let (parents, flatten) = if channel_ok {
+                    self.resolve_attachment_provenance(&channel, &info, session)
+                        .await?
+                } else {
+                    (Vec::new(), true)
+                };
+                if !parents.is_empty() {
+                    self.scope.inherit(&info, parents);
+                }
+                if !channel_ok || !self.scope.contains(info.clone()).await? {
                     if params.get("waitingForDebugger").and_then(Value::as_bool) == Some(true) {
                         self.inject(
                             "Runtime.runIfWaitingForDebugger",
@@ -928,6 +997,16 @@ impl Peer {
                         &channel,
                     )
                     .await?;
+                    let mut state = self.lock();
+                    if state.pending.iter().any(|(key, request)| {
+                        key.0 == channel
+                            && request.as_ref().is_some_and(|attach| {
+                                !attach.automatic
+                                    && attach.target.as_deref() == Some(info.target_id())
+                            })
+                    }) {
+                        state.rejected_attachments.insert(session.into());
+                    }
                     return Ok(());
                 }
                 self.remember(session, Some(info.target_id()), &channel, flatten, false)?;
@@ -938,63 +1017,86 @@ impl Peer {
                 if !text_field(&params, "sessionId").is_some_and(|id| self.forget(id)) {
                     return Ok(());
                 }
+                let _ = self.session_available(&channel).await;
             }
             // The provider receives only flat attachments. Legacy envelopes
             // originate exclusively from the peer's checked session registry.
             Some("Target.receivedMessageFromTarget") => return Ok(()),
-            _ => {}
+            _ => {
+                if self.session_available(&channel).await.is_err() {
+                    return Ok(());
+                }
+            }
         }
         self.emit(&channel, event);
         Ok(())
     }
 
-    fn attachment_provenance(
+    async fn resolve_attachment_provenance(
         &self,
         channel: &Channel,
         info: &TargetInfo,
         id: &str,
-    ) -> (Vec<String>, bool) {
-        let state = self.lock();
-        let auto = state.automatic.get(channel);
-        let flatten = state
-            .sessions
-            .get(id)
-            .map(|session| session.flatten)
-            .or_else(|| {
-                let mut requests = state.pending.iter().filter_map(|(key, request)| {
-                    request
-                        .as_ref()
-                        .filter(|attach| {
-                            &key.0 == channel && attach.target.as_deref() == Some(info.target_id())
-                        })
-                        .map(|attach| attach.flatten)
-                });
-                let first = requests.next()?;
-                requests.all(|mode| mode == first).then_some(first)
-            })
-            .or_else(|| {
-                state.pending.iter().find_map(|(key, request)| {
-                    request
-                        .as_ref()
-                        .filter(|attach| &key.0 == channel && attach.automatic)
-                        .map(|attach| attach.flatten)
+    ) -> Result<(Vec<String>, bool), ProtocolError> {
+        let (flatten, channel_target, auto_roots) = {
+            let state = self.lock();
+            let auto = state.automatic.get(channel);
+            let flatten = state
+                .sessions
+                .get(id)
+                .map(|session| session.flatten)
+                .or_else(|| {
+                    let mut requests = state.pending.iter().filter_map(|(key, request)| {
+                        request
+                            .as_ref()
+                            .filter(|attach| {
+                                &key.0 == channel
+                                    && attach.target.as_deref() == Some(info.target_id())
+                            })
+                            .map(|attach| attach.flatten)
+                    });
+                    let first = requests.next()?;
+                    requests.all(|mode| mode == first).then_some(first)
                 })
-            })
-            .or_else(|| auto.map(|auto| auto.flatten))
-            .unwrap_or(true);
+                .or_else(|| {
+                    state.pending.iter().find_map(|(key, request)| {
+                        request
+                            .as_ref()
+                            .filter(|attach| &key.0 == channel && attach.automatic)
+                            .map(|attach| attach.flatten)
+                    })
+                })
+                .or_else(|| auto.map(|auto| auto.flatten))
+                .unwrap_or(true);
+            let channel_target = channel
+                .as_ref()
+                .and_then(|id| state.sessions.get(id))
+                .and_then(|session| session.target.clone());
+            let auto_roots: Vec<String> = auto
+                .map(|auto| auto.roots.keys().cloned().collect())
+                .unwrap_or_default();
+            (flatten, channel_target, auto_roots)
+        };
         let mut parents = Vec::new();
-        if let Some(id) = info.parent_id().filter(|id| self.scope.admits(id)) {
-            parents.push(id.into());
-        } else if let Some(id) = channel
-            .as_ref()
-            .and_then(|id| state.sessions.get(id))
-            .and_then(|session| session.target.as_ref())
+        if let Some(parent_id) = info.parent_id()
+            && self.scope.allows(parent_id).await?
         {
-            parents.push(id.clone());
-        } else if let Some(auto) = auto {
-            parents.extend(auto.roots.keys().cloned());
+            parents.push(parent_id.into());
+        } else if let Some(target_id) = channel_target {
+            parents.push(target_id);
+        } else if !auto_roots.is_empty() {
+            let mut all_allowed = true;
+            for root in &auto_roots {
+                if !self.scope.allows(root).await? {
+                    all_allowed = false;
+                    break;
+                }
+            }
+            if all_allowed {
+                parents = auto_roots;
+            }
         }
-        (parents, flatten)
+        Ok((parents, flatten))
     }
 
     fn mark_visible(
@@ -1094,7 +1196,7 @@ impl Peer {
                 && self.lock().sessions.get(&id) == Some(&session)
             {
                 let detached = self
-                    .inject(
+                    .inject_ordered(
                         "Target.detachFromTarget",
                         json!({"sessionId": id}),
                         &session.parent,

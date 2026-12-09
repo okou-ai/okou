@@ -232,6 +232,7 @@ pub struct Browser {
     pub bootstrap_events: usize,
     pub ready: bool,
     pub wake: bool,
+    pub emit_after_attach: Option<(String, Value)>,
 }
 
 impl Browser {
@@ -258,6 +259,7 @@ impl Browser {
             bootstrap_events: 0,
             ready: true,
             wake: true,
+            emit_after_attach: None,
         };
         browser.put("BROWSER", "browser", "", -1, -1, None);
         browser.put("TAB-A", "tab", "", 0, 1, None);
@@ -621,6 +623,9 @@ impl Browser {
             json!({ "sessionId": id, "targetInfo": info, "waitingForDebugger": waiting }),
             parent,
         );
+        if let Some((method, params)) = self.emit_after_attach.clone() {
+            self.event(&method, params, Some(id.clone()));
+        }
         id
     }
 

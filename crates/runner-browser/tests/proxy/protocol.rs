@@ -1131,3 +1131,75 @@ async fn reselection_only_releases_the_browser_attachment_owned_by_related_mode(
     );
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn child_events_immediately_following_attached_to_target_are_preserved_in_order() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    harness
+        .provider
+        .edit(|browser| {
+            browser.emit_after_attach = Some((
+                "Runtime.executionContextCreated".into(),
+                json!({"context": {"id": 1}}),
+            ));
+        })
+        .await;
+    let session = client.attach("A", true, None).await;
+    let attached = client
+        .event("Target.attachedToTarget", |event| {
+            event["params"]["sessionId"] == session
+        })
+        .await;
+    assert_eq!(attached["params"]["targetInfo"]["targetId"], "A");
+    let context = client
+        .event("Runtime.executionContextCreated", |event| {
+            event["sessionId"] == session
+        })
+        .await;
+    assert_eq!(context["params"]["context"]["id"], 1);
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn target_moving_out_during_attach_detaches_once_and_keeps_peer_alive() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    client
+        .result("Target.createTarget", json!({"url": "about:blank"}), None)
+        .await;
+    let mut held = harness
+        .provider
+        .hold("Target.attachToTarget", Some("A"))
+        .await;
+    let attach = client
+        .send(
+            "Target.attachToTarget",
+            json!({"targetId": "A", "flatten": true}),
+            None,
+        )
+        .await;
+    held.observed().await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("A", 1))
+        .await;
+    let start = harness.provider.calls().await.len();
+    held.resume(&harness.provider).await;
+    let reply = client.reply(attach).await;
+    assert_eq!(reply["error"]["code"], -32000);
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    let detaches: Vec<_> = harness
+        .provider
+        .calls()
+        .await
+        .into_iter()
+        .skip(start)
+        .filter(|call| call.method == "Target.detachFromTarget")
+        .collect();
+    assert_eq!(detaches.len(), 1, "{detaches:?}");
+    harness.finish().await;
+}
