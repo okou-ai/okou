@@ -151,8 +151,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables remoteDevices for everyone and honors Lab overrides", () => {
-    const key = FeatureSwitchKey.RemoteDevices;
+  it.each([
+    FeatureSwitchKey.RemoteDevices,
+    FeatureSwitchKey.UsageSubscriptionTokens,
+  ])("enables %s for everyone and honors Lab overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [
       {},
