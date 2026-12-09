@@ -165,6 +165,11 @@ fun AssistantRecoveryPanel(
             it.selection != read.selection && it.reset != null && it.outcome == null
         } == true
     val unknownReset = attempt?.reset != null && attempt.outcome == null
+    val showActions =
+        entry.pending == null &&
+            !input.hasRejectedContinuation(attempt) &&
+            attempt?.submitted != true
+    val recoveryEnabled = !busy && !savingModel && !unknownReset && !unresolvedOther
     val recoveryProgress = read.selection?.let(input.recovering::get)
     val account = read.data?.resetAccount
     var confirmReset by remember(read.selection, account?.id) { mutableStateOf(false) }
@@ -195,9 +200,14 @@ fun AssistantRecoveryPanel(
         if (read.phase == ChatReadPhase.Failed && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
         val data = read.data
-        if (data == null && initialClassification.canChangeModel && changeModel != null) {
+        if (
+            data == null &&
+                showActions &&
+                initialClassification.canChangeModel &&
+                changeModel != null
+        ) {
             ConversationActionButtons {
-                Button(onClick = changeModel, enabled = !busy && !savingModel) {
+                Button(onClick = changeModel, enabled = recoveryEnabled) {
                     Text(stringResource(R.string.recovery_change_model))
                 }
             }
@@ -231,17 +241,12 @@ fun AssistantRecoveryPanel(
                 attempt?.outcome == ResetSubscriptionResultOutcome.NOCREDIT ->
                     RecoveryNote(stringResource(R.string.recovery_no_credit), error = true)
             }
-            if (
-                data.classification.canContinue &&
-                    entry.pending == null &&
-                    !input.hasRejectedContinuation(attempt) &&
-                    attempt?.submitted != true
-            )
+            if (data.classification.canContinue && showActions)
                 ConversationActionButtons {
                     if (data.canSend)
                         Button(
                             onClick = { composer.recover(target, data.selection.failureId) },
-                            enabled = !busy && !savingModel && !unknownReset && !unresolvedOther,
+                            enabled = recoveryEnabled,
                         ) {
                             Text(
                                 stringResource(
@@ -255,13 +260,13 @@ fun AssistantRecoveryPanel(
                             )
                         }
                     if (data.classification.canChangeModel && changeModel != null) {
-                        val enabled = !busy && !savingModel && !unknownReset && !unresolvedOther
                         val label = stringResource(R.string.recovery_change_model)
                         if (data.canSend)
-                            OutlinedButton(onClick = changeModel, enabled = enabled) {
+                            OutlinedButton(onClick = changeModel, enabled = recoveryEnabled) {
                                 Text(label)
                             }
-                        else Button(onClick = changeModel, enabled = enabled) { Text(label) }
+                        else
+                            Button(onClick = changeModel, enabled = recoveryEnabled) { Text(label) }
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
                         val resetEnabled =
