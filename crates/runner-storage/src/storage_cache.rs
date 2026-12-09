@@ -54,6 +54,7 @@ use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -138,6 +139,15 @@ const BACKGROUND_FILL_SLOW_HEADERS_MIN_SAMPLES: usize = 2;
 const FRESH_DELIVERY_SCAN_LIMIT: usize = 64;
 const FRESH_DELIVERY_PER_RUN_LIMIT: usize = 4;
 const FRESH_DELIVERY_RUNNER_LIMIT: usize = 8;
+const FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES: u64 = 64 * 1024;
+const FRESH_DELIVERY_SMALL_PER_RUN_LIMIT: usize = 24;
+const FRESH_DELIVERY_SMALL_RUNNER_LIMIT: usize = 64;
+const FRESH_DELIVERY_HTTP_PER_RUN_LIMIT: usize = 12;
+const FRESH_DELIVERY_HTTP_RUNNER_LIMIT: usize = 16;
+
+fn is_small_archive_hint(archive_size: Option<u64>) -> bool {
+    archive_size.is_some_and(|size| size > 0 && size <= FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES)
+}
 
 /// Maximum number of archives staged in one guest batch write.
 const GUEST_STAGE_BATCH_MAX_FILES: usize = guest_contracts::storage_files::MAX_STAGED_ARCHIVES;
@@ -331,19 +341,26 @@ impl FreshDeliveryScanSummary {
 
 /// Runner-wide admission control for bounded archive delivery.
 ///
-/// Clones share one semaphore, so concurrent executor attempts draw from the
-/// same `FRESH_DELIVERY_RUNNER_LIMIT`. For an admitted archive, the owned
-/// permit follows the downloaded body through atomic cache publication.
-/// Staging completion or inline input encoding releases the original body and
-/// its permit. This bounds retained runner-owned archive bodies across runs.
-/// Clones also share one lazy same-origin HTTP pool with at most eight idle
-/// sockets and a four-minute idle timeout. Origin replacement releases the cached
-/// client; admitted fetches can retain its old pool until their owned tasks end.
+/// Regular/unknown-size archives share `permits` (`FRESH_DELIVERY_RUNNER_LIMIT`
+/// bodies up to `CACHE_MAX_SIZE`), while known small archives (`<= 64 KiB`)
+/// share `small_permits` (`FRESH_DELIVERY_SMALL_RUNNER_LIMIT`). Active HTTP
+/// fetches across both tiers share `http_permits` (`FRESH_DELIVERY_HTTP_RUNNER_LIMIT`)
+/// with a per-run cap of `FRESH_DELIVERY_HTTP_PER_RUN_LIMIT` so small-archive
+/// bursts complete in at most two waves while leaving capacity for concurrent
+/// runs. For an admitted archive, the body permit follows the downloaded bytes
+/// through atomic cache publication until staging or inline encoding completes;
+/// the HTTP permit is released once the body download ends. Clones share one
+/// lazy same-origin HTTP pool with at most `FRESH_DELIVERY_HTTP_RUNNER_LIMIT`
+/// idle sockets and a four-minute idle timeout. Origin replacement releases the
+/// cached client; admitted fetches can retain its old pool until their owned
+/// tasks end.
 /// Runner teardown must call [`Self::shutdown`] after stopping job producers to
 /// join accepted bodies, including publications detached by a lost job owner.
 #[derive(Clone)]
 pub struct FreshArchiveDeliveryAdmission {
     permits: Arc<Semaphore>,
+    small_permits: Arc<Semaphore>,
+    http_permits: Arc<Semaphore>,
     http: Arc<Mutex<Option<FreshArchiveHttpClient>>>,
     accepted: TaskTracker,
 }
@@ -356,6 +373,7 @@ struct FreshArchiveHttpClient {
 struct FreshArchivePermit {
     capacity: OwnedSemaphorePermit,
     completion: TaskTrackerToken,
+    is_small: bool,
 }
 
 impl FreshArchivePermit {
@@ -363,6 +381,7 @@ impl FreshArchivePermit {
         Some(Self {
             capacity: self.capacity.split(count)?,
             completion: self.completion.clone(),
+            is_small: self.is_small,
         })
     }
 }
@@ -371,6 +390,8 @@ impl FreshArchiveDeliveryAdmission {
     pub fn new() -> Self {
         Self {
             permits: Arc::new(Semaphore::new(FRESH_DELIVERY_RUNNER_LIMIT)),
+            small_permits: Arc::new(Semaphore::new(FRESH_DELIVERY_SMALL_RUNNER_LIMIT)),
+            http_permits: Arc::new(Semaphore::new(FRESH_DELIVERY_HTTP_RUNNER_LIMIT)),
             http: Arc::new(Mutex::new(None)),
             accepted: TaskTracker::new(),
         }
@@ -385,6 +406,17 @@ impl FreshArchiveDeliveryAdmission {
         Ok(FreshArchivePermit {
             capacity,
             completion,
+            is_small: false,
+        })
+    }
+
+    fn try_reserve_small(&self, count: u32) -> Result<FreshArchivePermit, TryAcquireError> {
+        let completion = self.accepted.token();
+        let capacity = Arc::clone(&self.small_permits).try_acquire_many_owned(count)?;
+        Ok(FreshArchivePermit {
+            capacity,
+            completion,
+            is_small: true,
         })
     }
 
@@ -395,13 +427,14 @@ impl FreshArchiveDeliveryAdmission {
     /// witness until the publication and retained body actually retire.
     pub async fn shutdown(&self) {
         self.permits.close();
+        self.small_permits.close();
         self.accepted.close();
         self.accepted.wait().await;
     }
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn is_closed_for_test(&self) -> bool {
-        self.permits.is_closed()
+        self.permits.is_closed() && self.small_permits.is_closed()
     }
 
     fn client_for_archive(&self, archive_url: &str) -> RunnerResult<Client> {
@@ -425,7 +458,7 @@ impl FreshArchiveDeliveryAdmission {
         // cached. There is no await while holding this initialization lock.
         let client = archive_client_builder()
             .redirect(reqwest::redirect::Policy::none())
-            .pool_max_idle_per_host(FRESH_DELIVERY_RUNNER_LIMIT)
+            .pool_max_idle_per_host(FRESH_DELIVERY_HTTP_RUNNER_LIMIT)
             .pool_idle_timeout(FRESH_DELIVERY_HTTP_IDLE_TIMEOUT)
             .connector_layer(ConnectionAttemptLayer)
             .build()
@@ -474,10 +507,10 @@ impl FreshArchivePhaseRecord {
 }
 
 /// At most eight phases per archive: headers/body for three attempts, then
-/// apply-wait/publication once. Four admitted archives therefore retain at most
-/// 32 records. Records live outside fetch tasks so aborting and joining retains
-/// their last observed phase. Draining never holds the lock while recording
-/// telemetry.
+/// apply-wait/publication once. Regular and small-archive per-run budgets bound
+/// total phase records per run. Records live outside fetch tasks so aborting
+/// and joining retains their last observed phase. Draining never holds the lock
+/// while recording telemetry.
 #[derive(Clone, Default)]
 struct FreshArchivePhaseRecords {
     records: Arc<Mutex<Vec<FreshArchivePhaseRecord>>>,
@@ -700,6 +733,7 @@ pub struct FreshArchiveDelivery {
     classification: JoinSet<FreshArchiveClassification>,
     groups: Option<Vec<CacheTargetGroup>>,
     owned_keys: HashSet<(String, String)>,
+    per_run_regular: Arc<AtomicUsize>,
     apply: Vec<oneshot::Sender<()>>,
     fetches: JoinSet<FreshArchiveFetchTaskResult>,
     publications: JoinSet<FreshArchivePublicationTaskResult>,
@@ -708,6 +742,7 @@ pub struct FreshArchiveDelivery {
 struct FreshArchiveClassification {
     groups: Vec<CacheTargetGroup>,
     owned_keys: HashSet<(String, String)>,
+    per_run_regular: Arc<AtomicUsize>,
     apply: Vec<oneshot::Sender<()>>,
     fetches: JoinSet<FreshArchiveFetchTaskResult>,
     metrics: CacheProcessMetrics,
@@ -770,9 +805,16 @@ impl FreshArchiveDelivery {
             .record(telemetry, classified.result.is_ok());
         self.groups = Some(classified.groups);
         self.owned_keys = classified.owned_keys;
+        self.per_run_regular = classified.per_run_regular;
         self.apply = classified.apply;
         self.fetches = classified.fetches;
         classified.result
+    }
+
+    fn regular_owned_count(&self) -> usize {
+        self.per_run_regular
+            .load(Ordering::Acquire)
+            .min(FRESH_DELIVERY_PER_RUN_LIMIT)
     }
 
     /// Cancels and awaits delivery work when its prepared plan will not be applied.
@@ -1979,15 +2021,19 @@ async fn populate_cache_inner(
         };
 
         let mut outcomes = if let Some(delivery) = fresh_delivery.as_deref_mut() {
-            // Count every admitted cold body against the four-body envelope,
-            // including those already downloaded and waiting for Guest delivery.
-            let ordinary_concurrency = CONCURRENCY.saturating_sub(owned_keys.len());
-            // Decoded inputs make an early handoff useful at saturation. Any
-            // ordinary cache reads must wait for fresh staging to free slots.
+            // Count only regular-tier cold bodies against the four-body
+            // large-archive envelope so small <= 64 KiB fetches do not starve
+            // local warm-archive reads or early Guest overlap.
+            let ordinary_concurrency = CONCURRENCY.saturating_sub(delivery.regular_owned_count());
+            // Decoded inputs make an early handoff useful at saturation, and
+            // Blank can still retain single-batch warm archives after staging.
             let has_ready_inputs = application.is_some() && !decoded_outcomes.is_empty();
+            let can_retain_warm = application
+                .as_ref()
+                .is_some_and(|application| application.can_retain_warm_archives());
             if !owned_keys.is_empty()
                 && !target_groups.is_empty()
-                && (ordinary_concurrency > 0 || has_ready_inputs)
+                && (ordinary_concurrency > 0 || has_ready_inputs || can_retain_warm)
             {
                 let prepared = population::prepare_mixed(
                     delivery,
@@ -2015,8 +2061,7 @@ async fn populate_cache_inner(
             let mut resolved = delivery.resolve(home, stage.telemetry).await?;
             if target_groups.is_empty()
                 && let Some(application) = application.as_deref_mut()
-                && let Some(retained) =
-                    application.retain_fresh_archives(&mut resolved, stage.metrics)
+                && let Some(retained) = application.retain_fresh_archives(&mut resolved)
             {
                 retained
             } else {
@@ -2043,6 +2088,11 @@ async fn populate_cache_inner(
         Ok(outcomes)
     }
     .await;
+    if stage_result.is_ok()
+        && let Some(application) = application.as_deref_mut()
+    {
+        application.retain_stage_metrics(&mut stage_metrics);
+    }
     stage_metrics.record_total(telemetry);
     let outcomes = match stage_result {
         Ok(outcomes) => outcomes,
@@ -2267,6 +2317,7 @@ pub async fn prepare_fresh_archive_delivery(
         classification,
         groups: None,
         owned_keys: HashSet::new(),
+        per_run_regular: Arc::new(AtomicUsize::new(0)),
         apply: Vec::new(),
         fetches: JoinSet::new(),
         publications: JoinSet::new(),
@@ -2296,6 +2347,9 @@ async fn classify_fresh_archives(
         apply: Vec::new(),
         fetches: JoinSet::new(),
         phase_records,
+        per_run_http: Arc::new(Semaphore::new(FRESH_DELIVERY_HTTP_PER_RUN_LIMIT)),
+        per_run_regular: Arc::new(AtomicUsize::new(0)),
+        small_admitted: 0,
     };
     let prepare = async {
         // Metadata hints do not pin bodies or locks. Preserve manifest order and
@@ -2339,16 +2393,23 @@ async fn classify_fresh_archives(
         })
         .buffered(CONCURRENCY);
         tokio::pin!(inspections);
-        let mut expanded = Vec::new();
+        let mut expanded_small = Vec::new();
+        let mut expanded_regular = Vec::new();
+        let mut small_per_run_reported = false;
+        let mut regular_per_run_reported = false;
         while let Some(inspection) = inspections.next().await {
-            if requests.apply.len() >= FRESH_DELIVERY_PER_RUN_LIMIT {
-                scan_summary.per_run = true;
-                metrics.record(
-                    STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                    Duration::ZERO,
-                    true,
-                    Some("per-run"),
-                );
+            if requests.per_run_regular.load(Ordering::Acquire) >= FRESH_DELIVERY_PER_RUN_LIMIT
+                && requests.small_admitted >= FRESH_DELIVERY_SMALL_PER_RUN_LIMIT
+            {
+                if !regular_per_run_reported && !small_per_run_reported {
+                    scan_summary.per_run = true;
+                    metrics.record(
+                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                        Duration::ZERO,
+                        true,
+                        Some("per-run"),
+                    );
+                }
                 break;
             }
             let (position, index, warm) = inspection?;
@@ -2381,6 +2442,7 @@ async fn classify_fresh_archives(
                 );
                 continue;
             }
+            let is_small = is_small_archive_hint(group.archive_size);
             if suffix {
                 // Expanding only part of a run can serialize Host delivery and
                 // Guest download. Collect a complete bounded suffix before any
@@ -2388,7 +2450,57 @@ async fn classify_fresh_archives(
                 if group.archive_size.is_none() {
                     return Ok(());
                 }
-                if expanded.len() + requests.apply.len() == FRESH_DELIVERY_PER_RUN_LIMIT {
+                if is_small {
+                    if expanded_small.len() + requests.small_admitted
+                        >= FRESH_DELIVERY_SMALL_PER_RUN_LIMIT
+                    {
+                        scan_summary.per_run = true;
+                        metrics.record(
+                            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                            Duration::ZERO,
+                            true,
+                            Some("per-run"),
+                        );
+                        return Ok(());
+                    }
+                    expanded_small.push(index);
+                } else {
+                    if expanded_regular.len() + requests.per_run_regular.load(Ordering::Acquire)
+                        >= FRESH_DELIVERY_PER_RUN_LIMIT
+                    {
+                        scan_summary.per_run = true;
+                        metrics.record(
+                            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                            Duration::ZERO,
+                            true,
+                            Some("per-run"),
+                        );
+                        return Ok(());
+                    }
+                    expanded_regular.push(index);
+                }
+                continue;
+            }
+            if is_small {
+                if requests.small_admitted >= FRESH_DELIVERY_SMALL_PER_RUN_LIMIT {
+                    if !small_per_run_reported {
+                        small_per_run_reported = true;
+                        scan_summary.per_run = true;
+                        metrics.record(
+                            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                            Duration::ZERO,
+                            true,
+                            Some("per-run"),
+                        );
+                    }
+                    ordinary_required = true;
+                    continue;
+                }
+            } else if requests.per_run_regular.load(Ordering::Acquire)
+                >= FRESH_DELIVERY_PER_RUN_LIMIT
+            {
+                if !regular_per_run_reported {
+                    regular_per_run_reported = true;
                     scan_summary.per_run = true;
                     metrics.record(
                         STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
@@ -2396,12 +2508,16 @@ async fn classify_fresh_archives(
                         true,
                         Some("per-run"),
                     );
-                    return Ok(());
                 }
-                expanded.push(index);
+                ordinary_required = true;
                 continue;
             }
-            let permit = match admission.try_reserve(1) {
+            let permit = if is_small {
+                admission.try_reserve_small(1)
+            } else {
+                admission.try_reserve(1)
+            };
+            let permit = match permit {
                 Ok(permit) => permit,
                 Err(_) => {
                     scan_summary.runner_wide = true;
@@ -2417,6 +2533,21 @@ async fn classify_fresh_archives(
             };
             match claim_fresh_archive(group, &home, &mut metrics).await? {
                 FreshArchiveClaim::Cold(writer) => {
+                    if !permit.is_small && !try_claim_per_run_regular(&requests.per_run_regular, 1)
+                    {
+                        if !regular_per_run_reported {
+                            regular_per_run_reported = true;
+                            scan_summary.per_run = true;
+                            metrics.record(
+                                STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                                Duration::ZERO,
+                                true,
+                                Some("per-run"),
+                            );
+                        }
+                        ordinary_required = true;
+                        continue;
+                    }
                     requests.start(
                         group,
                         writer,
@@ -2430,41 +2561,98 @@ async fn classify_fresh_archives(
                 FreshArchiveClaim::Busy => ordinary_required = true,
             }
         }
-        if ordinary_required || expanded.is_empty() {
+        if ordinary_required || (expanded_small.is_empty() && expanded_regular.is_empty()) {
             return Ok(());
         }
 
         // This nonblocking reservation is all-or-none across simultaneous runs.
-        // Keep it bounded by the remaining cumulative per-run allowance.
-        let mut permits = match admission.try_reserve(expanded.len() as u32) {
-            Ok(permits) => permits,
-            Err(_) => {
-                scan_summary.runner_wide = true;
-                metrics.record(
-                    STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                    Duration::ZERO,
-                    true,
-                    Some("runner-wide"),
-                );
-                return Ok(());
+        // Keep it bounded by the remaining cumulative per-run allowances.
+        let mut small_permits = if expanded_small.is_empty() {
+            None
+        } else {
+            match admission.try_reserve_small(expanded_small.len() as u32) {
+                Ok(permits) => Some(permits),
+                Err(_) => {
+                    scan_summary.runner_wide = true;
+                    metrics.record(
+                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                        Duration::ZERO,
+                        true,
+                        Some("runner-wide"),
+                    );
+                    return Ok(());
+                }
+            }
+        };
+        let mut regular_permits = if expanded_regular.is_empty() {
+            None
+        } else {
+            match admission.try_reserve(expanded_regular.len() as u32) {
+                Ok(permits) => Some(permits),
+                Err(_) => {
+                    scan_summary.runner_wide = true;
+                    metrics.record(
+                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                        Duration::ZERO,
+                        true,
+                        Some("runner-wide"),
+                    );
+                    return Ok(());
+                }
             }
         };
         let mut claims = Vec::new();
-        for index in expanded {
+        for index in expanded_small {
             let group = groups.get(index).ok_or_else(|| {
                 RunnerError::Internal("invalid archive classification group".into())
             })?;
-            let permit = permits.split(1).ok_or_else(|| {
-                RunnerError::Internal("incomplete expanded archive reservation".into())
-            })?;
+            let permit = small_permits
+                .as_mut()
+                .and_then(|permits| permits.split(1))
+                .ok_or_else(|| {
+                    RunnerError::Internal("incomplete expanded archive reservation".into())
+                })?;
             match claim_fresh_archive(group, &home, &mut metrics).await? {
                 FreshArchiveClaim::Cold(writer) => claims.push((group, writer, permit)),
                 FreshArchiveClaim::Warm => {} // Drop the unused reservation immediately.
                 FreshArchiveClaim::Busy => return Ok(()),
             }
         }
-        // No GET has started for these claims. A busy writer above releases all
-        // locks and permits, leaving the complete expanded set on ordinary delivery.
+        for index in expanded_regular {
+            let group = groups.get(index).ok_or_else(|| {
+                RunnerError::Internal("invalid archive classification group".into())
+            })?;
+            let permit = regular_permits
+                .as_mut()
+                .and_then(|permits| permits.split(1))
+                .ok_or_else(|| {
+                    RunnerError::Internal("incomplete expanded archive reservation".into())
+                })?;
+            match claim_fresh_archive(group, &home, &mut metrics).await? {
+                FreshArchiveClaim::Cold(writer) => claims.push((group, writer, permit)),
+                FreshArchiveClaim::Warm => {} // Drop the unused reservation immediately.
+                FreshArchiveClaim::Busy => return Ok(()),
+            }
+        }
+        let regular_claims = claims
+            .iter()
+            .filter(|(_, _, permit)| !permit.is_small)
+            .count();
+        if regular_claims > 0
+            && !try_claim_per_run_regular(&requests.per_run_regular, regular_claims)
+        {
+            scan_summary.per_run = true;
+            metrics.record(
+                STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+                Duration::ZERO,
+                true,
+                Some("per-run"),
+            );
+            return Ok(());
+        }
+        // No GET has started for these claims. A busy writer or per-run cap
+        // above releases all locks and permits, leaving the complete expanded
+        // set on ordinary delivery.
         for (group, writer, permit) in claims {
             requests.start(
                 group,
@@ -2491,6 +2679,7 @@ async fn classify_fresh_archives(
     FreshArchiveClassification {
         groups,
         owned_keys: requests.owned_keys,
+        per_run_regular: requests.per_run_regular,
         apply: requests.apply,
         fetches: requests.fetches,
         metrics,
@@ -2551,11 +2740,24 @@ async fn claim_fresh_archive(
     Ok(FreshArchiveClaim::Cold(writer))
 }
 
+fn try_claim_per_run_regular(counter: &AtomicUsize, count: usize) -> bool {
+    counter
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            current
+                .checked_add(count)
+                .filter(|next| *next <= FRESH_DELIVERY_PER_RUN_LIMIT)
+        })
+        .is_ok()
+}
+
 struct FreshArchiveRequests {
     owned_keys: HashSet<(String, String)>,
     apply: Vec<oneshot::Sender<()>>,
     fetches: JoinSet<FreshArchiveFetchTaskResult>,
     phase_records: FreshArchivePhaseRecords,
+    per_run_http: Arc<Semaphore>,
+    per_run_regular: Arc<AtomicUsize>,
+    small_admitted: usize,
 }
 
 impl FreshArchiveRequests {
@@ -2575,15 +2777,55 @@ impl FreshArchiveRequests {
         let group = group.clone();
         let cancel = cancel.clone();
         let phase_records = self.phase_records.clone();
+        let per_run_http = Arc::clone(&self.per_run_http);
+        let per_run_regular = Arc::clone(&self.per_run_regular);
+        let admission = admission.clone();
         let (apply_tx, apply_rx) = oneshot::channel();
         self.owned_keys.insert(group.key());
         self.apply.push(apply_tx);
+        if permit.is_small {
+            self.small_admitted += 1;
+        }
         self.fetches.spawn(async move {
-            let fetch = tokio::select! {
-                biased;
-                () = cancel.cancelled() => Err(FreshArchiveFetchError::permanent("cancelled")),
-                result = fetch_fresh_archive(&http, &archive_url, group.archive_size, representative, &phase_records) => result,
-            };
+            let mut permit = permit;
+            // Bound active HTTP requests per Run and Runner-wide, and release
+            // those permits before apply_wait so subsequent waves can overlap
+            // with sandbox boot.
+            let fetch = async {
+                let _per_run_http = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {
+                        return Err(FreshArchiveFetchError::permanent("cancelled"));
+                    }
+                    acquired = per_run_http.acquire_owned() => {
+                        acquired.map_err(|_| FreshArchiveFetchError::permanent("cancelled"))?
+                    }
+                };
+                let _runner_http = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {
+                        return Err(FreshArchiveFetchError::permanent("cancelled"));
+                    }
+                    acquired = Arc::clone(&admission.http_permits).acquire_owned() => {
+                        acquired.map_err(|_| FreshArchiveFetchError::permanent("cancelled"))?
+                    }
+                };
+                let spec = FreshArchiveFetchSpec {
+                    http: &http,
+                    archive_url: &archive_url,
+                    expected_size: group.archive_size,
+                    representative,
+                    phase_records: &phase_records,
+                    admission: &admission,
+                    per_run_regular: &per_run_regular,
+                };
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => Err(FreshArchiveFetchError::permanent("cancelled")),
+                    result = fetch_fresh_archive(&spec, &mut permit) => result,
+                }
+            }
+            .await;
             let (bytes, size_source) = match fetch {
                 Ok(download) => download,
                 Err(error) => return FreshArchiveFetchTaskResult::Terminal { error },
@@ -2600,7 +2842,11 @@ impl FreshArchiveRequests {
             phase.finish(result);
             match result {
                 Ok(()) => FreshArchiveFetchTaskResult::Downloaded(FreshArchiveDownloaded {
-                    group, bytes, size_source, writer, permit,
+                    group,
+                    bytes,
+                    size_source,
+                    writer,
+                    permit,
                 }),
                 Err(reason) => FreshArchiveFetchTaskResult::Terminal {
                     error: FreshArchiveFetchError::permanent(reason),
@@ -2617,27 +2863,27 @@ impl FreshArchiveRequests {
     }
 }
 
+struct FreshArchiveFetchSpec<'a> {
+    http: &'a Client,
+    archive_url: &'a str,
+    expected_size: Option<u64>,
+    representative: ArchiveHandle,
+    phase_records: &'a FreshArchivePhaseRecords,
+    admission: &'a FreshArchiveDeliveryAdmission,
+    per_run_regular: &'a AtomicUsize,
+}
+
 /// Retries remain within this owner, with the same URL, writer and permit.
 /// Exhaustion is terminal; no second Guest download owner follows a failure.
 async fn fetch_fresh_archive(
-    http: &Client,
-    archive_url: &str,
-    expected_size: Option<u64>,
-    representative: ArchiveHandle,
-    phase_records: &FreshArchivePhaseRecords,
+    spec: &FreshArchiveFetchSpec<'_>,
+    permit: &mut FreshArchivePermit,
 ) -> Result<(Bytes, FreshArchiveSizeSource), FreshArchiveFetchError> {
     let mut budget = ObjectDownloadRetryBudget::default();
     let mut first_attempt = true;
     loop {
         let result = budget
-            .run_attempt(fetch_fresh_archive_once(
-                http,
-                archive_url,
-                expected_size,
-                representative,
-                phase_records,
-                first_attempt,
-            ))
+            .run_attempt(fetch_fresh_archive_once(spec, permit, first_attempt))
             .await
             .map_err(|_| FreshArchiveFetchError::permanent("timeout"))?;
         match result {
@@ -2648,7 +2894,7 @@ async fn fetch_fresh_archive(
                 };
                 info!(
                     action = "storage_cache_fresh_delivery_retry",
-                    r2_key = crate::r2_download::key_from_url(archive_url).as_deref(),
+                    r2_key = crate::r2_download::key_from_url(spec.archive_url).as_deref(),
                     attempt = retry.attempt(),
                     max_attempts = OBJECT_DOWNLOAD_MAX_ATTEMPTS,
                     reason = error.reason,
@@ -2669,20 +2915,19 @@ async fn fetch_fresh_archive(
 }
 
 async fn fetch_fresh_archive_once(
-    http: &Client,
-    archive_url: &str,
-    expected_size: Option<u64>,
-    representative: ArchiveHandle,
-    phase_records: &FreshArchivePhaseRecords,
+    spec: &FreshArchiveFetchSpec<'_>,
+    permit: &mut FreshArchivePermit,
     first_attempt: bool,
 ) -> Result<(Bytes, FreshArchiveSizeSource), FreshArchiveFetchError> {
-    let (phase, connection_attempt_observer) = FreshArchivePhaseGuard::new_headers(phase_records);
+    let (phase, connection_attempt_observer) =
+        FreshArchivePhaseGuard::new_headers(spec.phase_records);
     let connect_timeout = first_attempt.then_some(FRESH_DELIVERY_FIRST_CONNECT_TIMEOUT);
     let mut mismatch = None;
     let headers = connection_attempt_observer
         .scope(connect_timeout, async {
-            let request = http
-                .get(archive_url)
+            let request = spec
+                .http
+                .get(spec.archive_url)
                 .timeout(OBJECT_DOWNLOAD_TIMEOUT)
                 .send();
             // Keep reqwest's whole-request timer through body consumption. Only
@@ -2708,13 +2953,13 @@ async fn fetch_fresh_archive_once(
             }
 
             let response_size = response.content_length();
-            let (exact_size, size_source) = match expected_size {
+            let (exact_size, size_source) = match spec.expected_size {
                 Some(expected) => {
                     if let Some(size) = response_size.filter(|size| *size != expected) {
                         mismatch = Some(ArchiveSizeMismatch::new(
                             expected,
                             size,
-                            representative,
+                            spec.representative,
                             response.headers(),
                         ));
                     }
@@ -2759,6 +3004,18 @@ async fn fetch_fresh_archive_once(
                     },
                 ));
             }
+            if permit.is_small && exact_size > FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES {
+                if !try_claim_per_run_regular(spec.per_run_regular, 1) {
+                    return Err(FreshArchiveFetchError::permanent("small-archive-oversized"));
+                }
+                match spec.admission.try_reserve(1) {
+                    Ok(regular_permit) => *permit = regular_permit,
+                    Err(_) => {
+                        spec.per_run_regular.fetch_sub(1, Ordering::AcqRel);
+                        return Err(FreshArchiveFetchError::permanent("small-archive-oversized"));
+                    }
+                }
+            }
             Ok((response, response_size, exact_size, size_source))
         })
         .await;
@@ -2767,24 +3024,34 @@ async fn fetch_fresh_archive_once(
         mismatch,
     );
     let (mut response, response_size, exact_size, size_source) = headers?;
+    let permitted_max_bytes = if permit.is_small {
+        FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES
+    } else {
+        CACHE_MAX_SIZE
+    };
 
-    let phase = FreshArchivePhaseGuard::new(phase_records, STORAGE_CACHE_FRESH_DELIVERY_BODY);
+    let phase = FreshArchivePhaseGuard::new(spec.phase_records, STORAGE_CACHE_FRESH_DELIVERY_BODY);
     let body = async {
         let mut body = BoundedArchiveBody::new(
-            initial_body_capacity(response_size, Some(exact_size), CACHE_MAX_SIZE),
-            CACHE_MAX_SIZE,
+            initial_body_capacity(response_size, Some(exact_size), exact_size),
+            exact_size,
         );
         while let Some(chunk) = response
             .chunk()
             .await
             .map_err(|error| FreshArchiveFetchError::from_reqwest("body", error))?
         {
-            if body
+            if let Some(observed_size) = body
                 .append(&chunk)
                 .map_err(|_| FreshArchiveFetchError::permanent("body-length-overflow"))?
-                .is_some()
             {
-                return Err(FreshArchiveFetchError::permanent("body-oversized"));
+                return Err(FreshArchiveFetchError::permanent(
+                    if observed_size > permitted_max_bytes {
+                        "body-oversized"
+                    } else {
+                        "body-size-mismatch"
+                    },
+                ));
             }
         }
         if body
