@@ -532,6 +532,8 @@ private fun WorkspaceSettingsContent(
         return
     }
     when (destination) {
+        SettingsDestination.OpenSourceLicenses,
+        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns the offline pages.
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance ->
             WorkspaceSettingsDataPage(
@@ -690,6 +692,14 @@ private fun WorkspaceSettingsContent(
                             )
                         }
                     } else null,
+                about = {
+                    SettingsRow(
+                        stringResource(R.string.settings_open_source_licenses),
+                        leading = { SettingsIcon(R.drawable.ic_description) },
+                        modifier = focusFor(SettingsDestination.OpenSourceLicenses),
+                        onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
+                    )
+                },
             )
             if (instructionsOpen && interactive) {
                 PersonalInstructionsSettings(
