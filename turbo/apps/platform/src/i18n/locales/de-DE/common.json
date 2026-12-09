@@ -3605,27 +3605,27 @@
       "items": {
         "black-slabs": {
           "prompt": "Erstelle eine Website für Betriebssoftware mit Kundenbeispielen, Preisen und einem Link zur Demo-Buchung.",
-          "title": "Demo für Unternehmenssoftware"
+          "title": "Software-Demo buchen"
         },
         "blueprint-grid": {
           "prompt": "Erstelle eine Padelclub-Website, auf der Spieler den Club kennenlernen und Plätze oder Trainingsstunden buchen können.",
-          "title": "Padelplätze und Training buchen"
+          "title": "Platz- und Kursbuchung"
         },
         "coastal-hotel": {
           "prompt": "Erstelle eine Produktseite, die Funktionen erklärt, Tarife vergleicht und zu einem kostenlosen Test einlädt.",
-          "title": "Tarife und kostenloser Test"
+          "title": "Tarife und Gratis-Test"
         },
         "dot-matrix": {
           "prompt": "Erstelle die Website eines Markenstudios mit unseren Leistungen und einem Link zum Beratungsgespräch.",
-          "title": "Beratung im Markenstudio"
+          "title": "Markenstudio-Beratung"
         },
         "frame-stack": {
           "prompt": "Erstelle eine Website, die durch die wichtigsten Produktfunktionen führt und zur kostenlosen Testversion einlädt.",
-          "title": "Tour durch die Produktfunktionen"
+          "title": "Produkt-Rundgang"
         },
         "frosted-scatter": {
           "prompt": "Erstelle eine Produktwebsite mit bebilderten Kundenbeispielen und leicht auffindbaren Preisen.",
-          "title": "Kundenbeispiele in Bildern"
+          "title": "Kundenstorys in Bildern"
         },
         "gallery-wall": {
           "prompt": "Erstelle eine Kollektionsseite, die einzelne Produkte vorstellt und zum Stöbern in der gesamten Kollektion einlädt.",
@@ -3633,7 +3633,7 @@
         },
         "glass-bloom": {
           "prompt": "Erstelle eine Produktseite mit Funktionsübersicht, Preisen und Antworten auf häufige Fragen.",
-          "title": "Produktübersicht und FAQ"
+          "title": "Überblick und FAQ"
         },
         "serif-stack": {
           "prompt": "Erstelle eine Produktseite mit ausgewählten Projekten als Fallstudien und einem Link zur Preisübersicht.",
@@ -3641,15 +3641,15 @@
         },
         "sticker-pop": {
           "prompt": "Erstelle eine Seite zur Produkteinführung, die Vorteile erklärt und zur Anmeldung einlädt.",
-          "title": "Produkteinführung und Anmeldung"
+          "title": "Launch und Anmeldung"
         },
         "warm-cards": {
           "prompt": "Erstelle eine Produktwebsite mit einem Vorteil pro Karte, Kundenbeispielen und einem Link zu den Preisen.",
-          "title": "Produktvorteile im Überblick"
+          "title": "Produktvorteile"
         }
       },
       "reset": "Alle Beispiele anzeigen",
-      "search": "Website-Beispiele suchen",
+      "search": "Beispiele suchen",
       "title": "Website-Beispiele",
       "use": "Dieses Beispiel verwenden"
     },

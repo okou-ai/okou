@@ -3661,27 +3661,27 @@
       "items": {
         "black-slabs": {
           "prompt": "Crea un sitio de software de operaciones con historias de clientes, precios y un enlace para reservar una demostración.",
-          "title": "Demostración de software empresarial"
+          "title": "Demo de software"
         },
         "blueprint-grid": {
           "prompt": "Crea un sitio para un club de pádel donde se pueda conocer el club y reservar una pista o una clase.",
-          "title": "Reservas de pistas y clases de pádel"
+          "title": "Pistas y clases de pádel"
         },
         "coastal-hotel": {
           "prompt": "Crea una página de producto que explique las funciones, compare los planes e invite a iniciar una prueba gratuita.",
-          "title": "Planes y pruebas gratuitas"
+          "title": "Planes y prueba gratis"
         },
         "dot-matrix": {
           "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
-          "title": "Consultas con un estudio de marca"
+          "title": "Consultoría de marca"
         },
         "frame-stack": {
           "prompt": "Crea un sitio que muestre paso a paso las funciones principales del producto e invite a probarlo gratis.",
-          "title": "Recorrido por las funciones"
+          "title": "Tour de funciones"
         },
         "frosted-scatter": {
           "prompt": "Crea una web de producto con historias de clientes ilustradas con fotos y precios fáciles de encontrar.",
-          "title": "Casos de clientes en fotos"
+          "title": "Historias en fotos"
         },
         "gallery-wall": {
           "prompt": "Crea una página que muestre los productos de una colección e invite a explorarla entera.",
@@ -3689,11 +3689,11 @@
         },
         "glass-bloom": {
           "prompt": "Crea una página de producto con funciones destacadas, precios y respuestas a las preguntas frecuentes.",
-          "title": "Resumen del producto y preguntas frecuentes"
+          "title": "Producto y FAQ"
         },
         "serif-stack": {
           "prompt": "Crea una página de producto que presente proyectos seleccionados como casos prácticos e incluya un enlace a los precios.",
-          "title": "Casos prácticos del producto"
+          "title": "Casos prácticos"
         },
         "sticker-pop": {
           "prompt": "Crea una página que presente un producto nuevo e invite a registrarse.",
@@ -3705,7 +3705,7 @@
         }
       },
       "reset": "Ver todos los ejemplos",
-      "search": "Buscar ejemplos de sitios web",
+      "search": "Buscar ejemplos",
       "title": "Ejemplos de sitios web",
       "use": "Usar este ejemplo"
     },

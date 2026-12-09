@@ -3609,7 +3609,7 @@
         },
         "blueprint-grid": {
           "prompt": "Build a padel club website where players can explore the club, book a court, or book a lesson.",
-          "title": "Padel court and lesson booking"
+          "title": "Court and lesson booking"
         },
         "coastal-hotel": {
           "prompt": "Create a product landing page that explains the features, compares plans, and invites visitors to start a free trial.",
@@ -3617,15 +3617,15 @@
         },
         "dot-matrix": {
           "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
-          "title": "Brand studio consultations"
+          "title": "Brand studio consulting"
         },
         "frame-stack": {
           "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
-          "title": "Product feature walkthrough"
+          "title": "Product feature tour"
         },
         "frosted-scatter": {
           "prompt": "Create a product site that pairs customer stories with photos and makes pricing easy to find.",
-          "title": "Customer stories in photos"
+          "title": "Customer photo stories"
         },
         "gallery-wall": {
           "prompt": "Build a product collection page that shows the items and guides visitors to browse the collection.",
@@ -3633,7 +3633,7 @@
         },
         "glass-bloom": {
           "prompt": "Build a product landing page with feature highlights, pricing, and answers to common questions.",
-          "title": "Product overview and FAQs"
+          "title": "Product intro and FAQ"
         },
         "serif-stack": {
           "prompt": "Create a product page that presents selected projects as case studies and links to pricing.",
@@ -3641,15 +3641,15 @@
         },
         "sticker-pop": {
           "prompt": "Create a launch page that introduces the new product and invites visitors to sign up.",
-          "title": "Product launch and signup"
+          "title": "Launch page and signup"
         },
         "warm-cards": {
           "prompt": "Create a product website with one key benefit per card, customer examples, and a link to pricing.",
-          "title": "Product benefits at a glance"
+          "title": "Key product benefits"
         }
       },
       "reset": "Show all examples",
-      "search": "Search website examples",
+      "search": "Search examples",
       "title": "Website examples",
       "use": "Use this example"
     },

@@ -3584,15 +3584,15 @@
       "items": {
         "black-slabs": {
           "prompt": "Buat situs perangkat lunak operasional yang memuat kisah pelanggan, harga, dan tautan untuk memesan demo.",
-          "title": "Demo perangkat lunak perusahaan"
+          "title": "Demo perangkat lunak"
         },
         "blueprint-grid": {
           "prompt": "Buat situs klub padel yang memperkenalkan klub dan memungkinkan pemain memesan lapangan atau kelas.",
-          "title": "Pemesanan lapangan dan kelas padel"
+          "title": "Pesan lapangan & kelas"
         },
         "coastal-hotel": {
           "prompt": "Buat halaman produk yang menjelaskan fitur, membandingkan paket, dan mengajak pengunjung mencoba gratis.",
-          "title": "Perbandingan paket dan uji coba gratis"
+          "title": "Paket & coba gratis"
         },
         "dot-matrix": {
           "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
@@ -3604,7 +3604,7 @@
         },
         "frosted-scatter": {
           "prompt": "Buat situs produk yang menceritakan pengalaman pelanggan melalui foto dan menampilkan harga dengan jelas.",
-          "title": "Kisah pelanggan dalam foto"
+          "title": "Kisah pelanggan"
         },
         "gallery-wall": {
           "prompt": "Buat halaman koleksi yang menampilkan produk dan mengajak pengunjung menjelajahi seluruh koleksi.",
@@ -3612,7 +3612,7 @@
         },
         "glass-bloom": {
           "prompt": "Buat halaman produk dengan fitur unggulan, harga, dan jawaban atas pertanyaan umum.",
-          "title": "Ringkasan produk dan tanya jawab"
+          "title": "Ringkasan produk & FAQ"
         },
         "serif-stack": {
           "prompt": "Buat halaman produk yang menyajikan proyek pilihan sebagai studi kasus dan menautkan daftar harga.",
@@ -3620,7 +3620,7 @@
         },
         "sticker-pop": {
           "prompt": "Buat halaman peluncuran yang memperkenalkan produk baru dan mengajak pengunjung mendaftar.",
-          "title": "Peluncuran produk dan pendaftaran"
+          "title": "Rilis produk & daftar"
         },
         "warm-cards": {
           "prompt": "Buat situs produk dengan satu manfaat per kartu, contoh pelanggan, dan tautan ke harga.",
@@ -3628,7 +3628,7 @@
         }
       },
       "reset": "Lihat semua contoh",
-      "search": "Cari contoh situs web",
+      "search": "Cari contoh",
       "title": "Contoh situs web",
       "use": "Gunakan contoh ini"
     },

@@ -46,7 +46,7 @@ test("the purpose filters use the catalog's covers, full previews and template I
   const editor = await findComposerEditor();
   await fill(editor, "Make it bilingual.");
   const gallery = await openWebsite();
-  await within(gallery).findByText("Padel court and lesson booking");
+  await within(gallery).findByText("Court and lesson booking");
   expect(within(gallery).queryByText(court.title)).not.toBeInTheDocument();
   expect(
     Array.from(gallery.querySelectorAll("img"), (image) => {
@@ -60,7 +60,7 @@ test("the purpose filters use the catalog's covers, full previews and template I
       });
     }),
   );
-  const search = within(gallery).getByLabelText("Search website examples");
+  const search = within(gallery).getByLabelText("Search examples");
   click(await findAction("radio", "Booking", gallery));
   expect(
     within(gallery).queryByText("Enterprise software demo"),
@@ -105,11 +105,7 @@ test("switching examples updates the suggested template and brief while retainin
   click(await findAction("button", "Shop a collection", await openWebsite()));
   await expectInlineTemplate("Gallery Wall");
   click(
-    await findAction(
-      "button",
-      "Brand studio consultations",
-      await openWebsite(),
-    ),
+    await findAction("button", "Brand studio consulting", await openWebsite()),
   );
   await expectInlineTemplate("Dot Matrix");
   expect(editor).toHaveTextContent("book a call");
