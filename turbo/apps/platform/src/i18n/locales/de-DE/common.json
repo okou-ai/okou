@@ -3593,56 +3593,59 @@
     },
     "websiteExamples": {
       "categories": {
-        "all": "Alle",
+        "all": "Alle Beispiele",
         "booking": "Buchung",
-        "course": "Kurse",
-        "launch": "Produktstart",
-        "portfolio": "Portfolio",
-        "shop": "Shop",
-        "tool": "Tools"
+        "marketing": "Produktmarketing",
+        "services": "Beratung",
+        "shop": "Einkaufen"
       },
       "categoryLabel": "Zweck der Website",
+      "defaultPrompt": "Erstelle eine Website mit dieser Vorlage.",
       "empty": "Keine passenden Beispiele",
       "items": {
-        "alpine": {
-          "description": "Wechsle die Serie und blättere durch Landschaftsfotos.",
-          "prompt": "Erstelle eine Portfolio-Website für Fotografie mit großformatigen Berglandschaften. Besucher sollen zwischen Serien wechseln und die Bilder durchblättern können.",
-          "title": "Portfolio für Bergfotografie"
+        "black-slabs": {
+          "prompt": "Erstelle eine Website für Betriebssoftware mit Kundenbeispielen, Preisen und einem Link zur Demo-Buchung.",
+          "title": "Demo für Unternehmenssoftware"
         },
-        "audio": {
-          "description": "Vergleiche die Farben und lass dich zum Verkaufsstart benachrichtigen.",
-          "prompt": "Erstelle eine Produktseite für kabellose Kopfhörer mit großen Fotos, Farbauswahl, Akkulaufzeit und Anmeldung zur Benachrichtigung zum Verkaufsstart.",
-          "title": "Produktstart für Kopfhörer mit Geräuschunterdrückung"
+        "blueprint-grid": {
+          "prompt": "Erstelle eine Padelclub-Website, auf der Spieler den Club kennenlernen und Plätze oder Trainingsstunden buchen können.",
+          "title": "Padelplätze und Training buchen"
         },
-        "brew": {
-          "description": "Öffne eine Lektion und wechsle zwischen den Kapiteln.",
-          "prompt": "Erstelle eine Kurswebsite für Handfilterkaffee mit Kapiteln zu Zubehör, Mahlgrad und Aufgießen. Die erste Lektion soll als Vorschau lesbar sein, mit Navigation zwischen Kapiteln.",
-          "title": "Einstieg in den Handfilterkaffee"
+        "coastal-hotel": {
+          "prompt": "Erstelle eine Produktseite, die Funktionen erklärt, Tarife vergleicht und zu einem kostenlosen Test einlädt.",
+          "title": "Tarife und kostenloser Test"
         },
-        "clay": {
-          "description": "Wähle eine Glasur und lege eine Tasse in den Warenkorb.",
-          "prompt": "Erstelle einen Onlineshop für Keramik mit Produktfotos bei Tageslicht. Kunden sollen eine Glasur wählen, den Preis sehen und eine Tasse in den Warenkorb legen können.",
-          "title": "Shop für handgemachte Keramik"
+        "dot-matrix": {
+          "prompt": "Erstelle die Website eines Markenstudios mit unseren Leistungen und einem Link zum Beratungsgespräch.",
+          "title": "Beratung im Markenstudio"
         },
-        "court": {
-          "description": "Wähle einen Tag und prüfe die freien Spielzeiten.",
-          "prompt": "Erstelle eine Buchungswebsite für einen Tennisclub mit Fotos von Sandplätzen. Spieler sollen ein Datum wählen, freie Zeiten sehen und einen Platz buchen können.",
-          "title": "Tennisplatz buchen"
+        "frame-stack": {
+          "prompt": "Erstelle eine Website, die durch die wichtigsten Produktfunktionen führt und zur kostenlosen Testversion einlädt.",
+          "title": "Tour durch die Produktfunktionen"
         },
-        "hotel": {
-          "description": "Wähle deinen Reisezeitraum und sieh dir freie Zimmer an.",
-          "prompt": "Erstelle eine Buchungswebsite für eine Pension am Meer mit Zimmerfotos. Zeige nach Auswahl von An- und Abreise freie Zimmer und Preise pro Nacht.",
-          "title": "Zimmerbuchung am Meer"
+        "frosted-scatter": {
+          "prompt": "Erstelle eine Produktwebsite mit bebilderten Kundenbeispielen und leicht auffindbaren Preisen.",
+          "title": "Kundenbeispiele in Bildern"
         },
-        "pack": {
-          "description": "Hake Gegenstände ab und verfolge deinen Packfortschritt.",
-          "prompt": "Erstelle eine Website mit interaktiver Packliste für Wochenendreisen. Gruppiere Kleidung, wichtige Dinge und Elektronik und aktualisiere den Fortschritt beim Abhaken.",
-          "title": "Packliste fürs Wochenende"
+        "gallery-wall": {
+          "prompt": "Erstelle eine Kollektionsseite, die einzelne Produkte vorstellt und zum Stöbern in der gesamten Kollektion einlädt.",
+          "title": "Eine Kollektion entdecken"
         },
-        "studio": {
-          "description": "Öffne ein Designprojekt und lies den Kundenauftrag.",
-          "prompt": "Erstelle eine Portfolio-Website für Markenidentität und Verpackungsdesign. Stelle in jedem Projekt Kundenbriefing, Gestaltungsentscheidungen und Ergebnis vor.",
-          "title": "Fallstudien für Markendesign"
+        "glass-bloom": {
+          "prompt": "Erstelle eine Produktseite mit Funktionsübersicht, Preisen und Antworten auf häufige Fragen.",
+          "title": "Produktübersicht und FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Erstelle eine Produktseite mit ausgewählten Projekten als Fallstudien und einem Link zur Preisübersicht.",
+          "title": "Fallstudien zum Produkt"
+        },
+        "sticker-pop": {
+          "prompt": "Erstelle eine Seite zur Produkteinführung, die Vorteile erklärt und zur Anmeldung einlädt.",
+          "title": "Produkteinführung und Anmeldung"
+        },
+        "warm-cards": {
+          "prompt": "Erstelle eine Produktwebsite mit einem Vorteil pro Karte, Kundenbeispielen und einem Link zu den Preisen.",
+          "title": "Produktvorteile im Überblick"
         }
       },
       "reset": "Alle Beispiele anzeigen",

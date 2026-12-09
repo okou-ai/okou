@@ -3595,54 +3595,57 @@
       "categories": {
         "all": "All examples",
         "booking": "Booking",
-        "course": "Courses",
-        "launch": "Product launch",
-        "portfolio": "Portfolio",
-        "shop": "Shop",
-        "tool": "Tools"
+        "marketing": "Product marketing",
+        "services": "Services",
+        "shop": "Shopping"
       },
       "categoryLabel": "Website purpose",
+      "defaultPrompt": "Create a website using this template.",
       "empty": "No matching examples",
       "items": {
-        "alpine": {
-          "description": "Switch series and browse landscape photographs.",
-          "prompt": "Build a photography portfolio website with full-bleed mountain landscapes. Let visitors switch series and browse the photographs.",
-          "title": "Landscape photography portfolio"
+        "black-slabs": {
+          "prompt": "Build a product site for operations software with customer stories, pricing, and a way to book a demo.",
+          "title": "Enterprise software demo"
         },
-        "audio": {
-          "description": "Compare finishes and sign up for a launch alert.",
-          "prompt": "Build a product launch page for wireless headphones with large product photos, color options, battery life and a launch notification signup.",
-          "title": "Noise-cancelling headphone launch"
+        "blueprint-grid": {
+          "prompt": "Build a padel club website where players can explore the club, book a court, or book a lesson.",
+          "title": "Padel court and lesson booking"
         },
-        "brew": {
-          "description": "Open a lesson and move between chapters.",
-          "prompt": "Build a website for a pour-over coffee course with chapters on equipment, grind and pouring. Let learners preview the first lesson and move between chapters.",
-          "title": "Pour-over coffee course"
+        "coastal-hotel": {
+          "prompt": "Create a product landing page that explains the features, compares plans, and invites visitors to start a free trial.",
+          "title": "Plans and free trials"
         },
-        "clay": {
-          "description": "Choose a glaze and add a cup to your bag.",
-          "prompt": "Build a warm, photo-led online ceramics shop where customers can pick a glaze, see the price and add a cup to their cart.",
-          "title": "Handmade ceramics shop"
+        "dot-matrix": {
+          "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
+          "title": "Brand studio consultations"
         },
-        "court": {
-          "description": "Pick a day to see available court times.",
-          "prompt": "Build a tennis club booking website with clay-court photos. Let players choose a date, see available times and reserve a court.",
-          "title": "Tennis club court booking"
+        "frame-stack": {
+          "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
+          "title": "Product feature walkthrough"
         },
-        "hotel": {
-          "description": "Choose your dates to see available rooms.",
-          "prompt": "Build a seaside guesthouse booking website with room photos. Let guests choose check-in and check-out dates and see available rooms and nightly rates.",
-          "title": "Seaside guesthouse reservations"
+        "frosted-scatter": {
+          "prompt": "Create a product site that pairs customer stories with photos and makes pricing easy to find.",
+          "title": "Customer stories in photos"
         },
-        "pack": {
-          "description": "Check off items and see your packing progress.",
-          "prompt": "Build an interactive website for a weekend packing checklist. Group items by clothing, essentials and electronics, and update the packing progress as items are checked off.",
-          "title": "Weekend packing checklist"
+        "gallery-wall": {
+          "prompt": "Build a product collection page that shows the items and guides visitors to browse the collection.",
+          "title": "Shop a collection"
         },
-        "studio": {
-          "description": "Open a design project to read the client brief.",
-          "prompt": "Build a portfolio website for a brand designer’s identity and packaging projects. Open each case study to show the client brief, design decisions and finished work.",
-          "title": "Brand designer case studies"
+        "glass-bloom": {
+          "prompt": "Build a product landing page with feature highlights, pricing, and answers to common questions.",
+          "title": "Product overview and FAQs"
+        },
+        "serif-stack": {
+          "prompt": "Create a product page that presents selected projects as case studies and links to pricing.",
+          "title": "Product case studies"
+        },
+        "sticker-pop": {
+          "prompt": "Create a launch page that introduces the new product and invites visitors to sign up.",
+          "title": "Product launch and signup"
+        },
+        "warm-cards": {
+          "prompt": "Create a product website with one key benefit per card, customer examples, and a link to pricing.",
+          "title": "Product benefits at a glance"
         }
       },
       "reset": "Show all examples",

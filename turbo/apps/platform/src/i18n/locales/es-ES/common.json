@@ -3649,56 +3649,59 @@
     },
     "websiteExamples": {
       "categories": {
-        "all": "Todos",
+        "all": "Todos los ejemplos",
         "booking": "Reservas",
-        "course": "Cursos",
-        "launch": "Lanzamientos",
-        "portfolio": "Portafolio",
-        "shop": "Tienda",
-        "tool": "Herramientas"
+        "marketing": "Marketing de producto",
+        "services": "Consultoría",
+        "shop": "Compras"
       },
       "categoryLabel": "Finalidad del sitio",
+      "defaultPrompt": "Crea un sitio web con esta plantilla.",
       "empty": "No hay ejemplos que coincidan",
       "items": {
-        "alpine": {
-          "description": "Cambia de serie y recorre las fotografías de paisajes.",
-          "prompt": "Crea un sitio web de fotografía con paisajes de montaña a pantalla completa. Permite cambiar de serie y recorrer las fotografías.",
-          "title": "Portafolio de fotografía de montaña"
+        "black-slabs": {
+          "prompt": "Crea un sitio de software de operaciones con historias de clientes, precios y un enlace para reservar una demostración.",
+          "title": "Demostración de software empresarial"
         },
-        "audio": {
-          "description": "Compara los acabados y apúntate al aviso de lanzamiento.",
-          "prompt": "Crea una página de lanzamiento de auriculares inalámbricos con fotos grandes, selección de color, autonomía y registro para recibir un aviso de disponibilidad.",
-          "title": "Lanzamiento de auriculares con cancelación de ruido"
+        "blueprint-grid": {
+          "prompt": "Crea un sitio para un club de pádel donde se pueda conocer el club y reservar una pista o una clase.",
+          "title": "Reservas de pistas y clases de pádel"
         },
-        "brew": {
-          "description": "Abre una lección y pasa de un capítulo a otro.",
-          "prompt": "Crea un sitio web para un curso de café de filtro con capítulos sobre equipo, molienda y vertido. Permite leer la primera lección y cambiar de capítulo.",
-          "title": "Curso de café de filtro"
+        "coastal-hotel": {
+          "prompt": "Crea una página de producto que explique las funciones, compare los planes e invite a iniciar una prueba gratuita.",
+          "title": "Planes y pruebas gratuitas"
         },
-        "clay": {
-          "description": "Elige un esmalte y añade una taza a la cesta.",
-          "prompt": "Crea una tienda en línea de cerámica con fotos de producto con luz natural. Permite elegir el esmalte, ver el precio y añadir una taza al carrito.",
-          "title": "Tienda de cerámica artesanal"
+        "dot-matrix": {
+          "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
+          "title": "Consultas con un estudio de marca"
         },
-        "court": {
-          "description": "Elige un día y consulta los horarios disponibles.",
-          "prompt": "Crea una web de reservas para un club de tenis con fotos de pistas de tierra batida. Permite elegir fecha, consultar horarios libres y reservar pista.",
-          "title": "Reserva de pistas de tenis"
+        "frame-stack": {
+          "prompt": "Crea un sitio que muestre paso a paso las funciones principales del producto e invite a probarlo gratis.",
+          "title": "Recorrido por las funciones"
         },
-        "hotel": {
-          "description": "Elige tus fechas y consulta las habitaciones disponibles.",
-          "prompt": "Crea una web para reservar alojamiento junto al mar con fotos de las habitaciones. Muestra disponibilidad y precios por noche según las fechas de entrada y salida.",
-          "title": "Reservas de un alojamiento junto al mar"
+        "frosted-scatter": {
+          "prompt": "Crea una web de producto con historias de clientes ilustradas con fotos y precios fáciles de encontrar.",
+          "title": "Casos de clientes en fotos"
         },
-        "pack": {
-          "description": "Marca lo que ya has guardado y consulta tu progreso.",
-          "prompt": "Crea una web con una lista de equipaje para escapadas. Agrupa ropa, artículos esenciales y electrónica, y actualiza el progreso al marcar cada artículo.",
-          "title": "Lista de equipaje para el fin de semana"
+        "gallery-wall": {
+          "prompt": "Crea una página que muestre los productos de una colección e invite a explorarla entera.",
+          "title": "Explorar una colección"
         },
-        "studio": {
-          "description": "Abre un proyecto de diseño y lee el encargo del cliente.",
-          "prompt": "Crea un portafolio web de identidad de marca y diseño de envases. Muestra el encargo, las decisiones de diseño y el resultado de cada proyecto.",
-          "title": "Casos de diseño de marca"
+        "glass-bloom": {
+          "prompt": "Crea una página de producto con funciones destacadas, precios y respuestas a las preguntas frecuentes.",
+          "title": "Resumen del producto y preguntas frecuentes"
+        },
+        "serif-stack": {
+          "prompt": "Crea una página de producto que presente proyectos seleccionados como casos prácticos e incluya un enlace a los precios.",
+          "title": "Casos prácticos del producto"
+        },
+        "sticker-pop": {
+          "prompt": "Crea una página que presente un producto nuevo e invite a registrarse.",
+          "title": "Lanzamiento y registro"
+        },
+        "warm-cards": {
+          "prompt": "Crea un sitio de producto con una ventaja por tarjeta, ejemplos de clientes y un enlace a los precios.",
+          "title": "Ventajas del producto"
         }
       },
       "reset": "Ver todos los ejemplos",

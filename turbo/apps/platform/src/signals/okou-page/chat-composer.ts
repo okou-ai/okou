@@ -1,4 +1,7 @@
-import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import type {
+  BuiltinDocumentTemplateItem,
+  BuiltinWebsiteTemplateItem,
+} from "@okouai/api-contracts/contracts/builtin-templates";
 import { createDocumentTemplateSignals } from "./document-template-preview.ts";
 import { command, computed, state } from "ccstate";
 import { onRef } from "../utils.ts";
@@ -14,13 +17,9 @@ import {
   openCustomTemplate$,
 } from "./custom-template-library.ts";
 
-export interface ComposerWebsitePreview {
-  readonly title: string;
-  readonly previewImageUrl: string;
-  readonly previewUrl: string;
-  /** Present when the preview can start an editable example brief. */
-  readonly example?: { readonly prompt: string; readonly description: string };
-}
+export type ComposerWebsitePreview = BuiltinWebsiteTemplateItem & {
+  readonly examplePrompt?: string;
+};
 
 function createBasicComposerUiSignals() {
   const internalModelPickerOpen$ = state(false);
@@ -115,29 +114,6 @@ function createTemplatePreviewSignals(
   const closeTemplatePreview$ = command(({ set }) => {
     set(open$, false);
   });
-  // Escape inside a cross-origin example cannot bubble to the dialog.
-  const websiteExampleFrameRef$ = onRef<HTMLIFrameElement>(
-    command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
-      const item = get(websiteItem$);
-      if (!item?.example) {
-        return;
-      }
-      const origin = new URL(item.previewUrl).origin;
-      window.addEventListener(
-        "message",
-        (event: MessageEvent<unknown>) => {
-          if (
-            event.source === frame.contentWindow &&
-            event.origin === origin &&
-            event.data === "okou:close-website-example"
-          ) {
-            set(closeTemplatePreview$);
-          }
-        },
-        { signal },
-      );
-    }),
-  );
   const completeTemplatePreviewClose$ = command(({ get, set }) => {
     if (get(open$)) {
       return;
@@ -170,7 +146,6 @@ function createTemplatePreviewSignals(
     setTemplatePreviewFinalFocus$: focus.setFinalFocus$,
     focusTemplatePreviewRef$,
     deleteCustomTemplate$,
-    websiteExampleFrameRef$,
     websiteTemplatePreviewItem$,
     websiteTemplatePreviewLoaded$,
     markWebsiteTemplatePreviewLoaded$,

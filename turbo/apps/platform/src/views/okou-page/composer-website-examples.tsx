@@ -2,18 +2,22 @@ import { Button, Input, SegmentControl, SegmentControlItem } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
+import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
+import { websitePreview } from "./composer-template-catalog.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
   WEBSITE_EXAMPLE_CATEGORIES,
-  WEBSITE_EXAMPLES,
+  WEBSITE_EXAMPLE_PURPOSES,
+  hasWebsiteExampleCopy,
 } from "../../signals/okou-page/composer-website-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
-import { TemplateCard } from "./template-card.tsx";
+import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 
-const EXAMPLE_ASSETS = "website-examples/v1";
+const EXAMPLE_GRID =
+  "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4";
 
 export function ComposerWebsiteExamples({
   signals,
@@ -27,95 +31,95 @@ export function ComposerWebsiteExamples({
     },
     { returnObjects: true },
   );
+  const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const filters = signals.taskChips.websiteExamples;
   const category = useGet(filters.category$);
   const setCategory = useSet(filters.category$);
   const query = useGet(filters.query$);
   const setQuery = useSet(filters.query$);
   const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  const matches = WEBSITE_EXAMPLES.filter((item) => {
-    const { title, description, prompt } = copy.items[item.id];
-    const searchable =
-      `${title} ${copy.categories[item.category]} ${description} ${prompt}`.toLocaleLowerCase();
-    return (
-      (category === "all" || category === item.category) &&
-      words.every((word) => {
-        return searchable.includes(word);
-      })
-    );
+  const matches = (catalog?.websites ?? []).flatMap((item) => {
+    const example = hasWebsiteExampleCopy(item.slug)
+      ? {
+          ...copy.items[item.slug],
+          purpose: WEBSITE_EXAMPLE_PURPOSES[item.slug],
+        }
+      : { title: item.title, prompt: copy.defaultPrompt, purpose: null };
+    if (category !== "all" && category !== example.purpose) {
+      return [];
+    }
+    const categoryLabel = example.purpose
+      ? copy.categories[example.purpose]
+      : "";
+    const searchable = [
+      item.title,
+      item.slug,
+      item.description,
+      example.title,
+      example.prompt,
+      categoryLabel,
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    return words.every((word) => {
+      return searchable.includes(word);
+    })
+      ? [{ item, title: example.title, prompt: example.prompt }]
+      : [];
   });
 
   return (
     <section
       aria-label={copy.title}
+      aria-busy={isLoading || undefined}
       className="@container flex min-w-0 flex-col gap-3"
     >
-      <div className="flex min-w-0 flex-col-reverse gap-2 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-        <div className="min-w-0 overflow-x-auto [scrollbar-width:thin]">
-          <SegmentControl
-            size="sm"
-            variant="plain"
-            aria-label={copy.categoryLabel}
-            value={category}
-            onValueChange={setCategory}
-            className="w-max max-w-none"
-          >
-            {WEBSITE_EXAMPLE_CATEGORIES.map((c) => {
-              return (
-                <SegmentControlItem
-                  key={c}
-                  value={c}
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  {copy.categories[c]}
-                </SegmentControlItem>
-              );
-            })}
-          </SegmentControl>
+      <WebsiteExampleToolbar filters={filters} labels={copy} />
+      {isLoading ? (
+        <div className={EXAMPLE_GRID}>
+          {templateCardSkeletons({
+            columns: 4,
+            leadingCount: 0,
+            ratio: "aspect-video",
+          })}
         </div>
-        <div className="relative min-w-0 shrink-0 @2xl:w-40">
-          <Search
-            size={15}
-            aria-hidden
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            aria-label={copy.search}
-            placeholder={copy.search}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.currentTarget.value);
-            }}
-            className="h-8 pl-8"
-          />
-        </div>
-      </div>
-      {matches.length === 0 ? (
+      ) : catalog === null ? (
+        <p
+          role="status"
+          className="py-8 text-center text-sm text-muted-foreground"
+        >
+          {t(($) => {
+            return $.templates.loadFailed;
+          })}
+        </p>
+      ) : matches.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-8">
           <p role="status" className="text-sm text-muted-foreground">
             {copy.empty}
           </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="neutral"
-            onClick={() => {
-              setCategory("all");
-              setQuery("");
-            }}
-          >
-            {copy.reset}
-          </Button>
+          {(query !== "" || category !== "all") && (
+            <Button
+              type="button"
+              size="sm"
+              variant="neutral"
+              onClick={() => {
+                setCategory("all");
+                setQuery("");
+              }}
+            >
+              {copy.reset}
+            </Button>
+          )}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4">
-          {matches.map(({ id }) => {
+        <div className={EXAMPLE_GRID}>
+          {matches.map(({ item, title, prompt }) => {
             return (
               <WebsiteExampleCard
-                key={id}
-                id={id}
-                item={copy.items[id]}
+                key={item.id}
+                item={item}
+                title={title}
+                prompt={prompt}
                 useLabel={copy.use}
                 signals={signals}
               />
@@ -127,52 +131,105 @@ export function ComposerWebsiteExamples({
   );
 }
 
+function WebsiteExampleToolbar({
+  filters,
+  labels,
+}: {
+  readonly filters: ComposerSignals["taskChips"]["websiteExamples"];
+  readonly labels: {
+    readonly search: string;
+    readonly categoryLabel: string;
+    readonly categories: Record<
+      (typeof WEBSITE_EXAMPLE_CATEGORIES)[number],
+      string
+    >;
+  };
+}) {
+  const category = useGet(filters.category$);
+  const setCategory = useSet(filters.category$);
+  const query = useGet(filters.query$);
+  const setQuery = useSet(filters.query$);
+  return (
+    <div className="flex min-w-0 flex-col-reverse gap-2 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+      <div className="min-w-0 overflow-x-auto [scrollbar-width:thin]">
+        <SegmentControl
+          size="sm"
+          variant="plain"
+          aria-label={labels.categoryLabel}
+          value={category}
+          onValueChange={setCategory}
+          className="w-max max-w-none"
+        >
+          {WEBSITE_EXAMPLE_CATEGORIES.map((c) => {
+            return (
+              <SegmentControlItem
+                key={c}
+                value={c}
+                className="shrink-0 whitespace-nowrap"
+              >
+                {labels.categories[c]}
+              </SegmentControlItem>
+            );
+          })}
+        </SegmentControl>
+      </div>
+      <div className="relative min-w-0 shrink-0 @2xl:w-40">
+        <Search
+          size={15}
+          aria-hidden
+          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          type="search"
+          aria-label={labels.search}
+          placeholder={labels.search}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.currentTarget.value);
+          }}
+          className="h-8 pl-8"
+        />
+      </div>
+    </div>
+  );
+}
+
 function WebsiteExampleCard({
-  id,
   item,
+  title,
+  prompt,
   useLabel,
   signals,
 }: {
-  readonly id: (typeof WEBSITE_EXAMPLES)[number]["id"];
-  readonly item: { title: string; description: string; prompt: string };
+  readonly item: BuiltinWebsiteTemplateItem;
+  readonly title: string;
+  readonly prompt: string;
   readonly useLabel: string;
   readonly signals: ComposerSignals;
 }) {
   const preview = useSet(signals.template.previewRecommendation$);
-  const prepare = useSet(signals.taskChips.home.useWebsiteExample$);
+  const choose = useSet(signals.taskChips.websiteExamples.choose$);
   const lifetime = useGet(pageSignal$);
-  const { title, description, prompt } = item;
-  const cover = platformStaticAssetUrl(
-    `${EXAMPLE_ASSETS}/assets/thumb-${id}.webp`,
-  );
+  const selection = websitePreview(item);
   return (
     <ComposerTemplateSuggestion
-      title={title}
+      title={item.title}
       onPreview={() => {
-        preview({
-          type: "website",
-          item: {
-            title,
-            previewImageUrl: cover,
-            previewUrl: platformStaticAssetUrl(
-              `${EXAMPLE_ASSETS}/index.html?id=${id}`,
-            ),
-            example: { description, prompt },
-          },
-        });
+        preview({ type: "website", item: { ...item, examplePrompt: prompt } });
       }}
     >
       <TemplateCard
         title={title}
         label={title}
-        description={description}
+        subtitle={title === item.title ? undefined : item.title}
+        description={prompt}
         ratio="aspect-video"
         onSelect={() => {
-          detach(prepare(prompt, lifetime), Reason.DomCallback);
+          detach(choose(selection, prompt, lifetime), Reason.DomCallback);
         }}
       >
         <img
-          src={cover}
+          src={selection.coverUrl}
           alt=""
           loading="lazy"
           className="h-full w-full object-cover"

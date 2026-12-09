@@ -3649,56 +3649,59 @@
     },
     "websiteExamples": {
       "categories": {
-        "all": "Tous",
-        "booking": "Réservation",
-        "course": "Cours",
-        "launch": "Lancement",
-        "portfolio": "Portfolio",
-        "shop": "Boutique",
-        "tool": "Outils"
+        "all": "Tous les exemples",
+        "booking": "Réservations",
+        "marketing": "Marketing produit",
+        "services": "Conseil",
+        "shop": "Shopping"
       },
       "categoryLabel": "Usage du site",
+      "defaultPrompt": "Crée un site web avec ce modèle.",
       "empty": "Aucun exemple trouvé",
       "items": {
-        "alpine": {
-          "description": "Changez de série et parcourez les photos de paysages.",
-          "prompt": "Crée un site de portfolio pour un photographe avec des paysages de montagne en plein écran. Permets de changer de série et de parcourir les photos.",
-          "title": "Portfolio de photographie de montagne"
+        "black-slabs": {
+          "prompt": "Crée un site pour un logiciel de gestion des opérations avec des témoignages clients, des tarifs et un lien pour réserver une démo.",
+          "title": "Démo de logiciel d’entreprise"
         },
-        "audio": {
-          "description": "Comparez les coloris et inscrivez-vous à l’alerte de lancement.",
-          "prompt": "Crée une page de lancement pour un casque sans fil avec de grandes photos, un choix de couleurs, son autonomie et une inscription aux alertes de disponibilité.",
-          "title": "Lancement d’un casque antibruit"
+        "blueprint-grid": {
+          "prompt": "Crée un site de club de padel qui présente le club et permet de réserver un terrain ou un cours.",
+          "title": "Réservation de terrains et de cours de padel"
         },
-        "brew": {
-          "description": "Ouvrez une leçon et passez d’un chapitre à l’autre.",
-          "prompt": "Crée un site pour un cours de café filtre avec des chapitres sur le matériel, la mouture et le versement. Permets de lire la première leçon et de changer de chapitre.",
-          "title": "Initiation au café filtre"
+        "coastal-hotel": {
+          "prompt": "Crée une page produit qui explique les fonctionnalités, compare les offres et propose un essai gratuit.",
+          "title": "Offres et essai gratuit"
         },
-        "clay": {
-          "description": "Choisissez un émail et ajoutez une tasse au panier.",
-          "prompt": "Crée une boutique en ligne de céramiques avec des photos en lumière naturelle. On doit pouvoir choisir un émail, voir le prix et ajouter une tasse au panier.",
-          "title": "Boutique de céramiques artisanales"
+        "dot-matrix": {
+          "prompt": "Crée un site de studio de marque qui présente nos services et invite les prospects à réserver un entretien.",
+          "title": "Conseil en stratégie de marque"
         },
-        "court": {
-          "description": "Choisissez une date pour voir les créneaux disponibles.",
-          "prompt": "Crée un site de réservation pour un club de tennis avec des photos de terre battue. Permets de choisir une date, consulter les créneaux libres et réserver un court.",
-          "title": "Réservation de courts de tennis"
+        "frame-stack": {
+          "prompt": "Crée un site qui présente les principales fonctionnalités du produit et invite à le tester gratuitement.",
+          "title": "Visite guidée du produit"
         },
-        "hotel": {
-          "description": "Choisissez vos dates pour voir les chambres disponibles.",
-          "prompt": "Crée un site de réservation de maison d’hôtes avec des photos de la mer et des chambres. Affiche les chambres libres et leur tarif par nuit selon les dates choisies.",
-          "title": "Réservation d’une maison d’hôtes en bord de mer"
+        "frosted-scatter": {
+          "prompt": "Crée un site produit qui illustre les histoires des clients avec des photos et affiche clairement les tarifs.",
+          "title": "Témoignages clients en images"
         },
-        "pack": {
-          "description": "Cochez les objets déjà rangés et suivez votre progression.",
-          "prompt": "Crée une page web avec une liste de bagages pour un week-end. Regroupe vêtements, indispensables et appareils électroniques, et actualise la progression à chaque case cochée.",
-          "title": "Liste de bagages pour le week-end"
+        "gallery-wall": {
+          "prompt": "Crée une page de collection qui présente les produits en images et invite à parcourir toute la collection.",
+          "title": "Découvrir une collection"
         },
-        "studio": {
-          "description": "Ouvrez un projet de design et découvrez la demande du client.",
-          "prompt": "Crée un site de portfolio présentant des projets d’identité visuelle et de packaging. Chaque étude de cas doit présenter la demande du client, les choix de design et le résultat.",
-          "title": "Projets de design de marque"
+        "glass-bloom": {
+          "prompt": "Crée une page produit avec ses points forts, ses tarifs et des réponses aux questions fréquentes.",
+          "title": "Présentation du produit et FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Crée une page produit avec une sélection de projets présentés sous forme d’études de cas et un lien vers les tarifs.",
+          "title": "Études de cas produit"
+        },
+        "sticker-pop": {
+          "prompt": "Crée une page de lancement qui présente le nouveau produit et invite à s’inscrire.",
+          "title": "Lancement et inscription"
+        },
+        "warm-cards": {
+          "prompt": "Crée un site produit avec un avantage par carte, des exemples clients et un lien vers les tarifs.",
+          "title": "Les avantages en un coup d’œil"
         }
       },
       "reset": "Voir tous les exemples",

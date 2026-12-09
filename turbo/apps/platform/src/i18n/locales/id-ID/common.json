@@ -3572,56 +3572,59 @@
     },
     "websiteExamples": {
       "categories": {
-        "all": "Semua",
-        "booking": "Reservasi",
-        "course": "Kursus",
-        "launch": "Peluncuran",
-        "portfolio": "Portofolio",
-        "shop": "Toko",
-        "tool": "Alat"
+        "all": "Semua contoh",
+        "booking": "Pemesanan",
+        "marketing": "Pemasaran produk",
+        "services": "Konsultasi",
+        "shop": "Belanja"
       },
       "categoryLabel": "Tujuan situs",
+      "defaultPrompt": "Buat situs web dengan templat ini.",
       "empty": "Tidak ada contoh yang cocok",
       "items": {
-        "alpine": {
-          "description": "Ganti seri dan telusuri foto lanskap satu per satu.",
-          "prompt": "Buat situs portofolio fotografer dengan lanskap gunung layar penuh. Pengunjung dapat beralih seri dan menelusuri foto satu per satu.",
-          "title": "Portofolio fotografi pegunungan"
+        "black-slabs": {
+          "prompt": "Buat situs perangkat lunak operasional yang memuat kisah pelanggan, harga, dan tautan untuk memesan demo.",
+          "title": "Demo perangkat lunak perusahaan"
         },
-        "audio": {
-          "description": "Bandingkan warna dan daftar untuk mendapat kabar peluncuran.",
-          "prompt": "Buat halaman peluncuran headphone nirkabel dengan foto besar, pilihan warna, daya tahan baterai, dan pendaftaran notifikasi ketersediaan.",
-          "title": "Peluncuran headphone peredam bising"
+        "blueprint-grid": {
+          "prompt": "Buat situs klub padel yang memperkenalkan klub dan memungkinkan pemain memesan lapangan atau kelas.",
+          "title": "Pemesanan lapangan dan kelas padel"
         },
-        "brew": {
-          "description": "Buka pelajaran dan jelajahi bab lainnya.",
-          "prompt": "Buat situs kursus kopi seduh manual dengan bab tentang peralatan, gilingan, dan teknik menuang. Peserta dapat mencoba pelajaran pertama dan berpindah bab.",
-          "title": "Kursus kopi seduh manual"
+        "coastal-hotel": {
+          "prompt": "Buat halaman produk yang menjelaskan fitur, membandingkan paket, dan mengajak pengunjung mencoba gratis.",
+          "title": "Perbandingan paket dan uji coba gratis"
         },
-        "clay": {
-          "description": "Pilih glasir dan masukkan cangkir ke tas belanja.",
-          "prompt": "Buat situs toko keramik dengan foto produk bercahaya alami. Pelanggan dapat memilih warna glasir, melihat harga, dan memasukkan cangkir ke keranjang.",
-          "title": "Toko keramik buatan tangan"
+        "dot-matrix": {
+          "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
+          "title": "Konsultasi studio merek"
         },
-        "court": {
-          "description": "Pilih hari untuk melihat jadwal lapangan yang tersedia.",
-          "prompt": "Buat situs reservasi klub tenis dengan foto lapangan tanah liat. Pemain dapat memilih tanggal, melihat jam kosong, dan memesan lapangan.",
-          "title": "Reservasi lapangan tenis"
+        "frame-stack": {
+          "prompt": "Buat situs yang memperkenalkan fitur utama produk langkah demi langkah dan menawarkan uji coba gratis.",
+          "title": "Tur fitur produk"
         },
-        "hotel": {
-          "description": "Pilih tanggal menginap dan lihat kamar yang tersedia.",
-          "prompt": "Buat situs reservasi penginapan tepi laut dengan foto kamar. Tampilkan kamar yang tersedia dan tarif per malam berdasarkan tanggal menginap.",
-          "title": "Reservasi penginapan tepi laut"
+        "frosted-scatter": {
+          "prompt": "Buat situs produk yang menceritakan pengalaman pelanggan melalui foto dan menampilkan harga dengan jelas.",
+          "title": "Kisah pelanggan dalam foto"
         },
-        "pack": {
-          "description": "Centang barang yang sudah dikemas dan lihat kemajuanmu.",
-          "prompt": "Buat situs dengan daftar bawaan interaktif untuk liburan akhir pekan. Kelompokkan pakaian, kebutuhan utama, dan elektronik, lalu perbarui progres saat barang dicentang.",
-          "title": "Daftar bawaan akhir pekan"
+        "gallery-wall": {
+          "prompt": "Buat halaman koleksi yang menampilkan produk dan mengajak pengunjung menjelajahi seluruh koleksi.",
+          "title": "Jelajahi koleksi produk"
         },
-        "studio": {
-          "description": "Buka proyek desain untuk membaca permintaan klien.",
-          "prompt": "Buat situs portofolio desain identitas merek dan kemasan. Tampilkan kebutuhan klien, pertimbangan desain, dan hasil akhir tiap proyek.",
-          "title": "Studi kasus desain merek"
+        "glass-bloom": {
+          "prompt": "Buat halaman produk dengan fitur unggulan, harga, dan jawaban atas pertanyaan umum.",
+          "title": "Ringkasan produk dan tanya jawab"
+        },
+        "serif-stack": {
+          "prompt": "Buat halaman produk yang menyajikan proyek pilihan sebagai studi kasus dan menautkan daftar harga.",
+          "title": "Studi kasus produk"
+        },
+        "sticker-pop": {
+          "prompt": "Buat halaman peluncuran yang memperkenalkan produk baru dan mengajak pengunjung mendaftar.",
+          "title": "Peluncuran produk dan pendaftaran"
+        },
+        "warm-cards": {
+          "prompt": "Buat situs produk dengan satu manfaat per kartu, contoh pelanggan, dan tautan ke harga.",
+          "title": "Sekilas manfaat produk"
         }
       },
       "reset": "Lihat semua contoh",

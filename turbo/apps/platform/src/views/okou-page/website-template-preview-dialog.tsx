@@ -10,6 +10,7 @@ import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { Button } from "@okouai/ui";
 import { ArrowUpRight } from "lucide-react";
 import type { ComposerWebsitePreview } from "../../signals/okou-page/chat-composer.ts";
+import { websitePreview } from "./composer-template-catalog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -34,10 +35,9 @@ function WebsiteTemplatePreviewDialog({
     signals.template.markWebsiteTemplatePreviewLoaded$,
   );
   const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
-  const prepare = useSet(signals.taskChips.home.useWebsiteExample$);
+  const choose = useSet(signals.taskChips.websiteExamples.choose$);
   const lifetime = useGet(pageSignal$);
-  const { example } = item;
-  const frameRef = useSet(signals.template.websiteExampleFrameRef$);
+  const { examplePrompt } = item;
   const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
     width: 480,
     height: 270,
@@ -83,7 +83,6 @@ function WebsiteTemplatePreviewDialog({
               }`}
             />
             <iframe
-              ref={example === undefined ? undefined : frameRef}
               title={t(
                 ($) => {
                   return $.artifacts.templates.fullPreview;
@@ -93,20 +92,16 @@ function WebsiteTemplatePreviewDialog({
                 },
               )}
               src={item.previewUrl}
-              sandbox={
-                example === undefined
-                  ? "allow-same-origin allow-scripts"
-                  : "allow-same-origin allow-scripts allow-forms"
-              }
+              sandbox="allow-same-origin allow-scripts"
               className="h-full w-full border-0 bg-background"
               onLoad={markPreviewLoaded}
             />
           </div>
         </div>
-        {example !== undefined && (
+        {examplePrompt !== undefined && (
           <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-4">
             <p className="min-w-0 text-sm text-muted-foreground">
-              {example.description}
+              {examplePrompt}
             </p>
             <Button
               type="button"
@@ -115,7 +110,10 @@ function WebsiteTemplatePreviewDialog({
               onClick={() => {
                 setFinalFocus(signals.editor.editor.view.dom);
                 onOpenChange(false);
-                detach(prepare(example.prompt, lifetime), Reason.DomCallback);
+                detach(
+                  choose(websitePreview(item), examplePrompt, lifetime),
+                  Reason.DomCallback,
+                );
               }}
             >
               {t(($) => {

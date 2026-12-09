@@ -95,7 +95,7 @@ function illustrationPreview(
   };
 }
 
-function websitePreview(
+export function websitePreview(
   item: BuiltinWebsiteTemplateItem,
 ): ComposerTemplatePreview {
   return {
