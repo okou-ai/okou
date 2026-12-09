@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAud
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +27,29 @@ import org.robolectric.annotation.Config
     application = ChatListDraftApplication::class,
 )
 internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun shareReplyUsesTheSamePreviewAndReturnsToTheOriginalChat() {
+        val sharing = ConversationShareApiFixture(app.fixture)
+        openConversation()
+        val reply = compose.onNodeWithText(SHARE_ANSWER)
+        val bounds = reply.getUnclippedBoundsInRoot()
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        awaitText("Only you can open this link.")
+        compose.onNodeWithText("Select all").assertDoesNotExist()
+        compose.onNodeWithText("Create link").performClick()
+        awaitText("Link created")
+        val created = sharing.creates.single()
+        assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
+        assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
+        compose.onNodeWithText("Done").performClick()
+        awaitText("Keep this draft")
+        assertEquals(bounds, reply.getUnclippedBoundsInRoot())
+
+        startShareSelection()
+        compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
+    }
+
     @Test
     fun createsAReviewedLinkEditsAccessAndReturnsToTheDraft() {
         val sharing = ConversationShareApiFixture(app.fixture)
@@ -107,11 +131,19 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openShareSelection() {
+        openConversation()
+        startShareSelection()
+    }
+
+    private fun openConversation() {
         app.responseGate.countDown()
         awaitText("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
         awaitText(SHARE_ANSWER, partial = true)
         awaitText("Keep this draft")
+    }
+
+    private fun startShareSelection() {
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Share conversation").performClick()
         awaitText("Selected: 0")

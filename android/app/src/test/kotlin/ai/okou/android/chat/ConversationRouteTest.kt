@@ -23,12 +23,15 @@ import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -48,7 +51,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -266,7 +268,7 @@ class ConversationRouteTest {
     }
 
     @Test
-    fun longPressCopiesTheReplyShownAfterAStreamUpdate() {
+    fun bottomCopyActionCopiesTheCurrentReplyAfterAStreamUpdate() {
         fun reply(text: String, id: String = "output") =
             HistoryMessage(
                 id,
@@ -280,26 +282,37 @@ class ConversationRouteTest {
             OkouTheme {
                 val rows =
                     conversationTurns(listOfNotNull(displayed.value, nextReply.value), emptySet())
-                ConversationMessageRow(rows.messages.single())
+                val message = rows.messages.single()
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    ConversationMessageRow(message)
+                    ConversationReplyActions(
+                        message.replyTarget?.message,
+                        artifacts = null,
+                        onCopyFeedback = {},
+                        onShare = null,
+                        shareOpened = false,
+                        usageHint = null,
+                        usageResult = null,
+                        onUsage = {},
+                        usageOpened = false,
+                    )
+                }
             }
         }
         val header = compose.onNodeWithText(compose.activity.getString(R.string.app_name))
         val row = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
         val avatar = compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot()
-        compose
-            .onNode(
+        val copy =
+            compose.onNode(
                 hasContentDescription(
-                    compose.activity.getString(R.string.conversation_reply_actions),
+                    compose.activity.getString(R.string.conversation_copy_reply),
                 ) and hasClickAction(),
             )
-            .assertTouchWidthIsEqualTo(48.dp)
-            .assertTouchHeightIsEqualTo(48.dp)
+        copy.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         assertEquals(48.dp, row.bottom - row.top)
         assertEquals(32.dp, avatar.right - avatar.left)
         assertEquals(32.dp, avatar.bottom - avatar.top)
         assertEquals(8.dp, header.getUnclippedBoundsInRoot().left - avatar.right)
-        // Start the same pointer handler before this reply receives more content.
-        header.performTouchInput { click() }
         val complete = "First chunk and the [release notes](https://example.org/releases)."
         val rendered = "First chunk and the release notes (https://example.org/releases)."
         compose.runOnIdle { displayed.value = reply(complete) }
@@ -309,13 +322,9 @@ class ConversationRouteTest {
             avatar,
             compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot(),
         )
-        header.performTouchInput { longClick() }
-        val copy =
-            compose.onNodeWithText(compose.activity.getString(R.string.conversation_copy_reply))
-        copy.assertIsDisplayed()
         // A following reply can receive whitespace before its usable body arrives.
         compose.runOnIdle { nextReply.value = reply(" ", id = "next-output") }
-        copy.assertIsDisplayed().performClick()
+        copy.assertIsDisplayed().performTouchInput { click() }
         val clipboard =
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
         compose.waitUntil(5_000) { clipboard.primaryClip != null }

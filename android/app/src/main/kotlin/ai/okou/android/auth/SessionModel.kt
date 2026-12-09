@@ -1055,6 +1055,7 @@ class SessionModel(
             },
             initiallyInForeground = foreground.value,
             shareService = owner.conversationSharing,
+            runUsageService = owner.conversationRunUsage,
             onNotificationsMayBeRead =
                 notificationReconciler?.let { reconciler ->
                     { debounceMillis -> reconciler.requestReconcile(debounceMillis) }

@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.CanonicalApi
 import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
+import ai.okou.android.api.generated.ChatThreadUsageRequest
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
@@ -392,6 +393,10 @@ class ApiClient(
             if (cursor.eventId == null) HistoryRowsQueryVariant1(CanonicalZero, 50.0)
             else HistoryRowsQueryVariant2(cursor.seqId, cursor.eventId, 50.0)
         historyRows(it, threadId, query)
+    }
+
+    internal suspend fun chatThreadUsage(threadId: String, runIds: List<String>) = read {
+        chatThreadUsage(it, threadId, ChatThreadUsageRequest(runIds))
     }
 
     suspend fun threadDetail(threadId: String) = read { threadDetail(it, threadId) }

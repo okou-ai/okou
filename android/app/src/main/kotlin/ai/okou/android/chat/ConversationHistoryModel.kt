@@ -84,14 +84,26 @@ class ConversationHistoryModel(
     private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
     private val canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     private val recentTimelineBudget: Long = RecentTimelineBudget,
+    runUsageService: ConversationRunUsageService? = null,
+    usageAuthorized: () -> Boolean = { true },
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
     val output = RunOutputModel({ mutable.value }, authorized, ::invalidate)
+    internal val runUsage = runUsageService?.let {
+        ConversationRunUsageStore(
+            it,
+            scope,
+            { current(generation) && usageAuthorized() },
+            onFailure = ::reportAuthorization,
+            onDenied = { threadId, error -> missing(threadId, generation, error) },
+        )
+    }
 
     private fun publish(next: ConversationUiState) {
         mutable.value = next
         output.reconcile()
+        runUsage?.historyChanged(next.thread?.id, next.transcript?.usageHints)
     }
 
     private val sync = ConversationHistorySync(service, dispatcher)
@@ -561,6 +573,7 @@ class ConversationHistoryModel(
         readQueues[threadId]?.stop()
         visit?.clearFollowup()
         followups.remove(threadId)
+        runUsage?.forget(threadId)
         confirmed = null
         recent.remove(threadId)
         dirty.remove(threadId)
@@ -600,6 +613,7 @@ class ConversationHistoryModel(
     internal fun forgetWarmedHistory(threadId: String) {
         if (retired || !authorized() || mutable.value.thread?.id == threadId) return
         followups.remove(threadId)
+        runUsage?.forget(threadId)
         recent.remove(threadId)
         dirty.remove(threadId)
     }
@@ -679,6 +693,7 @@ class ConversationHistoryModel(
     fun close() {
         retired = true
         output.close()
+        runUsage?.close()
         invalidationJob.cancel()
         invalidations.close()
         pendingHistory = null

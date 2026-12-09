@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -96,6 +97,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -157,6 +159,9 @@ internal fun ConversationRoute(
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
+    onShareReply: ((String) -> Boolean)? = null,
+    shareReplyId: String? = null,
+    usageAuthorized: Boolean = true,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -535,6 +540,54 @@ internal fun ConversationRoute(
                 positionOnFirstMeasure ||
                 restored != null && (waitingForAnchor || waitingForSearch)
         val visibleTimeline = if (showTimeline) timeline else emptyList()
+        val usageStore = model.runUsage
+        val usageHints =
+            transcript
+                ?.usageHints
+                ?.takeIf { usageStore != null && usageAuthorized && !missing }
+                .orEmpty()
+        val usageAnchors =
+            remember(visibleTimeline, usageHints, shareVisit) {
+                if (usageHints.isEmpty() || shareVisit != null) emptyMap()
+                else runUsageAnchors(visibleTimeline, usageHints)
+            }
+        val latestUsageAnchors by rememberUpdatedState(usageAnchors)
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(usageStore, lifecycle, visible, usageAuthorized, shareVisit) {
+            if (usageStore == null || !visible || !usageAuthorized || shareVisit != null)
+                return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val viewport = Any()
+                try {
+                    snapshotFlow {
+                        if (latestUsageAnchors.isEmpty()) emptyList()
+                        else
+                            position.layoutInfo.visibleItemsInfo.mapNotNull {
+                                latestUsageAnchors[it.key]
+                            }
+                    }
+                        .collect { usageStore.show(threadId, viewport, it) }
+                } finally {
+                    usageStore.hide(viewport)
+                }
+            }
+        }
+        val usageResults =
+            usageStore
+                ?.state
+                ?.collectAsStateWithLifecycle()
+                ?.value
+                ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
+                ?.results
+                .orEmpty()
+        var usageSelection by remember { mutableStateOf<String?>(null) }
+        val selectedUsage =
+            usageSelection
+                ?.takeIf { it in usageHints && shareVisit == null }
+                ?.let { usageResults[it]?.usage }
+        LaunchedEffect(usageSelection, selectedUsage) {
+            if (selectedUsage == null) usageSelection = null
+        }
         val waitingForTimeline = waitingForHistory || !showTimeline
         val showSkeleton =
             waitingForTimeline &&
@@ -1090,6 +1143,38 @@ internal fun ConversationRoute(
                                             failureContent = recovery,
                                             motion = motion,
                                         )
+                                        if (shareVisit == null) {
+                                            val reply = entry.replyTarget
+                                            val share = onShareReply?.takeIf {
+                                                reply != null &&
+                                                    reply.phase != ReplyPhase.Replying &&
+                                                    transcript != null &&
+                                                    reply.message.eligibleForConversationShare(
+                                                        transcript,
+                                                    )
+                                            }
+                                            val usageRun = usageAnchors[entry.key]
+                                            if (reply != null || usageRun != null) {
+                                                ConversationReplyActions(
+                                                    reply?.message,
+                                                    visibleArtifacts,
+                                                    onCopyFeedback = { code?.feedback?.invoke(it) },
+                                                    onShare =
+                                                        share?.let { open ->
+                                                            { open(checkNotNull(reply).message.id) }
+                                                        },
+                                                    shareOpened =
+                                                        shareReplyId != null &&
+                                                            shareReplyId == reply?.message?.id,
+                                                    usageHint = usageHints[usageRun],
+                                                    usageResult = usageResults[usageRun],
+                                                    onUsage = { usageSelection = usageRun },
+                                                    usageOpened =
+                                                        usageRun != null &&
+                                                            usageRun == usageSelection,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1206,11 +1291,27 @@ internal fun ConversationRoute(
                 queuePosition ?: rememberLazyListState(),
                 dismissQueue,
             )
+        if (selectedUsage != null) {
+            ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
+        }
     }
 }
 
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
+
+/** The timeline is newest first, including any status row following the reply. */
+internal fun runUsageAnchors(
+    timeline: List<ConversationTimelineRow>,
+    hints: Map<String, String>,
+): Map<Any, String> = buildMap {
+    val anchored = hashSetOf<String>()
+    for (row in timeline) {
+        val message = row as? ConversationMessage ?: continue
+        val run = message.message.runId ?: continue
+        if (message.turnEnd && run in hints && anchored.add(run)) put(message.key, run)
+    }
+}
 
 private fun List<ConversationTimelineRow>.activeModelNotice(): String? =
     (firstOrNull { it.key == TimelineActivity } as? ConversationActivityRow)?.modelNotice
