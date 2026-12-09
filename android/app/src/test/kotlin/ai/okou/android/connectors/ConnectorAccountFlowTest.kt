@@ -10,6 +10,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.rememberContentReadSkeleton
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
@@ -50,18 +51,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val NETWORK_ACTION_FAILURE =
@@ -778,22 +782,23 @@ class ConnectorAccountFlowTest {
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             configure(fixture)
-            try {
-                val model = compose.runOnIdle {
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ConnectorModel(fixture.service, { true }) { error ->
-                                        throw AssertionError(
-                                            "Unexpected session failure",
-                                            error,
-                                        )
-                                    }
+            val model = compose.runOnIdle {
+                ViewModelProvider.create(
+                        store,
+                        viewModelFactory {
+                            initializer {
+                                ConnectorModel(fixture.service, { true }) { error ->
+                                    throw AssertionError(
+                                        "Unexpected session failure",
+                                        error,
+                                    )
                                 }
-                            },
-                        )[ConnectorModel::class]
-                }
+                            }
+                        },
+                    )[ConnectorModel::class]
+            }
+            val modelJob = model.viewModelScope.coroutineContext.job
+            try {
                 val content: @Composable () -> Unit = {
                     OkouTheme(false) {
                         WorkspaceHubStandalone(
@@ -808,7 +813,16 @@ class ConnectorAccountFlowTest {
                 else restoration.setContent(content)
                 exercise(fixture, model)
             } finally {
-                compose.runOnIdle { store.clear() }
+                // Dispose the icon consumers and finish model cancellation before closing HTTPS.
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    compose.runOnIdle { store.clear() }
+                    compose.waitUntil(10_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        modelJob.isCompleted
+                    }
+                }
             }
         }
     }
