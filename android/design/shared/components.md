@@ -508,6 +508,7 @@ visible label or parent semantics.
 | Mode, Palette, Language, Time zone                                             | `brightness_6`, `palette`, `translate`, `schedule`                                           |
 | Credits, Model, Accounts, Security, Sign out                                   | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
 | Built-in tools, Proactive, Morning Brief                                       | `build`, `auto_awesome`, `wb_twilight`                                                       |
+| What’s new, Offers, System updates                                            | `newspaper`, `sell`, `notifications`                                                         |
 | Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |

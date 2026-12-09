@@ -13976,8 +13976,19 @@ data class SetProactiveSuggestionsPreference(
 )
 
 @Serializable
-data class SuggestionFeedSources(
+data class ForYouSources(
     val `suggestions`: Boolean,
+    val `whatsNew`: Boolean,
+    val `offers`: Boolean,
+    val `systemUpdates`: Boolean,
+)
+
+@Serializable
+data class UpdateForYouSources(
+    val `suggestions`: Boolean? = null,
+    val `whatsNew`: Boolean? = null,
+    val `offers`: Boolean? = null,
+    val `systemUpdates`: Boolean? = null,
 )
 
 @Serializable

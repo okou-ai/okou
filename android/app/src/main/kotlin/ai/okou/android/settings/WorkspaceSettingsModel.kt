@@ -112,6 +112,9 @@ internal enum class SettingsNotice {
     ToolSaveUnconfirmed,
     MorningBriefSaveFailed,
     SuggestionsSaveFailed,
+    WhatsNewSaveFailed,
+    OffersSaveFailed,
+    SystemUpdatesSaveFailed,
     FeatureSwitchSaveFailed,
     FeatureSwitchRefreshFailed,
 }
@@ -141,6 +144,7 @@ internal constructor(
     private val cache: WorkspaceSettingsCache? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
+    onFeedSourcesChanged: () -> Unit = {},
 ) : ViewModel() {
     private val mutable =
         MutableStateFlow(WorkspaceSettingsState(showWorkspaceCredits = initialWorkspaceAdmin))
@@ -167,6 +171,7 @@ internal constructor(
                 ::reportSessionFailure,
                 ::reportActionFailure,
                 nowMillis = nowMillis,
+                onFeedSourcesChanged = onFeedSourcesChanged,
             )
         }
     internal val defaultModel =

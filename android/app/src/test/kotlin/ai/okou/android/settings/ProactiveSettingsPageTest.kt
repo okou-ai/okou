@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsToggleable
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -130,6 +131,64 @@ class ProactiveSettingsPageTest {
         } finally {
             release.countDown()
             instrumentation.setInTouchMode(true)
+        }
+    }
+
+    @Test
+    fun sourceSwitchesLoadInOrderAndKeepKeyboardFocusThroughRollbackAndBack() {
+        val read = CountDownLatch(1)
+        val write = CountDownLatch(1)
+        val fixture = app.proactive
+        fixture.beforeSourcesReadResponse = { check(read.await(10, TimeUnit.SECONDS)) }
+        fixture.beforeSourceWriteResponse = { check(write.await(10, TimeUnit.SECONDS)) }
+        fixture.sourceWriteStatus = 400
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            openOverview()
+            val entry = compose.onNodeWithText(title).performScrollTo()
+            entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
+            entry.performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntilExactlyOneExists(hasText("Morning Brief") and nativeSwitch, 10_000)
+            compose.waitUntil(10_000) { "feed-sources" in fixture.reads }
+            val sourceTitles = listOf("What’s new", "Offers", "System updates")
+            sourceTitles.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+            read.countDown()
+
+            val switches = sourceTitles.map { hasText(it) and nativeSwitch and isEnabled() }
+            switches.forEach { compose.waitUntilExactlyOneExists(it, 10_000) }
+            val rows = switches.map { compose.onNode(it).assertIsToggleable().assertIsOn() }
+            val positions = rows.map { it.getUnclippedBoundsInRoot().top }
+            assertTrue(positions.zipWithNext().all { (earlier, later) -> earlier < later })
+            compose
+                .onNodeWithText(app.getString(R.string.settings_for_you_sources_hint))
+                .performScrollTo()
+                .assertIsDisplayed()
+
+            val offers = rows[1].performScrollTo()
+            val detail = app.getString(R.string.settings_offers_detail)
+            offers.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            offers.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            offers.assertIsOff().assertIsFocused().assertTextContains(detail)
+            rows[0].assertIsOn().assertIsEnabled()
+            rows[2].assertIsOn().assertIsEnabled()
+            write.countDown()
+
+            val failure = hasText("Couldn’t save Offers. Restored the previous setting.")
+            compose.waitUntilExactlyOneExists(failure, 10_000)
+            compose.onNode(failure).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+            offers.assertIsOn().assertIsFocused().assertTextContains(detail)
+            assertEquals(listOf(ProactiveSetting.Offers to false), fixture.writes)
+            compose.onNodeWithContentDescription("Back").performClick()
+            entry.assertIsFocused().assertIsDisplayed()
+            assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
+        } finally {
+            read.countDown()
+            write.countDown()
+            instrumentation.resetInTouchMode()
         }
     }
 

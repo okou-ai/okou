@@ -112,6 +112,16 @@
     <string name="settings_suggestions_enable_both">Ativar as duas opções</string>
     <string name="settings_suggestions_disable_both">Desativar as duas opções</string>
     <string name="settings_suggestions_save_failed">Não foi possível salvar as sugestões. A configuração anterior foi restaurada.</string>
+    <string name="settings_whats_new">Novidades</string>
+    <string name="settings_whats_new_detail">Veja os novos recursos do Okou em “Para você”.</string>
+    <string name="settings_whats_new_save_failed">Não foi possível salvar “Novidades”. A configuração anterior foi restaurada.</string>
+    <string name="settings_offers">Ofertas</string>
+    <string name="settings_offers_detail">Receba cartões de ofertas em “Para você”.</string>
+    <string name="settings_offers_save_failed">Não foi possível salvar “Ofertas”. A configuração anterior foi restaurada.</string>
+    <string name="settings_system_updates">Atualizações do sistema</string>
+    <string name="settings_system_updates_detail">Receba avisos do sistema em “Para você”.</string>
+    <string name="settings_system_updates_save_failed">Não foi possível salvar “Atualizações do sistema”. A configuração anterior foi restaurada.</string>
+    <string name="settings_for_you_sources_hint">Ao desativar uma fonte, você deixa de receber novos cartões e alertas de cartões não lidos dessa fonte. Os cartões existentes continuam em Para você.</string>
     <string name="settings_timezone_save_rejected">Não foi possível salvar o fuso horário. O fuso anterior foi restaurado.</string>
     <string name="settings_timezone_schedule_update_failed">Fuso horário salvo. Não foi possível atualizar o horário do resumo matinal.</string>
     <string name="settings_model_catalog_refresh_failed">Não foi possível atualizar os modelos disponíveis. A última lista carregada é exibida.</string>

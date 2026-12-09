@@ -1233,6 +1233,7 @@ class SessionModel(
                     { current(ticket, snapshot) },
                     { workspaceFailure(ticket, snapshot, it) },
                     cache = settingsCache,
+                    onFeedSourcesChanged = chats::invalidateForYou,
                 )
                 .also { it.defaultModel.foreground(foreground.value) }
         }

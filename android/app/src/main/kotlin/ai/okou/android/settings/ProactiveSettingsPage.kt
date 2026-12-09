@@ -14,6 +14,8 @@ import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.preferences.TimezoneScheduleFeedback
 import ai.okou.android.rememberContentPresentationSkeleton
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,12 +29,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +56,35 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+
+private data class SourceRow(
+    val setting: ProactiveSetting,
+    @DrawableRes val icon: Int,
+    @StringRes val title: Int,
+    @StringRes val description: Int,
+)
+
+private val forYouSourceRows =
+    listOf(
+        SourceRow(
+            ProactiveSetting.WhatsNew,
+            R.drawable.ic_newspaper,
+            R.string.settings_whats_new,
+            R.string.settings_whats_new_detail,
+        ),
+        SourceRow(
+            ProactiveSetting.Offers,
+            R.drawable.ic_sell,
+            R.string.settings_offers,
+            R.string.settings_offers_detail,
+        ),
+        SourceRow(
+            ProactiveSetting.SystemUpdates,
+            R.drawable.ic_notifications,
+            R.string.settings_system_updates,
+            R.string.settings_system_updates_detail,
+        ),
+    )
 
 @Composable
 internal fun ProactiveSettingsPage(
@@ -157,10 +190,35 @@ internal fun ProactiveSettingsPage(
                     Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
                 )
             }
+            for (source in forYouSourceRows) {
+                key(source.setting) {
+                    HorizontalDivider()
+                    val owner = model?.get(source.setting)
+                    val read = owner?.state?.collectAsStateWithLifecycle()?.value ?: pending
+                    val state = if (startupReadFailed) read.copy(readFailed = true) else read
+                    if (state.loading) {
+                        ProactiveSettingPlaceholder(
+                            rememberContentPresentationSkeleton(
+                                state.initialReadStartedAt,
+                                preparing = model == null,
+                            ),
+                        )
+                    } else {
+                        SettingsSwitchRow(
+                            title = stringResource(source.title),
+                            leading = { SettingsIcon(source.icon) },
+                            checked = state.enabled,
+                            onCheckedChange = owner?.takeIf { actionsEnabled }?.let { it::choose },
+                            supportingText = stringResource(state.detail(source.description)),
+                        )
+                    }
+                }
+            }
         }
         if (suggestions.readFailed && suggestions.confirmed == null) {
             ProactiveDetail(stringResource(R.string.settings_proactive_read_failed))
         }
+        ProactiveDetail(stringResource(R.string.settings_for_you_sources_hint))
     }
 }
 
@@ -298,7 +356,7 @@ private fun ProactiveSettingPlaceholder(visible: Boolean) {
                     liveRegion = LiveRegionMode.Polite
                 }
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(ListItemDefaults.ContentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
