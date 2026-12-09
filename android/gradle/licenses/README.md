@@ -1,0 +1,35 @@
+# Android license inputs
+
+The build task reads Maven POM metadata and packaged archive notices for the
+selected Android runtime variant. It uses exact module exceptions in
+`policy.json` for dependencies that declare the Android SDK License. The
+generation task itself reads files and makes no network requests. A Gradle
+offline build requires the application artifacts and POMs from a prior
+resolution. For a warmed cache, run the generator for both variants with
+`./gradlew --offline --configuration-cache :app:generateDebugOpenSourceLicenses :app:generateReleaseOpenSourceLicenses`
+from `android/`.
+
+Upstream projects omitted the full license for the following artifacts. The
+checked-in texts are bound to their exact Maven versions in the policy.
+
+| Local file            | Upstream text                                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth0-jwtdecode.txt` | [JWTDecode.Android 2.1.0](https://github.com/auth0/JWTDecode.Android/blob/2.1.0/LICENSE)                                                                       |
+| `clerk-android.txt`   | [Clerk v1.5.1](https://github.com/clerk/clerk-android/blob/v1.5.1/LICENSE) and [v1.1.2](https://github.com/clerk/clerk-android/blob/v1.1.2/LICENSE), same text |
+| `colormath.txt`       | [Colormath 3.6.1](https://github.com/ajalt/colormath/blob/3.6.1/LICENSE)                                                                                       |
+| `epitaph.txt`         | [epitaph v0.2.0](https://github.com/abovevacant/epitaph/blob/v0.2.0/LICENSE)                                                                                   |
+| `materialkolor.txt`   | [MaterialKolor 4.1.1](https://github.com/jordond/MaterialKolor/blob/4.1.1/LICENSE)                                                                             |
+| `sentry.txt`          | [Sentry Java 8.67.0](https://github.com/getsentry/sentry-java/blob/8.67.0/LICENSE)                                                                             |
+| `slf4j.txt`           | [SLF4J 1.7.21](https://github.com/qos-ch/slf4j/blob/v_1.7.21/LICENSE.txt)                                                                                      |
+
+The catalog also includes the [Android SDK License](https://developer.android.com/studio/terms)
+dated April 28, 2026, [SPDX CC0 1.0](https://github.com/spdx/license-list-data/blob/v3.28.0/text/CC0-1.0.txt),
+and the [d3-sankey license](https://github.com/botiverse/mermaid-native/blob/v0.1.21/compatibility/d3-sankey/LICENSE)
+distributed with the Mermaid Native source. The other bundled notice files are
+next to the Android assets or the shared Geist font.
+
+When a dependency update introduces an unapproved license, review its
+distribution terms before updating the policy. For a missing attribution,
+check in the license text from the matching upstream revision and record its
+source. Verify changes with `./gradlew :buildSrc:test` plus the generator for
+both app variants.

@@ -22,6 +22,7 @@ The Web action in `Account and security` follows the shared
 | Region      | Language and time zone.                                                                                                                     |
 | Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                             |
 | This device | Notifications, App Update, and (when `_debug` is enabled) Developer options. App Update shares state with the Home entry and update detail. |
+| About       | Open source licenses. Always available, including during workspace startup and after a workspace read failure.                              |
 
 Use 720dp maximum content, 24dp side insets, scrollable body and shared
 `TopAppBar` `titleLarge` (22/28sp) subpage title. Group cards use
@@ -536,7 +537,55 @@ refresh, shared reset, debug revocation, Back/focus, light/dark and narrow/large
 text. Native screenshots use synthetic records and do not establish production
 account changes or cross-device immediate propagation.
 
+## Open source licenses
+
+Place About after On this device. Its single standard Settings row opens
+Open source licenses, with the 20dp `description` icon, default chevron,
+and 56dp minimum height. The row has no supporting text or count.
+
+Open a dedicated list page with the standard small Settings top bar. Center
+the content at 720dp maximum. Use the shared local search field and 16dp side
+insets. Search library names, artifact coordinates, authors, copyright and
+license names with committed input. Empty results use the shared empty state.
+Use a lazy list of [segmented rows](../shared/components.md#list-rows) sorted
+alphabetically by library. Give each row a 72dp minimum height, a `bodyLarge`
+title, `bodyMedium` supporting text in `OnSurfaceVariant`, and a trailing
+chevron. Show the version with the license for single-version libraries.
+Multi-version libraries show the license name and list their exact versions
+in the detail. Titles and supporting text wrap.
+
+Open the detail as a child page with the library name in the standard small
+top bar. Use the shared [primary page transition](../shared/layout-and-navigation.md#primary-page-transitions)
+at both navigation levels. Use the shared Settings body and a read-only summary group for
+License, Copyright when available, and Artifacts or Source. Coordinates and
+source names wrap in monospace. Show Project website with `open_in_new` when
+the project has a valid HTTPS URL, using the shared external link behavior.
+Show a Notices group when the library includes notices. Show the full License
+text in its own group. Both use selectable `bodyMedium` text and 16dp card
+insets. Preserve the original language and wording of all attribution.
+
+Load the catalog from the installed app on first entry. Keep a successful
+read for the current process and use the shared read-failure treatment if it
+is unavailable. Back from detail preserves the search, list position and
+originating keyboard focus. Back from the list restores the About row and
+Overview position. Recreate the selected library by its saved ID and go back
+to the list if that ID is absent from the installed catalog.
+
 ## Acceptance scenarios
+
+- Open About during workspace startup and after startup read failure with
+  the device offline. Read an embedded notice and its license. Confirm that
+  cold start and Overview do not open the bundled catalog. Search by library,
+  coordinate, copyright and license. While the IME composes, keep the last
+  results until the text commits. Verify empty results and clearing search.
+- Open a library using the keyboard and return. Verify the query, scroll
+  and focus on both Back steps. Recreate the detail and verify that a missing
+  saved ID returns to the list. Open a valid project website and verify the
+  shared browser feedback if the device cannot launch it.
+- Verify the About, list and detail in light and dark and at 320dp and 200%
+  font scale. Confirm wrapping, scroll reachability and the 12 localized UI
+  resource sets. Check that attribution and license texts stay in their
+  original language.
 
 - Open My Okou’s Proactive services without prior data. Hold source reads
   past 250ms, then confirm the source rows in order with the returned values.

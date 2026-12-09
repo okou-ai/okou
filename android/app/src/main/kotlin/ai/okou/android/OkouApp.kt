@@ -91,6 +91,10 @@ import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.settings.OpenSourceLicenseDetail
+import ai.okou.android.settings.OpenSourceLicensesList
+import ai.okou.android.settings.OpenSourceLicensesReadStatus
+import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
@@ -251,7 +255,8 @@ private fun WorkspaceScreen.settingsDepth(): Int? =
             when (page) {
                 SettingsDestination.Overview,
                 SettingsDestination.Instructions -> 1
-                SettingsDestination.FeatureSwitches -> 3
+                SettingsDestination.FeatureSwitches,
+                SettingsDestination.OpenSourceLicenseDetail -> 3
                 else -> 2
             }
         WorkspaceScreen.DirectConnector,
@@ -430,6 +435,23 @@ internal fun OkouApp(
     val artifactSource = navigation.artifacts?.sourceId
     val composerInput = composer?.uiState?.collectAsStateWithLifecycle()
     val settings = navigation.settings
+    val licensesVisit =
+        if (
+            settings == SettingsDestination.OpenSourceLicenses ||
+                settings == SettingsDestination.OpenSourceLicenseDetail
+        )
+            rememberOpenSourceLicensesVisit()
+        else null
+    val licenseDetail = licensesVisit?.detail
+    if (
+        settings == SettingsDestination.OpenSourceLicenseDetail &&
+            licensesVisit?.result != null &&
+            licenseDetail == null
+    ) {
+        LaunchedEffect(Unit) {
+            navigation = navigation.copy(settings = SettingsDestination.OpenSourceLicenses)
+        }
+    }
     LaunchedEffect(defaultModel, memberPreferences, settings) {
         defaultModel?.showSettings(settings)
         memberPreferences?.showSettings(settings != null)
@@ -2212,6 +2234,8 @@ internal fun OkouApp(
             return
         }
         when (settings) {
+            SettingsDestination.OpenSourceLicenseDetail ->
+                navigation = navigation.copy(settings = SettingsDestination.OpenSourceLicenses)
             SettingsDestination.FeatureSwitches ->
                 navigation =
                     navigation.copy(
@@ -2224,6 +2248,7 @@ internal fun OkouApp(
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
             SettingsDestination.Account,
+            SettingsDestination.OpenSourceLicenses,
             SettingsDestination.DeveloperOptions ->
                 navigation =
                     navigation.copy(
@@ -2654,6 +2679,10 @@ internal fun OkouApp(
                 stringResource(R.string.settings_developer_options)
             SettingsDestination.FeatureSwitches ->
                 stringResource(R.string.settings_feature_switches)
+            SettingsDestination.OpenSourceLicenses ->
+                stringResource(R.string.settings_open_source_licenses)
+            SettingsDestination.OpenSourceLicenseDetail ->
+                licenseDetail?.name ?: stringResource(R.string.settings_open_source_licenses)
             SettingsDestination.Account -> stringResource(R.string.settings_account_security)
             null ->
                 when (target) {
@@ -4324,19 +4353,38 @@ internal fun OkouApp(
                         SettingsDestination.DeveloperOptions -> developerOptionsPosition
                         else -> rememberScrollState()
                     }
+                val openSettingsPage: (SettingsDestination) -> Unit = { page ->
+                    restoreModelAccountsFailureId = null
+                    navigation = navigation.copy(settings = page, settingsReturnDirectly = false)
+                }
                 Column(Modifier.fillMaxSize()) {
                     detailBar()
-                    SettingsPage(scroll, progress = { settingsProgress(destination) }) { viewport ->
-                        settingsContent(
-                            destination,
-                            viewport,
-                            { page ->
-                                restoreModelAccountsFailureId = null
-                                navigation =
-                                    navigation.copy(settings = page, settingsReturnDirectly = false)
-                            },
-                            ::back,
-                        )
+                    when (destination) {
+                        SettingsDestination.OpenSourceLicenses ->
+                            OpenSourceLicensesList(checkNotNull(licensesVisit)) {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                openSettingsPage(SettingsDestination.OpenSourceLicenseDetail)
+                            }
+                        SettingsDestination.OpenSourceLicenseDetail -> {
+                            val visit = checkNotNull(licensesVisit)
+                            if (licenseDetail == null) {
+                                OpenSourceLicensesReadStatus(visit.result?.isFailure == true)
+                            } else {
+                                SettingsPage(scroll) {
+                                    OpenSourceLicenseDetail(
+                                        licenseDetail,
+                                        checkNotNull(visit.catalog),
+                                        snackbar,
+                                    )
+                                }
+                            }
+                        }
+                        else ->
+                            SettingsPage(scroll, progress = { settingsProgress(destination) }) {
+                                viewport ->
+                                settingsContent(destination, viewport, openSettingsPage, ::back)
+                            }
                     }
                 }
             }
