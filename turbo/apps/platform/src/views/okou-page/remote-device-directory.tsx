@@ -598,7 +598,7 @@ function DeviceOptions({
             }
           >
             <Trash2 size={14} aria-hidden />
-            {label}…
+            {label}
           </DialogTrigger>
         </DropdownMenuContent>
       </DropdownMenu>
