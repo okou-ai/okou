@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.3.0](https://github.com/okou-ai/okou/compare/cli-v11.2.4...cli-v11.3.0) (2026-12-09)
+
+
+### Features
+
+* add owner-managed workflow access ([#55283](https://github.com/okou-ai/okou/issues/55283)) ([2560d54](https://github.com/okou-ai/okou/commit/2560d54fd4cb9a13aa134bdcedca6c4dd781fd35))
+* **desktop:** raise shell session limit with idle lru eviction ([#55309](https://github.com/okou-ai/okou/issues/55309)) ([2cca4e9](https://github.com/okou-ai/okou/commit/2cca4e99dff19ef0dc283a383cc9874515f5aaef))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.5.0
+    * @okouai/core bumped to 8.930.0
+    * @okouai/pi-agent-runtime bumped to 1.54.5
+
 ## [11.2.4](https://github.com/okou-ai/okou/compare/cli-v11.2.3...cli-v11.2.4) (2026-12-09)
 
 
