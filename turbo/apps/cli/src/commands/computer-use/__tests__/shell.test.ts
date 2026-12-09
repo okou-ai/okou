@@ -78,6 +78,8 @@ describe("computer-use shell", () => {
         code: "commander.helpDisplayed",
       });
       const help = output.join("");
+      expect(help).toContain("64 live sessions");
+      expect(help).toContain("least recently used idle session");
       expect(help.includes("Ask for one-hour Shell access")).toBe(!enabled);
       expect(help.includes("okou remote request-access")).toBe(enabled);
     },
