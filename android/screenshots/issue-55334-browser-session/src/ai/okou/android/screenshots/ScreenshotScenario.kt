@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.ByteArrayOutputStream
@@ -180,8 +181,6 @@ class ScreenshotScenario {
                     ),
                 )
                 .click()
-            awaitText("Research browser")
-            awaitText("Live")
             assertTrue(
                 device.wait(
                     object : Condition<UiDevice, Boolean> {
@@ -202,6 +201,18 @@ class ScreenshotScenario {
                     10_000,
                 ),
             )
+            if (height != null && density != null && height * 160 / density < 480) {
+                val history =
+                    checkNotNull(
+                        device.wait(
+                            Until.findObject(By.pkg(app.packageName).scrollable(true)),
+                            10_000,
+                        ),
+                    )
+                history.scroll(Direction.UP, 1f)
+            }
+            awaitText("Research browser")
+            awaitText("Live")
             ScreenshotCapture.capture(name)
             if (allStates) {
                 for ((state, image) in
@@ -269,6 +280,7 @@ class ScreenshotScenario {
                     )
                     if (state == 2) awaitText("Stopped")
                     if (state == 3) awaitText("Authorization required")
+                    if (state == 4) awaitText("Couldn’t load browser details.")
                     instrumentation.waitForIdleSync()
                     ScreenshotCapture.capture(image)
                 }

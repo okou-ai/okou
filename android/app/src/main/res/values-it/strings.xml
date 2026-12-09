@@ -159,4 +159,5 @@
     <string name="conversation_browser_session_live">Attivo</string>
     <string name="conversation_browser_session_stopped">Arrestato</string>
     <string name="conversation_browser_session_authorization">Autorizzazione richiesta</string>
+    <string name="conversation_browser_session_read_failed">Impossibile caricare i dettagli del browser.</string>
 </resources>

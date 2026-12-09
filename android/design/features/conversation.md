@@ -853,7 +853,7 @@ motion. Do not animate the frame's size.
 Refresh mounted cards on foreground return, browser-session changes for this
 chat and realtime resynchronization. Retain known content while refreshing or
 after a failed refresh. Reads use the shared bounded retry policy; a failed
-first read shows the existing read-failure copy without a retry control. No
+first read shows `Couldn’t load browser details.` without a retry control. No
 card read acquires a viewer, extends a browser lease or resumes a run.
 
 Activating the card opens its original trusted link in Custom Tabs, even when

@@ -158,4 +158,5 @@
     <string name="conversation_browser_session_live">लाइव</string>
     <string name="conversation_browser_session_stopped">बंद</string>
     <string name="conversation_browser_session_authorization">अनुमति आवश्यक है</string>
+    <string name="conversation_browser_session_read_failed">ब्राउज़र की जानकारी लोड नहीं हो सकी।</string>
 </resources>

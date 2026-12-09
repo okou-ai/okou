@@ -159,4 +159,5 @@
     <string name="conversation_browser_session_live">En direct</string>
     <string name="conversation_browser_session_stopped">Arrêté</string>
     <string name="conversation_browser_session_authorization">Autorisation requise</string>
+    <string name="conversation_browser_session_read_failed">Impossible de charger les détails du navigateur.</string>
 </resources>

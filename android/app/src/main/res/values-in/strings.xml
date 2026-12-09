@@ -157,4 +157,5 @@
     <string name="conversation_browser_session_live">Aktif</string>
     <string name="conversation_browser_session_stopped">Dihentikan</string>
     <string name="conversation_browser_session_authorization">Otorisasi diperlukan</string>
+    <string name="conversation_browser_session_read_failed">Tidak dapat memuat detail browser.</string>
 </resources>

@@ -157,4 +157,5 @@
     <string name="conversation_browser_session_live">実行中</string>
     <string name="conversation_browser_session_stopped">停止中</string>
     <string name="conversation_browser_session_authorization">承認が必要です</string>
+    <string name="conversation_browser_session_read_failed">ブラウザの詳細を読み込めませんでした。</string>
 </resources>

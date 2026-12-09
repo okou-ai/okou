@@ -159,4 +159,5 @@
     <string name="conversation_browser_session_live">En directo</string>
     <string name="conversation_browser_session_stopped">Detenido</string>
     <string name="conversation_browser_session_authorization">Se requiere autorización</string>
+    <string name="conversation_browser_session_read_failed">No se pudieron cargar los detalles del navegador.</string>
 </resources>

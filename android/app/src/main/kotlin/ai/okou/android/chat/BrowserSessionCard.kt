@@ -131,7 +131,7 @@ internal fun BrowserSessionCard(
                                     R.string.conversation_browser_session_stopped
                                 BrowserSessionStatus.AuthorizationRequired ->
                                     R.string.conversation_browser_session_authorization
-                                null -> R.string.recovery_read_failed
+                                null -> R.string.conversation_browser_session_read_failed
                             }
                         Text(
                             stringResource(status),

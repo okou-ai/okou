@@ -159,4 +159,5 @@
     <string name="conversation_browser_session_live">Ao vivo</string>
     <string name="conversation_browser_session_stopped">Parado</string>
     <string name="conversation_browser_session_authorization">Autorização necessária</string>
+    <string name="conversation_browser_session_read_failed">Não foi possível carregar os detalhes do navegador.</string>
 </resources>

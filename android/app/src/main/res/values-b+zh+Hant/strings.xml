@@ -157,4 +157,5 @@
     <string name="conversation_browser_session_live">執行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>
     <string name="conversation_browser_session_authorization">需要授權</string>
+    <string name="conversation_browser_session_read_failed">無法載入瀏覽器詳細資料。</string>
 </resources>

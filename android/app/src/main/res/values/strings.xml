@@ -159,4 +159,5 @@
     <string name="conversation_browser_session_live">Live</string>
     <string name="conversation_browser_session_stopped">Stopped</string>
     <string name="conversation_browser_session_authorization">Authorization required</string>
+    <string name="conversation_browser_session_read_failed">Couldn’t load browser details.</string>
 </resources>
