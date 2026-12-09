@@ -58,6 +58,26 @@ Use SDK defaults for Clerk steps and fields. Use Android's launch, Back, and
 IME transitions. In-window entry steps keep their alignment without additional
 translation. Announce the current step and material status changes.
 
+## External links
+
+Use Custom Tabs (`openWebLink`) for web transitions from the app, including
+conversation links and action cards, provider and platform authorization,
+account management, Claude terms, and workspace setup on Web. Preserve the
+destination and its parameters. Android resolves App Links and can open
+a full browser when Custom Tabs are unavailable. The browser owns page
+loading and errors. Verify authorization outcomes against the original attempt.
+
+The website artifact preview's explicit `Open in browser` action hands off
+the published site to the system browser.
+
+If Android cannot launch the link, use the
+[shared browser error copy](state-and-feedback.md#error-copy-and-formatting).
+Show it in the [originating Snackbar](state-and-feedback.md#snackbar-and-undo)
+in conversations, Settings (including child pages), and artifact previews.
+The full-screen workspace setup and connector authorization panel have no
+Snackbar host. Show the message in their existing operation status area
+using the `Error` role. Android product feedback does not use Toasts.
+
 ## Back and restoration
 
 Use system Back and predictive back. The IME, text selection, and topmost

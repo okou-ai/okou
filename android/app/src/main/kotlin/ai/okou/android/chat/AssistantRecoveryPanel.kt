@@ -52,6 +52,7 @@ fun AssistantRecoveryPanel(
     failure: HistoryMessage,
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
     onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
+    onOpenClaude: (() -> Unit)? = null,
 ) {
     val outputError =
         if (failure.status == "output.error") {
@@ -63,6 +64,14 @@ fun AssistantRecoveryPanel(
     val initialClassification =
         if (outputError != null) classifyOutputFailure(outputError, null)
         else classifyRunFailure(failure.failureReason)
+    if (initialClassification.kind == FailureKind.Terms && onOpenClaude != null) {
+        ConversationFailureCard(failure) {
+            Button(onClick = onOpenClaude, modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(R.string.recovery_open_claude))
+            }
+        }
+        return
+    }
     val canClassifyFromModel =
         outputError != null && initialClassification.kind == FailureKind.Unknown
     val openModelAccounts = onOpenModelAccounts.takeIf {

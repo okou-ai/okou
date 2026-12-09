@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
@@ -11,6 +12,8 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
+import android.content.Intent
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class SettingsFeedbackApplication : TestOkouApplication() {
@@ -100,6 +105,82 @@ class SettingsFeedbackRootTest {
         compose.waitUntilExactlyOneExists(failure, 10_000)
         compose.onNode(failure).assertIsDisplayed()
         compose.onNode(balance).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsWebActionsUseCustomTabsAndShowFailureInTheirChildPages() {
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        val pages =
+            listOf(
+                Triple("Model accounts", "Manage model accounts on Web", "model"),
+                Triple("Credit balance", "View credit details on Web", "usage"),
+                Triple("Account and security", "Manage account on Web", "preference"),
+            )
+        val activity = shadowOf(compose.activity)
+        val application = shadowOf(compose.activity.application)
+        val error = compose.onNodeWithText("Couldn’t open a browser.")
+        for ((page, action, section) in pages) {
+            compose.onNodeWithText(page).performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasText(action), 10_000)
+            val open = compose.onNodeWithText(action).performScrollTo()
+            open.performClick()
+            val intent = checkNotNull(activity.nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(
+                BuildConfig.WEB_ORIGIN.toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("settings", section)
+                    .build()
+                    .toString(),
+                intent.dataString,
+            )
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+            error.assertDoesNotExist()
+
+            compose.runOnIdle { application.checkActivities(true) }
+            try {
+                open.performClick()
+                error.assertIsDisplayed()
+                open.assertIsEnabled()
+            } finally {
+                compose.runOnIdle { application.checkActivities(false) }
+            }
+            compose.onNodeWithContentDescription("Back").performClick()
+            error.assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun claudeTermsActionOpensClaudeAndReportsBrowserFailureInTheConversation() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("terms_acceptance_required"),
+            ),
+        )
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Open Claude"), 10_000)
+        val open = compose.onNodeWithText("Open Claude")
+        open.performClick()
+        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://claude.ai", intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+
+        val application = shadowOf(app)
+        compose.runOnIdle { application.checkActivities(true) }
+        try {
+            open.performClick()
+            compose.onNodeWithText("Couldn’t open a browser.").assertIsDisplayed()
+            open.assertIsEnabled()
+        } finally {
+            compose.runOnIdle { application.checkActivities(false) }
+        }
     }
 
     @Test

@@ -69,9 +69,10 @@ cover and a browser action for published static HTML sites without embedding a
 
 Website detail uses only a static server cover at full content width
 and original aspect ratio. If missing or failed, show type icon, title,
-source and permitted actions directly. `Open in browser` hands off the actual
-site to the system browser. Show `Couldn’t open a browser.` if Android cannot
-open the site. Returning preserves preview state and action focus.
+source and permitted actions directly. The
+[external link rule](../shared/layout-and-navigation.md#external-links)
+defines `Open in browser` as a system-browser handoff. Report launch failure
+in the preview's Snackbar. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
@@ -350,6 +351,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 
 ## Acceptance scenarios
 
+- Open a published website from its preview in the system browser. Fail
+  the launch and verify the preview Snackbar appears while the existing
+  preview content and action stay available.
 - Compare document, slide, website with and without cover, photo,
   audio and video from chat, results and directory. Verify variant,
   same card geometry and insets, origin and source navigation,

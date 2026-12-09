@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">当前无法下载此文件</string>
     <string name="artifact_save_failed">未能保存文件</string>
     <string name="artifact_open_website">在浏览器中打开</string>
-    <string name="artifact_browser_unavailable">未能打开浏览器</string>
     <string name="artifact_play_media">媒体播放</string>
     <string name="artifact_play">播放</string>
     <string name="artifact_catalog_access_denied">你无权访问此成果目录</string>

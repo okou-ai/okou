@@ -48,7 +48,6 @@
     <string name="artifact_save_denied">Download non disponibile</string>
     <string name="artifact_save_failed">Impossibile salvare il file</string>
     <string name="artifact_open_website">Apri nel browser</string>
-    <string name="artifact_browser_unavailable">Impossibile aprire il browser</string>
     <string name="artifact_play_media">Riproduzione multimediale</string>
     <string name="artifact_play">Riproduci</string>
     <string name="artifact_catalog_access_denied">Non hai accesso a questo catalogo di artefatti</string>

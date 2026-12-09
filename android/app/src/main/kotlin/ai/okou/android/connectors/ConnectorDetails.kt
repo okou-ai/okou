@@ -895,7 +895,7 @@ internal fun connectorActionProblemMessage(problem: ConnectorProblem) =
     when (problem) {
         ConnectorProblem.Failed -> R.string.connector_change_failed
         ConnectorProblem.Network -> R.string.connector_network_failed
-        ConnectorProblem.BrowserUnavailable -> R.string.connector_browser_unavailable
+        ConnectorProblem.BrowserUnavailable -> R.string.browser_unavailable
         ConnectorProblem.AuthorizationIncomplete -> R.string.connector_incomplete
         ConnectorProblem.DeviceAuthorizationDenied -> R.string.connector_device_denied
         ConnectorProblem.DeviceCodeExpired -> R.string.connector_device_expired

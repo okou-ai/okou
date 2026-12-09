@@ -537,7 +537,7 @@ confirmed recovery-operation failure.
 | Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                        |
 | Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                          |
 | Okou credits insufficient                               | Show known balance and open Credits.                                                                                                   |
-| Claude terms required                                   | Open the existing Claude terms destination in the system browser.                                                                      |
+| Claude terms required                                   | Offer `Open Claude` at the existing Claude destination. Follow the [external link rule](../shared/layout-and-navigation.md#external-links). |
 | Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                              |
 | Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                  |
 | Claude account verification required                    | Explain the required Anthropic verification.                                                                                           |
@@ -703,11 +703,8 @@ original draft, anchor and focus on return. Explain unavailable targets in the
 source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
 routing so device approval URLs preserve their query parameters.
 
-Send external URLs and valid trusted platform action URLs that do not yet have
-an interactive native card to Android via Custom Tabs. Android can resolve an
-App Link to its native app or open a full browser when Custom Tabs are unavailable.
-The browser owns loading and its errors. Show `Couldn’t open a browser.` in the
-origin Snackbar if Android cannot open the URL.
+External URLs and valid trusted platform action URLs without an interactive
+native card follow the [external link rule](../shared/layout-and-navigation.md#external-links).
 
 Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
 cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
@@ -783,9 +780,10 @@ that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
 Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
-links. `Continue authorization` opens the existing authorization page via
-Custom Tabs with its original parameters. That page owns authorization and
-its status feedback.
+links. `Continue authorization` opens the existing authorization page with
+its original parameters using the
+[external link rule](../shared/layout-and-navigation.md#external-links).
+That page owns authorization and its status feedback.
 
 ### Connector and permission requests
 
@@ -796,7 +794,8 @@ Refresh the card when that default or its connection status changes before
 activation. When a default account needs attention, authorize that account in
 the existing connector panel. Use its verified receipt and check that the same
 account is still the default before continuing a connect request. Open custom
-connect and reconnect via Custom Tabs with the original URL and its parameters.
+connect and reconnect with their original URLs and parameters using the
+[external link rule](../shared/layout-and-navigation.md#external-links).
 Label the action `Continue authorization`.
 
 Show the account and workspace scope before allowing member-wide access.
@@ -856,12 +855,15 @@ outcome when the request was already redeemed.
 Use [conversation action cards](#conversation-action-cards) for workspace plan
 and Link Wallet handoffs. Show the workspace plan card for trusted billing
 plan links. Presentation-paywall links retain their own destination. Read
-the current plan and open plan comparison in a Custom Tab when upgrades are
-available.
+the current plan and open plan comparison
+using the [external link rule](../shared/layout-and-navigation.md#external-links)
+when upgrades are available.
 
 Use native status cards for Link consent, Link spend approval and hosted
 verification links. Link consent requires a state that supports status readback.
-Open the original provider link in a Custom Tab. Recheck typed status on return
+Open the original provider link using the
+[external link rule](../shared/layout-and-navigation.md#external-links).
+Recheck typed status on return
 and on a wallet change for this workspace. Use the shared bounded retry policy
 for transient status read failures. If a status read ends in an error and the
 card has never received a status, keep the original Link consent or spend link
@@ -1110,6 +1112,9 @@ are reached through Find.
 
 ## Acceptance scenarios
 
+- Open a conversation web link and the confirmed Claude terms action.
+  Verify the destination opens via Custom Tabs. If Android cannot open
+  either link, show the shared error in the source conversation Snackbar.
 - Compare scheduled, manual, debug, external, missing source, and
   conversation triggers. Verify one-line source, bubble fallback,
   eligible navigation and a source-only record with no visible body.

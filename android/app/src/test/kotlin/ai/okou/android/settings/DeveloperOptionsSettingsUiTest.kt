@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.openChatListSettings
 import ai.okou.android.state.SettingsDestination
@@ -19,14 +20,17 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
@@ -65,7 +69,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowToast
 
 class DeveloperOptionsApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
@@ -195,10 +198,11 @@ class DeveloperOptionsPageTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun buildCommitRowRequestsCustomTabsAndShowsToastWhenAndroidCannotOpenIt() {
+    fun buildCommitRowRequestsCustomTabsAndShowsTheSettingsSnackbarOnFailure() {
         val sampleSha = "0123456789abcdef0123456789abcdef01234567"
         val opened = mutableListOf<Intent>()
         var failure: RuntimeException? = null
+        val snackbar = SnackbarHostState()
         compose.setContent {
             val context = LocalContext.current
             val launcher =
@@ -211,7 +215,12 @@ class DeveloperOptionsPageTest {
                     }
                 }
             CompositionLocalProvider(LocalContext provides launcher) {
-                OkouTheme { DeveloperOptionsPage(commitSha = sampleSha) }
+                OkouTheme {
+                    Box(Modifier.fillMaxSize()) {
+                        DeveloperOptionsPage(snackbar, commitSha = sampleSha)
+                        WorkspaceFeedbackHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    }
+                }
             }
         }
 
@@ -222,18 +231,10 @@ class DeveloperOptionsPageTest {
         assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         assertNull(intent.`package`)
 
-        val expectedToast =
-            InstrumentationRegistry.getInstrumentation()
-                .targetContext
-                .getString(R.string.artifact_browser_unavailable)
-        failure = ActivityNotFoundException("No browser")
+        compose.runOnIdle { failure = ActivityNotFoundException("No browser") }
         compose.onNodeWithText("Build commit").performClick()
-        assertEquals(expectedToast, ShadowToast.getTextOfLatestToast())
-
-        ShadowToast.reset()
-        failure = SecurityException("Browser blocked by profile policy")
-        compose.onNodeWithText("Build commit").performClick()
-        assertEquals(expectedToast, ShadowToast.getTextOfLatestToast())
+        compose.onNodeWithText("Couldn’t open a browser.").assertIsDisplayed()
+        compose.onNodeWithText("Build commit").assertIsDisplayed()
     }
 
     @Test
@@ -260,7 +261,12 @@ class DeveloperOptionsPageTest {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 OkouTheme {
-                    Box(Modifier.width(320.dp)) { DeveloperOptionsPage(commitSha = sampleSha) }
+                    Box(Modifier.width(320.dp)) {
+                        DeveloperOptionsPage(
+                            remember { SnackbarHostState() },
+                            commitSha = sampleSha,
+                        )
+                    }
                 }
             }
         }

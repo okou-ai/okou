@@ -324,9 +324,9 @@ specific exception is documented.
 | Optimistic setting rollback            | `Couldn’t save <setting>. Restored the previous <setting / policy / time zone / values>.` Use `Couldn’t save <target>.` when confirmed state was not optimistically mutated. |
 | Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                                                                               |
 | Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                                                                  |
-| No browser available for external link | `Couldn’t open a browser.`                                                                                                                                                   |
+| No browser available for external link | `Couldn’t open a browser.` in the feedback surface defined by [External links](layout-and-navigation.md#external-links)                                                       |
 
-- **End-of-sentence punctuation:** End complete sentences in Snackbars, Toasts,
+- **End-of-sentence punctuation:** End complete sentences in Snackbars,
   form `supportingText`, banners, full-sentence read/action notices, and
   multi-sentence descriptions with a period (`.`). Omit the trailing period on
   centered empty or load-failure titles (such as `Couldn’t load`, `Couldn’t load

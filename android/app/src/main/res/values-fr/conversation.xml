@@ -50,7 +50,6 @@
         <item quantity="other">%d messages correspondants</item>
     </plurals>
     <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
-    <string name="conversation_link_no_browser">Aucun navigateur ne peut ouvrir ce lien</string>
     <string name="chat_model_save_failed">Impossible d’enregistrer le modèle de cette conversation.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Copier le code</string>

@@ -576,6 +576,7 @@ class FormAndChoiceControlsTest {
                                     switching = mapOf(ModelAccountProvider.ChatGPT to it),
                                 )
                         },
+                        openOnWeb = {},
                     )
                 }
             }

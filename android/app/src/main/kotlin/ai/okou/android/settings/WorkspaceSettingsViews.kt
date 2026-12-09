@@ -24,11 +24,10 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updates.updateFocusOutline
-import android.content.Context
 import android.icu.util.Calendar
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -63,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,8 +73,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -98,6 +96,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Instant
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -253,6 +252,7 @@ internal fun WorkspaceSettingsDataPage(
     workspace: String,
     model: WorkspaceSettingsModel?,
     viewportHeight: Dp,
+    snackbar: SnackbarHostState,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
@@ -273,23 +273,29 @@ internal fun WorkspaceSettingsDataPage(
                 state,
                 viewportHeight,
                 { model?.activate(it) },
-                actionsEnabled,
+                openOnWeb = settingsWebClick("model", snackbar),
+                actionsEnabled = actionsEnabled,
                 waitingForWorkspace = model == null,
                 resetAccount = { model?.reset(it) },
             )
         SettingsDestination.CreditBalance ->
-            CreditBalance(workspace, state, waitingForWorkspace = model == null)
+            CreditBalance(
+                workspace,
+                state,
+                openOnWeb = settingsWebClick("usage", snackbar),
+                waitingForWorkspace = model == null,
+            )
         else -> Unit
     }
 }
 
 @Composable
-internal fun SettingsWebAction(
+private fun SettingsWebAction(
     label: String,
-    section: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TextButton(onClick = settingsWebClick(section), modifier = modifier) {
+    TextButton(onClick = onClick, modifier = modifier) {
         Text(label)
     }
 }
@@ -299,23 +305,14 @@ private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/comm
 internal fun githubCommitUrl(commitSha: String): HttpUrl =
     GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
-private fun openExternalUri(browser: UriHandler, context: Context, url: String) {
-    try {
-        browser.openUri(url)
-    } catch (_: IllegalArgumentException) {
-        Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
-    } catch (_: SecurityException) {
-        Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
-    }
-}
-
 @Composable
 internal fun DeveloperOptionsPage(
+    snackbar: SnackbarHostState,
     commitSha: String = BuildConfig.GIT_COMMIT_SHA,
     pushDiagnostics: @Composable (() -> Unit)? = null,
     featureSwitches: @Composable (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
     SettingsGroup {
         SettingsRow(
             stringResource(R.string.settings_developer_build_commit),
@@ -324,16 +321,7 @@ internal fun DeveloperOptionsPage(
             supportingTextStyle =
                 MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             trailingIcon = R.drawable.ic_open_in_new,
-            onClick = {
-                if (!openWebLink(context, githubCommitUrl(commitSha))) {
-                    Toast.makeText(
-                            context,
-                            R.string.artifact_browser_unavailable,
-                            Toast.LENGTH_LONG,
-                        )
-                        .show()
-                }
-            },
+            onClick = settingsWebClick(commitUrl, snackbar),
         )
     }
     featureSwitches?.invoke()
@@ -341,16 +329,26 @@ internal fun DeveloperOptionsPage(
 }
 
 @Composable
-internal fun settingsWebClick(section: String): () -> Unit {
-    val browser = LocalUriHandler.current
-    val context = LocalContext.current
-    return {
-        val url =
+internal fun settingsWebClick(section: String, snackbar: SnackbarHostState): () -> Unit {
+    val url =
+        remember(section) {
             BuildConfig.WEB_ORIGIN.toHttpUrl()
                 .newBuilder()
                 .addQueryParameter("settings", section)
                 .build()
-        openExternalUri(browser, context, url.toString())
+        }
+    return settingsWebClick(url, snackbar)
+}
+
+@Composable
+private fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val browserUnavailable = stringResource(R.string.browser_unavailable)
+    return {
+        if (!openWebLink(context, url)) {
+            scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
+        }
     }
 }
 
@@ -432,6 +430,7 @@ internal fun ModelAccounts(
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
     activateAccount: (String) -> Unit,
+    openOnWeb: () -> Unit,
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
     resetAccount: (String) -> Unit = {},
@@ -486,7 +485,7 @@ internal fun ModelAccounts(
                 )
             },
         ) {
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), "model")
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), openOnWeb)
         }
         return
     }
@@ -540,6 +539,7 @@ internal fun ModelAccounts(
                                             pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
                                             activateAccount,
+                                            openOnWeb,
                                             { restoreFocus ->
                                                 confirmResetAccountId = account.id
                                                 pendingResetFocusAccountId =
@@ -559,7 +559,7 @@ internal fun ModelAccounts(
                     }
                 }
             }
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), "model")
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), openOnWeb)
         }
     }
 }
@@ -585,6 +585,7 @@ private fun ModelAccountRow(
     restoreFocusAfterReset: Boolean,
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
+    openOnWeb: () -> Unit,
     requestReset: (restoreFocus: Boolean) -> Unit,
     onResetFocusRestored: () -> Unit,
     nowMillis: () -> Long,
@@ -688,7 +689,7 @@ private fun ModelAccountRow(
         if (account.needsReconnect) {
             SettingsWebAction(
                 stringResource(R.string.settings_accounts_web_reconnect),
-                "model",
+                openOnWeb,
                 Modifier.focusRequester(reconnectFocus),
             )
         } else {
@@ -931,6 +932,7 @@ private fun formatRelativeDateTime(
 private fun CreditBalance(
     workspace: String,
     state: WorkspaceSettingsState,
+    openOnWeb: () -> Unit,
     waitingForWorkspace: Boolean,
 ) {
     val member = state.usagePack.value
@@ -974,7 +976,7 @@ private fun CreditBalance(
             } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
         }
     }
-    SettingsWebAction(stringResource(R.string.settings_credit_web), "usage")
+    SettingsWebAction(stringResource(R.string.settings_credit_web), openOnWeb)
 }
 
 @Composable

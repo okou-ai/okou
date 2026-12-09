@@ -48,7 +48,6 @@
         <item quantity="other">%d passende Nachrichten</item>
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
-    <string name="conversation_link_no_browser">Kein Browser kann diesen Link öffnen</string>
     <string name="chat_model_save_failed">Das Modell für diesen Chat konnte nicht gespeichert werden.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Code kopieren</string>

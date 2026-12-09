@@ -62,7 +62,6 @@
     <string name="connector_open_provider">Buka halaman penyedia</string>
     <string name="connector_return_browser">Setelah memberi otorisasi, kembali ke Okou untuk mengonfirmasi koneksi.</string>
     <string name="connector_verify_authorization">Periksa otorisasi</string>
-    <string name="connector_browser_unavailable">Tidak ada browser yang dapat membuka halaman otorisasi.</string>
     <string name="connector_incomplete">Penyedia belum mengonfirmasi otorisasi.</string>
     <string name="connector_verify_pending">Hasil belum dikonfirmasi.</string>
     <string name="connector_verify_network">Hasil belum dikonfirmasi. Periksa koneksi Anda.</string>

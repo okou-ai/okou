@@ -49,7 +49,6 @@
     </plurals>
     <string name="conversation_find_attachment">Attachment</string>
     <string name="conversation_link_unavailable">This conversation link is unavailable.</string>
-    <string name="conversation_link_no_browser">Couldn’t open a browser.</string>
     <string name="chat_model_save_failed">Couldn’t save the model for this chat. Restored the previous setting.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Copy code</string>

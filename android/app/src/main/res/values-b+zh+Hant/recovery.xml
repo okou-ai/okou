@@ -19,4 +19,5 @@
     <string name="recovery_reset_time">用量恢復時間</string>
     <string name="recovery_reset_title">重設用量</string>
     <string name="recovery_open_model_accounts">開啟模型帳號</string>
+    <string name="recovery_open_claude">開啟 Claude</string>
 </resources>

@@ -19,4 +19,5 @@
     <string name="recovery_reset_time">使用量のリセット時刻</string>
     <string name="recovery_reset_title">使用量をリセット</string>
     <string name="recovery_open_model_accounts">モデルアカウントを開く</string>
+    <string name="recovery_open_claude">Claude を開く</string>
 </resources>

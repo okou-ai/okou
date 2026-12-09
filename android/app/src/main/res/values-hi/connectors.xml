@@ -62,7 +62,6 @@
     <string name="connector_open_provider">सेवा प्रदाता का पेज खोलें</string>
     <string name="connector_return_browser">अनुमति देने के बाद कनेक्शन की पुष्टि करने के लिए Okou पर वापस आएँ।</string>
     <string name="connector_verify_authorization">अनुमति की स्थिति जाँचें</string>
-    <string name="connector_browser_unavailable">कोई ब्राउज़र अनुमति वाला पेज नहीं खोल सका।</string>
     <string name="connector_incomplete">सेवा प्रदाता ने अभी तक अनुमति की पुष्टि नहीं की है।</string>
     <string name="connector_verify_pending">नतीजे की पुष्टि अभी नहीं हुई है।</string>
     <string name="connector_verify_network">नतीजे की पुष्टि अभी नहीं हुई है। अपना कनेक्शन जाँचें।</string>

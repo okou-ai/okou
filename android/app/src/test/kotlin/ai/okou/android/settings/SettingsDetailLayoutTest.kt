@@ -66,7 +66,13 @@ class SettingsDetailLayoutTest {
         compose.setContent {
             OkouTheme(dark = false) {
                 Column {
-                    ModelAccounts("Test workspace", state.value, 560.dp, activateAccount = {})
+                    ModelAccounts(
+                        "Test workspace",
+                        state.value,
+                        560.dp,
+                        activateAccount = {},
+                        openOnWeb = {},
+                    )
                 }
             }
         }
@@ -157,7 +163,13 @@ class SettingsDetailLayoutTest {
                                 valueBelowTitle = true,
                             )
                         }
-                        ModelAccounts("Test workspace", state, 560.dp, activateAccount = {})
+                        ModelAccounts(
+                            "Test workspace",
+                            state,
+                            560.dp,
+                            activateAccount = {},
+                            openOnWeb = {},
+                        )
                     }
                 }
             }

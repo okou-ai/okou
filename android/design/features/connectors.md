@@ -115,7 +115,7 @@ Keep the bottom actions separate from scrolling content.
 
 | Method                | Interaction                                                                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser authorization | Hand off to the system browser for actual permission confirmation. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                    |
+| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                  |
 | Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `Continue to provider`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
 | Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `Checking…` in the action. Clear temporary values on exit.                   |
 | Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                               |
@@ -131,8 +131,10 @@ or saves or loses the response to a policy change while verification is
 reading the accounts, recheck them against the original receipt. An
 account-list denial clears that service's rows from both the directory and
 the chat picker.
-Use the system browser for provider web URLs, showing `Couldn’t open a browser.`
-when no browser is available.
+Provider URLs, including device-code and returned-code flows, follow the
+[external link rule](../shared/layout-and-navigation.md#external-links).
+Show a launch failure in the panel's operation status area or the code
+field's supporting text for returned-code authorization.
 
 ## Connectors in chat
 
@@ -250,7 +252,9 @@ the panel returns directly to the input, restoring draft, caret and keyboard.
   focused chip stays fully visible outside the 16dp fade, and changing scope or
   category preserves the other filter and query.
 - Connect with browser, device code, and protected code input.
-  Verify current attempt receipt, expiry and cancellation. Reauthorize,
+  Verify provider links use Custom Tabs. Fail the browser launch and verify
+  the error stays in the authorization panel. Verify the current attempt
+  receipt, expiry and cancellation. Reauthorize,
   rename and disconnect, including an unknown result and removing the
   final account. Reopen the picker and verify the affected service and accounts.
 - Open a service, then revisit it in another chat and a new-chat draft

@@ -502,14 +502,21 @@ private fun WorkspaceSettingsContent(
                 workspaceName,
                 settings,
                 viewportHeight,
+                snackbar,
                 actionsEnabled,
                 startupReadFailed,
             )
         SettingsDestination.Account ->
-            AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)
+            AccountSettings(
+                account,
+                state.entryFailure == SessionEntryFailure.SignOut,
+                settingsWebClick("preference", snackbar),
+                signOut,
+            )
         SettingsDestination.DeveloperOptions -> {
             if (showDeveloperOptions) {
                 DeveloperOptionsPage(
+                    snackbar,
                     pushDiagnostics = pushDiagnostics,
                     featureSwitches = {
                         SettingsGroup {
@@ -768,7 +775,12 @@ private fun InstructionsSetting(
 }
 
 @Composable
-private fun AccountSettings(account: NativeAccount?, signOutFailed: Boolean, signOut: () -> Unit) {
+private fun AccountSettings(
+    account: NativeAccount?,
+    signOutFailed: Boolean,
+    openOnWeb: () -> Unit,
+    signOut: () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsGroup {
             if (account != null) {
@@ -784,7 +796,7 @@ private fun AccountSettings(account: NativeAccount?, signOutFailed: Boolean, sig
                 stringResource(R.string.settings_account_web),
                 leading = { SettingsIcon(R.drawable.ic_verified_user) },
                 trailingIcon = R.drawable.ic_open_in_new,
-                onClick = settingsWebClick("preference"),
+                onClick = openOnWeb,
             )
             HorizontalDivider()
             SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {

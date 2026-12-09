@@ -4139,11 +4139,28 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun linkedWebsiteWithoutCoverKeepsItsBrowserAction() {
+    fun linkedWebsiteWithoutCoverKeepsItsActionWhenNoBrowserIsAvailable() {
         val fixture = ArtifactApiFixture(app.fixture)
         openLinkedWebsite(fixture)
         compose.onNodeWithTag("artifact_website_cover").assertDoesNotExist()
         assertTrue(fixture.requestedSiteCovers.isEmpty())
+
+        val application = shadowOf(compose.activity.application)
+        compose.runOnIdle { application.checkActivities(true) }
+        try {
+            val browser = compose.onNodeWithText("Open in browser")
+            browser.performClick()
+            compose
+                .onNode(
+                    hasText("Couldn’t open a browser.") and
+                        hasAnyAncestor(hasTestTag("artifact_action_feedback")),
+                )
+                .assertIsDisplayed()
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            browser.assertIsEnabled()
+        } finally {
+            compose.runOnIdle { application.checkActivities(false) }
+        }
     }
 
     @Test

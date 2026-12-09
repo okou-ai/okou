@@ -13,6 +13,7 @@ import ai.okou.android.api.retryAfter
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
+import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
@@ -80,7 +81,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -122,6 +123,7 @@ internal fun ArtifactPreview(
     saveResult: ArtifactSaveResult?,
     sharing: Boolean,
     shareSnackbar: SnackbarHostState?,
+    onBrowserLaunchFailure: (() -> Unit)?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
     paging: Boolean = false,
@@ -133,14 +135,13 @@ internal fun ArtifactPreview(
 ) {
     val colors = MaterialTheme.colorScheme
     val dates = rememberArtifactDates()
-    val browser = LocalUriHandler.current
+    val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
     val titleFocus = remember { FocusRequester() }
     val browserFocus = remember { FocusRequester() }
     var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
     var browserReturned by remember { mutableStateOf(false) }
     var browserFocused by remember { mutableStateOf(false) }
-    var browserUnavailable by remember { mutableStateOf(false) }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
@@ -261,16 +262,10 @@ internal fun ArtifactPreview(
                     if (!active) return@ArtifactAction
                     browserReturned = false
                     restoreBrowserFocus = true
-                    browserUnavailable =
-                        try {
-                            browser.openUri(browserUrl.toString())
-                            false
-                        } catch (_: IllegalArgumentException) {
-                            true
-                        } catch (_: SecurityException) {
-                            true
-                        }
-                    if (browserUnavailable) restoreBrowserFocus = false
+                    if (!openInSystemBrowser(context, browserUrl)) {
+                        restoreBrowserFocus = false
+                        onBrowserLaunchFailure?.invoke()
+                    }
                 }
             }
             if (sharing) PreviewFeedback(R.string.artifact_share_preparing)
@@ -280,7 +275,7 @@ internal fun ArtifactPreview(
                     ArtifactSaveResult.Denied -> R.string.artifact_save_denied
                     ArtifactSaveResult.Failed -> R.string.artifact_save_failed
                     ArtifactSaveResult.Saved,
-                    null -> R.string.artifact_browser_unavailable.takeIf { browserUnavailable }
+                    null -> null
                 }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PreviewContent(
