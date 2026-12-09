@@ -44,9 +44,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         return
     }
     val directoryFailed =
-        phase.canRequestGrant &&
-            deviceName == null &&
-            snapshot.directoryStatus == DirectoryStatus.Failed
+        phase.canRequestGrant && snapshot.directoryStatus == DirectoryStatus.Failed
     val checking = phase == Phase.Initial || phase == Phase.Checking
     val loading = checking || phase.canRequestGrant && deviceName == null && !directoryFailed
     val status =
@@ -58,8 +56,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
             Phase.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
             Phase.Allowed -> R.string.chat_remote_allowed
             Phase.Continuing -> R.string.chat_remote_sending_followup
-            Phase.CheckingFollowup -> R.string.chat_remote_allowed
-            Phase.ContinuationFailed -> R.string.chat_remote_followup_unconfirmed
+            Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Continued -> R.string.chat_remote_followup_sent
             Phase.Cancelled -> R.string.chat_remote_cancelled
             else -> if (directoryFailed) R.string.chat_remote_check_failed else null
@@ -89,46 +86,30 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                         phase == Phase.CheckFailed ||
                         phase == Phase.ApprovalFailed ||
                         phase == Phase.ApprovalUnconfirmed ||
-                        phase == Phase.ContinuationFailed,
+                        phase == Phase.FollowupUnconfirmed,
                 announced = true,
             )
         }
 
-        val showCheckRetry = phase == Phase.CheckFailed || directoryFailed
-        val approvalControls = checking || phase.canRequestGrant || phase.isSubmittingApproval
+        val approvalControls =
+            checking ||
+                phase.canRequestGrant ||
+                phase.isSubmittingApproval ||
+                phase == Phase.CheckFailed
         val canAllow =
             deviceName != null &&
                 phase.canRequestGrant &&
-                snapshot.directoryStatus != DirectoryStatus.Loading
-        val showFollowupRetry = phase == Phase.ContinuationFailed
-        if (showCheckRetry || approvalControls || showFollowupRetry) {
+                snapshot.directoryStatus == DirectoryStatus.Ready
+        if (approvalControls) {
             ConversationActionButtons {
-                when {
-                    showCheckRetry ->
-                        Button(
-                            onClick = {
-                                if (directoryFailed || deviceName == null) model.refreshDirectory()
-                                model.prepare(request)
-                            },
-                        ) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    approvalControls ->
-                        Button(onClick = { model.allow(request) }, enabled = canAllow) {
-                            Text(stringResource(R.string.chat_remote_allow))
-                        }
-                    showFollowupRetry ->
-                        Button(onClick = { model.retryFollowup(request) }) {
-                            Text(stringResource(R.string.chat_remote_retry_followup))
-                        }
+                Button(onClick = { model.allow(request) }, enabled = canAllow) {
+                    Text(stringResource(R.string.chat_remote_allow))
                 }
-                if (!showFollowupRetry) {
-                    OutlinedButton(
-                        onClick = { model.cancel(request) },
-                        enabled = showCheckRetry || phase.canRequestGrant,
-                    ) {
-                        Text(stringResource(R.string.settings_cancel))
-                    }
+                OutlinedButton(
+                    onClick = { model.cancel(request) },
+                    enabled = phase == Phase.CheckFailed || phase.canRequestGrant,
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
                 }
             }
         }

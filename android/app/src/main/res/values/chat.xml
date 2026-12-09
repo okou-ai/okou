@@ -87,7 +87,6 @@
     <string name="chat_row_action_rejected_named">Couldn’t complete “%1$s”.</string>
     <string name="chat_row_action_offline_named">Couldn’t complete “%1$s”. Check your connection and try again.</string>
     <string name="chat_rename_save_failed">Couldn’t save. Your changes are kept.</string>
-    <string name="chat_rename_check_result">Check result</string>
     <string name="chat_rename_required">Enter a name.</string>
     <string name="inline_image_loading">Loading image…</string>
     <string name="inline_image_no_thumbnail">No thumbnail</string>

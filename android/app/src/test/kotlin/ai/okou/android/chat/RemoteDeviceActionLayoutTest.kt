@@ -274,15 +274,16 @@ class RemoteDeviceActionLayoutTest {
                 }
             }
         }
-        val retry = compose.onNodeWithText("Try again")
-        retry.assertIsDisplayed()
+        val failure = compose.onNodeWithText("Couldn’t check this request.")
+        failure.assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
 
         compose.runOnIdle {
             devices = emptyList()
             check(changes.tryEmit(Unit))
         }
         compose.onNodeWithText("Action unavailable").assertIsDisplayed()
-        retry.assertDoesNotExist()
+        failure.assertDoesNotExist()
     }
 
     @Test

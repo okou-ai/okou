@@ -100,9 +100,7 @@
     <string name="artifact_link_loading">Vérification des accès…</string>
     <string name="artifact_link_unavailable">L’accès au lien est indisponible</string>
     <string name="artifact_link_load_failed">Impossible de vérifier l’accès au lien</string>
-    <string name="artifact_link_save_failed">Impossible d’enregistrer les accès. Réessayez.</string>
-    <string name="artifact_link_verifying">Vérification de l’accès actuel…</string>
-    <string name="artifact_link_verify_failed">Impossible de confirmer l’enregistrement. Vérifiez le résultat avant de réessayer.</string>
+    <string name="artifact_link_save_failed">Impossible d’enregistrer l’accès. Vos modifications sont conservées.</string>
     <string name="artifact_link_handoff_failed">Impossible d’ouvrir le partage Android</string>
     <string name="artifact_link_who_can_view">Qui peut consulter le lien</string>
     <string name="artifact_workspace_link_hint">Les membres de %1$s peuvent ouvrir ce lien.</string>

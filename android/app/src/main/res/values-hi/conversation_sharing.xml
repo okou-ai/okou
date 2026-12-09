@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">मूल वर्कस्पेस के सदस्य यह लिंक खोल सकते हैं।</string>
     <string name="conversation_share_selection_changed">कुछ मैसेज अब उपलब्ध नहीं हैं। अपनी पसंद की समीक्षा करें।</string>
     <string name="conversation_share_too_large">शेयर करने के लिए कम मैसेज चुनें।</string>
-    <string name="conversation_share_failed">लिंक नहीं बनाया जा सका। फिर से कोशिश करें।</string>
-    <string name="conversation_share_unconfirmed">लिंक बनने की पुष्टि नहीं हुई। उसी लिंक को जाँचने के लिए फिर से कोशिश करें।</string>
+    <string name="conversation_share_failed">लिंक नहीं बनाया जा सका। आपका चयन बरकरार है।</string>
+    <string name="conversation_share_unconfirmed">लिंक बनने की पुष्टि नहीं हो सकी। मूल अनुरोध जाँचने के लिए “लिंक बनाएँ” चुनें।</string>
     <string name="conversation_share_access_changed">ऐक्सेस बदल गया है। देखें कि यह लिंक कौन खोल सकता है।</string>
 </resources>

@@ -140,7 +140,7 @@ class ConversationSharingTest {
     }
 
     @Test
-    fun checkingAnUnconfirmedAccessEditDoesNotWriteAgain() = runTest {
+    fun unknownAccessSaveKeepsTheEditAndTheNextSaveChecksCurrentAccess() = runTest {
         val service = ShareService().apply { loseAccessResponse = true }
         val history = transcript(message(1, HistoryRole.User))
         val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
@@ -154,9 +154,12 @@ class ConversationSharingTest {
         visit.manageAccess()
         visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
         visit.saveAccess()
-        assertEquals(ConversationShareProblem.AccessUnconfirmed, visit.settled().problem)
+        val failed = visit.settled()
+        assertEquals(ConversationShareProblem.AccessFailed, failed.problem)
+        assertEquals(ConversationShareVisibilityAudience.PRIVATE, failed.link?.audience)
+        assertEquals(ConversationShareVisibilityAudience.PUBLIC, failed.audience)
+        assertEquals(listOf(id), service.reads)
 
-        service.blockReads = false
         visit.saveAccess()
         val confirmed = checkNotNull(visit.settled().link)
         assertEquals(id, confirmed.id)
@@ -165,7 +168,7 @@ class ConversationSharingTest {
     }
 
     @Test
-    fun readBackOfTheOriginalAudienceReportsAnUnappliedAccessEdit() = runTest {
+    fun rejectedAccessSaveKeepsTheOriginalAudienceAndTheDraft() = runTest {
         val service = ShareService().apply { rejectAccessEdit = true }
         val history = transcript(message(1, HistoryRole.User))
         val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
@@ -182,6 +185,7 @@ class ConversationSharingTest {
         val settled = visit.settled()
         assertEquals(initial, settled.link)
         assertEquals(ConversationShareProblem.AccessFailed, settled.problem)
+        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, settled.audience)
         assertEquals(1, service.updates.size)
     }
 
@@ -208,7 +212,6 @@ class ConversationSharingTest {
         var rejectSize = false
         var loseAccessResponse = false
         var rejectAccessEdit = false
-        var blockReads = false
         private var created: ConversationShareVisibility? = null
 
         override suspend fun createConversationShare(
@@ -232,7 +235,6 @@ class ConversationSharingTest {
 
         override suspend fun conversationShareVisibility(id: String): ConversationShareVisibility {
             reads += id
-            if (blockReads) throw ApiFailure.Network(SocketTimeoutException())
             return created?.takeIf { it.id == id } ?: throw ApiFailure.Http(404, null, null, null)
         }
 
@@ -251,10 +253,7 @@ class ConversationSharingTest {
                             ConversationShareVisibilityAudience.valueOf(request.audience.name),
                     )
                     .also { created = it }
-            if (loseAccessResponse) {
-                blockReads = true
-                throw ApiFailure.Network(SocketTimeoutException())
-            }
+            if (loseAccessResponse) throw ApiFailure.Network(SocketTimeoutException())
             return updated
         }
     }

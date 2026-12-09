@@ -117,12 +117,11 @@ internal fun SessionEntryScreen(
             accessRemoved -> R.string.auth_access_removed_detail
             else -> null
         }
-    val canRetry =
+    val canCheckWorkspace =
         !state.signingOut &&
             !state.working &&
             !state.entryReadFailed &&
-            (!choosing || noWorkspace) &&
-            state.stage != SessionStage.UpdateRequired
+            (accessRemoved || noWorkspace)
     val canSignOut =
         !state.signingOut &&
             state.stage != SessionStage.LoadingWorkspace &&
@@ -197,13 +196,13 @@ internal fun SessionEntryScreen(
                     }
                 }
             }
-            if (canRetry || canSignOut || noWorkspace) {
+            if (canCheckWorkspace || canSignOut || noWorkspace) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (noWorkspace) {
                         SessionPrimaryAction(R.string.auth_workspace_setup, openWorkspaceSetup)
-                    } else if (canRetry) {
+                    } else if (canCheckWorkspace) {
                         SessionPrimaryAction(
-                            if (accessRemoved) R.string.auth_check_access else R.string.retry,
+                            R.string.auth_check_access,
                             retry,
                             enabled = !state.checkingWorkspace,
                         )
@@ -214,7 +213,7 @@ internal fun SessionEntryScreen(
                             Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (canRetry && noWorkspace) {
+                        if (canCheckWorkspace && noWorkspace) {
                             SessionTextAction(
                                 R.string.auth_check_workspace,
                                 retry,

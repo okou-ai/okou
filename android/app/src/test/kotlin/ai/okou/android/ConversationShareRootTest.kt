@@ -68,6 +68,24 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun createLinkChecksTheOriginalIdWhenTheReceiptWasLost() {
+        val sharing = ConversationShareApiFixture(app.fixture)
+        sharing.createStatus = 503
+        sharing.linkAvailable = false
+        openShareSelection()
+        compose.onNodeWithText("Select all").performClick()
+        compose.onNodeWithTag("conversation_share_preview").performClick()
+        compose.onNodeWithText("Create link").performClick()
+        awaitText("Couldn’t confirm link creation. Use Create link to check the original request.")
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+
+        sharing.linkAvailable = true
+        compose.onNodeWithText("Create link").performClick()
+        awaitText("Link created")
+        assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
+    }
+
+    @Test
     fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
         val sharing = ConversationShareApiFixture(app.fixture)
         openShareSelection()

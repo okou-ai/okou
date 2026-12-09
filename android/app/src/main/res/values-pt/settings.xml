@@ -154,12 +154,10 @@
     <string name="settings_feature_switches_debug_off_body">Isso fecha e oculta as opções do desenvolvedor. Você pode reativar o interruptor _debug no Web Lab, se disponível.</string>
     <string name="settings_feature_switches_empty">Nenhum recurso correspondente</string>
     <string name="settings_feature_switches_refreshing">Atualizando recursos</string>
-    <string name="settings_feature_switches_save_failed">Não foi possível salvar o recurso.</string>
-    <string name="settings_feature_switches_unconfirmed">Não foi possível confirmar a alteração. Verificando as configurações do servidor.</string>
-    <string name="settings_feature_switches_refresh_failed">Não foi possível atualizar. As configurações confirmadas continuam visíveis.</string>
+    <string name="settings_feature_switches_save_failed">Não foi possível salvar os controles de recursos.</string>
+    <string name="settings_feature_switches_refresh_failed">Não foi possível atualizar os controles de recursos. Os últimos controles carregados estão sendo exibidos.</string>
     <string name="settings_feature_switches_released">Lançados</string>
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internos</string>
-    <string name="settings_feature_switches_pending">Aguardando confirmação do servidor. Reabra esta página para verificar.</string>
 </resources>

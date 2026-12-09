@@ -1,11 +1,25 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.continuousRetryDelayMillis
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
+import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterSeconds
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal enum class FollowupDelivery {
+    Sent,
+    Unconfirmed,
+    PrerequisiteLost,
+}
 
 internal class ChatActionContinuation(private val composer: ChatComposerService) {
     suspend fun isRecorded(threadId: String, actionId: String): Boolean {
@@ -17,8 +31,51 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
     }
 
     /** A confirmed HTTP response or input record settles delivery. */
-    suspend fun send(threadId: String, actionId: String, prompt: String): Boolean {
-        if (isRecorded(threadId, actionId)) return true
+    suspend fun send(threadId: String, actionId: String, prompt: String): Boolean =
+        isRecorded(threadId, actionId) || submit(threadId, actionId, prompt) == null
+
+    /** Resend only the original input, after verifying its receipt and prerequisite. */
+    suspend fun <K> sendAutomatically(
+        threadId: String,
+        actionId: String,
+        prompt: String,
+        visible: VisibleConversationCards<K>,
+        key: K,
+        recheck: Boolean,
+        stillAllowed: suspend () -> Boolean,
+    ): FollowupDelivery {
+        var retryIndex = 0
+        var verifyPrerequisite = recheck
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (verifyPrerequisite && key !in visible.keys) return FollowupDelivery.Unconfirmed
+            val failure =
+                try {
+                    if (isRecorded(threadId, actionId)) return FollowupDelivery.Sent
+                    if (verifyPrerequisite) {
+                        if (!stillAllowed()) return FollowupDelivery.PrerequisiteLost
+                        if (key !in visible.keys) return FollowupDelivery.Unconfirmed
+                    }
+                    submit(threadId, actionId, prompt) ?: return FollowupDelivery.Sent
+                } catch (error: ApiFailure) {
+                    if (!error.isTransientApiFailure()) throw error
+                    error
+                }
+            if (!failure.isTransientApiFailure()) return FollowupDelivery.Unconfirmed
+            val retryAfter = failure.retryAfterSeconds()
+            val wait = continuousRetryDelayMillis(retryIndex, retryAfter)
+            val hidden =
+                withTimeoutOrNull(wait) {
+                    visible.awaitHidden(key)
+                    true
+                }
+            if (hidden == true && key !in visible.keys) return FollowupDelivery.Unconfirmed
+            retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)
+            verifyPrerequisite = true
+        }
+    }
+
+    private suspend fun submit(threadId: String, actionId: String, prompt: String): ApiFailure? {
         val message =
             SendRequestVariant1UserMessage(
                 CanonicalInteger1,
@@ -29,7 +86,7 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                     ),
                 ),
             )
-        val accepted =
+        val failure =
             try {
                 val receipt =
                     composer.sendInput(
@@ -42,14 +99,21 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                             userMessage = message,
                         ),
                     )
-                receipt.threadId == threadId
+                if (receipt.threadId == threadId) return null
+                ApiFailure.IncompatibleResponse()
             } catch (failure: ApiFailure) {
                 if (failure is ApiFailure.UpdateRequired || failure is ApiFailure.Unauthenticated) {
                     throw failure
                 }
-                false
+                if (
+                    failure is ApiFailure.Http &&
+                        failure.status != 401 &&
+                        failure.definitivelyRejectedWrite()
+                )
+                    return failure
+                failure
             }
         // The status read can renew a credential rejected by the write.
-        return accepted || isRecorded(threadId, actionId)
+        return failure.takeUnless { isRecorded(threadId, actionId) }
     }
 }

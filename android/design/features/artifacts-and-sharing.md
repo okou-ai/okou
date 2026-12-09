@@ -332,9 +332,10 @@ choose a draft scope, then Save to apply it. Link surface uses 1dp
 supporting border, 12dp corners, 8dp vertical and 12dp horizontal
 padding, 14/20sp wrapping text. Use the original button slot and panel
 status area for progress and errors. Measure the action slot for its
-longest localized label through loading, saving, checking, and retry.
-Keep previous scope effective
-during submit. Ordinary access save has shared failure handling.
+longest localized label through loading and saving. A failed read keeps Back
+and the panel status visible. Opening the panel or returning to the foreground
+starts its ordinary read. Keep the previous scope during submit. A failed or
+unknown save retains the draft and restores Save under the shared write rules.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels

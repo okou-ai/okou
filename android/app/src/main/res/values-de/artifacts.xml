@@ -100,9 +100,7 @@
     <string name="artifact_link_loading">Zugriff wird geprüft…</string>
     <string name="artifact_link_unavailable">Linkzugriff ist nicht verfügbar</string>
     <string name="artifact_link_load_failed">Linkzugriff konnte nicht geprüft werden</string>
-    <string name="artifact_link_save_failed">Zugriff konnte nicht gespeichert werden. Versuche es erneut.</string>
-    <string name="artifact_link_verifying">Aktueller Zugriff wird geprüft…</string>
-    <string name="artifact_link_verify_failed">Speichern konnte nicht bestätigt werden. Prüfe zuerst das Ergebnis.</string>
+    <string name="artifact_link_save_failed">Zugriff konnte nicht gespeichert werden. Deine Änderungen bleiben erhalten.</string>
     <string name="artifact_link_handoff_failed">Android-Teilen konnte nicht geöffnet werden</string>
     <string name="artifact_link_who_can_view">Wer kann den Link öffnen?</string>
     <string name="artifact_workspace_link_hint">Mitglieder von %1$s können diesen Link öffnen.</string>

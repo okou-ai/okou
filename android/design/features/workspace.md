@@ -59,6 +59,9 @@ and initialization run. Use [shared read rules](../shared/state-and-feedback.md#
 inside each destination. Render matching authorized cached content immediately.
 If the cache is absent use its existing skeleton timing. Wait for an actual
 empty result before showing empty. On confirmed revocation apply access recovery.
+For an interrupted active session or terminal workspace preparation failure,
+keep Sign out available. Returning to the foreground can reopen preparation
+for the same session and workspace.
 
 | Entry                                                        | During preparation                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

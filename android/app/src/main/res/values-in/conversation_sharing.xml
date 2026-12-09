@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">Anggota ruang kerja asal dapat membuka tautan ini.</string>
     <string name="conversation_share_selection_changed">Beberapa pesan tidak lagi tersedia. Tinjau pilihan Anda.</string>
     <string name="conversation_share_too_large">Pilih lebih sedikit pesan untuk dibagikan.</string>
-    <string name="conversation_share_failed">Tautan tidak dapat dibuat. Coba lagi.</string>
-    <string name="conversation_share_unconfirmed">Pembuatan tautan tidak dapat dikonfirmasi. Coba lagi untuk memeriksa tautan yang sama.</string>
+    <string name="conversation_share_failed">Tidak dapat membuat tautan. Pilihan Anda tetap dipertahankan.</string>
+    <string name="conversation_share_unconfirmed">Tidak dapat mengonfirmasi pembuatan tautan. Pilih “Buat tautan” untuk memeriksa permintaan awal.</string>
     <string name="conversation_share_access_changed">Akses berubah. Tinjau siapa yang dapat membuka tautan ini.</string>
 </resources>

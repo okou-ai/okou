@@ -51,6 +51,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         when {
             entry.failed && request is ConversationHandoff.Plan -> R.string.recovery_read_failed
             entry.failed || canOpenProviderWithoutStatus -> R.string.handoff_wallet_check_failed
+            entry.busy -> R.string.chat_remote_checking
             entry.followupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 R.string.handoff_wallet_spend_pending
@@ -64,7 +65,6 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             status == HandoffStatus.Failed -> R.string.handoff_wallet_failed
             status == HandoffStatus.Stopped -> R.string.handoff_wallet_stopped
             status == HandoffStatus.Unavailable -> R.string.conversation_action_unavailable_title
-            entry.busy -> R.string.chat_remote_checking
             else -> null
         }
     FailureFeedbackCard(title, modifier, testTag = "conversation_handoff") {
@@ -86,7 +86,6 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         }
         val buttonLabel =
             when {
-                entry.followupUnconfirmed -> R.string.chat_remote_retry_followup
                 status == HandoffStatus.Authorized -> R.string.recovery_continue
                 canOpenProviderWithoutStatus -> R.string.artifact_open_website
                 status != HandoffStatus.Open && status != HandoffStatus.Pending -> null

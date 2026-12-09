@@ -149,7 +149,6 @@
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
     <string name="chat_remote_sending_followup">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश भेजा जा रहा है…</string>
     <string name="chat_remote_followup_unconfirmed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश की पुष्टि नहीं हो सकी।</string>
-    <string name="chat_remote_retry_followup">फ़ॉलो-अप फिर भेजें</string>
     <string name="chat_remote_followup_sent">फ़ॉलो-अप संदेश भेजा गया</string>
     <string name="chat_remote_cancelled">अनुरोध रद्द किया गया</string>
     <string name="chat_remote_browser_handoff">अपने ब्राउज़र में %1$s को अनुमति दें।</string>

@@ -627,14 +627,15 @@ workspace. Anyone with the link allows viewing without signing in. Create
 link publishes only the selected content. Future messages never join it.
 
 Show progress at Create link. If the outcome is uncertain, keep the original
-selection and audience fixed. Try again checks the original ID and reuses the
+selection and audience fixed. Create link checks the original ID and reuses the
 same request if eligible under the [shared write rules](../shared/state-and-feedback.md).
 Keep the preview, selection, and audience on recoverable failures. If the
 selection is too large, let Back return to edit it. Present the confirmed link
 and its scope, with Copy link and Manage access. For a link that others can
 view, Share link opens the Android chooser with the confirmed address.
 Scope edits retain the same link and take effect in the UI after server
-confirmation. If the link becomes unavailable, clear its actions and keep the
+confirmation. A failed scope save keeps the draft and restores Save under the
+shared write rules. If the link becomes unavailable, clear its actions and keep the
 original chat accessible. Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
 operation or the link result returns to the original chat.
@@ -653,7 +654,7 @@ operation or the link result returns to the original chat.
 - Open Manage access, remove the link from another client, and try to save.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
-  and audience remain fixed and Try again checks the original share ID before
+  and audience remain fixed and Create link checks the original share ID before
   any safe resend. Verify a size rejection stays visible when changing the
   audience, Back returns to the selection, and access loss retires the share visit.
 
@@ -763,7 +764,8 @@ from the current workspace directory and the request reason as wrapping text.
 Show `Allow for 1 hour` and `Cancel` in
 that order. Let actions wrap onto separate rows at narrow widths and large
 font scales. Keep a known device name visible during refresh. During the first
-read, use the shared skeleton delay. Offer `Try again` if the read fails.
+read, use the shared skeleton delay. Show the failure in the card and read
+again on reopening, foreground return or a device access change.
 Use `Action unavailable` when the device is absent or the request is invalid.
 Refresh the directory on return to the foreground and when device access
 changes while a card is visible. Use the current grant and expiry to show
@@ -771,11 +773,13 @@ changes while a card is visible. Use the current grant and expiry to show
 
 Disable actions while submitting. `Cancel` ends this request in the current
 workspace session. Show `Access allowed` after the server confirms the grant.
-Send the optional follow-up in the same chat. If delivery cannot be confirmed,
-retain the confirmed grant and offer `Retry follow-up`. On reopening, show
-`Follow-up sent` if the original input has a retained receipt. Keep the card's
-outcome when the app reauthorizes the same workspace and membership scope, and
-recheck a pending follow-up there. If the grant result itself is uncertain, show
+Send the optional follow-up in the same chat. Retain the confirmed grant when
+delivery is unconfirmed. Check the original input receipt and resend safely
+under the shared automatic backoff while the card is active. Recheck the
+grant and its expiry before resending. On reopening or returning to the
+foreground, reconcile the same input and show `Follow-up sent` when recorded.
+Keep the card's outcome when the app reauthorizes the same workspace and
+membership scope. If the grant result itself is uncertain, show
 that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
@@ -825,30 +829,39 @@ satisfied now needs a write, show the updated review and wait for another
 Allow or Deny confirmation. Apply the same rule when an account that showed
 Continue now needs approval.
 
-After a confirmed connection or policy write, reconcile the follow-up using
-the original chat input ID. Offer a follow-up retry if delivery is uncertain.
+On a failed read, show the status and use ordinary entry, foreground and
+applicable account or policy refresh. After a confirmed connection or policy
+write, send the follow-up under the original chat input ID. If unconfirmed,
+reconcile and resend with shared automatic backoff while active. Recheck the
+original receipt and verify the same connection or current policy on retry
+and after reopening or returning to the foreground.
 Keep ordinary links inside Markdown tables.
 
 ### Cloud Browser authorization and usage resets
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser
 authorization and Codex usage resets. Check the browser request against the
-source chat before enabling Allow. Cancel keeps the request inert in
-the current workspace session. After authorization, use the request ID to
-send or reconcile the optional follow-up. Read back an uncertain
-authorization before offering another action.
+source chat before enabling Allow Cloud Browser. Show failed reads in
+the card and refresh on reopening or foreground return. Cancel keeps the
+request inert in the current workspace session. After authorization, use the
+request ID to send or reconcile the optional follow-up under shared automatic
+backoff while active. Recheck pending delivery on reopen or foreground return.
+Read back an uncertain authorization by the same request ID before offering
+another action. When the request can still be submitted, use Allow Cloud Browser.
+If an already-completed request has no recorded follow-up and no pending
+Android submission, use its original Continue action.
 
 Show the linked Codex account's live usage windows, renewal and reset credits.
 Refresh visible reset cards after model account changes and on return to the
 foreground.
 Keep the last account details visible during refresh and on a retryable read
-failure. Disable reset during refresh and offer a read retry on failure.
+failure. Disable reset until a current account read succeeds.
 Use the shared reset confirmation with the account label and verify the
 account again before submitting. If the workspace reauthorizes while verifying
 the account, reload the card and require another confirmation. Once submission
-starts, an uncertain result can be checked with the link's original idempotency
-key, including when the account has since used its last credit. Show a distinct
-outcome when the request was already redeemed.
+starts, `Check original reset` checks an uncertain result with the link's original
+idempotency key, including when the account has since used its last credit. Show
+a distinct outcome when the request was already redeemed.
 
 ### Billing and Link Wallet handoffs
 
@@ -870,8 +883,10 @@ card has never received a status, keep the original Link consent or spend link
 available. Also keep the original spend link available when the chat reports
 that spend status is unavailable. Pending approval and approved spend have
 distinct statuses. Completion comes from the verified status. After verified
-consent, offer an explicit follow-up in the source chat using the returned
-authorization ID as its stable input ID.
+consent, offer Continue for an explicit follow-up in the source chat using the
+returned authorization ID as its stable input ID. A failed or unconfirmed send
+keeps Continue available if the consent is still authorized. Reopening or
+returning to the foreground checks for the original receipt.
 
 ### Action card acceptance
 
@@ -1152,6 +1167,11 @@ are reached through Find.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
+- Lose a confirmed authorization's follow-up receipt. Verify the card
+  checks the original input during backoff and on foreground return. If the
+  prerequisite is lost, verify the card stops resending. If another client
+  records the input, verify the card settles without a second authorization.
+  Verify that Link Wallet continues only after tapping Continue.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue
   remains available with no paid reset offered. Verify `Open Model accounts`

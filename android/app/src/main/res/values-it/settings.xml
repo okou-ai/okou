@@ -154,12 +154,10 @@
     <string name="settings_feature_switches_debug_off_body">Le opzioni sviluppatore verranno chiuse e nascoste. Puoi riattivare il selettore _debug in Web Lab, se disponibile.</string>
     <string name="settings_feature_switches_empty">Nessuna funzionalità corrispondente</string>
     <string name="settings_feature_switches_refreshing">Aggiornamento delle funzionalità</string>
-    <string name="settings_feature_switches_save_failed">Impossibile salvare la funzionalità.</string>
-    <string name="settings_feature_switches_unconfirmed">Modifica non confermata. Verifica delle impostazioni attuali del server.</string>
-    <string name="settings_feature_switches_refresh_failed">Impossibile aggiornare. Le impostazioni confermate restano visibili.</string>
+    <string name="settings_feature_switches_save_failed">Impossibile salvare gli interruttori delle funzionalità.</string>
+    <string name="settings_feature_switches_refresh_failed">Impossibile aggiornare gli interruttori delle funzionalità. Sono visualizzati gli ultimi interruttori caricati.</string>
     <string name="settings_feature_switches_released">Rilasciate</string>
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Interne</string>
-    <string name="settings_feature_switches_pending">In attesa della conferma del server. Riapri questa pagina per verificare.</string>
 </resources>

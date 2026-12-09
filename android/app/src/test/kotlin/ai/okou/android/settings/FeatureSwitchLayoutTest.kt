@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -43,7 +44,7 @@ class FeatureSwitchLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun unsuccessfulReconciliationShowsConfirmedValueAndKeepsEditingDisabled() {
+    fun failedToggleRestoresTheConfirmedValueAndReenablesEditing() {
         val item =
             LabFeatureSwitchesItemsItem(
                 "futureFeature",
@@ -68,12 +69,9 @@ class FeatureSwitchLayoutTest {
         row.assertIsOff().performClick()
         row.assertIsOn().assertIsNotEnabled()
         compose.runOnIdle {
-            state.value = state.value.copy(catalog = state.value.catalog.copy(unavailable = true))
+            state.value = state.value.copy(pending = null)
         }
-        row.assertIsOff().assertIsNotEnabled()
-        compose
-            .onNodeWithText("Awaiting server confirmation. Reopen this page to check again.")
-            .assertExists()
+        row.assertIsOff().assertIsEnabled()
     }
 
     @Test

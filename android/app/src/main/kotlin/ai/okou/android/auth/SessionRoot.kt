@@ -159,7 +159,6 @@ internal fun SessionRoot(
                         if (state.stage == SessionStage.Unavailable && !state.working) {
                             {
                                 WorkspaceStartupRecovery(
-                                    retry,
                                     signOut,
                                     signOutFailed =
                                         state.entryFailure == SessionEntryFailure.SignOut,
@@ -676,7 +675,6 @@ private fun workspacePreparationMessage(state: SessionUiState): Int? =
 
 @Composable
 private fun WorkspaceStartupRecovery(
-    retry: () -> Unit,
     signOut: () -> Unit,
     signOutFailed: Boolean,
 ) {
@@ -687,9 +685,6 @@ private fun WorkspaceStartupRecovery(
             stringResource(R.string.auth_unavailable),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        TextButton(onClick = retry, colors = textButtonColors) {
-            Text(stringResource(R.string.retry))
-        }
         SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
             modifier,
             open ->

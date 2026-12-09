@@ -86,7 +86,6 @@
     <string name="chat_row_action_rejected_named">“%1$s” पूरा नहीं किया जा सका।</string>
     <string name="chat_row_action_offline_named">“%1$s” पूरा नहीं किया जा सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="chat_rename_save_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>
-    <string name="chat_rename_check_result">नतीजा देखें</string>
     <string name="chat_rename_required">कोई नाम दर्ज करें।</string>
     <string name="inline_image_loading">इमेज लोड हो रही है…</string>
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>

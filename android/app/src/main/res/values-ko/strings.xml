@@ -148,7 +148,6 @@
     <string name="chat_remote_allowed">접근 허용됨</string>
     <string name="chat_remote_sending_followup">접근이 허용되었습니다. 후속 메시지 전송 중…</string>
     <string name="chat_remote_followup_unconfirmed">접근이 허용되었습니다. 후속 메시지를 확인할 수 없습니다.</string>
-    <string name="chat_remote_retry_followup">후속 메시지 다시 보내기</string>
     <string name="chat_remote_followup_sent">후속 메시지가 전송되었습니다</string>
     <string name="chat_remote_cancelled">요청이 취소되었습니다</string>
     <string name="chat_remote_browser_handoff">브라우저에서 %1$s 권한을 승인하세요.</string>

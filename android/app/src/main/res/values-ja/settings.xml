@@ -155,11 +155,9 @@
     <string name="settings_feature_switches_empty">一致する機能スイッチはありません</string>
     <string name="settings_feature_switches_refreshing">機能スイッチを更新中</string>
     <string name="settings_feature_switches_save_failed">機能スイッチを保存できませんでした。</string>
-    <string name="settings_feature_switches_unconfirmed">変更を確認できませんでした。現在のサーバー設定を確認しています。</string>
-    <string name="settings_feature_switches_refresh_failed">更新できませんでした。確認済みの設定は引き続き表示されます。</string>
+    <string name="settings_feature_switches_refresh_failed">機能スイッチを更新できませんでした。前回読み込んだ機能スイッチを表示しています。</string>
     <string name="settings_feature_switches_released">公開済み</string>
     <string name="settings_feature_switches_beta">ベータ</string>
     <string name="settings_feature_switches_alpha">アルファ</string>
     <string name="settings_feature_switches_internal">内部</string>
-    <string name="settings_feature_switches_pending">サーバーの確認待ちです。このページを開き直すと再確認できます。</string>
 </resources>

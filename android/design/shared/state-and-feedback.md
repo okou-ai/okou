@@ -89,8 +89,8 @@ another attempt is safe.
   A later grant triggers the feature's ordinary read path.
 
 Standard reads recover through the existing automatic business triggers.
-Keep Back and the original navigation on terminal read failure. The manual
-retry cases are eligible [attachment uploads](../features/composer.md#attachments),
+Keep Back and the original navigation on terminal read failure. Manual retry
+controls are limited to eligible [attachment uploads](../features/composer.md#attachments),
 [rejected sends in an existing chat](../features/composer.md#send-and-queue),
 and [update check/download](../features/app-updates.md#check-and-download-states).
 Forms reuse Save whenever the current edit can be submitted. Access and
@@ -243,14 +243,15 @@ target, remaining budget, and a known-unexecuted attempt or the specific
 safe-resend guarantee for an exception. Queries and normal sync leave the
 write budget intact.
 
-| Exception                                                                           | Original operation checked                                                                         |
-| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue)                  | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
-| [Standalone Project creation](../features/inbox.md#project-management)              | Same creation and Project identity                                                                 |
-| [First send in a new chat](../features/composer.md#first-send-confirmation)         | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
-| [Share conversation](../features/conversation.md#share-conversation)                | Original share ID, selection, and audience. A resend keeps the original request.                   |
-| [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery) | Original reset for the same account, consuming at most one allowance across retries                |
-| [Connector authorization](../features/connectors.md#authorization)                  | Original OAuth or device-code attempt and its confirmed account                                    |
+| Exception                                                                                                                                                                                                                                                                        | Original operation checked                                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Send in an existing chat](../features/composer.md#send-and-queue), including [action-card follow-ups](../features/conversation.md#conversation-action-cards)                                                                                                                    | Original message receipt or delivery, safely resendable under deduplication or confirmed nonexecution. Follow-ups use their deterministic action ID. |
+| [Standalone Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                                       | Original Project ID in both flows to confirm creation without creating a duplicate.                                                                  |
+| [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                                                      | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts.                                                   |
+| [Share conversation](../features/conversation.md#share-conversation)                                                                                                                                                                                                             | Original share ID, selection, and audience. A resend keeps the original request.                                                                     |
+| Codex usage reset from [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery), an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets), or [Model accounts](../features/settings.md#model-accounts-and-quota) | Original idempotency key for the same account, consuming at most one allowance across retries.                                                       |
+| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                                               | Original OAuth or device-code attempt and its confirmed account                                                                                      |
+| [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets)                                                                                                                                                                          | Original request ID scoped to its source chat, with verified completion and authorization status.                                                    |
 
 Use actionable copy at the affected field, attachment, recovery card, operation
 group or pane, following [error copy and formatting](#error-copy-and-formatting).

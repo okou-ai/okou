@@ -113,7 +113,6 @@ internal enum class SettingsNotice {
     MorningBriefSaveFailed,
     SuggestionsSaveFailed,
     FeatureSwitchSaveFailed,
-    FeatureSwitchUnconfirmed,
     FeatureSwitchRefreshFailed,
 }
 

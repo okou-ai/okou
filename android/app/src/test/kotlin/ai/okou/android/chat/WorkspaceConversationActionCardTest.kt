@@ -5,6 +5,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.jsonResponse
 import android.content.Intent
@@ -72,7 +73,7 @@ class WorkspaceConversationActionCardTest {
     private val resetLink = "/subscriptions/$accountId/reset?idempotencyKey=$resetKey"
 
     @Test
-    fun browserReadsBackAmbiguousApprovalAndRetriesOnlyTheOriginalContinuation() {
+    fun browserReadsBackAmbiguousApprovalAndAutomaticallyResendsTheOriginalContinuation() {
         ChatListApiFixture().use { fixture ->
             val approvals = AtomicInteger()
             val approved = AtomicBoolean()
@@ -104,16 +105,13 @@ class WorkspaceConversationActionCardTest {
                     override suspend fun sendInput(request: SendRequestVariant1): Nothing {
                         sends += request
                         if (sends.size == 2) recorded.set(true)
-                        throw ApiFailure.Http(503, null, null, null)
+                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                     }
                 }
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             render(fixture, "[Enable browser]($link)", composer)
             tap("Allow Cloud Browser")
-            waitFor("Retry follow-up")
-            assertEquals(1, approvals.get())
-            tap("Retry follow-up")
             waitFor("Follow-up sent")
 
             assertEquals(1, approvals.get())
@@ -155,6 +153,97 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
+    fun unresolvedBrowserApprovalSurvivesRepeatedReadFailureAndContinuesOnResume() {
+        ChatListApiFixture().use { fixture ->
+            val writes = AtomicInteger()
+            val failedReads = AtomicInteger()
+            val authorizedReadAvailable = AtomicBoolean(false)
+            val releaseFailedRefresh = CountDownLatch(1)
+            val sent = CopyOnWriteArrayList<String?>()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/browser/authorization-requests/$browserToken" ->
+                        if (writes.get() > 0 && !authorizedReadAvailable.get()) {
+                            if (failedReads.incrementAndGet() > 1)
+                                check(releaseFailedRefresh.await(10, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(400)
+                        } else browserRequest(threadId, writes.get() > 0)
+                    "/api/browser/authorization-requests/$browserToken/apply" -> {
+                        writes.incrementAndGet()
+                        MockResponse().setResponseCode(503)
+                    }
+                    else -> null
+                }
+            }
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request.clientEventId
+                        return AcceptedInput(threadId)
+                    }
+                }
+            val link =
+                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
+            try {
+                render(fixture, "[Enable browser]($link)", composer)
+                tap("Allow Cloud Browser")
+                waitFor("Cloud Browser access is unconfirmed.")
+                compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                waitFor("Checking Cloud Browser access…")
+                releaseFailedRefresh.countDown()
+                waitFor("Cloud Browser access is unconfirmed.")
+                compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+
+                authorizedReadAvailable.set(true)
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                waitFor("Follow-up sent")
+                assertEquals(1, writes.get())
+                assertEquals(listOf(authorizationId), sent.toList())
+            } finally {
+                releaseFailedRefresh.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun failedBrowserReadRecoversOnForegroundAndReusesAllowForAFailedSubmission() {
+        ChatListApiFixture().use { fixture ->
+            val reads = AtomicInteger()
+            val writes = AtomicInteger()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/browser/authorization-requests/$browserToken" ->
+                        if (reads.incrementAndGet() == 1) MockResponse().setResponseCode(400)
+                        else browserRequest(threadId, false)
+                    "/api/browser/authorization-requests/$browserToken/apply" -> {
+                        writes.incrementAndGet()
+                        MockResponse().setResponseCode(400)
+                    }
+                    else -> null
+                }
+            }
+            render(fixture, "/browser/authorize/$browserToken")
+            waitFor("Couldn’t check this Cloud Browser request.")
+            compose.onNodeWithText("Try again").assertDoesNotExist()
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            tap("Allow Cloud Browser")
+            waitFor("Cloud Browser access is unconfirmed.")
+            compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
+            assertEquals(1, writes.get())
+        }
+    }
+
+    @Test
     fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab() {
         ChatListApiFixture().use { fixture ->
             val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
@@ -186,6 +275,41 @@ class WorkspaceConversationActionCardTest {
             val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(url, intent.dataString)
+        }
+    }
+
+    @Test
+    fun walletConsentKeepsContinueAfterAnUnconfirmedSendAndDoesNotSendOnResume() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    val sent = mutableListOf<String?>()
+
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                        sent += request.clientEventId
+                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                    }
+                }
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/connect/status") {
+                    jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
+                } else null
+            }
+            render(fixture, "[Authorize Link Wallet]($url)", composer)
+            waitFor("Authorized")
+            tap("Continue")
+            waitFor("Access allowed. Couldn’t confirm the follow-up.")
+            compose.onNodeWithText("Continue").assertIsEnabled()
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("Authorized")
+            compose.onNodeWithText("Continue").assertIsEnabled()
+            assertEquals(listOf(authorizationId), composer.sent)
         }
     }
 
@@ -257,7 +381,7 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
-    fun resetKeepsAccountVisibleDuringRefreshAndOffersRetryOnReadFailure() {
+    fun resetKeepsAccountVisibleThroughReadFailureAndRecoversOnForeground() {
         ChatListApiFixture().use { fixture ->
             val reads = AtomicInteger()
             val releaseRefresh = CountDownLatch(1)
@@ -292,8 +416,10 @@ class WorkspaceConversationActionCardTest {
                 releaseRefresh.countDown()
                 waitFor("Recovery options are unavailable.")
                 account.assertIsDisplayed()
-                reset.assertDoesNotExist()
-                tap("Try again")
+                reset.assertIsNotEnabled()
+                compose.onNodeWithText("Try again").assertDoesNotExist()
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
                 waitFor(replacement)
                 account.assertDoesNotExist()
                 reset.assertIsEnabled()

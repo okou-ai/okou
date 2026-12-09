@@ -16,6 +16,8 @@ import ai.okou.android.connectors.MemberApprovalReview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -60,7 +62,7 @@ internal constructor(
         CheckingPolicy,
         Applying,
         Continuing,
-        RetryFollowup,
+        FollowupUnconfirmed,
         Applied,
         Sent,
         ReadFailed,
@@ -117,16 +119,17 @@ internal constructor(
     internal val state = mutable.asStateFlow()
     private val actions: ConnectorConversationService = service.conversation
     private val continuation = ChatActionContinuation(composer)
-    private val visibleMembers = VisibleConversationCards<String>()
+    private val visible = VisibleConversationCards<String>()
     private val refreshMemberAgain = mutableSetOf<String>()
+    private val followups = mutableMapOf<String, Job>()
 
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
         for ((id, entry) in mutable.value.entries) {
             when (entry.phase) {
                 Phase.Applying -> put(id, entry.copy(phase = Phase.ApplyFailed))
-                Phase.Continuing -> put(id, entry.copy(phase = Phase.RetryFollowup))
+                Phase.Continuing -> put(id, entry.copy(phase = Phase.FollowupUnconfirmed))
                 Phase.ApplyFailed,
-                Phase.RetryFollowup,
+                Phase.FollowupUnconfirmed,
                 Phase.Applied,
                 Phase.Sent -> put(id, entry)
                 else -> Unit
@@ -137,18 +140,31 @@ internal constructor(
     init {
         viewModelScope.launch {
             memberInvalidations.collect {
-                for (id in visibleMembers.keys) {
+                for (id in visible.keys) {
                     val entry = mutable.value.entries[id] ?: continue
-                    prepare(id, entry.request, refreshMember = true)
+                    prepare(
+                        id,
+                        entry.request,
+                        refreshMember = entry.request.action is MemberApproval,
+                    )
                 }
             }
         }
         if (history != null) {
             viewModelScope.launch {
                 history.collect {
-                    for (id in visibleMembers.keys) {
+                    for (id in visible.keys) {
                         val entry = mutable.value.entries[id] ?: continue
-                        put(id, entry)
+                        if (entry.request.action !is MemberApproval) continue
+                        if (
+                            entry.phase == Phase.Continuing &&
+                                memberFollowupRecorded(id, entry.request)
+                        ) {
+                            followups[id]?.cancel()
+                            put(id, entry.copy(phase = Phase.Sent))
+                        } else {
+                            put(id, entry)
+                        }
                     }
                 }
             }
@@ -170,7 +186,7 @@ internal constructor(
                     onConnectorChanged(requested.slug, connectionId)
                     val confirmed = entry.copy(connectedAccountId = connectionId)
                     if (requested.connectionId == null && entry.request.prompt != null) {
-                        continueFromConfirmedResult(id, confirmed)
+                        complete(id, confirmed, recheck = true)
                     } else {
                         complete(id, confirmed)
                     }
@@ -180,24 +196,28 @@ internal constructor(
     }
 
     internal fun activate(id: String, request: ConnectorConversationRequest) {
-        if (request.action !is MemberApproval) {
-            prepare(id, request)
-        } else if (visibleMembers.enter(id)) {
+        if (!visible.enter(id)) return
+        val refreshMember = request.action is MemberApproval
+        if (refreshMember) {
             val entry = mutable.value.entries[id]
             if (entry?.request == request) put(id, entry)
-            prepare(id, request, refreshMember = true)
         }
+        prepare(id, request, refreshMember)
     }
 
-    internal fun deactivate(id: String) = visibleMembers.leave(id)
+    internal fun deactivate(id: String) = visible.leave(id)
 
-    internal fun prepare(
+    private fun prepare(
         id: String,
         request: ConnectorConversationRequest,
-        refreshMember: Boolean = false,
+        refreshMember: Boolean,
     ) {
         val entry = mutable.value.entries[id] ?: Entry(request)
         if (entry.request != request) return
+        if (entry.phase == Phase.FollowupUnconfirmed) {
+            complete(id, entry, recheck = true)
+            return
+        }
         if (
             refreshMember && (entry.phase == Phase.Reading || entry.phase == Phase.CheckingPolicy)
         ) {
@@ -265,7 +285,7 @@ internal constructor(
     }
 
     private fun drainMemberRefresh(id: String, request: ConnectorConversationRequest) {
-        if (refreshMemberAgain.remove(id) && id in visibleMembers.keys) {
+        if (refreshMemberAgain.remove(id) && id in visible.keys) {
             prepare(id, request, refreshMember = true)
         }
     }
@@ -489,57 +509,25 @@ internal constructor(
         }
     }
 
-    internal fun retryFollowup(id: String) {
-        val entry = mutable.value.entries[id] ?: return
-        if (entry.phase == Phase.RetryFollowup) continueFromConfirmedResult(id, entry)
-    }
-
-    private fun continueFromConfirmedResult(id: String, entry: Entry) {
-        put(id, entry.copy(phase = Phase.Continuing))
-        viewModelScope.launch {
-            try {
-                if (followupRecorded(id, entry.request)) {
-                    put(id, entry.copy(phase = Phase.Sent))
-                    onAccepted(entry.request.threadId)
-                    return@launch
-                }
-                val action = entry.request.action
-                if (action is Authorize) {
-                    val account = service.connection(action.slug, action.connectionId)
-                    when {
-                        account?.connected == true && account.id == entry.connectedAccountId ->
-                            complete(id, entry.copy(account = account))
-                        action.connectionId == null ->
-                            put(
-                                id,
-                                entry.copy(
-                                    phase = Phase.Ready,
-                                    account = account,
-                                    connectedAccountId = null,
-                                ),
-                            )
-                        else -> put(id, entry.copy(phase = Phase.Unavailable))
-                    }
-                } else {
-                    val review = readPolicyReview(entry)
-                    if (review != null && !review.needsPolicyChange) complete(id, review)
-                    else put(id, entry.copy(phase = Phase.Unavailable))
-                }
-            } catch (error: ApiFailure) {
-                put(
-                    id,
-                    entry.copy(
-                        phase =
-                            if (error.targetUnavailable()) Phase.Unavailable
-                            else Phase.RetryFollowup,
-                    ),
-                )
-                report(error)
+    private suspend fun verifyFollowup(entry: Entry): Entry {
+        val action = entry.request.action
+        if (action is Authorize) {
+            val account = service.connection(action.slug, action.connectionId)
+            return when {
+                account?.connected == true && account.id == entry.connectedAccountId ->
+                    entry.copy(phase = Phase.Continuing, account = account)
+                action.connectionId == null ->
+                    entry.copy(phase = Phase.Ready, account = account, connectedAccountId = null)
+                else -> entry.copy(phase = Phase.Unavailable)
             }
         }
+        val review = readPolicyReview(entry)
+        return if (review != null && !review.needsPolicyChange)
+            review.copy(phase = Phase.Continuing)
+        else entry.copy(phase = Phase.Unavailable)
     }
 
-    private fun complete(id: String, entry: Entry) {
+    private fun complete(id: String, entry: Entry, recheck: Boolean = false) {
         val prompt = entry.request.prompt
         if (prompt == null) {
             put(id, entry.copy(phase = Phase.Applied))
@@ -556,18 +544,43 @@ internal constructor(
                 "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
             } else prompt
         put(id, entry.copy(phase = Phase.Continuing))
-        viewModelScope.launch {
-            val accepted =
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                var verified = entry
                 try {
-                    continuation.send(entry.request.threadId, id, input)
+                    val delivery =
+                        continuation.sendAutomatically(
+                            entry.request.threadId,
+                            id,
+                            input,
+                            visible,
+                            id,
+                            recheck,
+                        ) {
+                            verified = verifyFollowup(verified)
+                            verified.phase == Phase.Continuing
+                        }
+                    val outcome =
+                        when (delivery) {
+                            FollowupDelivery.Sent -> verified.copy(phase = Phase.Sent)
+                            FollowupDelivery.Unconfirmed ->
+                                verified.copy(phase = Phase.FollowupUnconfirmed)
+                            FollowupDelivery.PrerequisiteLost -> verified
+                        }
+                    put(id, outcome)
+                    if (delivery == FollowupDelivery.Sent) onAccepted(entry.request.threadId)
                 } catch (error: ApiFailure) {
-                    put(id, entry.copy(phase = Phase.RetryFollowup))
+                    val phase =
+                        if (error.targetUnavailable()) Phase.Unavailable
+                        else Phase.FollowupUnconfirmed
+                    put(id, verified.copy(phase = phase))
                     report(error)
-                    return@launch
+                } finally {
+                    followups.remove(id)
                 }
-            put(id, entry.copy(phase = if (accepted) Phase.Sent else Phase.RetryFollowup))
-            if (accepted) onAccepted(entry.request.threadId)
-        }
+            }
+        followups[id] = job
+        job.start()
     }
 
     private fun put(id: String, entry: Entry) {

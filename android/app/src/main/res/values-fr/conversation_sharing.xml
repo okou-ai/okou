@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">Les membres de l’espace de travail d’origine peuvent ouvrir ce lien.</string>
     <string name="conversation_share_selection_changed">Certains messages sont indisponibles. Vérifiez votre sélection.</string>
     <string name="conversation_share_too_large">Sélectionnez moins de messages à partager.</string>
-    <string name="conversation_share_failed">Impossible de créer le lien. Réessayez.</string>
-    <string name="conversation_share_unconfirmed">Impossible de confirmer la création du lien. Réessayez pour vérifier le même lien.</string>
+    <string name="conversation_share_failed">Impossible de créer le lien. Votre sélection est conservée.</string>
+    <string name="conversation_share_unconfirmed">Impossible de confirmer la création du lien. Sélectionnez « Créer le lien » pour vérifier la demande d’origine.</string>
     <string name="conversation_share_access_changed">L’accès a changé. Vérifiez qui peut ouvrir ce lien.</string>
 </resources>

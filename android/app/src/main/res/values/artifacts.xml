@@ -100,9 +100,7 @@
     <string name="artifact_link_loading">Checking access…</string>
     <string name="artifact_link_unavailable">Link access is unavailable.</string>
     <string name="artifact_link_load_failed">Couldn’t check link access.</string>
-    <string name="artifact_link_save_failed">Couldn’t save access. Try again.</string>
-    <string name="artifact_link_verifying">Checking the current access…</string>
-    <string name="artifact_link_verify_failed">Couldn’t confirm the save. Check the result before saving again.</string>
+    <string name="artifact_link_save_failed">Couldn’t save access. Your changes are kept.</string>
     <string name="artifact_link_handoff_failed">Couldn’t open Android sharing.</string>
     <string name="artifact_link_who_can_view">Who can view</string>
     <string name="artifact_workspace_link_hint">Members of %1$s can open this link.</string>

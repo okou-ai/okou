@@ -86,7 +86,6 @@
     <string name="chat_row_action_rejected_named">No se pudo completar «%1$s».</string>
     <string name="chat_row_action_offline_named">No se pudo completar «%1$s». Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="chat_rename_save_failed">No se pudo guardar. Tus cambios se conservaron.</string>
-    <string name="chat_rename_check_result">Comprobar resultado</string>
     <string name="chat_rename_required">Introduce un nombre.</string>
     <string name="inline_image_loading">Cargando imagen…</string>
     <string name="inline_image_no_thumbnail">Miniatura no disponible</string>

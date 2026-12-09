@@ -25,6 +25,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -192,17 +193,15 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun ambiguousWriteChecksPolicyBeforeAnotherSaveAndKeepsTheDraft() {
+    fun unknownAccessSaveKeepsTheDraftAndReenablesSave() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         val previous = app.fixture.commandResponse
         val calls = CopyOnWriteArrayList<String>()
-        val verify = CountDownLatch(1)
         app.fixture.commandResponse = { request ->
             if (request.path == "/api/artifacts/${fixture.checklist.id}/visibility") {
                 if (request.method == "GET") {
                     calls += "read"
-                    if (calls.size > 1) check(verify.await(15, TimeUnit.SECONDS))
                     policy(fixture.checklist.id)
                 } else {
                     calls += "write"
@@ -212,26 +211,14 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 previous(request)
             }
         }
-        try {
-            openAccess(fixture)
-            compose.onNodeWithText("Anyone with the link").performClick()
-            val save = compose.onNodeWithText("Save")
-            val idleBounds = save.getUnclippedBoundsInRoot()
-            save.performClick()
-            awaitText("Checking the current access…")
-            val checking = compose.onNodeWithText("Checking…").assertIsNotEnabled()
-            checking.assertWidthIsEqualTo(idleBounds.width).assertHeightIsEqualTo(idleBounds.height)
-            compose.onNodeWithText("Anyone with the link").assertIsSelected()
-            compose.waitUntil(5_000) { calls.size == 3 }
-            assertEquals(listOf("read", "write", "read"), calls)
-        } finally {
-            verify.countDown()
-        }
-        awaitText("Couldn’t save access. Try again.")
+        openAccess(fixture)
+        compose.onNodeWithText("Anyone with the link").performClick()
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Couldn’t save access. Your changes are kept.")
         compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
         compose.onNodeWithText("Anyone with the link").assertIsSelected()
         compose.onNodeWithText("Save").assertIsEnabled()
-        assertEquals(listOf("read", "write", "read"), calls)
+        assertEquals(listOf("read", "write"), calls)
     }
 
     @Test
@@ -297,7 +284,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Share link").performClick()
         awaitText("Couldn’t check link access.")
         compose.onNodeWithText(siteAddress).assertDoesNotExist()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+        reassigned.set(false)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitText(siteAddress)
     }
 
     @Test

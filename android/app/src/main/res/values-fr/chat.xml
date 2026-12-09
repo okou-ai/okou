@@ -86,7 +86,6 @@
     <string name="chat_row_action_rejected_named">Impossible de terminer «\u00A0%1$s\u00A0».</string>
     <string name="chat_row_action_offline_named">Impossible de terminer «\u00A0%1$s\u00A0». Vérifiez votre connexion, puis réessayez.</string>
     <string name="chat_rename_save_failed">Impossible d’enregistrer. Vos modifications sont conservées.</string>
-    <string name="chat_rename_check_result">Vérifier le résultat</string>
     <string name="chat_rename_required">Saisissez un nom.</string>
     <string name="inline_image_loading">Chargement de l’image…</string>
     <string name="inline_image_no_thumbnail">Miniature indisponible</string>

@@ -56,8 +56,7 @@ internal constructor(
         ApprovalUnconfirmed,
         Allowed,
         Continuing,
-        CheckingFollowup,
-        ContinuationFailed,
+        FollowupUnconfirmed,
         Continued,
         Cancelled,
         Unavailable;
@@ -95,9 +94,6 @@ internal constructor(
             return when {
                 (phase.canRequestGrant || phase == Phase.ApprovalUnconfirmed) && granted ->
                     Phase.Allowed
-                phase == Phase.ContinuationFailed &&
-                    !granted &&
-                    (device != null || directoryStatus == DirectoryStatus.Ready) -> Phase.Ready
                 else -> phase
             }
         }
@@ -114,10 +110,9 @@ internal constructor(
         mutable.value.entries.values.mapNotNull { entry ->
             when (entry.phase) {
                 Phase.Approving -> entry.copy(phase = Phase.ApprovalUnconfirmed)
-                Phase.Continuing,
-                Phase.CheckingFollowup -> entry.copy(phase = Phase.ContinuationFailed)
+                Phase.Continuing -> entry.copy(phase = Phase.FollowupUnconfirmed)
                 Phase.ApprovalUnconfirmed,
-                Phase.ContinuationFailed,
+                Phase.FollowupUnconfirmed,
                 Phase.Continued,
                 Phase.Cancelled -> entry
                 else -> null
@@ -127,7 +122,16 @@ internal constructor(
     init {
         viewModelScope.launch {
             directoryChanges.collect {
-                if (visible.keys.isNotEmpty()) invalidateDirectory()
+                if (visible.keys.isNotEmpty()) {
+                    invalidateDirectory()
+                    for (request in visible.keys) {
+                        when (mutable.value.requestPhase(request)) {
+                            Phase.CheckFailed,
+                            Phase.FollowupUnconfirmed -> prepare(request)
+                            else -> Unit
+                        }
+                    }
+                }
             }
         }
     }
@@ -142,24 +146,22 @@ internal constructor(
 
     internal fun deactivate(request: RemoteDeviceRequest) = visible.leave(request)
 
-    internal fun prepare(request: RemoteDeviceRequest) {
+    private fun prepare(request: RemoteDeviceRequest) {
         val phase = mutable.value.requestPhase(request)
         if (phase == Phase.Unavailable) return
         if (mutable.value.directoryStatus == DirectoryStatus.Initial) refreshDirectory()
-        val checking =
-            when (phase) {
-                Phase.Initial,
-                Phase.Ready,
-                Phase.CheckFailed -> Phase.Checking
-                Phase.ContinuationFailed -> Phase.CheckingFollowup
-                else -> return
-            }
-        if (request.callbackPrompt == null) {
+        val prompt = request.callbackPrompt
+        if (phase == Phase.FollowupUnconfirmed && prompt != null) {
+            setPhase(request, Phase.Continuing)
+            viewModelScope.launch { continueChat(request, prompt, recheckGrant = true) }
+            return
+        }
+        if (phase !in setOf(Phase.Initial, Phase.Ready, Phase.CheckFailed)) return
+        if (prompt == null) {
             setPhase(request, Phase.Ready)
             return
         }
-        val hadGrant = checking == Phase.CheckingFollowup
-        setPhase(request, checking)
+        setPhase(request, Phase.Checking)
         viewModelScope.launch {
             val resolved =
                 try {
@@ -167,14 +169,12 @@ internal constructor(
                         readWithBoundedRetry({ viewModelScope.isActive }) {
                             continuation.isRecorded(request.threadId, request.actionId)
                         }
-                    if (recorded) Phase.Continued
-                    else if (hadGrant) Phase.ContinuationFailed else Phase.Ready
+                    if (recorded) Phase.Continued else Phase.Ready
                 } catch (failure: ApiFailure) {
                     reportSessionFailure(failure)
-                    if (hadGrant) Phase.ContinuationFailed else Phase.CheckFailed
+                    Phase.CheckFailed
                 }
             setPhase(request, resolved)
-            if (hadGrant && resolved == Phase.Continued) onContinuationAccepted(request.threadId)
         }
     }
 
@@ -183,7 +183,7 @@ internal constructor(
         else refreshDirectory()
     }
 
-    internal fun refreshDirectory() {
+    private fun refreshDirectory() {
         if (mutable.value.directoryStatus == DirectoryStatus.Loading) return
         val previousDevices = mutable.value.devices
         mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
@@ -220,7 +220,7 @@ internal constructor(
         if (
             !snapshot.phase(request).canRequestGrant ||
                 snapshot.devices[request.deviceId] == null ||
-                snapshot.directoryStatus == DirectoryStatus.Loading
+                snapshot.directoryStatus != DirectoryStatus.Ready
         )
             return
         setPhase(request, Phase.CheckingBeforeApproval)
@@ -241,7 +241,7 @@ internal constructor(
             val beforeGrant = mutable.value
             if (
                 beforeGrant.devices[request.deviceId]?.hasActiveAccess(Clock.System.now()) ==
-                    true || beforeGrant.directoryStatus == DirectoryStatus.Loading
+                    true || beforeGrant.directoryStatus != DirectoryStatus.Ready
             ) {
                 setPhase(request, Phase.Ready)
                 return@launch
@@ -290,7 +290,7 @@ internal constructor(
                 setPhase(request, Phase.Ready)
             } else {
                 setPhase(request, Phase.Continuing)
-                continueChat(request, request.callbackPrompt)
+                continueChat(request, request.callbackPrompt, recheckGrant = false)
             }
         }
     }
@@ -302,24 +302,41 @@ internal constructor(
         }
     }
 
-    internal fun retryFollowup(request: RemoteDeviceRequest) {
-        val prompt = request.callbackPrompt ?: return
-        if (mutable.value.phase(request) != Phase.ContinuationFailed) return
-        setPhase(request, Phase.Continuing)
-        viewModelScope.launch { continueChat(request, prompt) }
-    }
-
-    private suspend fun continueChat(request: RemoteDeviceRequest, prompt: String) {
-        val accepted =
+    private suspend fun continueChat(
+        request: RemoteDeviceRequest,
+        prompt: String,
+        recheckGrant: Boolean,
+    ) {
+        val delivery =
             try {
-                continuation.send(request.threadId, request.actionId, prompt)
+                continuation.sendAutomatically(
+                    request.threadId,
+                    request.actionId,
+                    prompt,
+                    visible,
+                    request,
+                    recheck = recheckGrant,
+                ) {
+                    remoteDevices.remoteDeviceDirectory().devices.any {
+                        it.id == request.deviceId && it.hasActiveAccess(Clock.System.now())
+                    }
+                }
             } catch (failure: ApiFailure) {
-                setPhase(request, Phase.ContinuationFailed)
+                setPhase(request, Phase.FollowupUnconfirmed)
                 reportSessionFailure(failure)
                 return
             }
-        setPhase(request, if (accepted) Phase.Continued else Phase.ContinuationFailed)
-        if (accepted) onContinuationAccepted(request.threadId)
+        when (delivery) {
+            FollowupDelivery.Sent -> {
+                setPhase(request, Phase.Continued)
+                onContinuationAccepted(request.threadId)
+            }
+            FollowupDelivery.Unconfirmed -> setPhase(request, Phase.FollowupUnconfirmed)
+            FollowupDelivery.PrerequisiteLost -> {
+                setPhase(request, Phase.Ready)
+                if (request in visible.keys) invalidateDirectory()
+            }
+        }
     }
 
     private fun setPhase(request: RemoteDeviceRequest, phase: Phase) {

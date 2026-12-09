@@ -155,11 +155,9 @@
     <string name="settings_feature_switches_empty">일치하는 기능 스위치 없음</string>
     <string name="settings_feature_switches_refreshing">기능 스위치 새로고침 중</string>
     <string name="settings_feature_switches_save_failed">기능 스위치를 저장하지 못했습니다.</string>
-    <string name="settings_feature_switches_unconfirmed">변경을 확인하지 못했습니다. 현재 서버 설정을 확인 중입니다.</string>
-    <string name="settings_feature_switches_refresh_failed">새로고침하지 못했습니다. 확인된 설정은 계속 표시됩니다.</string>
+    <string name="settings_feature_switches_refresh_failed">기능 스위치를 새로고침하지 못했습니다. 마지막으로 불러온 기능 스위치를 표시합니다.</string>
     <string name="settings_feature_switches_released">출시됨</string>
     <string name="settings_feature_switches_beta">베타</string>
     <string name="settings_feature_switches_alpha">알파</string>
     <string name="settings_feature_switches_internal">내부</string>
-    <string name="settings_feature_switches_pending">서버 확인을 기다리고 있습니다. 이 페이지를 다시 열어 확인하세요.</string>
 </resources>

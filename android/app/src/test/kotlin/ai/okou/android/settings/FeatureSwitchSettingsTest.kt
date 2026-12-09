@@ -192,7 +192,7 @@ class FeatureSwitchSettingsTest {
     }
 
     @Test
-    fun ambiguousCommittedWriteReadsBackWithoutResendingAndBlocksUntilReadback() = runTest {
+    fun unknownToggleSettlesImmediatelyAndNormalEntryRefreshCanShowTheCommittedValue() = runTest {
         ChatListApiFixture().use { api ->
             val fixture = SettingsApiFixture(api)
             val notices = mutableListOf<SettingsNotice>()
@@ -212,17 +212,18 @@ class FeatureSwitchSettingsTest {
             fixture.applyFeatureSwitchBeforeError = true
             fixture.labReadStatus = 400
             model.toggle("futureFeature", true)
-            val unresolved = model.state.first { it.catalog.unavailable }
-            assertNotNull(unresolved.pending)
-            model.resetAll()
-            assertEquals(0, fixture.featureResets.get())
+            val failed = model.state.first { it.pending == null && notices.isNotEmpty() }
+            assertFalse(failed.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
+            assertEquals(1, fixture.labReads.get())
+            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+
             fixture.labReadStatus = 200
             model.hide()
             model.show()
-            val current = model.state.first { it.pending == null && !it.catalog.unavailable }
-            assertTrue(current.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
+            model.state.first { state ->
+                state.catalog.value?.items?.any { it.key == "futureFeature" && it.enabled } == true
+            }
             assertEquals(1, fixture.featureWrites.size)
-            assertTrue(SettingsNotice.FeatureSwitchUnconfirmed in notices)
         }
     }
 
@@ -275,14 +276,14 @@ class FeatureSwitchSettingsTest {
             assertTrue(writes.all { it.second == mapOf("futureFeature" to true) })
             assertNull(model.state.value.pending)
             assertEquals(confirmed, model.state.value.catalog.value)
-            assertEquals(1, notices.count { it == SettingsNotice.FeatureSwitchSaveFailed })
-            assertFalse(SettingsNotice.FeatureSwitchUnconfirmed in notices)
+            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+            assertEquals(1, fixture.labReads.get())
             model.hide()
         }
     }
 
     @Test
-    fun readTimeoutAfterResetKeepsTheReceiptCheckAndDoesNotRepeatTheReset() = runTest {
+    fun lostResetReceiptSettlesAgainstTheConfirmedCatalogUntilForegroundRefresh() = runTest {
         ChatListApiFixture().use { api ->
             val fixture = SettingsApiFixture(api)
             fixture.enabledFeatureSwitches = listOf("_debug", "futureFeature")
@@ -308,14 +309,17 @@ class FeatureSwitchSettingsTest {
             model.state.first { it.catalog.value != null }
             fixture.labReadStatus = 400
             model.resetAll()
-            val unresolved = model.state.first { it.catalog.unavailable }
-            assertEquals(FeatureSwitchChange.ResetAll, unresolved.pending)
-            assertTrue(unresolved.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
-            assertTrue(SettingsNotice.FeatureSwitchUnconfirmed in notices)
+            val failed = model.state.first { it.pending == null && notices.isNotEmpty() }
+            assertTrue(failed.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
+            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+            assertEquals(1, fixture.labReads.get())
+
             fixture.labReadStatus = 200
-            model.refresh()
-            val confirmed = model.state.first { it.pending == null }
-            assertFalse(confirmed.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
+            model.setForeground(false)
+            model.setForeground(true)
+            model.state.first { state ->
+                state.catalog.value?.items?.any { it.key == "futureFeature" && !it.enabled } == true
+            }
             assertEquals(1, fixture.featureResets.get())
         }
     }
