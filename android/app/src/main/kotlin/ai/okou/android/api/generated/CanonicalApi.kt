@@ -6,6 +6,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import okhttp3.ResponseBody
+import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -18,8 +20,41 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.QueryMap
+import retrofit2.http.Streaming
 
 internal interface CanonicalApi {
+    @GET("/api/mail/drafts/{mailDraftId}")
+    suspend fun `mailDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+    ): Response<MailDraftResponse>
+
+    @GET("/api/mail/batches/{batchId}")
+    suspend fun `mailDraftBatch`(
+        @Header("Authorization") token: String,
+        @Path("batchId") `pathBatchId`: String,
+    ): Response<MailDraftBatch>
+
+    @POST("/api/mail/drafts/{mailDraftId}/send")
+    suspend fun `sendMailDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+    ): Response<MailDraftResponse>
+
+    @DELETE("/api/mail/drafts/{mailDraftId}")
+    suspend fun `deleteMailDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+    ): Response<Unit>
+
+    @Streaming
+    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")
+    fun `mailDraftPart`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Path("partId") `pathPartId`: String,
+    ): Call<ResponseBody>
+
     @GET("/api/browser/authorization-requests/{requestToken}")
     suspend fun `browserAuthorizationRequest`(
         @Header("Authorization") token: String,

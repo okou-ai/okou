@@ -826,6 +826,59 @@ When Android cannot open an external action URL, use the originating
 conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
 with `Couldn’t open a browser.`. Keep the card's status visible.
 
+### Mail draft review
+
+Promote a trusted single-draft or enabled mail-batch link in its own top-level
+paragraph to a full-width resource card. Keep links in prose, lists, quotes and
+tables in place and open the same native review on activation. Load a stored
+batch's title, ordered membership, providers, and statuses together. Use an
+ordinary link when batch review is disabled or the batch cannot be found or
+accessed.
+
+Use the resource-card surface with a 1dp OutlineVariant border, 16dp corners,
+60dp minimum height, and 12dp horizontal and 8dp vertical padding. Use a mail
+symbol or provider mark, a wrapping subject or batch title, and a separate
+status row. Use the shared static skeleton for unknown details after the
+first-read delay. Keep known information during a refresh. A deleted single
+card stays visible and has no open action.
+
+Open native review in the shared adaptive panel. A batch lists the unique
+drafts in stored order, with a sent count and individual statuses. Load draft
+details when the review opens. Keep the position of unavailable members and
+show them without actions. Back from a draft returns to the same batch row
+and reading position. Dismiss exits to
+the source in the conversation. Use the shared compact top app bar in a short
+window. Allow addresses, subjects, actions and errors to wrap at 320dp and
+200% font scale in light and dark modes.
+
+Show the provider, From, recipients, subject, body and available attachments.
+Render safe text formatting natively and load CID images only from the
+authenticated draft part route. Keep remote images inert. Open attachments
+with the native preview and an explicit viewer handoff when applicable.
+When Gmail replaces the draft's message, reload inline images and open
+attachment previews even if the displayed file names and sizes still match.
+Closing an attachment preview stops its download. Closing review stops its
+pending inline image loads.
+Reconnect the affected account when the server reports that access is
+missing. Refresh mounted drafts on foreground and matching realtime changes.
+
+Send starts only on explicit user action. Delete requires confirmation.
+Re-read the draft before a write and show any changed details for review
+before another action. Treat a replacement Gmail message as a changed draft.
+Keep both write controls unavailable while a write is in progress or its
+outcome is unknown. For an unconfirmed send or delete, or a draft reported as
+sending, keep the panel open and offer `Check status` for the original draft.
+Show sent or deleted state when the canonical result establishes it.
+After Outlook acknowledges a delete, check the original draft before showing
+it as deleted. If Outlook requires reconnection, retain the draft and offer
+to reconnect its account.
+
+When the mail provider limits requests, retain the reviewed draft and tell
+the user to try again later. Wait for an eligible action or a fresh
+invalidation before requesting the draft again. Show one failure message
+when a read fails. Resume reads on review entry, foreground return, or a
+matching realtime change, following the [shared read rules](../shared/state-and-feedback.md#automatic-retries).
+
 ### Remote device access
 
 Show a trusted remote-device approval request for this chat in a
@@ -985,6 +1038,14 @@ again. Keep the original follow-up text when retrying the same input.
 - Hold a first read. The placeholder stays hidden for the first 250ms and
   then shows one static, accessibly labeled bar in the reserved slot. Repeat
   with reduced motion enabled. A refresh with usable data retains the data.
+- Lose the response to a mail draft deletion. Verify that `Check status`
+  can still read the draft and both writes stay unavailable after reopening
+  the panel until the server confirms the outcome.
+- Acknowledge an Outlook deletion and return a draft that requires
+  reconnection on the next read. Verify the review offers `Reconnect`.
+- Replace a Gmail draft attachment with the same name and size. Verify that
+  an open preview reloads. Repeat the replacement just before tapping Send
+  and verify the panel shows the changed draft for review before sending.
 
 ## Inline images and video
 

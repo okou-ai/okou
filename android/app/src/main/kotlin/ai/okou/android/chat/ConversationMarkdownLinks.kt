@@ -105,10 +105,7 @@ internal class ConversationMarkdownLinks(
             directlyEnclosedUrlEnd(raw, withoutPunctuation, openingEmphasis)
                 ?: enclosingEmphasisEnd(raw, scanned, withoutPunctuation, bracketEnd)
         val literalEnd = if (unwrappedEnd == withoutPunctuation) raw.length else unwrappedEnd
-        val trimmedEnd = sentenceEnd(raw, literalEnd, bracketEnd)
-        if (trimmedEnd == literalEnd) return raw.substring(0, literalEnd)
-        val literal = raw.substring(0, literalEnd)
-        return if (isMailDraftBatchUrl(literal)) literal else raw.substring(0, trimmedEnd)
+        return raw.substring(0, sentenceEnd(raw, literalEnd, bracketEnd))
     }
 
     private fun enclosingEmphasisEnd(

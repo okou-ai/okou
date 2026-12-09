@@ -135,6 +135,9 @@ interface WorkspaceSession :
     val conversationActions: WorkspaceConversationActionService?
         get() = null
 
+    val mailDrafts: ai.okou.android.chat.MailDraftService?
+        get() = null
+
     val workflowService: WorkflowService?
         get() = null
 
@@ -239,6 +242,8 @@ class CanonicalWorkspaceSession(
 
     override val connectors = ConnectorService(api)
     override val conversationActions = WorkspaceConversationActionService(api)
+    override val mailDrafts: ai.okou.android.chat.MailDraftService =
+        ai.okou.android.chat.CanonicalMailDraftService(api)
     override val remoteDevices: RemoteDeviceActionService
         get() = this
 

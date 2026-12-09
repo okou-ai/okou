@@ -167,6 +167,24 @@ internal fun ConversationRoute(
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val state = model.uiState.collectAsStateWithLifecycle().value
+    val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
+    val mailBatchEnabled = mailModel?.batchEnabled?.collectAsStateWithLifecycle()?.value
+    var mailReview by
+        remember(threadId, mailModel) {
+            mutableStateOf<ConversationMailVisit?>(null)
+        }
+    var mailLinkRestore by remember(threadId, mailModel) { mutableStateOf<String?>(null) }
+    fun nativeMail(link: ConversationLink): MailReviewLink? {
+        val drafts = mailModel ?: return null
+        val enabled = mailBatchEnabled ?: return null
+        return (link as? ConversationLink.Web)
+            ?.url
+            ?.toString()
+            ?.let { mailReviewLink(it, enabled) }
+            ?.takeUnless {
+                it is MailReviewLink.Batch && drafts.batches.value[it.id]?.unavailable == true
+            }
+    }
     val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
     val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
     val input = if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
@@ -832,34 +850,43 @@ internal fun ConversationRoute(
                 activity != null -> R.string.conversation_view_progress
                 else -> R.string.conversation_jump_latest
             }
-        val links = onLink?.let { open ->
-            ConversationLinkActions(
-                { link, key ->
-                    val anchor =
-                        position
-                            .firstVisibleMessage()
-                            ?.takeIf { position.canScrollBackward }
-                            ?.readingAnchor(density)
-                    open(link, ConversationLinkSource(key, anchor))
-                },
-                linkFocusKey.takeIf { readingReady },
-                onLinkFocusRestored,
-                canOpenTriggerLink,
-            )
+        val restoringLink = mailLinkRestore ?: linkFocusKey
+        val linkRestored = {
+            if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
         }
+        val links =
+            if (onLink != null || mailModel != null) {
+                ConversationLinkActions(
+                    { link, key ->
+                        val anchor =
+                            position
+                                .firstVisibleMessage()
+                                ?.takeIf { position.canScrollBackward }
+                                ?.readingAnchor(density)
+                        val source = ConversationLinkSource(key, anchor)
+                        val review = nativeMail(link)
+                        if (review != null) mailReview = ConversationMailVisit(review, link, source)
+                        else onLink?.invoke(link, source)
+                    },
+                    restoringLink.takeIf { readingReady },
+                    linkRestored,
+                    canOpenTriggerLink,
+                    isNativeMail = { nativeMail(it) != null },
+                )
+            } else null
         val browserUnavailable =
             remember(onBrowserUnavailable, threadId) {
                 onBrowserUnavailable?.let { report -> { report(threadId) } }
             }
-        val sourceFocus = artifactActions?.restoreKey ?: linkFocusKey
+        val sourceFocus = artifactActions?.restoreKey ?: restoringLink
         val imageReply = imageFocusReply(sourceFocus)
         val attachmentMessage = attachmentFocusMessage(sourceFocus)
         val returnMessage =
             imageReply
                 ?: attachmentMessage
                 ?: artifactCardFocusTurn(sourceFocus)
-                ?: triggerFocusMessage(linkFocusKey)
-                ?: markdownLinkFocusReply(linkFocusKey)
+                ?: triggerFocusMessage(restoringLink)
+                ?: markdownLinkFocusReply(restoringLink)
         if (returnMessage != null && readingReady) {
             LaunchedEffect(sourceFocus, visibleTimeline) {
                 val index = visibleTimeline.indexOfFirst {
@@ -868,7 +895,7 @@ internal fun ConversationRoute(
                 val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                 if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
                     if (artifactActions?.restoreKey != null) artifactActions.restored()
-                    else onLinkFocusRestored()
+                    else linkRestored()
                 } else if (
                     index >= 0 &&
                         position.layoutInfo.visibleItemsInfo.none {
@@ -1125,11 +1152,17 @@ internal fun ConversationRoute(
                                         )
                                     }
                                     val rowActionContext =
-                                        remember(threadId, actionOrgId, actionUserId) {
+                                        remember(
+                                            threadId,
+                                            actionOrgId,
+                                            actionUserId,
+                                            mailBatchEnabled,
+                                        ) {
                                             ConversationActionContext(
                                                 threadId = threadId,
                                                 orgId = actionOrgId,
                                                 userId = actionUserId,
+                                                mailBatchEnabled = mailBatchEnabled,
                                             )
                                         }
                                     CompositionLocalProvider(
@@ -1329,8 +1362,38 @@ internal fun ConversationRoute(
         if (selectedUsage != null) {
             ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
         }
+        val visit = mailReview
+        if (mailModel != null && visit != null && !missing) {
+            val (review, link, source) = visit
+            val dismiss = {
+                mailReview = null
+                mailLinkRestore = source.key
+            }
+            if (review is MailReviewLink.Batch && mailBatchEnabled != true) {
+                LaunchedEffect(visit) { dismiss() }
+            } else {
+                MailReviewPanel(
+                    mailModel,
+                    review,
+                    onUnavailable = {
+                        if (onLink == null) dismiss()
+                        else {
+                            mailReview = null
+                            onLink(link, source)
+                        }
+                    },
+                    dismiss = dismiss,
+                )
+            }
+        }
     }
 }
+
+private data class ConversationMailVisit(
+    val review: MailReviewLink,
+    val link: ConversationLink,
+    val source: ConversationLinkSource,
+)
 
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Borrador de correo</string>
+    <string name="mail_review_batch">Lote de correos</string>
+    <string name="mail_review_no_subject">(Sin asunto)</string>
+    <string name="mail_review_loading">Cargando borrador…</string>
+    <string name="mail_review_draft_status">Borrador</string>
+    <string name="mail_review_sending">Enviando…</string>
+    <string name="mail_review_sent">Enviado</string>
+    <string name="mail_review_deleted">Eliminado</string>
+    <string name="mail_review_unavailable">Borrador de correo no disponible</string>
+    <string name="mail_review_read_failed">No se pudo cargar el borrador.</string>
+    <string name="mail_review_rate_limited">Tu proveedor de correo está limitando las solicitudes. Inténtalo de nuevo más tarde.</string>
+    <string name="mail_review_write_rejected">No se pudo completar la acción. Revisa el borrador e inténtalo de nuevo.</string>
+    <string name="mail_review_changed">El borrador ha cambiado. Revisa la última versión antes de continuar.</string>
+    <string name="mail_review_send_unconfirmed">No se pudo confirmar el envío. Comprueba el estado antes de continuar.</string>
+    <string name="mail_review_delete_unconfirmed">No se pudo confirmar la eliminación. Comprueba el estado del borrador.</string>
+    <string name="mail_review_reconnect_required">Es necesario volver a conectar</string>
+    <string name="mail_review_reconnect">Volver a conectar</string>
+    <string name="mail_review_no_recipients">Sin destinatarios</string>
+    <string name="mail_review_to_summary">Para %1$s</string>
+    <string name="mail_review_to_more">Para %1$s y %2$d más</string>
+    <string name="mail_review_from">De</string>
+    <string name="mail_review_to">Para</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Cco</string>
+    <string name="mail_review_subject">Asunto</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d de %2$d enviado</item>
+        <item quantity="many">%1$d de %2$d enviados</item>
+        <item quantity="other">%1$d de %2$d enviados</item>
+    </plurals>
+    <string name="mail_review_check_status">Comprobar estado</string>
+    <string name="mail_review_delete">Eliminar</string>
+    <string name="mail_review_delete_title">¿Eliminar el borrador de correo?</string>
+    <string name="mail_review_delete_description">El borrador se eliminará de tu cuenta de correo.</string>
+    <string name="mail_review_detail_unavailable">Los detalles del borrador no están disponibles.</string>
+    <string name="mail_review_inline_image">Imagen del correo</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d correo</item>
+        <item quantity="many">%d correos</item>
+        <item quantity="other">%d correos</item>
+    </plurals>
+</resources>
