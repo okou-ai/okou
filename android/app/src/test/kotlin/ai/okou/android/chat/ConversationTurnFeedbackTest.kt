@@ -266,8 +266,9 @@ class ConversationTurnFeedbackTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun recoveryDetailsStackWhenTheTextSizeOutgrowsTheAvailableWidth() {
-        val account = "fixture@example.test"
+    fun recoveryDetailsStackBelow312DpOrAboveFontScale13() {
+        // Keep the pair short enough to fit inline at the threshold.
+        val account = "a@b.test"
         val data =
             FailureRecoveryData(
                 RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
@@ -286,13 +287,14 @@ class ConversationTurnFeedbackTest {
                         lastRefreshErrorCode = null,
                     ),
             )
-        val fontScale = mutableStateOf(1f)
+        val width = mutableStateOf(312.dp)
+        val fontScale = mutableStateOf(1.3f)
         compose.setContent {
             val density = Density(LocalDensity.current.density, fontScale.value)
             CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme {
-                    Box(Modifier.width(320.dp)) {
-                        RecoveryInformation(data)
+                    Box(Modifier.width(width.value)) {
+                        AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
                     }
                 }
             }
@@ -307,12 +309,25 @@ class ConversationTurnFeedbackTest {
         val regularBottom = maxOf(regularLabel.bottom, regularValue.bottom)
         assertEquals(4.dp, nextLabel.getUnclippedBoundsInRoot().top - regularBottom)
 
-        compose.runOnIdle { fontScale.value = 2f }
-        val stackedLabel = label.getUnclippedBoundsInRoot()
-        val stackedValue = value.getUnclippedBoundsInRoot()
-        assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
-        assertEquals(stackedLabel.left, stackedValue.left)
-        assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
+        fun assertStacked() {
+            val stackedLabel = label.getUnclippedBoundsInRoot()
+            val stackedValue = value.getUnclippedBoundsInRoot()
+            assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
+            assertEquals(stackedLabel.left, stackedValue.left)
+            assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
+        }
+
+        compose.runOnIdle {
+            width.value = 311.dp
+            fontScale.value = 1f
+        }
+        assertStacked()
+
+        compose.runOnIdle {
+            width.value = 312.dp
+            fontScale.value = 1.31f
+        }
+        assertStacked()
     }
 
     @Test

@@ -633,8 +633,6 @@ internal fun ChatListScreen(
                             }
                         }
                         if (!hasUsableList && skeletonVisible) ChatListSkeleton()
-                        if (state.cacheUnavailable || state.projectCacheUnavailable)
-                            ChatNotice(R.string.chat_cache_unavailable)
                     },
                 ) {
                     when {

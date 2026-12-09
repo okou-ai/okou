@@ -205,6 +205,7 @@ impl Pool {
         observation.native = request.access.native_source();
         observation.trace.prepared();
         observation.created_at = Some(request.credential.created_at);
+        observation.access_event_id = request.credential.access_event_id;
         scope.check()?;
         request.access.check()?;
         request

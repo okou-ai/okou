@@ -21,12 +21,41 @@ use crate::shell_pty::{
 
 pub const SHELL_CAPABILITIES: &[&str] = &["shell.cmd", "shell.list", "shell.status", "shell.close"];
 
-const MAX_LIVE_SESSIONS: usize = 8;
+const MAX_LIVE_SESSIONS: usize = 64;
 const MAX_RETAINED_CLOSED: usize = 16;
 const CLOSED_RETENTION: Duration = Duration::from_secs(1200);
 const MAX_OUTPUT_BUFFER: usize = 1024 * 1024;
 const MAX_READ_CHUNK: usize = 32 * 1024;
 const MAX_METADATA_BUFFER: usize = 64 * 1024;
+
+#[cfg(target_os = "macos")]
+const TARGET_OPEN_FILES: libc::rlim_t = 10_240;
+#[cfg(not(target_os = "macos"))]
+const TARGET_OPEN_FILES: libc::rlim_t = 65_536;
+
+/// Raise this process's `RLIMIT_NOFILE` soft limit up to `min(rlim_max, cap)`
+/// (`OPEN_MAX` = 10,240 on macOS, 65,536 on other Unix platforms) so launching
+/// many PTY sessions does not exhaust a low default soft descriptor limit.
+pub fn raise_open_file_limit() -> Option<libc::rlim_t> {
+    let mut rl = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `rl` is a valid writable `libc::rlimit`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut rl) } != 0 {
+        return None;
+    }
+    let target = rl.rlim_max.min(TARGET_OPEN_FILES);
+    if rl.rlim_cur >= target {
+        return Some(rl.rlim_cur);
+    }
+    rl.rlim_cur = target;
+    // SAFETY: `rl` is a valid initialized `libc::rlimit` with `rlim_cur <= rlim_max`.
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &rl) } != 0 {
+        return None;
+    }
+    Some(rl.rlim_cur)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ShellFlavor {
@@ -79,6 +108,8 @@ struct Session {
     events: Vec<u8>,
     closed_at: Option<Instant>,
     last_output: Instant,
+    last_activity: Instant,
+    activity_seq: u64,
     finished: Option<Instant>,
     observing: bool,
     reaped: bool,
@@ -88,6 +119,13 @@ struct Session {
 impl Session {
     fn is_live(&self) -> bool {
         self.close_reason.is_none()
+    }
+
+    fn is_evictable(&self) -> bool {
+        self.is_live()
+            && !self.observing
+            && self.phase == "ready"
+            && self.command_state == "completed"
     }
 
     fn stop_process(&mut self) {
@@ -176,6 +214,23 @@ struct ShellSessionsInner {
     gateway_bin: Option<PathBuf>,
     permission_id: Option<String>,
     sessions: HashMap<String, Session>,
+    max_live_sessions: usize,
+    activity_seq: u64,
+}
+
+impl ShellSessionsInner {
+    fn next_activity_seq(&mut self) -> u64 {
+        self.activity_seq = self.activity_seq.wrapping_add(1);
+        self.activity_seq
+    }
+
+    fn touch(&mut self, session_id: &str) {
+        let seq = self.next_activity_seq();
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            session.last_activity = Instant::now();
+            session.activity_seq = seq;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -185,12 +240,23 @@ pub struct ShellSessions {
 
 impl ShellSessions {
     pub fn new(home: PathBuf, gateway_bin: Option<PathBuf>, permission_id: Option<String>) -> Self {
+        Self::with_max_sessions(home, gateway_bin, permission_id, MAX_LIVE_SESSIONS)
+    }
+
+    fn with_max_sessions(
+        home: PathBuf,
+        gateway_bin: Option<PathBuf>,
+        permission_id: Option<String>,
+        max_live_sessions: usize,
+    ) -> Self {
         Self {
             inner: Arc::new(Mutex::new(ShellSessionsInner {
                 home,
                 gateway_bin,
                 permission_id,
                 sessions: HashMap::new(),
+                max_live_sessions: max_live_sessions.max(1),
+                activity_seq: 0,
             })),
         }
     }
@@ -404,6 +470,7 @@ impl ShellSessions {
                 });
             }
             session.observing = true;
+            inner.touch(&target_id);
             target_id
         };
 
@@ -412,6 +479,7 @@ impl ShellSessions {
             .await;
 
         let mut inner = self.inner.lock().await;
+        inner.touch(&session_id);
         if let Some(session) = inner.sessions.get_mut(&session_id) {
             session.observing = false;
         }
@@ -674,14 +742,6 @@ fn create_session(
     inner: &mut ShellSessionsInner,
     cwd: Option<&str>,
 ) -> Result<String, CommandErrorPayload> {
-    let live_count = inner.sessions.values().filter(|s| s.is_live()).count();
-    if live_count >= MAX_LIVE_SESSIONS {
-        return Err(CommandErrorPayload {
-            code: "shell_unavailable".to_string(),
-            message: "Session limit reached; close an unused session".to_string(),
-        });
-    }
-
     if let Some(dir) = cwd
         && !dir.starts_with('/')
     {
@@ -697,6 +757,25 @@ fn create_session(
             code: "invalid_arguments".to_string(),
             message: "Initial working directory must be an existing absolute directory".to_string(),
         });
+    }
+
+    let live_count = inner.sessions.values().filter(|s| s.is_live()).count();
+    if live_count >= inner.max_live_sessions {
+        let victim_id = inner
+            .sessions
+            .values()
+            .filter(|s| s.is_evictable())
+            .min_by_key(|s| (s.last_activity, s.activity_seq))
+            .map(|s| s.id.clone());
+        match victim_id {
+            Some(id) => close_session(&mut inner.sessions, &id, "evicted"),
+            None => {
+                return Err(CommandErrorPayload {
+                    code: "shell_unavailable".to_string(),
+                    message: "Session limit reached; close an unused session".to_string(),
+                });
+            }
+        }
     }
     let working_str = working.to_string_lossy().to_string();
 
@@ -769,6 +848,7 @@ fn create_session(
 
     let id = Uuid::new_v4().to_string();
     let now = Instant::now();
+    let activity_seq = inner.next_activity_seq();
     let session = Session {
         id: id.clone(),
         pid: spawned.pid,
@@ -789,6 +869,8 @@ fn create_session(
         events: Vec::new(),
         closed_at: None,
         last_output: now,
+        last_activity: now,
+        activity_seq,
         finished: None,
         observing: false,
         reaped: false,
@@ -1233,5 +1315,182 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, "permission_denied");
+    }
+
+    #[test]
+    fn raise_open_file_limit_meets_target_cap() {
+        let raised = raise_open_file_limit().expect("expected getrlimit/setrlimit to succeed");
+        let mut rl = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut rl) }, 0);
+        let expected = rl.rlim_max.min(TARGET_OPEN_FILES);
+        assert!(raised >= expected, "raised={raised} expected>={expected}");
+        assert_eq!(rl.rlim_cur, raised);
+    }
+
+    #[tokio::test]
+    async fn evicts_lru_idle_session_at_limit_and_protects_running_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let perm = Uuid::new_v4().to_string();
+        let shells =
+            ShellSessions::with_max_sessions(dir.path().to_path_buf(), None, Some(perm.clone()), 2);
+
+        let first = shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "command": "echo first",
+                    "newSession": true,
+                    "waitMs": 5000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        let first_id = first["session"]["id"].as_str().unwrap().to_string();
+
+        let second = shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "command": "echo second",
+                    "newSession": true,
+                    "waitMs": 5000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        let second_id = second["session"]["id"].as_str().unwrap().to_string();
+
+        // Invalid cwd at capacity fails without evicting an idle session.
+        let bad_cwd = shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "command": "echo nope",
+                    "newSession": true,
+                    "cwd": "/nonexistent-okou-gateway-dir",
+                    "waitMs": 2000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(bad_cwd.code, "invalid_arguments");
+        let listed = shells
+            .execute(
+                "shell.list",
+                json!({ "shellPermissionId": perm }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed["sessions"].as_array().map(Vec::len), Some(2));
+
+        // Touch the first session so the second becomes least recently used.
+        shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "sessionId": first_id,
+                    "command": "echo touch",
+                    "waitMs": 5000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+
+        // Creating a third session evicts the least recently used idle session (second).
+        let third = shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "command": "echo third",
+                    "newSession": true,
+                    "waitMs": 5000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(10),
+            )
+            .await
+            .unwrap();
+        let third_id = third["session"]["id"].as_str().unwrap().to_string();
+
+        let second_status = shells
+            .execute(
+                "shell.status",
+                json!({ "sessionId": second_id, "shellPermissionId": perm }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(second_status["session"]["state"].as_str(), Some("closed"));
+        assert_eq!(
+            second_status["session"]["closeReason"].as_str(),
+            Some("evicted")
+        );
+
+        let first_status = shells
+            .execute(
+                "shell.status",
+                json!({ "sessionId": first_id, "shellPermissionId": perm }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(first_status["session"]["state"].as_str(), Some("open"));
+
+        // When all live sessions are actively running foreground commands, none are evicted.
+        shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "sessionId": first_id,
+                    "command": "sleep 60",
+                    "waitMs": 1000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "sessionId": third_id,
+                    "command": "sleep 60",
+                    "waitMs": 1000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+
+        let blocked = shells
+            .execute(
+                "shell.cmd",
+                json!({
+                    "command": "echo fourth",
+                    "newSession": true,
+                    "waitMs": 2000,
+                    "shellPermissionId": perm,
+                }),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(blocked.code, "shell_unavailable");
+
+        shells.retire_all("test_cleanup").await;
     }
 }

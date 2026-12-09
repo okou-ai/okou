@@ -26,7 +26,7 @@ import {
   threadMailRoute,
 } from "./thread-mail-location.ts";
 
-const MAIL_BATCH_SEND_CONCURRENCY = 3;
+const MAIL_BATCH_SEND_CONCURRENCY = 2;
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
 type SelectableThreadMailSummary = ThreadMailSummary & {
@@ -68,19 +68,16 @@ function isActionableMail(
     : mail.status === "draft" && mail.discardable !== false;
 }
 
+type ReadyMails = readonly Pick<MailSelectionItem, "mailDraftId">[];
+
 export function createMailSelectionSignals<Row extends MailSelectionItem>(
   mails$: MailSource<Row>,
-  filtered$: MailSource<Row>,
+  filteredDrafts$: Computed<ReadyMails | Promise<ReadyMails>>,
   pending$: State<MailConfirmation<Row> | null>,
   result$: State<MailResult | null>,
   initialSelection: ReadonlySet<string> = new Set(),
 ) {
   const selected$ = state(initialSelection);
-  const filteredDrafts$ = computed(async (get) => {
-    return (await get(filtered$)).filter((mail) => {
-      return isReadyMail(mail);
-    });
-  });
   const selectedMails$ = computed(async (get) => {
     const mails = get(mails$);
     const selected = get(selected$);
@@ -125,7 +122,6 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
   );
   return {
     mails$,
-    filteredDrafts$,
     selected$,
     selectedMails$,
     selectedDrafts$,
@@ -604,9 +600,12 @@ export function createThreadMailSignals(
       set(prepareDraft$, location.mailDraftId, signal);
     },
   );
+  const filteredDrafts$ = computed(async (get) => {
+    return (await get(filtered$)).filter(isReadyMail);
+  });
   const selection = createMailSelectionSignals(
     mails$,
-    filtered$,
+    filteredDrafts$,
     pending$,
     result$,
   );
@@ -642,6 +641,7 @@ export function createThreadMailSignals(
     prepareLocation$,
     refresh$,
     filtered$,
+    filteredDrafts$,
     ...selection,
     selected$: computed((get) => {
       return get(selection.selected$);

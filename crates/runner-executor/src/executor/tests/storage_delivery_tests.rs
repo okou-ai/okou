@@ -2084,3 +2084,188 @@ async fn fresh_single_mixed_and_ordered_pair_inline_decline_and_cancel_cleanly()
         fixture.config.fresh_archive_delivery.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn combined_warm_and_fresh_inline_delivery_records_both_telemetry_metrics() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    use super::super::storage::download_storages_with_files_until_cancelled;
+    use crate::storage_cache::{
+        GuestApplication, PreparedStorage, populate_cache_for_guest, prepare_fresh_archive_delivery,
+    };
+    use guest_contracts::storage_files::inline_archives;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let warm_archive = vec![0x22u8; 64 * 1024];
+    let fresh_archive = vec![0x44u8; 4 * 1024];
+
+    for exit_code in [0, inline_archives::STAGING_REQUIRED_EXIT_CODE] {
+        let mut fixture = DeliveryFixture::new(1, 0, 604).await;
+        fixture.manifest.storages[0].mount_path = "/home/user/combined-warm".into();
+        fixture.manifest.storages[0].archive_size = Some(warm_archive.len() as u64);
+        let warm_dir = fixture.config.home.storage_cache_dir(
+            &fixture.manifest.storages[0].vas_storage_name,
+            &fixture.manifest.storages[0].vas_version_id,
+        );
+        std::fs::write(warm_dir.join("archive.tar.gz"), &warm_archive).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = fresh_archive.clone();
+        let (closed_tx, closed_rx) = tokio::sync::oneshot::channel();
+        let server_task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req = Vec::new();
+            let mut chunk = [0u8; 512];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                req.extend_from_slice(&chunk[..n]);
+            }
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(header.as_bytes()).await.unwrap();
+            stream.write_all(&body).await.unwrap();
+            stream.flush().await.unwrap();
+            // Wait until the Runner client finishes reading the body and drops the socket.
+            let mut eof = [0u8; 1];
+            let _ = stream.read(&mut eof).await;
+            let _ = closed_tx.send(());
+        });
+
+        let mut fresh_storage = api_storage(
+            "combined-fresh",
+            "/home/user/combined-fresh",
+            "v1",
+            &format!("http://{addr}/fresh.tar.gz"),
+        );
+        fresh_storage.archive_size = Some(fresh_archive.len() as u64);
+        fixture.manifest.storages.push(fresh_storage);
+
+        let mut plan = build_storage_plan(&fixture.manifest, None).unwrap();
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let delivery = prepare_fresh_archive_delivery(
+            &mut plan,
+            &fixture.config.home,
+            &fixture.config.fresh_archive_delivery,
+            &tokio_util::sync::CancellationToken::new(),
+            &mut telemetry,
+            Some(&fixture.config.decoded_cache),
+        )
+        .await
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), closed_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        server_task.await.unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            fixture
+                .config
+                .fresh_archive_delivery
+                .wait_http_idle_for_test(),
+        )
+        .await
+        .expect("HTTP fetch must release permit before apply_wait");
+
+        let mut prepared = PreparedStorage { plan, delivery };
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(
+            exit_code,
+            Vec::new(),
+            Vec::new(),
+        )));
+        let sandbox = MockSandbox::with_overrides("combined-warm-fresh-inline", overrides);
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let application = GuestApplication::new(
+            send,
+            fixture.root.path().join("runtime"),
+            "combined-warm-fresh-inline".into(),
+            Duration::from_secs(5),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap()
+        .with_blank_startup();
+        let deferred = populate_cache_for_guest(
+            &mut prepared,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            &fixture.config.decoded_cache,
+            application,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+
+        let mut input = receive.await.unwrap();
+        assert!(input.initial.manifest.archive_readiness.is_none());
+        assert_eq!(input.pending_archives.source_count(), 2);
+        assert_eq!(input.pending_archives.fresh_source_count(), 1);
+        assert!(sandbox.write_files_calls().is_empty());
+        if exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE {
+            input.initial.manifest.cleanup_paths.extend([
+                "/home/user/combined-warm".into(),
+                "/home/user/combined-fresh".into(),
+            ]);
+        }
+
+        download_storages_with_files_until_cancelled(
+            &sandbox,
+            &context,
+            input.initial.manifest,
+            &input.initial.files,
+            &mut telemetry,
+            &tokio_util::sync::CancellationToken::new(),
+            input.pending_archives,
+        )
+        .await
+        .unwrap();
+
+        let ops = telemetry.pending_ops_snapshot();
+        let count_op = |target: &str| {
+            ops.iter()
+                .filter(|(action, success, _)| action == target && *success)
+                .count()
+        };
+        let calls = sandbox.storage_manifest_calls();
+        let (_, payload0) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+        assert!(inline_archives::is_archive_payload(payload0));
+        let mut decoded_sources = inline_archives::decode(payload0)
+            .unwrap()
+            .into_values()
+            .collect::<Vec<_>>();
+        decoded_sources.sort_by_key(|bytes| bytes.len());
+        assert_eq!(
+            decoded_sources,
+            [fresh_archive.as_slice(), warm_archive.as_slice()]
+        );
+
+        if exit_code == inline_archives::STAGING_REQUIRED_EXIT_CODE {
+            assert_eq!(calls.len(), 2);
+            assert_eq!(sandbox.write_files_calls().len(), 1);
+            assert_eq!(sandbox.write_files_calls()[0].files.len(), 2);
+            assert_eq!(count_op("runner_storage_mixed_inline_declined"), 1);
+            assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 1);
+            assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 0);
+            assert_eq!(count_op("storage_cache_warm_archives_inlined"), 0);
+        } else {
+            assert_eq!(calls.len(), 1);
+            assert!(sandbox.write_files_calls().is_empty());
+            assert_eq!(count_op("storage_cache_fresh_delivery_inlined"), 1);
+            assert_eq!(count_op("storage_cache_warm_archives_inlined"), 1);
+            assert_eq!(count_op("storage_cache_fresh_delivery_staged"), 0);
+        }
+
+        fixture.shutdown().await;
+        fixture.config.fresh_archive_delivery.shutdown().await;
+    }
+}

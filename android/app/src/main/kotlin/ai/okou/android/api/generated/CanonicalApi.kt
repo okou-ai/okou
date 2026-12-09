@@ -723,6 +723,13 @@ internal interface CanonicalApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<HistoryRows>
 
+    @POST("/api/chat-threads/{id}/usage")
+    suspend fun `chatThreadUsage`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: ChatThreadUsageRequest,
+    ): Response<ChatThreadUsage>
+
     @GET("/api/chat-threads/{id}")
     suspend fun `threadDetail`(
         @Header("Authorization") token: String,

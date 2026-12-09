@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
+import android.database.SQLException
 import androidx.room.Room
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -14,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -120,12 +122,12 @@ class HistoryCacheRevisionTest {
             .use { lease ->
                 val original = history(CHAT_PERSONAL, 2..2)
                 val receipt = checkNotNull(lease.saveHistory(original, 1234))
-                driver.failInsert.set(true)
+                driver.insertFailure.set(SQLException("Error code: 13, message: database is full"))
                 val failure = runCatching {
                     lease.saveHistory(history(CHAT_PERSONAL, 1..2).copy(replaced = true), 2345)
                 }
                 assertTrue(failure.isFailure)
-                assertFalse(driver.failInsert.get())
+                assertNull(driver.insertFailure.get())
 
                 driver.resetCounts()
                 val reused = checkNotNull(lease.loadHistory(CHAT_PERSONAL, receipt))
@@ -136,6 +138,27 @@ class HistoryCacheRevisionTest {
                 assertEquals(original.rows, stored.checkpoint.rows)
                 assertEquals(1234L, stored.confirmedAt)
                 assertEquals(ReadWork(0, 0), reuseReads)
+            }
+    }
+
+    @Test
+    fun corruptWriteRetriesAndInvalidatesEarlierReceiptsAtTheSameCursor() = runTest {
+        val driver = HistoryDriver()
+        cache(driver)
+            .open(identity) { true }
+            .use { lease ->
+                val original = history(CHAT_PERSONAL, 2..2)
+                val receipt = checkNotNull(lease.saveHistory(original, 1234))
+                val rebuilt = history(CHAT_PERSONAL, 1..2).copy(replaced = true)
+                // SQLITE_CORRUPT_INDEX uses SQLITE_CORRUPT as its primary result code.
+                driver.insertFailure.set(SQLException("Error code: 779, message: malformed index"))
+
+                assertNotNull(lease.saveHistory(rebuilt, 2345))
+                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL, receipt))
+
+                assertEquals(original.cursor, readback.checkpoint.cursor)
+                assertEquals(rebuilt.rows, readback.checkpoint.rows)
+                assertEquals(2345L, readback.confirmedAt)
             }
     }
 
@@ -226,7 +249,7 @@ class HistoryCacheRevisionTest {
         private val queries = AtomicInteger()
         private val rows = AtomicInteger()
         val failRead = AtomicBoolean()
-        val failInsert = AtomicBoolean()
+        val insertFailure = AtomicReference<Exception?>()
 
         fun resetCounts() {
             queries.set(0)
@@ -255,8 +278,8 @@ class HistoryCacheRevisionTest {
                                         throw IOException("history read failure fixture")
                                     }
                                 }
-                                if (historyInsert && failInsert.compareAndSet(true, false)) {
-                                    throw IOException("history insert failure fixture")
+                                if (historyInsert) {
+                                    insertFailure.getAndSet(null)?.let { throw it }
                                 }
                             }
                             return statement.step().also {

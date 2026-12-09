@@ -25,6 +25,7 @@ import {
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
 } from "../contracts/webhooks";
+import { browserTypeBindings } from "./browser-types";
 import { sshTypeBindings } from "./ssh-types";
 import { vncTypeBindings } from "./vnc-types";
 
@@ -65,6 +66,10 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["runners", "runs", "cancellation"],
     rustDoc: ["Authenticated Run cancellation reconciliation DTOs."],
+  },
+  {
+    rustModulePath: ["runners", "browser"],
+    rustDoc: ["Private official Runner Browser authority DTOs."],
   },
   {
     rustModulePath: ["runners", "ssh"],
@@ -236,6 +241,7 @@ export const rustTypeBindings = [
       },
     ],
   },
+  ...browserTypeBindings,
   ...sshTypeBindings,
   ...vncTypeBindings,
   {

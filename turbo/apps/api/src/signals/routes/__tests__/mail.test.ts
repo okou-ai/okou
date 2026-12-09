@@ -8,7 +8,10 @@ import {
   chatThreadConnectorSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
-import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_RATE_LIMITED_CODE,
+  MAIL_SEND_TEMPORARILY_REJECTED_CODE,
+} from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
@@ -154,6 +157,47 @@ function gmailJson(draftId: string): () => Response {
   return () => {
     return HttpResponse.json(gmailDraftResource(draftId));
   };
+}
+
+function gmailSendFailure(
+  status: number,
+  reason: string,
+  providerStatus: string,
+): () => Response {
+  return () => {
+    return HttpResponse.json(
+      {
+        error: {
+          code: status,
+          message: "Gmail could not send the draft.",
+          errors: [{ domain: "global", reason, message: reason }],
+          status: providerStatus,
+        },
+      },
+      { status },
+    );
+  };
+}
+
+const gmailFailedPrecondition = gmailSendFailure(
+  400,
+  "failedPrecondition",
+  "FAILED_PRECONDITION",
+);
+const gmailBackendError = gmailSendFailure(500, "backendError", "INTERNAL");
+
+function gmailSent(): Response {
+  return HttpResponse.json({ id: "sent-message", threadId: "sent-thread" });
+}
+
+function recordRetryDelays(): number[] {
+  const delays: number[] = [];
+  context.mocks.signalTimers.delay.mockImplementation((ms, options) => {
+    options?.signal?.throwIfAborted();
+    delays.push(ms);
+    return Promise.resolve();
+  });
+  return delays;
 }
 
 function oauthState(authorizationUrl: string): string {
@@ -734,6 +778,121 @@ describe("POST /api/mail/drafts/link", () => {
     expect("sentGmailMessageId" in draft).toBeFalsy();
     const saved = await gmailAccounts(actor);
     expect(saved.defaultConnection?.connectionStatus).toBe("connected");
+  });
+
+  it("mail-080 retries a send Gmail declines with failedPrecondition until Gmail accepts it", async () => {
+    const delays = recordRetryDelays();
+    const { actor, gmail, thread } = await gmailMember();
+    let declines = 3;
+    const recorder = mockGmail(
+      gmail.token,
+      { "r-draft": gmailJson("r-draft") },
+      () => {
+        if (declines === 0) {
+          return gmailSent();
+        }
+        declines -= 1;
+        return gmailFailedPrecondition();
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    const response = await send(actor, mailDraftId);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ mailDraft: { status: "sent" } });
+    expect(recorder.sends).toStrictEqual([
+      { id: "r-draft" },
+      { id: "r-draft" },
+      { id: "r-draft" },
+      { id: "r-draft" },
+    ]);
+    expect(delays).toStrictEqual([1000, 2000, 4000]);
+  });
+
+  it("mail-081 reports a retryable non-send after Gmail declines every failedPrecondition retry", async () => {
+    const delays = recordRetryDelays();
+    const { actor, gmail, thread } = await gmailMember();
+    const recorder = mockGmail(
+      gmail.token,
+      { "r-draft": gmailJson("r-draft") },
+      gmailFailedPrecondition,
+    );
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    const response = await send(actor, mailDraftId);
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      error: {
+        code: MAIL_SEND_TEMPORARILY_REJECTED_CODE,
+        message:
+          "Gmail temporarily declined to send this email, so it was not sent. Try again in a few minutes.",
+      },
+    });
+    expect(recorder.sends).toHaveLength(4);
+    expect(delays).toStrictEqual([1000, 2000, 4000]);
+    const draft = await draftOf(actor, mailDraftId);
+    expect(draft.status).toBe("draft");
+    expect("sentGmailMessageId" in draft).toBeFalsy();
+    const saved = await gmailAccounts(actor);
+    expect(saved.defaultConnection?.connectionStatus).toBe("connected");
+  });
+
+  it("mail-082 retries a Gmail backendError only after the draft read shows it was not sent", async () => {
+    const delays = recordRetryDelays();
+    const { actor, gmail, thread } = await gmailMember();
+    const calls: string[] = [];
+    let failures = 1;
+    mockGmail(
+      gmail.token,
+      {
+        "r-draft": () => {
+          calls.push("read");
+          return HttpResponse.json(gmailDraftResource("r-draft"));
+        },
+      },
+      () => {
+        calls.push("send");
+        if (failures === 0) {
+          return gmailSent();
+        }
+        failures -= 1;
+        return gmailBackendError();
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    calls.length = 0;
+    const response = await send(actor, mailDraftId);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ mailDraft: { status: "sent" } });
+    expect(calls).toStrictEqual(["read", "send", "read", "send"]);
+    expect(delays).toStrictEqual([1000]);
+  });
+
+  it("mail-083 keeps a Gmail backendError unresolved without retrying once the draft is gone", async () => {
+    const delays = recordRetryDelays();
+    const { actor, gmail, thread } = await gmailMember();
+    let draftExists = true;
+    const recorder = mockGmail(
+      gmail.token,
+      {
+        "r-draft": () => {
+          return draftExists
+            ? HttpResponse.json(gmailDraftResource("r-draft"))
+            : HttpResponse.json({ error: { code: 404 } }, { status: 404 });
+        },
+      },
+      () => {
+        // Gmail consumed the draft, so the failed request may have sent it.
+        draftExists = false;
+        return gmailBackendError();
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    const response = await rawRequest(`/api/mail/drafts/${mailDraftId}/send`, {
+      method: "POST",
+      headers: as(actor),
+    });
+    expect(response.status).toBe(500);
+    expect(recorder.sends).toStrictEqual([{ id: "r-draft" }]);
+    expect(delays).toStrictEqual([]);
   });
 
   it("mail-056 refreshes a linked draft whose subject was initially empty", async () => {

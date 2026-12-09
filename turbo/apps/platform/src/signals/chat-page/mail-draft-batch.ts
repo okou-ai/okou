@@ -126,10 +126,7 @@ type BatchBulk = ReturnType<typeof createMailBulkSignals<MailDraftBatchRow>>;
 export interface MailDraftBatchSignals
   extends
     MailDraftBatchDescriptor,
-    Pick<
-      BatchSelection,
-      "filteredDrafts$" | "selectedDrafts$" | "select$" | "selectAll$"
-    >,
+    Pick<BatchSelection, "selectedDrafts$" | "select$" | "selectAll$">,
     BatchBulk {
   readonly threadId: string | undefined;
   readonly drafts: readonly MailDraftSignals[];
@@ -141,7 +138,7 @@ export interface MailDraftBatchSignals
     Computed<Promise<MailDraftBatchRow | null>>
   >;
   readonly rows$: Computed<Promise<readonly MailDraftBatchRow[]>>;
-  readonly filtered$: Computed<Promise<readonly MailDraftBatchRow[]>>;
+  readonly filteredDrafts$: Computed<readonly MailDraftSignals[]>;
   readonly visibleLimit$: Computed<number>;
   readonly scrollEndRef$: ReturnType<typeof createBatchScrollEndRef>;
   readonly rowsRefs: Record<
@@ -152,8 +149,7 @@ export interface MailDraftBatchSignals
   readonly filter$: Computed<ThreadMailFilter>;
   readonly setFilter$: Command<void, [ThreadMailFilter]>;
   readonly expanded$: Computed<ReadonlySet<string>>;
-  readonly expand$: Command<void, [string, boolean]>;
-  readonly expandAll$: Command<Promise<void>, [boolean, AbortSignal]>;
+  readonly expand$: Command<void, [readonly string[], boolean]>;
   readonly prepareRow$: Command<
     Promise<void>,
     [ThreadMailAction, string, AbortSignal]
@@ -295,34 +291,20 @@ function createMailDraftBatchCardSummary(
 }
 
 function createMailDraftBatchExpansion(
-  mailDraftIds: readonly string[],
-  filtered$: Computed<Promise<readonly MailDraftBatchRow[]>>,
+  rowById: MailDraftBatchSignals["rowById"],
 ) {
   const expanded$ = state<ReadonlySet<string>>(new Set());
   const expand$ = command(
-    ({ get, set }, mailDraftId: string, expanded: boolean) => {
-      if (!mailDraftIds.includes(mailDraftId)) {
-        return;
-      }
+    ({ get, set }, ids: readonly string[], expanded: boolean) => {
       const next = new Set(get(expanded$));
-      if (expanded) {
-        next.add(mailDraftId);
-      } else {
-        next.delete(mailDraftId);
-      }
-      set(expanded$, next);
-    },
-  );
-  const expandAll$ = command(
-    async ({ get, set }, expanded: boolean, signal: AbortSignal) => {
-      const rows = await get(filtered$);
-      signal.throwIfAborted();
-      const next = new Set(get(expanded$));
-      for (const row of rows) {
+      for (const id of ids) {
+        if (!rowById.has(id)) {
+          continue;
+        }
         if (expanded) {
-          next.add(row.mailDraftId);
+          next.add(id);
         } else {
-          next.delete(row.mailDraftId);
+          next.delete(id);
         }
       }
       set(expanded$, next);
@@ -333,7 +315,6 @@ function createMailDraftBatchExpansion(
       return get(expanded$);
     }),
     expand$,
-    expandAll$,
   };
 }
 
@@ -409,19 +390,20 @@ function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
       return row !== null;
     });
   });
-  const filtered$ = computed(async (get) => {
-    const filter = get(filter$);
-    const rows = await get(rows$);
-    return filter === "all"
-      ? rows
-      : rows.filter((row) => {
-          return row.status === filter;
-        });
+  // The toolbar can select each verified draft as it arrives. Stored statuses
+  // alone cannot establish whether its recipients and access permit sending.
+  const filteredDrafts$ = computed((get) => {
+    if (get(filter$) === "sent") {
+      return [];
+    }
+    return drafts.filter((draft) => {
+      return get(draft.knownSummary$)?.ready && get(draft.attempt$) === "idle";
+    });
   });
   return {
     rowById,
     rows$,
-    filtered$,
+    filteredDrafts$,
     visibleLimit$: computed((get) => {
       return get(visibleLimit$);
     }),
@@ -461,7 +443,7 @@ function createMailDraftBatchSignals(
   });
   const selection = createMailSelectionSignals(
     list.rows$,
-    list.filtered$,
+    list.filteredDrafts$,
     pending$,
     result$,
     initialSelection,
@@ -537,7 +519,7 @@ function createMailDraftBatchSignals(
       }
       await set(bulk.confirm$, signal);
     }),
-    ...createMailDraftBatchExpansion(descriptor.mailDraftIds, list.filtered$),
+    ...createMailDraftBatchExpansion(list.rowById),
     prepareRow$,
     initializeSelection$,
     result$: computed((get) => {

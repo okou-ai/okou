@@ -132,9 +132,7 @@ internal class ConversationInlineImageRootTest : ArtifactCatalogRootTestFixture(
             }
         }
         val references = fixture.references.toList()
-        compose.onNodeWithContentDescription("Reply actions").assertIsDisplayed().performClick()
-        awaitText("Copy reply")
-        compose.onNodeWithText("Copy reply").performClick()
+        compose.onNodeWithContentDescription("Copy reply").assertIsDisplayed().performClick()
         val clipboard =
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
         compose.waitUntil(5_000) { clipboard.primaryClip != null }

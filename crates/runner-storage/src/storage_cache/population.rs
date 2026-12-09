@@ -86,19 +86,24 @@ pub(super) async fn prepare_mixed(
                 collect_ready(delivery, home, &mut metrics, &mut ready, &mut complete).await?;
             }
             let mut fresh = Vec::new();
-            // Split staging only after observing a slow origin response.
+            // Split staging only after observing a slow origin response and
+            // at least one ready regular-tier body whose staging frees a slot.
             // Near-simultaneous fast bodies benefit from complete batching.
             let ordinary = match ordinary {
                 OrdinaryPreparation::Unread {
                     groups,
                     absent: false,
-                } if !ready.is_empty()
+                } if ready.iter().any(|archive| !archive.archive.permit.is_small)
                     && !delivery.fetches.is_empty()
                     && delivery.phase_records.has_slow_header_response() =>
                 {
-                    // A staged body releases its permit. Give those slots to
-                    // ordinary readers while the remaining fresh fetches run.
-                    let concurrency = ready.len();
+                    // Only regular-tier bodies release slots in the four-body
+                    // large-archive envelope for ordinary readers.
+                    let concurrency = ready
+                        .iter()
+                        .filter(|archive| !archive.archive.permit.is_small)
+                        .count()
+                        .min(CONCURRENCY);
                     check_cancel(Some(&cancel_fresh))?;
                     fresh = stage_fresh_archives(std::mem::take(&mut ready), stage).await?;
                     let outcomes = collect_during(
@@ -126,13 +131,12 @@ pub(super) async fn prepare_mixed(
                 }
                 ordinary => ordinary,
             };
-            // A saturated delivery uses direct URLs only while there is still
-            // a fetch after the first publication. Draining completed bodies
-            // avoids an eligibility RPC and extra stage writes for fast origins.
+            // Start early Guest application only while at least one HTTP fetch
+            // is still running. When only local atomic cache publications
+            // remain, draining them avoids an eligibility RPC and lets warm +
+            // fresh archives inline together in one request.
             let early_ordinary = match &ordinary {
-                OrdinaryPreparation::Staged(outcomes)
-                    if fresh.is_empty() || !delivery.fetches.is_empty() =>
-                {
+                OrdinaryPreparation::Staged(outcomes) if !delivery.fetches.is_empty() => {
                     Some(outcomes.as_slice())
                 }
                 OrdinaryPreparation::Unread { absent: true, .. }
@@ -161,8 +165,18 @@ pub(super) async fn prepare_mixed(
                 false
             };
             if !warm_archives.is_empty() {
-                check_cancel(Some(&cancel_fresh))?;
-                flush_guest_stage_batch_chunked(&mut warm_archives.batch, stage).await?;
+                if !incremental
+                    && let Some(early) = early.as_mut()
+                    && early.application.can_retain_warm_archives()
+                    && !early.application.has_pending_archives()
+                {
+                    // Keep single-batch warm archives inline on Blank late
+                    // handoffs instead of staging them to Guest disk.
+                    early.application.retain_warm_archives(warm_archives);
+                } else {
+                    check_cancel(Some(&cancel_fresh))?;
+                    flush_guest_stage_batch_chunked(&mut warm_archives.batch, stage).await?;
+                }
             }
             if incremental
                 && !fresh.is_empty()
@@ -197,9 +211,7 @@ pub(super) async fn prepare_mixed(
                         && fresh.is_empty()
                         && matches!(&ordinary, OrdinaryPreparation::Staged(_))
                         && let Some(early) = early.as_mut()
-                        && let Some(retained) = early
-                            .application
-                            .retain_fresh_archives(&mut ready, stage.metrics)
+                        && let Some(retained) = early.application.retain_fresh_archives(&mut ready)
                     {
                         fresh.extend(retained);
                     } else {
@@ -227,15 +239,29 @@ pub(super) async fn prepare_mixed(
                             })
                             .collect(),
                         OrdinaryPreparation::Unread { groups, .. } => {
-                            prepare_ordinary(
+                            let mut late_warm = PendingGuestArchives::default();
+                            let can_retain_late_warm = retain_warm
+                                && early
+                                    .as_ref()
+                                    .is_some_and(|early| !early.application.has_pending_archives());
+                            let outcomes = prepare_ordinary(
                                 groups,
                                 home,
                                 CONCURRENCY,
                                 Some(&cancel_fresh),
                                 stage,
-                                None,
+                                can_retain_late_warm.then_some((
+                                    &mut late_warm,
+                                    PendingRetentionLimit::SingleBatch,
+                                )),
                             )
-                            .await?
+                            .await?;
+                            if !late_warm.is_empty()
+                                && let Some(early) = early.as_mut()
+                            {
+                                early.application.retain_warm_archives(late_warm);
+                            }
+                            outcomes
                         }
                     };
                     return Ok(MixedPreparation { fresh, ordinary });

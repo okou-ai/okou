@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.5.2](https://github.com/okou-ai/okou/compare/api-v3.5.1...api-v3.5.2) (2026-12-09)
+
+
+### Refactoring
+
+* **api:** retire atom subscription credential grants ([#55292](https://github.com/okou-ai/okou/issues/55292)) ([2def4c2](https://github.com/okou-ai/okou/commit/2def4c27ba1ade0cc636654c5250acd462be4e8c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.3
+    * @okouai/core bumped to 8.929.2
+    * @okouai/db bumped to 3.2.4
+    * @okouai/pi-agent-runtime bumped to 1.54.4
+
 ## [3.5.1](https://github.com/okou-ai/okou/compare/api-v3.5.0...api-v3.5.1) (2026-12-09)
 
 

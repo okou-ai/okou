@@ -463,8 +463,12 @@ async fn fresh_delivery_keeps_an_evicted_clients_active_request_owned_until_comp
     first_archive.complete(&home).await;
     assert_eq!(first.closed_connection().await, 1);
     assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+    );
+    assert_eq!(
         admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 1
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
     second_request.respond("200 OK", &second_archive.body, false);
     second_archive.complete(&home).await;
@@ -516,8 +520,12 @@ async fn fresh_delivery_cancellation_does_not_cancel_another_origins_request() {
     first.assert_finished().await;
     assert!(!home.storage_cache_dir("cancelled-origin", "v1").exists());
     assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+    );
+    assert_eq!(
         admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 1
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
     second_request.respond("200 OK", &second_archive.body, false);
     second_archive.complete(&home).await;
@@ -677,7 +685,7 @@ async fn fresh_delivery_reaps_the_full_shared_connection_allowance_on_owner_drop
     let mut archives = Vec::new();
     let mut requests = Vec::new();
     let mut connections = HashSet::new();
-    for index in 0..FRESH_DELIVERY_RUNNER_LIMIT {
+    for index in 0..FRESH_DELIVERY_HTTP_RUNNER_LIMIT {
         let name = format!("concurrent-{index}");
         archives.push(
             PendingArchive::start(
@@ -693,7 +701,11 @@ async fn fresh_delivery_reaps_the_full_shared_connection_allowance_on_owner_drop
         assert!(connections.insert(request.connection));
         requests.push(request);
     }
-    assert_eq!(admission.permits.available_permits(), 0);
+    assert_eq!(admission.http_permits.available_permits(), 0);
+    assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - FRESH_DELIVERY_HTTP_RUNNER_LIMIT
+    );
     for (request, archive) in requests.into_iter().zip(&archives) {
         request.respond("200 OK", &archive.body, false);
     }
@@ -707,7 +719,7 @@ async fn fresh_delivery_reaps_the_full_shared_connection_allowance_on_owner_drop
         connections.contains(&download(&mut server, &home, &admission, "after-wave", false).await)
     );
     drop(admission);
-    for _ in 0..FRESH_DELIVERY_RUNNER_LIMIT {
+    for _ in 0..FRESH_DELIVERY_HTTP_RUNNER_LIMIT {
         assert!(connections.remove(&server.closed_connection().await));
     }
     assert!(connections.is_empty());

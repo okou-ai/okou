@@ -1,3 +1,5 @@
+import { runnerRemoteAuditRoutes } from "./routes/runner-remote-audit";
+import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
 import { larkOfficialReadRoutes } from "./routes/lark-official-read";
 import { larkOfficialEventsRoutes } from "./routes/lark-official-events";
@@ -202,6 +204,7 @@ import { realtimeTokenRoutes } from "./routes/realtime-token";
 import { registryResourceDownloadRoutes } from "./routes/registry-resources-download";
 import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
+import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
 import { runnerSshRoutes } from "./routes/runner-ssh";
 import { runnerVncRoutes } from "./routes/runner-vnc";
@@ -384,6 +387,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatConnectorAccessRoutes,
   ...runConnectorAccountRoutes,
   ...remoteDevicesRoutes,
+  ...auditEventsRoutes,
+  ...runnerRemoteAuditRoutes,
   ...connectorPermissionsRoutes,
   ...customConnectorsRoutes,
   ...emailInboundRoutes,
@@ -412,6 +417,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...tailscaleRoutes,
   ...sshAccessRoutes,
   ...runnerSshRoutes,
+  ...runnerBrowserRoutes,
   ...browserRoutes,
   ...browserAuthorizationRoutes,
   ...browserUserActionRoutes,

@@ -57,7 +57,16 @@ fn output(frames: &[Value], stream: &str) -> Vec<u8> {
 #[tokio::test]
 async fn pinned_exec_uses_current_identity_and_preserves_binary_output_and_exit() {
     let mut h = Harness::new(Reply::default()).await;
-    let resolve = h.resolve(h.credential(true)).await;
+    let dispatcher = h.take_dispatcher();
+    let access_event_id = uuid::Uuid::new_v4();
+    let resolve = h
+        .resolve_with_audit(h.credential(true), access_event_id)
+        .await;
+    let audit = h.api.mock_async(|when, then| {
+        when.method("POST").path(format!("/api/runners/runs/{}/remote-audit", h.run))
+            .json_body_includes(json!({"accessEventId":access_event_id,"connectionId":harness::CONNECTION,"connectionKind":"ssh","operation":"ssh.exec","success":false,"exitCode":7}).to_string());
+        then.status(204);
+    }).await;
     let frames = h.request(params()).await;
     assert_eq!(
         frames[0],
@@ -81,7 +90,8 @@ async fn pinned_exec_uses_current_identity_and_preserves_binary_output_and_exit(
         *h.observed.attempts.lock().unwrap(),
         vec!["93.184.216.34:22".parse::<std::net::SocketAddr>().unwrap()]
     );
-    h.shutdown().await;
+    dispatcher.shutdown().await.unwrap();
+    audit.assert_calls_async(1).await;
 }
 
 #[tokio::test]

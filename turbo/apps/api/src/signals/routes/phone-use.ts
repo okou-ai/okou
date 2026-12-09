@@ -1,3 +1,8 @@
+import {
+  auditEventSql,
+  auditDetailsSql,
+  remoteConnectionAuditSql,
+} from "../services/audit-event-sql";
 import { publishRemoteConnectionDevice } from "../services/remote-device-publication";
 import { joinAll, settle } from "../utils";
 import { createHash, randomUUID } from "node:crypto";
@@ -7,6 +12,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   exists,
   gt,
   inArray,
@@ -34,7 +40,10 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import type { AuthContext } from "../../types/auth";
 
 import { env } from "../../lib/env";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { providerUnavailable } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { authRoute } from "../auth/auth-route";
@@ -449,7 +458,14 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
           generation: sql`${devices.generation}+1`,
         },
       })
-      .returning(),
+      .returning({
+        ...getTableColumns(devices),
+        auditEventId: remoteConnectionAuditSql(
+          devices,
+          "ios",
+          sql`CASE WHEN xmax = 0 THEN 'connection.created' ELSE 'connection.updated' END`,
+        ).as("audit_event_id"),
+      }),
   );
   const published = publishRemoteConnectionDevice(
     db,
@@ -555,7 +571,14 @@ const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(devices.generation, body.data.generation),
       ),
     )
-    .returning({ id: devices.id });
+    .returning({
+      id: devices.id,
+      auditEventId: remoteConnectionAuditSql(
+        devices,
+        "ios",
+        "session.ended",
+      ).as("audit_event_id"),
+    });
   signal.throwIfAborted();
   if (!disconnected) {
     conflict("Native connection was replaced");
@@ -1503,7 +1526,29 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(operations.claimedGeneration, device.generation),
       ),
     )
-    .returning();
+    .returning({
+      ...getTableColumns(operations),
+      auditEventId:
+        sql`CASE WHEN ${operations.status} <> 'approval_required' THEN ${auditEventSql(
+          {
+            orgId: operations.orgId,
+            userId: operations.userId,
+            type: "remote_device",
+            action: "operation.completed",
+            runId: operations.runId,
+            deviceId: device.remoteDeviceId,
+            connectionId: device.id,
+            connectionKind: "ios",
+            sourceEventId: sql`'ios:' || ${operations.id}::text || ':' || ${operations.status}`,
+            outcome: result.status === "succeeded" ? "success" : "failure",
+            details: auditDetailsSql({
+              operation: sql`${operations.action}->>'kind'`,
+            }),
+          },
+        )} ELSE NULL::uuid END`
+          .mapWith(pgTextDecoder)
+          .as("audit_event_id"),
+    });
   signal.throwIfAborted();
   if (updated) {
     publishPhoneUseResultChanged(updated);

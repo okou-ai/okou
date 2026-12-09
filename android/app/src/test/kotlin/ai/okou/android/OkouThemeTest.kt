@@ -172,22 +172,24 @@ class OkouThemeTest {
     }
 
     @Test
-    fun markdownHeadingsUseMaterial3StandardHeadingSizes() {
-        val source = "# Main\n\n## Sub\n\n### Third"
+    fun instructionsMarkdownSpansUseBoldMaterial3HeadingRoles() {
+        val headings = (1..6).map { level -> "${"#".repeat(level)} Heading $level" }
+        val source = headings.joinToString("\n\n")
         val instructions = styleInstructionsMarkdown(source)
-        val instructionHeadings =
-            instructions.spanStyles
-                .filter { it.item.fontWeight == FontWeight.Bold }
-                .map { it.item.fontSize to it.item.letterSpacing }
-        assertEquals(
-            listOf(
-                OkouTypography.titleLarge.fontSize to OkouTypography.titleLarge.letterSpacing,
-                TextUnit.Unspecified to TextUnit.Unspecified,
-                TextUnit.Unspecified to TextUnit.Unspecified,
-            ),
-            instructionHeadings,
-        )
+        assertEquals(source, instructions.text)
+        assertEquals(headings.size, instructions.spanStyles.size)
+        for ((index, span) in instructions.spanStyles.withIndex()) {
+            val expected = if (index == 0) OkouTypography.titleLarge else OkouTypography.titleMedium
+            assertEquals(headings[index], source.substring(span.start, span.end))
+            assertEquals(FontWeight.Bold, span.item.fontWeight)
+            assertEquals(expected.fontSize, span.item.fontSize)
+            assertEquals(expected.letterSpacing, span.item.letterSpacing)
+        }
+    }
 
+    @Test
+    fun historyMarkdownHeadingsUseMaterial3StandardHeadingSizes() {
+        val source = "# Main\n\n## Sub\n\n### Third"
         val history = renderHistoryMarkdown(source, compactLists = true)
         val historyHeadings =
             history.spanStyles

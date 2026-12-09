@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.112.1](https://github.com/okou-ai/okou/compare/android-v0.112.0...android-v0.112.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **android:** reconcile media skeleton, recovery stacking threshold, and minor spec drift ([#55280](https://github.com/okou-ai/okou/issues/55280)) ([5ccbfb2](https://github.com/okou-ai/okou/commit/5ccbfb27e9fb96c71a3a9c14bdbb73d389479c24))
+
 ## [0.112.0](https://github.com/okou-ai/okou/compare/android-v0.111.1...android-v0.112.0) (2026-12-09)
 
 

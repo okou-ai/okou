@@ -2514,7 +2514,7 @@
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
       },
-      "emptyPrompt": "给 Okou 一个任务。输入 / 查找操作，输入 @ 引用上下文。",
+      "emptyPrompt": "想问什么都可以。输入 / 查找操作，输入 @ 引用上下文。",
       "emptyPromptCompact": "想让我帮你做什么？",
       "followupAcceptLabel": "采用",
       "followupTabLabel": "Tab",

@@ -196,6 +196,11 @@ read resets its own counters. End requests and timers with the scope,
 permission or process. Use the list progress conditions in [refresh
 priority](../shared/state-and-feedback.md#refresh-priority).
 
+Chat list and Project persistence follow the [silent cache recovery
+rule](../shared/state-and-feedback.md#data-patterns). Keep confirmed rows
+usable and let a later successful sync retry the save, even when the server
+has no newer changes.
+
 Persist the last confirmed unread snapshot, including empty, by account
 and workspace. Use it immediately regardless of age. Fetch again on
 subscription recovery and update in place. With no unread snapshot,
@@ -500,6 +505,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   conflicting actions remain unavailable. Leaving the workspace ends its work.
 - Exercise all filters during loading, empty, and content. Verify shared
   status priority, persisted expansion, leading draft icon, and selection.
+- Fail the local cache write after a successful chat list or Project sync.
+  Verify the updated rows stay usable without a storage notice. Restore disk
+  access, sync with no server changes, and verify the updated rows are
+  available on the next offline open.
 - Open Filter directly and through More when an update is available. Verify
   New Project appears last, with a divider after Muted and another divider
   between Mark all as read and Inbox. Check that its icon aligns with the

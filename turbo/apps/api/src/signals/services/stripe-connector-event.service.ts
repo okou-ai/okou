@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -65,7 +66,12 @@ export const dispatchStripeConnectorEvent$ = command(
           eq(connectors.authMethod, "oauth"),
           eq(connectors.externalId, parsed.data.account),
         ),
-      );
+      )
+      .returning({
+        auditEventId: connectorAccountAuditSql("account.reconnect_required", {
+          sourceEventId: `stripe:${parsed.data.id}`,
+        }).as("audit_event_id"),
+      });
     signal.throwIfAborted();
     return "ok";
   },

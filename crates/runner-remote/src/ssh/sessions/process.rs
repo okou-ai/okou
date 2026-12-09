@@ -61,6 +61,23 @@ pub(super) async fn run(
         data.lifecycle.complete(&result, diagnostic);
     }
     entry.changed.notify_waiters();
+    let exit_code = match &result {
+        Ok(RemoteExit::Status { code }) => Some(*code),
+        _ => None,
+    };
+    runtime
+        .authority
+        .audit(crate::audit::Operation {
+            run,
+            connection: entry.connection,
+            kind: "ssh",
+            operation: "ssh.session",
+            session: Some(entry.id),
+            access_event_id: observation.access_event_id,
+            success: exit_code == Some(0),
+            exit_code,
+        })
+        .await;
     // This task owns no guest I/O. Diagnostic reporting never extends a park lease.
     if let Some(report) = observation.finish(result.err())
         && let Ok(_permit) = Arc::clone(&runtime.reports).try_acquire_owned()

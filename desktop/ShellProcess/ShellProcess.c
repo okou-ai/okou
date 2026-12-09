@@ -2,9 +2,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <util.h>
@@ -75,4 +77,16 @@ void okou_shell_stop(pid_t pid, int terminal, int reaped) {
         int status;
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
+}
+
+long okou_raise_open_file_limit(void) {
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_NOFILE, &rl) != 0) return -1;
+    // macOS rejects RLIMIT_NOFILE above OPEN_MAX (10,240) even when rlim_max is RLIM_INFINITY.
+    rlim_t cap = (rlim_t)OPEN_MAX;
+    rlim_t target = rl.rlim_max < cap ? rl.rlim_max : cap;
+    if (rl.rlim_cur >= target) return (long)rl.rlim_cur;
+    rl.rlim_cur = target;
+    if (setrlimit(RLIMIT_NOFILE, &rl) != 0) return -1;
+    return (long)rl.rlim_cur;
 }

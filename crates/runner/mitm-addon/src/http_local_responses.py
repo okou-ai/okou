@@ -501,6 +501,7 @@ def set_firewall_block_response(flow: http.HTTPFlow, result: matching.FirewallBl
     flow_metadata.set_firewall_decision(flow.metadata, "DENY")
     flow.metadata[metadata_keys.FIREWALL_BASE] = result.base
     flow.metadata[metadata_keys.FIREWALL_NAME] = result.name
+    flow.metadata[metadata_keys.FIREWALL_SOURCE_ID] = result.source_id
     flow.metadata[metadata_keys.FIREWALL_PERMISSION] = (
         result.permissions[0] if len(result.permissions) == 1 else ""
     )

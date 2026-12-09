@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -49,6 +50,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -137,6 +139,7 @@ internal fun ChatConnectorOptionsButton(
     val modelBackFocus = remember { FocusRequester() }
     val workflowFocus = remember { FocusRequester() }
     val accountFocus = remember { FocusRequester() }
+    val manageFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
@@ -252,6 +255,7 @@ internal fun ChatConnectorOptionsButton(
     }
     if (page == ComposerOptionsPage.Closed || dismissOptionsToken > 0 || dismissChatOptions) return
 
+    val optionsScroll = rememberScrollState()
     val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }
     if (page == ComposerOptionsPage.Workflow && workflowCatalog == null) return
 
@@ -409,7 +413,7 @@ internal fun ChatConnectorOptionsButton(
             withFrameNanos {}
             if (summary != null && restoreEntry == ComposerOptionsPage.ConnectorAccounts)
                 serviceFocus.requestFocus()
-            else accountFocus.requestFocus()
+            else manageFocus.requestFocus()
             restoreEntry = null
             presentation = presentation.copy(returnAccount = null)
         }
@@ -438,13 +442,17 @@ internal fun ChatConnectorOptionsButton(
             showingOverview -> stringResource(R.string.connector_title)
             else -> stringResource(R.string.chat_options_title)
         }
-    val contentKey: Any =
+    val contentKey =
         when {
-            showingAccounts -> page to slug
-            showingModel -> ComposerOptionsPage.Model
-            showingWorkflow -> ComposerOptionsPage.Workflow
-            showingOverview -> ComposerOptionsPage.Connectors
-            else -> ComposerOptionsPage.Options
+            showingAccounts -> "${page.name}:$slug"
+            showingSubpage -> page.name
+            else -> ComposerOptionsPage.Options.name
+        }
+    val navigationDepth =
+        when {
+            showingAccounts -> 2
+            showingSubpage -> 1
+            else -> 0
         }
     val footer: (@Composable () -> Unit)? =
         if (showingOverview) {
@@ -454,45 +462,18 @@ internal fun ChatConnectorOptionsButton(
                         stringResource(R.string.chat_connector_manage),
                         onClick = { openDirectory(null) },
                         modifier =
-                            Modifier.focusRequester(accountFocus).testTag("chat-connector-manage"),
+                            Modifier.focusRequester(manageFocus).testTag("chat-connector-manage"),
                         treatment = ConnectorButtonTreatment.Text,
                     )
                 }
             }
         } else null
-    val workflowPickerState = if (showingWorkflow) rememberComposerWorkflowPickerState() else null
-    val modelChoiceFocus = if (showingModel) rememberSettingsChoiceFocus() else null
-    val actionFeedback = conversationSnackbar.takeIf { feedbackInOptions }
-    SettingsSheet(
-        title = title,
-        onDismiss = { close() },
-        modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
-        actions = footer,
-        pinActions = true,
-        retainedScroll = overviewScroll.takeIf { showingOverview },
-        contentKey = contentKey,
-        animateSize = true,
-        centerCompactContent =
-            showingConnectors &&
-                (coldFailure == ConnectorReadFailure.Network ||
-                    coldFailure == ConnectorReadFailure.Sustained),
-        fullScreenInShortWindow = true,
-        onBack = if (showingSubpage) ({ back() }) else null,
-        backFocus = modelBackFocus.takeIf { showingModel },
-        feedback =
-            actionFeedback?.let { SettingsSheetFeedback(it, manageTimeout = false) }
-                ?: sheetFeedback?.let {
-                    SettingsSheetFeedback(
-                        it,
-                        if (isShortWindowHeight()) SettingsSheetFeedbackPlacement.BodyOverlay
-                        else SettingsSheetFeedbackPlacement.OutsidePanel,
-                    )
-                },
-    ) {
+    // Create a body for this page's values so its last composition can finish drawing on exit.
+    fun pageContent(): @Composable ColumnScope.() -> Unit = {
         if (showingWorkflow) {
             ComposerWorkflowPickerContent(
                 checkNotNull(workflowCatalog),
-                checkNotNull(workflowPickerState),
+                rememberComposerWorkflowPickerState(),
             ) { workflow ->
                 checkNotNull(selectWorkflow)(workflow)
                 restoreEntry = null
@@ -576,21 +557,25 @@ internal fun ChatConnectorOptionsButton(
                             )
                     }
                 },
-                focusedModel = checkNotNull(modelChoiceFocus),
+                focusedModel = rememberSettingsChoiceFocus(),
                 backFocus = modelBackFocus,
                 catalogUnavailable = catalog == null && modelState?.catalogUnavailable == true,
                 catalogReadStartedAt = modelState?.catalogReadStartedAt,
             )
         } else if (!showingConnectors) {
             var positioned by remember { mutableStateOf(false) }
-            LaunchedEffect(restoreEntry, positioned, modelEnabled) {
-                if (restoreEntry != null && positioned) {
-                    if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
-                        modelFocus.requestFocus()
-                    else if (restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null)
-                        workflowFocus.requestFocus()
-                    else if (options != null) entryFocus.requestFocus()
-                    restoreEntry = null
+            if (LocalWorkspacePaneInteractive.current) {
+                LaunchedEffect(restoreEntry, positioned, modelEnabled) {
+                    if (restoreEntry != null && positioned) {
+                        if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
+                            modelFocus.requestFocus()
+                        else if (
+                            restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null
+                        )
+                            workflowFocus.requestFocus()
+                        else if (options != null) entryFocus.requestFocus()
+                        restoreEntry = null
+                    }
                 }
             }
             Column(
@@ -782,6 +767,41 @@ internal fun ChatConnectorOptionsButton(
                 ConnectorOptionFeedback(R.string.chat_connector_policies_failed)
         }
     }
+
+    val actionFeedback = conversationSnackbar.takeIf { feedbackInOptions }
+    SettingsSheet(
+        title = title,
+        onDismiss = { close() },
+        modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
+        actions = footer,
+        pinActions = true,
+        retainedScroll =
+            when {
+                showingOverview -> overviewScroll
+                !showingSubpage -> optionsScroll
+                else -> null
+            },
+        contentKey = contentKey,
+        navigationDepth = navigationDepth,
+        animateSize = true,
+        centerCompactContent =
+            showingConnectors &&
+                (coldFailure == ConnectorReadFailure.Network ||
+                    coldFailure == ConnectorReadFailure.Sustained),
+        fullScreenInShortWindow = true,
+        onBack = if (showingSubpage) ({ back() }) else null,
+        backFocus = modelBackFocus.takeIf { showingModel },
+        feedback =
+            actionFeedback?.let { SettingsSheetFeedback(it, manageTimeout = false) }
+                ?: sheetFeedback?.let {
+                    SettingsSheetFeedback(
+                        it,
+                        if (isShortWindowHeight()) SettingsSheetFeedbackPlacement.BodyOverlay
+                        else SettingsSheetFeedbackPlacement.OutsidePanel,
+                    )
+                },
+        content = pageContent(),
+    )
 }
 
 @Composable

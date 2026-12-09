@@ -7,6 +7,10 @@ import type {
   BrowserViewerAcquisition,
 } from "@okouai/api-contracts/contracts/browser";
 import {
+  RUNNER_BROWSER_CDP_URL_MAX_LENGTH,
+  type RunnerBrowserIdentity,
+} from "@okouai/api-contracts/contracts/runner-browser";
+import {
   BROWSER_MAX_SCREEN_HEIGHT,
   BROWSER_MIN_SCREEN_HEIGHT,
   BROWSER_PROVIDER_TIMEOUT_MINUTES,
@@ -25,6 +29,7 @@ import { settleIncludingAbort } from "../utils";
 import {
   controlBrowserOwner$,
   authorityStillCurrent,
+  browserRunnerAssignment,
   type BrowserPublicAuthority,
 } from "./browser-owner.service";
 import { allocateBrowserOwnerProfile$ } from "./browser-owner-profile.service";
@@ -60,17 +65,28 @@ import {
   stopBrowserForRestart$,
 } from "./browser-reconcile.service";
 
-interface BrowserInput {
-  readonly viewer?: boolean;
+type BrowserInput = {
   readonly operationId?: string;
   readonly initialDisplay?: BrowserDisplaySize;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly runId?: string;
-  readonly chatThreadId?: string;
   readonly name?: string;
   readonly aspectRatio?: number;
-}
+} & (
+  | {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId?: string;
+      readonly chatThreadId?: string;
+      readonly viewer?: boolean;
+      readonly includeLiveUrl?: boolean;
+      readonly runnerIdentity?: never;
+    }
+  | {
+      readonly runId: string;
+      readonly runnerIdentity: RunnerBrowserIdentity;
+      readonly viewer?: never;
+      readonly includeLiveUrl?: never;
+    }
+);
 type Result<T> =
   { readonly kind: "ok"; readonly value: T } | BrowserServiceError;
 type Profile = typeof profiles.$inferSelect;
@@ -174,7 +190,13 @@ function presentation(
   profile: Profile,
   window: Window | null,
   session: Pick<BrowserUseSession, "status" | "liveUrl"> | null,
-  screenshotUrl: string | null,
+  {
+    screenshotUrl,
+    includeLiveUrl = false,
+  }: {
+    readonly screenshotUrl: string | null;
+    readonly includeLiveUrl?: boolean;
+  },
 ): BrowserSession {
   const live =
     profile.status === "active" &&
@@ -195,7 +217,7 @@ function presentation(
     ? {
         ...metadata,
         status: "active",
-        liveUrl: session.liveUrl,
+        liveUrl: includeLiveUrl ? session.liveUrl : null,
         window: {
           instanceId: profile.instanceId,
           primaryWindowId: window.primaryWindowId,
@@ -463,14 +485,6 @@ const publishBrowserMetadata$ = command(
     if (!meta) {
       return unavailable();
     }
-    const [confirmed] = await db
-      .select({ id: windows.chatThreadId })
-      .from(windows)
-      .where(liveBrowserWindow(owner, profile, window));
-    signal.throwIfAborted();
-    if (!confirmed) {
-      return unavailable();
-    }
     await publishBrowserSessionChangedSafely(owner.userId, {
       threadId: owner.chatThreadId,
       ...(input.viewer && input.operationId
@@ -478,7 +492,13 @@ const publishBrowserMetadata$ = command(
         : {}),
     });
     signal.throwIfAborted();
-    return { kind: "ok", value: meta };
+    // The notification can outlive the assignment that published the metadata.
+    const [confirmed] = await db
+      .select({ id: windows.chatThreadId })
+      .from(windows)
+      .where(liveBrowserWindow(owner, profile, window));
+    signal.throwIfAborted();
+    return confirmed ? { kind: "ok", value: meta } : unavailable();
   },
 );
 
@@ -488,7 +508,7 @@ function browserContext(input$: BrowserInputNode) {
     if (!input) {
       return missing();
     }
-    if (!input.runId && !input.chatThreadId) {
+    if (!input.runnerIdentity && !input.runId && !input.chatThreadId) {
       return {
         kind: "error",
         status: 400,
@@ -497,6 +517,43 @@ function browserContext(input$: BrowserInputNode) {
       } as const;
     }
     const db = get(db$);
+    if (input.runnerIdentity) {
+      const [thread] = await db
+        .select({
+          orgId: chatThreads.orgId,
+          userId: chatThreads.userId,
+          chatThreadId: chatThreads.id,
+        })
+        .from(agentRuns)
+        .innerJoin(
+          chatThreads,
+          and(
+            eq(chatThreads.id, agentRuns.chatThreadId),
+            eq(chatThreads.orgId, agentRuns.orgId),
+            eq(chatThreads.userId, agentRuns.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(agentRuns.id, input.runId),
+            isNotNull(agentRuns.triggerSource),
+            browserRunnerAssignment(input.runnerIdentity),
+          ),
+        )
+        .limit(1);
+      if (!thread) {
+        return missing();
+      }
+      return {
+        kind: "ok",
+        owner: {
+          ...thread,
+          runId: input.runId,
+          runnerIdentity: input.runnerIdentity,
+        },
+        input,
+      } as const;
+    }
     const [run] = input.runId
       ? await db
           .select({
@@ -642,7 +699,7 @@ function browserPresent(
             view.profile,
             view.window,
             session,
-            screenshotUrl,
+            { screenshotUrl, includeLiveUrl: ctx.input.includeLiveUrl },
           );
           if (includeViewer && currentBrowser.status === "active") {
             if (!session?.cdpUrl) {
@@ -762,6 +819,17 @@ const connectBrowser$ = command(
     if (!session.cdpUrl) {
       return unavailable();
     }
+    if (
+      Buffer.byteLength(session.cdpUrl, "utf8") >
+      RUNNER_BROWSER_CDP_URL_MAX_LENGTH
+    ) {
+      return {
+        kind: "error",
+        status: 502,
+        code: "BROWSER_USE_INVALID_RESPONSE",
+        message: "Managed browser provider returned an oversized CDP URL",
+      };
+    }
     const connection = browserUseNativeConnection(session);
     const resolved = await set(
       resolveBrowserWindow$,
@@ -789,7 +857,10 @@ const connectBrowser$ = command(
     if (meta.kind === "error") {
       return meta;
     }
-    const browser = presentation(meta.value, profile, window, session, null);
+    const browser = presentation(meta.value, profile, window, session, {
+      screenshotUrl: null,
+      includeLiveUrl: input.includeLiveUrl,
+    });
     if (browser.status !== "active") {
       return unavailable();
     }
@@ -972,7 +1043,14 @@ function browserLease(
           expiresAt: result.window.expiresAt,
         },
         health.value,
-        await set(loadBrowserScreenshotUrl$, ctx.owner, signal),
+        {
+          screenshotUrl: await set(
+            loadBrowserScreenshotUrl$,
+            ctx.owner,
+            signal,
+          ),
+          includeLiveUrl: ctx.input.includeLiveUrl,
+        },
       );
       return { kind: "ok", value: browser };
     },
@@ -1088,7 +1166,14 @@ function browserResize(
               view.profile,
               browserChatWindow(currentWindow),
               session,
-              await set(loadBrowserScreenshotUrl$, ctx.owner, signal),
+              {
+                screenshotUrl: await set(
+                  loadBrowserScreenshotUrl$,
+                  ctx.owner,
+                  signal,
+                ),
+                includeLiveUrl: ctx.input.includeLiveUrl,
+              },
             ),
           };
         })(),

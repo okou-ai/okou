@@ -782,8 +782,12 @@ async fn archive_retry_cancellation_during_backoff_releases_owner_and_drains_onc
             .unwrap();
     server.wait_for_client_close().await;
     assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+    );
+    assert_eq!(
         admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 1
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
     assert!(matches!(
         lock::try_acquire_or_busy(home.storage_lock("retry", "v1"))

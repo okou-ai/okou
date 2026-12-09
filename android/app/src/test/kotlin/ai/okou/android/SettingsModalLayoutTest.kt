@@ -1,14 +1,19 @@
 package ai.okou.android
 
+import android.graphics.Insets
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -17,8 +22,14 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +44,10 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -156,6 +169,420 @@ class SettingsModalLayoutTest {
             }
         }
         panel.assertDoesNotExist()
+    }
+
+    @Test
+    fun sheetSubpageMotionKeepsOutgoingDrawingAndUsesActiveHeightAndBack() {
+        val detail = mutableStateOf(false)
+        val scale = mutableFloatStateOf(1f)
+        val mounted = mutableSetOf<Boolean>()
+        compose.setContent {
+            val showingDetail = detail.value
+            OkouTheme(false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    SettingsSheet(
+                        title = if (showingDetail) "Details" else "Options",
+                        onDismiss = {},
+                        modifier = Modifier.testTag("options-sheet"),
+                        onBack = if (showingDetail) ({ detail.value = false }) else null,
+                        contentKey = showingDetail,
+                        navigationDepth = if (showingDetail) 1 else 0,
+                        content =
+                            captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                                {
+                                    DisposableEffect(showingDetail) {
+                                        mounted += showingDetail
+                                        onDispose { mounted -= showingDetail }
+                                    }
+                                    if (showingDetail) {
+                                        Text("Detail body", Modifier.height(72.dp))
+                                    } else {
+                                        TextButton(
+                                            onClick = { detail.value = true },
+                                            modifier = Modifier.height(216.dp),
+                                        ) {
+                                            Text("Open details")
+                                        }
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+        }
+
+        val sheet = compose.onNodeWithTag("options-sheet")
+        val open = compose.onNodeWithText("Open details")
+        val back = compose.onNodeWithContentDescription("Back")
+        val optionsBounds = sheet.getUnclippedBoundsInRoot()
+        val titleStart = compose.onNodeWithText("Options").getUnclippedBoundsInRoot().left
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+
+        fun drawFrames(count: Int) {
+            repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            open.performClick()
+            drawFrames(3)
+            compose.runOnIdle {
+                assertSame(dialog, ShadowDialog.getLatestDialog())
+                assertEquals(setOf(false, true), mounted)
+            }
+            open.assertDoesNotExist()
+            val detailBounds = sheet.getUnclippedBoundsInRoot()
+            assertTrue(
+                detailBounds.bottom - detailBounds.top < optionsBounds.bottom - optionsBounds.top,
+            )
+            assertEquals(
+                titleStart,
+                compose.onNodeWithText("Details").getUnclippedBoundsInRoot().left,
+            )
+
+            back.performClick()
+            drawFrames(1)
+            open.assertExists()
+            back.assertDoesNotExist()
+            compose.onNodeWithText("Detail body").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(200)
+            compose.runOnIdle { assertEquals(setOf(false), mounted) }
+            assertEquals(optionsBounds, sheet.getUnclippedBoundsInRoot())
+
+            compose.runOnIdle { scale.floatValue = 0f }
+            open.performClick()
+            drawFrames(3)
+            compose.runOnIdle { assertEquals(setOf(true), mounted) }
+            assertEquals(detailBounds, sheet.getUnclippedBoundsInRoot())
+            back.assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun sheetSubpagePreservesOverviewScrollWhenFooterAndFeedbackLeave() {
+        val detail = mutableStateOf(false)
+        val overviewScroll = ScrollState(0)
+        val snackbar = SnackbarHostState()
+        val message = "Could not change the model."
+        val replacement = "Could not save the setting."
+        lateinit var scope: CoroutineScope
+        compose.setContent {
+            scope = rememberCoroutineScope()
+            val showingDetail = detail.value
+            LaunchedEffect(snackbar) {
+                snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = if (showingDetail) "Accounts" else "Connectors",
+                    onDismiss = {},
+                    onBack = if (showingDetail) ({ detail.value = false }) else null,
+                    actions =
+                        if (showingDetail) null else ({ Text("Manage", Modifier.height(56.dp)) }),
+                    pinActions = true,
+                    retainedScroll = overviewScroll.takeUnless { showingDetail },
+                    feedback =
+                        if (showingDetail) null
+                        else SettingsSheetFeedback(snackbar, manageTimeout = false),
+                    contentKey = showingDetail,
+                    navigationDepth = if (showingDetail) 2 else 1,
+                    content =
+                        captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                            {
+                                if (showingDetail) Text("Account", Modifier.height(72.dp))
+                                else
+                                    Box(Modifier.height(1_200.dp)) {
+                                        TextButton(
+                                            onClick = { detail.value = true },
+                                            modifier = Modifier.align(Alignment.BottomStart),
+                                        ) {
+                                            Text("Open accounts")
+                                        }
+                                    }
+                            }
+                        },
+                )
+            }
+        }
+
+        val open = compose.onNodeWithText("Open accounts")
+        val notice = compose.onNodeWithText(message).assertIsDisplayed()
+        open.performScrollTo().assertIsDisplayed()
+        val previousOffset = compose.runOnIdle { overviewScroll.value }
+        assertTrue(previousOffset > 0)
+        open.performClick()
+        compose.onNodeWithText("Account").assertIsDisplayed()
+        notice.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        notice.assertIsDisplayed()
+        open.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+
+        compose.runOnIdle {
+            snackbar.currentSnackbarData?.dismiss()
+            scope.launch {
+                snackbar.showSnackbar(replacement, duration = SnackbarDuration.Indefinite)
+            }
+        }
+        val secondNotice = compose.onNodeWithText(replacement).assertIsDisplayed()
+        open.performClick()
+        compose.onNodeWithText("Account").assertIsDisplayed()
+        secondNotice.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        secondNotice.assertIsDisplayed()
+        open.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun interruptedSubpageReturnKeepsScrollAndChoiceFocusInShortWindow() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            val showingModel = mutableStateOf(false)
+            val optionsScroll = ScrollState(0)
+            val choices = (1..20).map { "Model $it" }
+            val mounted = mutableSetOf<Boolean>()
+            compose.setContent {
+                val model = showingModel.value
+                OkouTheme(false) {
+                    SettingsSheet(
+                        title = if (model) "Model" else "Options",
+                        onDismiss = {},
+                        onBack = if (model) ({ showingModel.value = false }) else null,
+                        retainedScroll = optionsScroll.takeUnless { model },
+                        contentKey = model,
+                        navigationDepth = if (model) 1 else 0,
+                        content =
+                            captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                                {
+                                    DisposableEffect(model) {
+                                        mounted += model
+                                        onDispose { mounted -= model }
+                                    }
+                                    if (model) {
+                                        val focusedKey = remember { mutableStateOf<String?>(null) }
+                                        SettingsChoiceFocus(
+                                            focusedKey = focusedKey,
+                                            initialKey = choices[16],
+                                            isAvailable = { it in choices },
+                                        ) { position ->
+                                            Column(Modifier.fillMaxWidth()) {
+                                                for (choice in choices) {
+                                                    SettingsRadioRow(
+                                                        title = choice,
+                                                        selected = choice == choices[16],
+                                                        enabled = true,
+                                                        supportingText = null,
+                                                        modifier = position(choice),
+                                                        onClick = {},
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = { showingModel.value = true },
+                                            modifier = Modifier.height(56.dp),
+                                        ) {
+                                            Text("Open model")
+                                        }
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+
+            fun drawFrames(count: Int) {
+                repeat(count) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
+
+            compose.onNodeWithText("Open model").performClick()
+            val focusedChoice = compose.onNodeWithText(choices[16])
+            compose.onNodeWithText(choices.last()).performScrollTo().assertIsDisplayed()
+            focusedChoice.assertIsDisplayed().assertIsFocused()
+            val scrollRange = {
+                compose
+                    .onNode(hasScrollAction())
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                    .value()
+            }
+            val scrolledOffset = scrollRange()
+            assertTrue(scrolledOffset > 0f)
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithContentDescription("Back").performClick()
+                drawFrames(2)
+                compose.runOnIdle { assertEquals(setOf(false, true), mounted) }
+                compose.onNodeWithText("Open model").performClick()
+                drawFrames(1)
+                compose.mainClock.advanceTimeBy(200)
+                compose.waitForIdle()
+                compose.runOnIdle { assertEquals(setOf(true), mounted) }
+                assertEquals(scrolledOffset, scrollRange())
+                focusedChoice.assertIsDisplayed().assertIsFocused()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h160dp")
+    fun shortWindowScrolledActionsKeepOverviewScrollDuringSubpageMotion() {
+        val detail = mutableStateOf(false)
+        val overviewScroll = ScrollState(0)
+        val mounted = mutableSetOf<Boolean>()
+        compose.setContent {
+            val showingDetail = detail.value
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = if (showingDetail) "Accounts" else "Connectors",
+                    onDismiss = {},
+                    onBack = if (showingDetail) ({ detail.value = false }) else null,
+                    actions =
+                        if (showingDetail) null else ({ Text("Manage", Modifier.height(48.dp)) }),
+                    pinActions = true,
+                    retainedScroll = overviewScroll.takeUnless { showingDetail },
+                    contentKey = showingDetail,
+                    navigationDepth = if (showingDetail) 2 else 1,
+                    content =
+                        captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                            {
+                                DisposableEffect(showingDetail) {
+                                    mounted += showingDetail
+                                    onDispose { mounted -= showingDetail }
+                                }
+                                if (showingDetail) {
+                                    Text("Account", Modifier.height(48.dp))
+                                } else {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Box(Modifier.height(240.dp))
+                                        TextButton(onClick = { detail.value = true }) {
+                                            Text("Open accounts")
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                )
+            }
+        }
+
+        fun drawFrames(count: Int) {
+            repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+        }
+
+        val open = compose.onNodeWithText("Open accounts")
+        val manage = compose.onNodeWithText("Manage")
+        manage.performScrollTo().assertIsDisplayed()
+        open.performScrollTo().assertIsDisplayed()
+        val previousOffset = compose.runOnIdle { overviewScroll.value }
+        assertTrue(previousOffset > 0)
+
+        compose.mainClock.autoAdvance = false
+        try {
+            open.performClick()
+            drawFrames(3)
+            compose.runOnIdle {
+                assertEquals(setOf(false, true), mounted)
+                assertEquals(previousOffset, overviewScroll.value)
+            }
+            manage.assertDoesNotExist()
+            compose.onNodeWithText("Account").assertExists()
+
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(setOf(true), mounted) }
+            compose.onNodeWithText("Account").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            drawFrames(3)
+            compose.runOnIdle {
+                assertEquals(setOf(false, true), mounted)
+                assertEquals(previousOffset, overviewScroll.value)
+            }
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(setOf(false), mounted)
+                assertEquals(previousOffset, overviewScroll.value)
+            }
+            open.assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        manage.performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun pinnedSheetKeepsScrollOffsetWhenKeyboardTogglesHeaderScrolling() {
+        compose.setContent {
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Details",
+                    onDismiss = {},
+                    pinActions = true,
+                    actions = { Text("Save", Modifier.height(48.dp)) },
+                ) {
+                    repeat(20) { Text("Row ${it + 1}", Modifier.height(40.dp)) }
+                }
+            }
+        }
+
+        val scrollOffset = {
+            compose
+                .onNode(hasScrollAction())
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+        }
+        compose.onNodeWithText("Row 20").performScrollTo().assertIsDisplayed()
+        val previousOffset = scrollOffset()
+        assertTrue(previousOffset > 0f)
+
+        compose.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val keyboardHeight = decor.height - with(compose.density) { 112.dp.roundToPx() }
+            val ime = WindowInsets.Type.ime()
+            decor.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                    .setVisible(ime, true)
+                    .build(),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(previousOffset, scrollOffset())
+
+        compose.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val ime = WindowInsets.Type.ime()
+            decor.dispatchApplyWindowInsets(
+                WindowInsets.Builder().setInsets(ime, Insets.NONE).setVisible(ime, false).build(),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(previousOffset, scrollOffset())
     }
 
     @Test

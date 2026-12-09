@@ -12,7 +12,6 @@
     <string name="chat_list_title">चैट</string>
     <string name="chat_loading">चैट लोड हो रही हैं…</string>
     <string name="chat_refresh_failed">अपठित स्थिति रीफ़्रेश नहीं हो सकी।</string>
-    <string name="chat_cache_unavailable">ऑफ़लाइन स्टोरेज उपलब्ध नहीं है। दोबारा शुरू करने के बाद ये चैट उपलब्ध न हों।</string>
     <string name="chat_metadata_unavailable">प्रोजेक्ट की जानकारी फ़िलहाल उपलब्ध नहीं है।</string>
     <string name="chat_inbox">इनबॉक्स</string>
     <string name="chat_mark_all_read">सभी को पढ़ा हुआ चिह्नित करें</string>

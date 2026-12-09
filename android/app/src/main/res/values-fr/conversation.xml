@@ -29,7 +29,14 @@
         <item quantity="many">%d d’étapes</item>
         <item quantity="other">%d étapes</item>
     </plurals>
-    <string name="conversation_reply_actions">Actions de la réponse</string>
+    <string name="conversation_share_reply">Partager la réponse</string>
+    <string name="conversation_credit_usage">Utilisation du crédit</string>
+    <string name="conversation_total_credits">Total des crédits</string>
+    <string name="conversation_usage_avatar">Avatar</string>
+    <string name="conversation_usage_data_search">Recherche de données</string>
+    <string name="conversation_usage_image_recognition">Reconnaissance d\'images</string>
+    <string name="conversation_usage_translation">Traduction</string>
+    <string name="conversation_usage_unspecified">Utilisation</string>
     <string name="conversation_copy_reply">Copier la réponse</string>
     <string name="conversation_reply_copied">Réponse copiée</string>
     <string name="conversation_queue">File d’attente</string>
