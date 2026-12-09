@@ -34,7 +34,6 @@
     <string name="auth_switch_workspace_pending">Switching workspace</string>
     <string name="auth_switch_workspace_failed">Couldn’t switch to this workspace.</string>
     <string name="browser_unavailable">Couldn’t open a browser.</string>
-    <string name="auth_browser_unavailable" translatable="false">@string/browser_unavailable</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
     <string name="palette_default">Default</string>

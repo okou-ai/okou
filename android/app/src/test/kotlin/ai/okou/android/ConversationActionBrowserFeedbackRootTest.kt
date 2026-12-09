@@ -37,7 +37,7 @@ internal class ConversationActionBrowserFeedbackRootTest : ChatListRootTestFixtu
         val card = compose.onNodeWithTag("conversation_handoff")
         val cardHeight = card.getUnclippedBoundsInRoot().height
         val feedback =
-            hasText(app.getString(R.string.conversation_link_no_browser)) and
+            hasText(app.getString(R.string.browser_unavailable)) and
                 hasAnyAncestor(hasTestTag("conversation_feedback"))
 
         val android = shadowOf(app)
