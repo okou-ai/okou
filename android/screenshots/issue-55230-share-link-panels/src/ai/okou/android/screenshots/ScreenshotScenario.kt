@@ -71,15 +71,16 @@ class ScreenshotScenario {
 
         fun text(label: String) = By.pkg(app.packageName).text(label)
         fun desc(label: String) = By.pkg(app.packageName).desc(label)
+        fun actionTarget(node: UiObject2) =
+            generateSequence(node) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
         fun click(node: UiObject2, requireFullRow: Boolean = false) {
-            val target =
-                generateSequence(node) { it.parent }.first { it.isClickable && it.isEnabled }
+            val target = checkNotNull(actionTarget(node))
             check(!requireFullRow || target.visibleBounds.height() >= (48 * density).toInt()) {
                 "Expected a full touch target for ${node.text ?: node.contentDescription}"
             }
             target.click()
         }
-        fun tap(selector: BySelector) = click(nav.await(selector) { it.isEnabled })
+        fun tap(selector: BySelector) = click(nav.await(selector) { actionTarget(it) != null })
         fun capture(stage: String) = ScreenshotCapture.capture("$prefix-$stage.png")
         val scroll = By.pkg(app.packageName).scrollable(true)
         val workspaceHint = text("Members of Workspace A can open this link.")
@@ -227,7 +228,12 @@ class ScreenshotScenario {
                         capture("artifact-access")
                         chooseScope(publicHint)
                         tap(text("Save"))
-                        if (largeText) nav.await(scroll).scroll(Direction.UP, 1f)
+                        if (largeText) {
+                            // Reopen the confirmed-link view while the scope group retains its scroll.
+                            tap(desc("Back"))
+                            tap(desc("More actions"))
+                            tap(text("Share link"))
+                        }
                         nav.await(text("Current access · Anyone with the link"))
                     } catch (failure: Throwable) {
                         runCatching { capture("failure") }.onFailure(failure::addSuppressed)
