@@ -111,6 +111,10 @@ impl ParkCoordinator {
         ))
     }
 
+    pub(crate) fn has_open_guest_assignment(&self, expected_run_id: &str) -> bool {
+        self.lock_open_guest_assignment(expected_run_id).is_ok()
+    }
+
     pub(crate) fn guest_assignment_cancellation(
         &self,
         expected_run_id: &str,

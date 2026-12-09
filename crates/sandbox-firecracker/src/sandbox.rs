@@ -2788,11 +2788,11 @@ impl Sandbox for FirecrackerSandbox {
     fn browser_cdp(&self, expected_run_id: &str) -> Option<Arc<dyn sandbox::LazyGuestRpcEndpoint>> {
         if expected_run_id.is_empty()
             || self.guest_rpc_endpoint.is_none()
+            || self.runtime_cancel.is_cancelled()
             || self.current_state() != SandboxState::Running
-            || self
+            || !self
                 .park_coordinator
-                .ensure_operation_start_allowed()
-                .is_err()
+                .has_open_guest_assignment(expected_run_id)
         {
             return None;
         }

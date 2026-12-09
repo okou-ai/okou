@@ -110,9 +110,18 @@ async fn browser_listener_binds_once_and_disarm_retires_only_its_streams() {
     let slot = LazyBrowserCdpSlot::default();
     let path = fixture.path.with_file_name("vsock.sock_52002");
     let handle = fixture.browser_handle(&slot, &path);
+    let other_run = slot.handle(
+        "other-run",
+        path.clone(),
+        fixture.context(),
+        fixture.runtime_cancel.clone(),
+    );
+    assert!(other_run.arm().is_err());
     assert!(!path.exists());
 
     let first = handle.arm().unwrap();
+    other_run.disarm();
+    assert!(path.exists());
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600

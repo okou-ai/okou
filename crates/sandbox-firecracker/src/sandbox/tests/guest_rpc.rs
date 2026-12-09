@@ -108,6 +108,7 @@ async fn local_drain_during_final_exec_retires_guest_rpc_without_pausing() {
     );
     ready.unwrap();
     assert!(sandbox.park_fence.is_none());
+    assert!(sandbox.browser_cdp("run-a").is_none());
     let stale_run = sandbox.guest_rpc("run-a").unwrap();
     assert!(
         tokio::time::timeout(Duration::from_secs(1), stale_run.accept())
@@ -364,8 +365,8 @@ async fn browser_listener_arms_only_on_demand_and_old_handle_cannot_follow_reuse
     let path = sandbox.sock_paths.browser_cdp();
 
     assert!(sandbox.browser_cdp("").is_none());
+    assert!(sandbox.browser_cdp("other-run").is_none());
     let old = sandbox.browser_cdp("run-a").unwrap();
-    assert!(sandbox.browser_cdp("other-run").unwrap().arm().is_err());
     assert!(!path.exists());
     let stale_acceptor = old.arm().unwrap();
     park_rpc_sandbox(&mut sandbox, &mut peer).await;
