@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.106.1](https://github.com/okou-ai/okou/compare/android-v0.106.0...android-v0.106.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **android:** refresh conversation approval and reset cards across clients ([#55121](https://github.com/okou-ai/okou/issues/55121)) ([1b85c91](https://github.com/okou-ai/okou/commit/1b85c9114b7c25e195f13c23e8b108bc25390a1f))
+
 ## [0.106.0](https://github.com/okou-ai/okou/compare/android-v0.105.1...android-v0.106.0) (2026-12-09)
 
 

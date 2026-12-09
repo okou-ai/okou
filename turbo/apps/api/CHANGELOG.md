@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.1.0](https://github.com/okou-ai/okou/compare/api-v3.0.1...api-v3.1.0) (2026-12-09)
+
+
+### Features
+
+* **api:** reconcile advance task invoices and scope invoice-only reward display ([#55103](https://github.com/okou-ai/okou/issues/55103)) ([bd698ce](https://github.com/okou-ai/okou/commit/bd698ceb527e9c85830aadd5a5ab9f8fef4599ea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.1.0
+    * @okouai/core bumped to 8.926.4
+    * @okouai/db bumped to 3.0.1
+    * @okouai/pi-agent-runtime bumped to 1.53.25
+
 ## [3.0.1](https://github.com/okou-ai/okou/compare/api-v3.0.0...api-v3.0.1) (2026-12-09)
 
 
