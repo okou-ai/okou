@@ -693,6 +693,10 @@ export const clientDescriptorManifest = [
     contracts: ["runWssContract"],
   },
   {
+    module: "runner-browser",
+    contracts: ["runnerBrowserContract"],
+  },
+  {
     module: "runner-ssh",
     contracts: ["runnerSshContract"],
   },

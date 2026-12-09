@@ -4,3 +4,10 @@ export interface BrowserServiceError {
   readonly code: string;
   readonly message: string;
 }
+
+export function browserErrorResponse(error: BrowserServiceError) {
+  return {
+    status: error.status,
+    body: { error: { message: error.message, code: error.code } },
+  };
+}

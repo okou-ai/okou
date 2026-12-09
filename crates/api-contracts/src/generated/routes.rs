@@ -84,6 +84,108 @@ pub mod runners {
     pub mod runs {
         /// Generated route bindings under `runners::runs::by_run_id`.
         pub mod by_run_id {
+            /// Generated route bindings under `runners::runs::by_run_id::browser`.
+            pub mod browser {
+                /// Generated route bindings under `runners::runs::by_run_id::browser::create`.
+                pub mod create {
+                    /// Open a named Browser window for the current Run's official Runner.
+                    /// Route contract: `POST /api/runners/runs/:runId/browser/create`.
+                    pub const CREATE: crate::RouteTemplate = crate::RouteTemplate {
+                        method: crate::Method::Post,
+                        path: "/api/runners/runs/:runId/browser/create",
+                    };
+
+                    /// Path parameters for `POST /api/runners/runs/:runId/browser/create`.
+                    #[derive(Debug, Clone, Copy)]
+                    pub struct Params<'a> {
+                        /// Value for the `:runId` path parameter.
+                        pub run_id: &'a str,
+                    }
+
+                    /// Build the concrete path for `POST /api/runners/runs/:runId/browser/create`.
+                    /// Percent-encodes each path parameter as a URL path segment.
+                    #[must_use]
+                    pub fn path(params: Params<'_>) -> String {
+                        format!(
+                            "/api/runners/runs/{}/browser/create",
+                            crate::route::encode_path_segment(params.run_id),
+                        )
+                    }
+
+                    /// Build a resolved route for `POST /api/runners/runs/:runId/browser/create`.
+                    #[must_use]
+                    pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                        crate::ResolvedRoute::new(CREATE.method, path(params))
+                    }
+                }
+
+                /// Generated route bindings under `runners::runs::by_run_id::browser::restart`.
+                pub mod restart {
+                    /// Stop the exact Browser instance for the current Run's official Runner.
+                    /// Route contract: `POST /api/runners/runs/:runId/browser/restart`.
+                    pub const RESTART: crate::RouteTemplate = crate::RouteTemplate {
+                        method: crate::Method::Post,
+                        path: "/api/runners/runs/:runId/browser/restart",
+                    };
+
+                    /// Path parameters for `POST /api/runners/runs/:runId/browser/restart`.
+                    #[derive(Debug, Clone, Copy)]
+                    pub struct Params<'a> {
+                        /// Value for the `:runId` path parameter.
+                        pub run_id: &'a str,
+                    }
+
+                    /// Build the concrete path for `POST /api/runners/runs/:runId/browser/restart`.
+                    /// Percent-encodes each path parameter as a URL path segment.
+                    #[must_use]
+                    pub fn path(params: Params<'_>) -> String {
+                        format!(
+                            "/api/runners/runs/{}/browser/restart",
+                            crate::route::encode_path_segment(params.run_id),
+                        )
+                    }
+
+                    /// Build a resolved route for `POST /api/runners/runs/:runId/browser/restart`.
+                    #[must_use]
+                    pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                        crate::ResolvedRoute::new(RESTART.method, path(params))
+                    }
+                }
+
+                /// Generated route bindings under `runners::runs::by_run_id::browser::use_browser`.
+                pub mod use_browser {
+                    /// Resolve the current Run's Browser connection for the official Runner.
+                    /// Route contract: `POST /api/runners/runs/:runId/browser/use`.
+                    pub const USE: crate::RouteTemplate = crate::RouteTemplate {
+                        method: crate::Method::Post,
+                        path: "/api/runners/runs/:runId/browser/use",
+                    };
+
+                    /// Path parameters for `POST /api/runners/runs/:runId/browser/use`.
+                    #[derive(Debug, Clone, Copy)]
+                    pub struct Params<'a> {
+                        /// Value for the `:runId` path parameter.
+                        pub run_id: &'a str,
+                    }
+
+                    /// Build the concrete path for `POST /api/runners/runs/:runId/browser/use`.
+                    /// Percent-encodes each path parameter as a URL path segment.
+                    #[must_use]
+                    pub fn path(params: Params<'_>) -> String {
+                        format!(
+                            "/api/runners/runs/{}/browser/use",
+                            crate::route::encode_path_segment(params.run_id),
+                        )
+                    }
+
+                    /// Build a resolved route for `POST /api/runners/runs/:runId/browser/use`.
+                    #[must_use]
+                    pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                        crate::ResolvedRoute::new(USE.method, path(params))
+                    }
+                }
+            }
+
             /// Generated route bindings under `runners::runs::by_run_id::cancellation`.
             pub mod cancellation {
                 /// Read the stop intent or confirmed absence of an executing Run.

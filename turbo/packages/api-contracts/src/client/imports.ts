@@ -1653,6 +1653,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "runner-browser",
+    contracts: ["runnerBrowserContract"],
+    bindings: [],
+  },
+  {
     module: "runner-ssh",
     contracts: ["runnerSshContract"],
     bindings: [

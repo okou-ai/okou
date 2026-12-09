@@ -8,6 +8,24 @@ const expectedBindings = [
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
     rustConstName: "SET_STARTUP",
   },
+  {
+    method: "POST",
+    path: "/api/runners/runs/:runId/browser/use",
+    rustModulePath: ["runners", "runs", "by_run_id", "browser", "use_browser"],
+    rustConstName: "USE",
+  },
+  {
+    method: "POST",
+    path: "/api/runners/runs/:runId/browser/create",
+    rustModulePath: ["runners", "runs", "by_run_id", "browser", "create"],
+    rustConstName: "CREATE",
+  },
+  {
+    method: "POST",
+    path: "/api/runners/runs/:runId/browser/restart",
+    rustModulePath: ["runners", "runs", "by_run_id", "browser", "restart"],
+    rustConstName: "RESTART",
+  },
   ...(["resolve", "check"] as const).map((action) => {
     return {
       method: "POST",

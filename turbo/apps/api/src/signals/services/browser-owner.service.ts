@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RunnerBrowserIdentity } from "@okouai/api-contracts/contracts/runner-browser";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { browserOwnerProfiles } from "@okouai/db/schema/browser-owner";
@@ -75,12 +76,21 @@ type BrowserOwnerMutation =
       readonly primaryWindowId: number;
     };
 
-export interface BrowserPublicAuthority {
+export type BrowserPublicAuthority = {
   readonly orgId: string;
   readonly userId: string;
   readonly chatThreadId: string;
-  // Only Run-token callers carry a Run; session callers own the chat directly.
-  readonly runId?: string;
+} & (
+  | { readonly runId?: string; readonly runnerIdentity?: never }
+  | { readonly runId: string; readonly runnerIdentity: RunnerBrowserIdentity }
+);
+
+export function browserRunnerAssignment(identity: RunnerBrowserIdentity) {
+  return and(
+    eq(agentRuns.status, "running"),
+    eq(agentRuns.runnerId, identity.runnerId),
+    eq(agentRuns.runnerHeartbeatGeneration, identity.heartbeatGeneration),
+  );
 }
 
 export function authorityStillCurrent(owner: BrowserPublicAuthority) {
@@ -109,10 +119,12 @@ function browserAuthorityThread(owner: BrowserPublicAuthority) {
                 eq(agentRuns.userId, owner.userId),
                 eq(agentRuns.chatThreadId, chatThreads.id),
                 isNotNull(agentRuns.triggerSource),
-                or(
-                  eq(agentRuns.status, "pending"),
-                  eq(agentRuns.status, "running"),
-                ),
+                owner.runnerIdentity
+                  ? browserRunnerAssignment(owner.runnerIdentity)
+                  : or(
+                      eq(agentRuns.status, "pending"),
+                      eq(agentRuns.status, "running"),
+                    ),
               ),
             ),
         )
