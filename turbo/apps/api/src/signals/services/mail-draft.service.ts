@@ -5,6 +5,7 @@ import {
   mailDraftSchema,
   mailDraftStatusSchema,
   mailProviderSchema,
+  type MailBounce,
   type MailDraft,
   type MailDraftStatus,
   type MailAttachment,
@@ -28,8 +29,10 @@ import {
   mailDraftBatches,
   mailDrafts,
 } from "@okouai/db/schema/mail-draft";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
-import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, lte, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
@@ -58,6 +61,7 @@ import {
   chatConnectorExecutionReadPlan,
 } from "./chat-connector-execution";
 import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   loadBuiltinConnectorCredentialValues$,
   refreshBuiltinConnectorCredentialAccess$,
@@ -91,6 +95,12 @@ import {
   outlookDeleteDraft,
   type OutlookMailValue,
 } from "./outlook-mail";
+import {
+  failedDeliveryStatusRecipients,
+  isDeliveryStatusReport,
+  mergeMailBounces,
+  nextMailBounceCheckAt,
+} from "./mail-bounce";
 import type { MailDetails, MailDraftValue } from "./mail-details";
 
 const L = logger("api:mail-draft");
@@ -268,6 +278,7 @@ interface MailDraftRow {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly sentAt: Date | null;
+  readonly bounces: readonly MailBounce[] | null;
 }
 
 interface StoredMailDraftRow {
@@ -289,6 +300,7 @@ interface StoredMailDraftRow {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly sentAt: Date | null;
+  readonly bounces: readonly MailBounce[] | null;
 }
 
 interface MailAccessTokenSuccess {
@@ -537,6 +549,7 @@ function storedMailDraftColumns() {
     createdAt: mailDrafts.createdAt,
     updatedAt: mailDrafts.updatedAt,
     sentAt: mailDrafts.sentAt,
+    bounces: mailDrafts.bounces,
   };
 }
 
@@ -588,6 +601,7 @@ export const listThreadMail$ = command(
         subject: mailDrafts.subject,
         from: mailDrafts.senderAddress,
         createdAt: mailDrafts.createdAt,
+        bounces: mailDrafts.bounces,
       })
       .from(mailDrafts)
       .where(
@@ -598,10 +612,11 @@ export const listThreadMail$ = command(
       )
       .orderBy(desc(mailDrafts.createdAt), desc(mailDrafts.id));
     signal.throwIfAborted();
-    return rows.map((row) => {
+    return rows.map(({ bounces, ...row }) => {
       return threadMailSummarySchema.parse({
         ...row,
         createdAt: row.createdAt.toISOString(),
+        ...(bounces?.length ? { bounced: true } : {}),
       });
     });
   },
@@ -734,6 +749,7 @@ export const getMailDraftBatch$ = command(
           mailDraftId,
           provider: member?.provider ?? null,
           status: member?.status ?? null,
+          ...(member?.bounces?.length ? { bounced: true } : {}),
         };
       }),
     };
@@ -959,7 +975,10 @@ function parseFromHeader(
   return { address: decoded };
 }
 
-function headerValue(part: GmailMessagePart, name: string): string | undefined {
+function headerValue(
+  part: Pick<GmailMessagePart, "headers">,
+  name: string,
+): string | undefined {
   return part.headers.find((header) => {
     return header.name.toLowerCase() === name.toLowerCase();
   })?.value;
@@ -1477,6 +1496,7 @@ function responseDraft(args: {
     createdAt: args.row.createdAt.toISOString(),
     updatedAt: args.row.updatedAt.toISOString(),
     sentAt: args.row.sentAt?.toISOString(),
+    bounces: args.row.bounces?.length ? args.row.bounces : undefined,
   });
 }
 
@@ -2870,6 +2890,7 @@ const markGmailSent$ = command(
         subject: args.current.details.subject,
         sentAt,
         updatedAt: sentAt,
+        bounceCheckAt: nextMailBounceCheckAt(sentAt, sentAt),
       })
       .where(eq(mailDrafts.id, args.row.id));
     signal.throwIfAborted();
@@ -3722,5 +3743,469 @@ export const processGmailSendQueue$ = command(
       picked: claimed.length,
       ...counts,
     };
+  },
+);
+
+const MAIL_BOUNCE_CHECK_LIMIT = 100;
+// A run stops starting checks after this; the rest stay due for the next run.
+const MAIL_BOUNCE_CHECK_BUDGET_MS = 40_000;
+// Gmail stamps a bounce when it arrives; tolerate clock skew around the send.
+const MAIL_BOUNCE_SENT_AT_SKEW_MS = 60_000;
+
+interface DueMailBounceCheck {
+  readonly id: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly sentAt: Date | null;
+}
+
+const gmailThreadMetadataSchema = object({
+  messages: array(
+    object({
+      id: string(),
+      labelIds: array(string()).default([]),
+      internalDate: string(),
+      payload: object({
+        headers: array(object({ name: string(), value: string() })).default([]),
+      }),
+    }),
+  ).default([]),
+});
+
+async function gmailGetThreadMetadata(
+  args: {
+    readonly accessToken: string;
+    readonly gmailThreadId: string;
+  },
+  signal: AbortSignal,
+): Promise<zInfer<typeof gmailThreadMetadataSchema> | null> {
+  const url = new URL(
+    `${GMAIL_API_BASE}/threads/${encodeURIComponent(args.gmailThreadId)}`,
+  );
+  url.searchParams.set("format", "metadata");
+  for (const header of ["Content-Type", "To", "Cc", "Bcc"]) {
+    url.searchParams.append("metadataHeaders", header);
+  }
+  const accepted = await settle(
+    accept(
+      fetch(url, {
+        headers: { Authorization: `Bearer ${args.accessToken}` },
+        signal,
+      }),
+      [200, 404],
+    ),
+  );
+  let response: Response;
+  if (accepted.ok) {
+    response = accepted.value;
+  } else if (
+    accepted.error instanceof HttpStatusError &&
+    accepted.error.status >= 300
+  ) {
+    response = accepted.error.response;
+  } else {
+    throw accepted.error;
+  }
+  if (await gmailResponseRequiresReconnect(response)) {
+    throw new GmailAuthorizationError();
+  }
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      `Failed to read sent Gmail thread (HTTP ${response.status})`,
+    );
+  }
+  return gmailThreadMetadataSchema.parse(await response.json());
+}
+
+function findDeliveryStatusPart(
+  part: GmailMessagePart,
+): GmailMessagePart | null {
+  const mimeType = part.mimeType.toLowerCase();
+  if (
+    mimeType === "message/delivery-status" ||
+    mimeType === "message/global-delivery-status"
+  ) {
+    return part;
+  }
+  for (const child of part.parts ?? []) {
+    const found = findDeliveryStatusPart(child);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+async function deliveryStatusText(
+  args: {
+    readonly accessToken: string;
+    readonly gmailMessageId: string;
+    readonly part: GmailMessagePart;
+  },
+  signal: AbortSignal,
+): Promise<string> {
+  const attachmentId = args.part.body.attachmentId;
+  const attachment =
+    !args.part.body.data && attachmentId
+      ? await gmailGetAttachment({ ...args, attachmentId }, signal)
+      : null;
+  const body = attachment
+    ? Buffer.from(attachment).toString("utf8")
+    : (decodedPartBody(args.part) ?? "");
+  // A MIME parser may lift the first status block into the part's headers.
+  const lifted = args.part.headers
+    .map((header) => {
+      return `${header.name}: ${header.value}`;
+    })
+    .join("\n");
+  return `${lifted}\n\n${body}`;
+}
+
+/**
+ * Reads the delivery status notifications that arrived in the sent email's
+ * thread after it was sent. Only recipients of the sent email are reported, so
+ * an older bounce in the same conversation is not attributed to this email.
+ * Null means the thread or the sent message no longer exists.
+ */
+async function gmailSentThreadBounces(
+  args: {
+    readonly accessToken: string;
+    readonly gmailThreadId: string;
+    readonly sentMessageId: string;
+    readonly sentAt: Date;
+  },
+  signal: AbortSignal,
+): Promise<MailBounce[] | null> {
+  const thread = await gmailGetThreadMetadata(args, signal);
+  signal.throwIfAborted();
+  const sent = thread?.messages.find((message) => {
+    return message.id === args.sentMessageId;
+  });
+  if (!thread || !sent) {
+    return null;
+  }
+  const recipients = new Map(
+    ["To", "Cc", "Bcc"]
+      .flatMap((name) => {
+        return parseAddressList(headerValue(sent.payload, name));
+      })
+      .map((address) => {
+        return [address.toLowerCase(), address] as const;
+      }),
+  );
+  const bounces: MailBounce[] = [];
+  for (const message of thread.messages) {
+    const receivedAt = Number(message.internalDate);
+    if (
+      message.labelIds.includes("SENT") ||
+      message.labelIds.includes("DRAFT") ||
+      !(receivedAt >= args.sentAt.getTime() - MAIL_BOUNCE_SENT_AT_SKEW_MS) ||
+      !isDeliveryStatusReport(headerValue(message.payload, "Content-Type"))
+    ) {
+      continue;
+    }
+    const report = await gmailGetMessageResource(
+      { accessToken: args.accessToken, gmailMessageId: message.id },
+      signal,
+    );
+    signal.throwIfAborted();
+    const part = report ? findDeliveryStatusPart(report.payload) : null;
+    if (!part) {
+      continue;
+    }
+    const text = await deliveryStatusText(
+      { accessToken: args.accessToken, gmailMessageId: message.id, part },
+      signal,
+    );
+    signal.throwIfAborted();
+    for (const failure of failedDeliveryStatusRecipients(text)) {
+      const recipient = failure.recipients
+        .map((address) => {
+          return recipients.get(address.toLowerCase());
+        })
+        .find((address) => {
+          return address !== undefined;
+        });
+      if (recipient) {
+        bounces.push({
+          recipient,
+          reason: failure.reason,
+          bouncedAt: new Date(receivedAt).toISOString(),
+        });
+      }
+    }
+  }
+  return bounces;
+}
+
+const loadDueMailBounceChecks$ = command(
+  async (
+    { set },
+    currentTime: Date,
+    signal: AbortSignal,
+  ): Promise<readonly DueMailBounceCheck[]> => {
+    const due = await set(writeDb$)
+      .select({
+        id: mailDrafts.id,
+        orgId: chatThreads.orgId,
+        userId: chatThreads.userId,
+        sentAt: mailDrafts.sentAt,
+      })
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          eq(mailDrafts.status, "sent"),
+          lte(mailDrafts.bounceCheckAt, currentTime),
+        ),
+      )
+      .orderBy(asc(mailDrafts.bounceCheckAt), asc(mailDrafts.id))
+      .limit(MAIL_BOUNCE_CHECK_LIMIT);
+    signal.throwIfAborted();
+    return due;
+  },
+);
+
+/**
+ * Moves a due check to the next scheduled time. Only the run whose update
+ * still finds the check due performs it, so overlapping runs never read the
+ * same email twice and nothing waits on another run.
+ */
+const claimMailBounceCheck$ = command(
+  async (
+    { set },
+    args: { readonly item: DueMailBounceCheck; readonly currentTime: Date },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const nextCheckAt = args.item.sentAt
+      ? nextMailBounceCheckAt(args.item.sentAt, args.currentTime)
+      : null;
+    const [claimed] = await set(writeDb$)
+      .update(mailDrafts)
+      .set({ bounceCheckAt: nextCheckAt })
+      .where(
+        and(
+          eq(mailDrafts.id, args.item.id),
+          eq(mailDrafts.status, "sent"),
+          lte(mailDrafts.bounceCheckAt, args.currentTime),
+        ),
+      )
+      .returning({ id: mailDrafts.id });
+    signal.throwIfAborted();
+    return claimed !== undefined;
+  },
+);
+
+const stopMailBounceChecks$ = command(
+  async ({ set }, mailDraftId: string, signal: AbortSignal) => {
+    await set(writeDb$)
+      .update(mailDrafts)
+      .set({ bounceCheckAt: null })
+      .where(eq(mailDrafts.id, mailDraftId));
+    signal.throwIfAborted();
+  },
+);
+
+const writeMailBounces$ = command(
+  async (
+    { set },
+    args: { readonly mailDraftId: string; readonly bounces: MailBounce[] },
+    signal: AbortSignal,
+  ) => {
+    await set(writeDb$)
+      .update(mailDrafts)
+      .set({ bounces: args.bounces, updatedAt: nowDate() })
+      .where(eq(mailDrafts.id, args.mailDraftId));
+    signal.throwIfAborted();
+  },
+);
+
+type MailBounceCheckOutcome = "checked" | "bounced" | "skipped" | "failed";
+
+/** Bounce checks follow the batch-send rollout. */
+const mailBounceChecksEnabled$ = command(
+  async (
+    { set },
+    args: {
+      readonly item: DueMailBounceCheck;
+      readonly enabledCache: Map<string, boolean>;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const key = `${args.item.orgId}:${args.item.userId}`;
+    const cached = args.enabledCache.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const features = await set(
+      loadUserFeatureSwitchContext$,
+      args.item.orgId,
+      args.item.userId,
+      signal,
+    );
+    const enabled = isFeatureEnabled(FeatureSwitchKey.MailBatchSend, features);
+    args.enabledCache.set(key, enabled);
+    return enabled;
+  },
+);
+
+/**
+ * Runs one claimed check. The next check is already scheduled, so a failed
+ * read waits for it instead of retrying.
+ */
+const checkMailDraftBounces$ = command(
+  async (
+    { set },
+    args: {
+      readonly item: DueMailBounceCheck;
+      readonly snapshot: ConnectorRuntimeSelection;
+      readonly accessCache: Map<string, MailAccess | MailAccessFailure>;
+      readonly enabledCache: Map<string, boolean>;
+    },
+    signal: AbortSignal,
+  ): Promise<MailBounceCheckOutcome> => {
+    const { item, accessCache } = args;
+    const enabled = await set(
+      mailBounceChecksEnabled$,
+      { item, enabledCache: args.enabledCache },
+      signal,
+    );
+    const row = enabled
+      ? await set(loadOwnedMailDraft$, {
+          orgId: item.orgId,
+          userId: item.userId,
+          mailDraftId: item.id,
+        })
+      : null;
+    signal.throwIfAborted();
+    if (
+      !row ||
+      row.provider !== "gmail" ||
+      row.status !== "sent" ||
+      !row.sentAt ||
+      !row.sentMessageId
+    ) {
+      await set(stopMailBounceChecks$, item.id, signal);
+      return "skipped";
+    }
+
+    const cacheKey = `${item.orgId}:${item.userId}:${row.connectorId}`;
+    let access = accessCache.get(cacheKey);
+    if (!access) {
+      access = await set(
+        accessForRow$,
+        {
+          snapshot: args.snapshot,
+          orgId: item.orgId,
+          userId: item.userId,
+          row,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      accessCache.set(cacheKey, access);
+    }
+    if (access.kind !== "ok") {
+      return "failed";
+    }
+
+    const found = await settle(
+      gmailSentThreadBounces(
+        {
+          accessToken: access.accessToken,
+          gmailThreadId: row.threadId,
+          sentMessageId: row.sentMessageId,
+          sentAt: row.sentAt,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!found.ok) {
+      if (found.error instanceof GmailAuthorizationError) {
+        accessCache.set(cacheKey, {
+          kind: "conflict",
+          message: reconnectMailError("gmail").message,
+          reconnectConnectionId: access.connection.connectorId,
+        });
+      }
+      L.warn("Gmail bounce check failed", {
+        mailDraftId: row.id,
+        connectorId: row.connectorId,
+        error: found.error,
+      });
+      return "failed";
+    }
+    if (found.value === null) {
+      await set(stopMailBounceChecks$, row.id, signal);
+      return "skipped";
+    }
+
+    const bounces = mergeMailBounces(row.bounces ?? [], found.value);
+    if (!bounces) {
+      return "checked";
+    }
+    await set(writeMailBounces$, { mailDraftId: row.id, bounces }, signal);
+    await publishMailDraftChangedSafely(
+      { orgId: item.orgId, userId: item.userId },
+      row.id,
+    );
+    signal.throwIfAborted();
+    return "bounced";
+  },
+);
+
+export interface MailBounceCheckSummary {
+  readonly due: number;
+  readonly checked: number;
+  readonly bounced: number;
+  readonly skipped: number;
+  readonly failed: number;
+}
+
+/**
+ * Reads the sent thread of each Gmail email whose bounce check is due. Checks
+ * not started within the time budget stay due for the next run.
+ */
+export const processMailBounceChecks$ = command(
+  async ({ set }, signal: AbortSignal): Promise<MailBounceCheckSummary> => {
+    const currentTime = nowDate();
+    const due = await set(loadDueMailBounceChecks$, currentTime, signal);
+    const counts = { checked: 0, bounced: 0, skipped: 0, failed: 0 };
+    if (due.length === 0) {
+      return { due: 0, ...counts };
+    }
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+    const accessCache = new Map<string, MailAccess | MailAccessFailure>();
+    const enabledCache = new Map<string, boolean>();
+    for (const item of due) {
+      if (
+        nowDate().getTime() - currentTime.getTime() >=
+        MAIL_BOUNCE_CHECK_BUDGET_MS
+      ) {
+        break;
+      }
+      const claimed = await set(
+        claimMailBounceCheck$,
+        { item, currentTime },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!claimed) {
+        continue;
+      }
+      const outcome = await set(
+        checkMailDraftBounces$,
+        { item, snapshot, accessCache, enabledCache },
+        signal,
+      );
+      counts[outcome] += 1;
+    }
+    return { due: due.length, ...counts };
   },
 );

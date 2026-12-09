@@ -660,6 +660,7 @@ export const clientContractImportManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
       "cronCleanupSuggestionsContract",

@@ -4530,6 +4530,13 @@
       "when": 1796867552778,
       "tag": "1725_retire_v8_chat_event_snapshots",
       "breakpoints": true
+    },
+    {
+      "idx": 1726,
+      "version": "7",
+      "when": 1796873841966,
+      "tag": "1726_add_mail_draft_bounces",
+      "breakpoints": true
     }
   ]
 }

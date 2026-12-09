@@ -17,6 +17,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/check-mail-bounces",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/process-marketing-reward-jobs",
       "schedule": "*/5 * * * *"
     },
