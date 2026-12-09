@@ -2550,7 +2550,7 @@
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} slides"
       },
-      "emptyPrompt": "O que você quer que o Okou faça?",
+      "emptyPrompt": "Dê uma tarefa ao Okou. Use / para ações e @ para adicionar contexto.",
       "emptyPromptCompact": "Como posso ajudar?",
       "followupAcceptLabel": "Aceitar",
       "followupTabLabel": "Tab",

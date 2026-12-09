@@ -218,12 +218,15 @@ test("An empty new chat shows a default placeholder without taking Tab", async (
   });
   const editor = await findComposer();
   await waitFor(() => {
-    expect(editor).toHaveAttribute("aria-placeholder", "What can I help with?");
+    expect(editor).toHaveAttribute(
+      "aria-placeholder",
+      "Give Okou a task. Use / for actions and @ for context.",
+    );
   });
   expect(editor).toHaveAccessibleName("Message");
   expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
   expect(
-    screen.getByText("What would you like Okou to do?"),
+    screen.getByText("Give Okou a task. Use / for actions and @ for context."),
   ).toBeInTheDocument();
   const user = userEvent.setup({ delay: null });
   await user.click(editor);
@@ -241,7 +244,11 @@ test("An empty new chat stays blank with the placeholder switch off", async () =
   });
   const editor = await findComposer();
   expect(editor).toHaveAttribute("aria-placeholder", "");
-  expect(screen.queryByText("What would you like Okou to do?")).toBeNull();
+  expect(
+    screen.queryByText(
+      "Give Okou a task. Use / for actions and @ for context.",
+    ),
+  ).toBeNull();
 });
 
 test("A late follow-up preserves the current draft and appears when cleared", async () => {

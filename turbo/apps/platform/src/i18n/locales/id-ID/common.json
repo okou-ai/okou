@@ -2514,7 +2514,7 @@
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
       },
-      "emptyPrompt": "Apa yang ingin Anda minta Okou lakukan?",
+      "emptyPrompt": "Beri Okou tugas. Gunakan / untuk tindakan dan @ untuk menambahkan konteks.",
       "emptyPromptCompact": "Ada yang bisa saya bantu?",
       "followupAcceptLabel": "Terima",
       "followupTabLabel": "Tab",

@@ -2520,7 +2520,7 @@
         "slideCountAuto": "स्वचालित",
         "slideCountRange": "{{range}} स्लाइड"
       },
-      "emptyPrompt": "आप Okou से क्या करवाना चाहते हैं?",
+      "emptyPrompt": "Okou को कोई काम दें। कार्रवाइयों के लिए / और संदर्भ के लिए @ टाइप करें।",
       "emptyPromptCompact": "मैं कैसे मदद कर सकता हूँ?",
       "followupAcceptLabel": "स्वीकारें",
       "followupTabLabel": "Tab",

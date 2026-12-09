@@ -2514,7 +2514,7 @@
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"
       },
-      "emptyPrompt": "Okou에게 어떤 일을 맡기고 싶으세요?",
+      "emptyPrompt": "Okou에게 할 일을 알려주세요. 작업에는 /, 맥락을 추가하려면 @를 입력하세요.",
       "emptyPromptCompact": "무엇을 도와드릴까요?",
       "followupAcceptLabel": "적용",
       "followupTabLabel": "Tab",

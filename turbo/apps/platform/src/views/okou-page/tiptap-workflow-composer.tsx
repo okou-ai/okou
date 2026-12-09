@@ -1118,7 +1118,7 @@ function useFollowupPlaceholder(
     followup ||
     (showDefaultPlaceholder
       ? t(($) => {
-          return $.chat.composer.emptyPromptCompact;
+          return $.chat.composer.emptyPrompt;
         })
       : "");
   const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;

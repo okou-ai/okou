@@ -171,7 +171,10 @@ test("An empty Project composer keeps the default prompt in creation mode", asyn
   await expect(
     screen.findByRole("radiogroup", { name: "Create" }),
   ).resolves.toBeInTheDocument();
-  expect(editor).toHaveAttribute("placeholder", "What can I help with?");
+  expect(editor).toHaveAttribute(
+    "placeholder",
+    "Give Okou a task. Use / for actions and @ for context.",
+  );
   expect(screen.queryByText("What is your presentation about?")).toBeNull();
 });
 

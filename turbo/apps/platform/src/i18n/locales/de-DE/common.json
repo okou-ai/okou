@@ -2520,7 +2520,7 @@
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"
       },
-      "emptyPrompt": "Was soll Okou für dich tun?",
+      "emptyPrompt": "Gib Okou eine Aufgabe. Nutze / für Aktionen und @ für Kontext.",
       "emptyPromptCompact": "Wobei kann ich helfen?",
       "followupAcceptLabel": "Übernehmen",
       "followupTabLabel": "Tab",
