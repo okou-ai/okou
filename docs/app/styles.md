@@ -537,7 +537,8 @@ composer variant. They are not a supported API for a new surface; reach for
 Every popup list draws one row height: 36px, the same figure `Button` ships as
 its default size and `IconButton` ships as its square. `MENU_ROW_HEIGHT_CLASS`
 in `components/ui/menu-row.ts` is its single owner — `min-h-9 py-1.5 text-sm` —
-and `DropdownMenuItem`, `DropdownMenuSubTrigger` and `SelectItem` compose it. It
+and `DropdownMenuItem`, `DropdownMenuSubTrigger`, `PopoverItem` and `SelectItem`
+compose it. It
 is a floor rather than a fixed height so a row whose label wraps or whose child
 is taller than the line box grows instead of clipping, and a floor rather than
 padding alone because padding expresses the height only in terms of the line
@@ -552,6 +553,12 @@ Callers do not restate the height. `py-*` and `h-*` on one of those components
 fork the row. `ccstate/menu-row-height` fails the build on those utilities;
 `min-h-*` stays available to raise the floor for a deliberate touch target,
 and the chat thread header's actions keep `min-h-11` on that basis.
+
+A popover that cannot be a menu, because it also hosts a field, a scroller or
+in-place steps, still draws menu rows: `PopoverItem`, `PopoverLabel` and
+`PopoverSeparator` inside `PopoverContent` at `p-1`, not hand-rolled buttons.
+`PopoverItem` paints keyboard focus with the hover fill, as a menu paints its
+highlighted item, instead of the native outline.
 
 Two-line rows are a different control, not a taller menu row. The model picker's
 type rail and its current-model rows pair a label with a summary line and state

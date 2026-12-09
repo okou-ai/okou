@@ -102,6 +102,9 @@ export {
   PopoverTrigger,
   PopoverContent,
   PopoverClose,
+  PopoverItem,
+  PopoverLabel,
+  PopoverSeparator,
 } from "./components/ui/popover";
 export {
   Select,
