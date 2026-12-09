@@ -29,6 +29,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val entries by model.state.collectAsStateWithLifecycle()
     val entry = entries[request] ?: ConversationHandoffModel.Entry(busy = true)
     val status = entry.result?.status
+    val showUnconfirmed =
+        !entry.busy && entry.followupUnconfirmed && status == HandoffStatus.Authorized
     val canOpenProviderWithoutStatus =
         when (status) {
             null ->
@@ -52,7 +54,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             entry.failed && request is ConversationHandoff.Plan -> R.string.recovery_read_failed
             entry.failed || canOpenProviderWithoutStatus -> R.string.handoff_wallet_check_failed
             entry.busy -> R.string.chat_remote_checking
-            entry.followupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
+            showUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 R.string.handoff_wallet_spend_pending
             status == HandoffStatus.Pending -> R.string.handoff_wallet_connect_pending
@@ -79,7 +81,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 error =
                     entry.failed ||
                         canOpenProviderWithoutStatus ||
-                        entry.followupUnconfirmed ||
+                        showUnconfirmed ||
                         status == HandoffStatus.Failed,
                 announced = true,
             )

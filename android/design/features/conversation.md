@@ -888,9 +888,15 @@ available. Also keep the original spend link available when the chat reports
 that spend status is unavailable. Pending approval and approved spend have
 distinct statuses. Completion comes from the verified status. After verified
 consent, offer Continue for an explicit follow-up in the source chat using the
-returned authorization ID as its stable input ID. A failed or unconfirmed send
-keeps Continue available if the consent is still authorized. Reopening or
-returning to the foreground checks for the original receipt.
+returned authorization ID as its stable input ID. Show checking and disable
+Continue while verifying or sending. A failed or unconfirmed send keeps
+Continue available if the same consent is still authorized.
+On Continue, reopening, foreground return, and a wallet change, check the
+known input receipt before refreshing provider consent. The original receipt
+settles delivery even after consent expires. Retain that input identity and
+any unconfirmed delivery when the same user reauthorizes the same workspace.
+Only an explicit Continue can submit, after verifying the exact authorization
+again. Keep the original follow-up text when retrying the same input.
 
 ### Action card acceptance
 
