@@ -600,7 +600,6 @@ private fun HistoryMarkdownContent(
                             ConversationHandoffCard(
                                 insert.block.request,
                                 Modifier.conversationFrame(),
-                                onBrowserUnavailable = links?.onBrowserUnavailable,
                             )
                     }
                 is MarkdownImage -> {

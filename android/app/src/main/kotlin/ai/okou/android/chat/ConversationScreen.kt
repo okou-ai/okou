@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -144,7 +145,7 @@ internal fun ConversationRoute(
     findTarget: ConversationFindTarget? = null,
     linkPosition: ConversationLinkPosition? = null,
     onLink: ((ConversationLink, ConversationLinkSource) -> Unit)? = null,
-    onBrowserUnavailable: (() -> Unit)? = null,
+    onBrowserUnavailable: ((String) -> Unit)? = null,
     canOpenTriggerLink: (ConversationLink) -> Boolean = { true },
     onLinkFocusRestored: () -> Unit = {},
     linkFocusKey: String? = null,
@@ -757,9 +758,12 @@ internal fun ConversationRoute(
                 linkFocusKey.takeIf { readingReady },
                 onLinkFocusRestored,
                 canOpenTriggerLink,
-                onBrowserUnavailable,
             )
         }
+        val browserUnavailable =
+            remember(onBrowserUnavailable, threadId) {
+                onBrowserUnavailable?.let { report -> { report(threadId) } }
+            }
         val sourceFocus = artifactActions?.restoreKey ?: linkFocusKey
         val imageReply = imageFocusReply(sourceFocus)
         val attachmentMessage = attachmentFocusMessage(sourceFocus)
@@ -1041,47 +1045,52 @@ internal fun ConversationRoute(
                                                 userId = actionUserId,
                                             )
                                         }
-                                    ConversationMessageRow(
-                                        entry,
-                                        artifactActions = visibleArtifacts,
-                                        retryRejectedSend =
-                                            composer
-                                                ?.takeIf { entry.preview?.rejectedSend != null }
-                                                ?.let {
-                                                    {
-                                                        it.retryRejectedSend(
-                                                            threadId,
-                                                            entry.message.id,
-                                                        )
-                                                    }
+                                    CompositionLocalProvider(
+                                        LocalConversationBrowserUnavailable provides
+                                            browserUnavailable,
+                                    ) {
+                                        ConversationMessageRow(
+                                            entry,
+                                            artifactActions = visibleArtifacts,
+                                            retryRejectedSend =
+                                                composer
+                                                    ?.takeIf { entry.preview?.rejectedSend != null }
+                                                    ?.let {
+                                                        {
+                                                            it.retryRejectedSend(
+                                                                threadId,
+                                                                entry.message.id,
+                                                            )
+                                                        }
+                                                    },
+                                            findHighlight = highlight,
+                                            links = links,
+                                            code = code,
+                                            actionContext = rowActionContext,
+                                            animateAvatarIn =
+                                                avatarViewport.takeIf {
+                                                    entry.message.id == animatedReplyId
                                                 },
-                                        findHighlight = highlight,
-                                        links = links,
-                                        code = code,
-                                        actionContext = rowActionContext,
-                                        animateAvatarIn =
-                                            avatarViewport.takeIf {
-                                                entry.message.id == animatedReplyId
+                                            beforeEarlierRepliesResize = {
+                                                if (
+                                                    !awaitingFindPosition &&
+                                                        !position.isScrollInProgress
+                                                )
+                                                    position.keepReplyTop(entry.key)
                                             },
-                                        beforeEarlierRepliesResize = {
-                                            if (
-                                                !awaitingFindPosition &&
-                                                    !position.isScrollInProgress
-                                            )
-                                                position.keepReplyTop(entry.key)
-                                        },
-                                        beforeDiagramResize = {
-                                            if (
-                                                !awaitingFindPosition &&
-                                                    position.canScrollBackward &&
-                                                    !position.isScrollInProgress
-                                            )
-                                                position.keepReplyTop(entry.key)
-                                        },
-                                        alignStoppedTail = index == 0,
-                                        failureContent = recovery,
-                                        motion = motion,
-                                    )
+                                            beforeDiagramResize = {
+                                                if (
+                                                    !awaitingFindPosition &&
+                                                        position.canScrollBackward &&
+                                                        !position.isScrollInProgress
+                                                )
+                                                    position.keepReplyTop(entry.key)
+                                            },
+                                            alignStoppedTail = index == 0,
+                                            failureContent = recovery,
+                                            motion = motion,
+                                        )
+                                    }
                                 }
                             }
                         }
