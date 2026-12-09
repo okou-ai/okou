@@ -45,20 +45,32 @@ reachable above system insets.
   and tap result as supporting text. Use a trailing chevron for the row
   that opens the original conversation. Use `TextButton` for
   `Write your own direction`, `Later` and `Feedback`.
-- Use Compose Foundation `HorizontalPager` for the content region and
-  one card per page. Use the component defaults for tracking, fling, snap,
+- Keep horizontal swipes in the Android card body as a deliberate platform
+  difference so users can page with a native touch gesture. Web uses arrow
+  keys for manual paging. Use Compose Foundation `HorizontalPager` with one
+  card per page. Enable swiping only when the deck has more than one card and
+  paging is unlocked. Use the component defaults for tracking, fling, snap,
   thresholds, direction, and edge behavior, moving at most one page per
   gesture. In left-to-right locales a left swipe advances. A short or
   cancelled drag settles on the current page. Keep Android Back gestures
   at the system edge. Each card has independent vertical scroll.
 - Keep Previous, position and Next together at the bottom, with 56dp
   minimum height, 12dp horizontal and 4dp vertical padding, and a
-  1dp `OutlineVariant` top divider. Use a centered `labelLarge`
-  position in `OnSurfaceVariant` and native chevron `IconButton` targets,
-  with the unavailable end direction disabled.
+  1dp `OutlineVariant` top divider. Center the position and current deck
+  total in `labelLarge` and `OnSurfaceVariant`. The first card shows
+  `1 / N`, for example `1 / 3`, with `Card 1 of 3` for TalkBack. Use native
+  chevron `IconButton` targets with the unavailable end direction disabled.
   Keyboard, touch and TalkBack controls share the same page state. When
-  a new page settles, announce its title. Pause paging while editing a
-  direction, showing feedback, or submitting.
+  a new page settles, announce its title. Lock user paging while the custom
+  direction editor or feedback panel is open or a card action is in progress,
+  including submission.
+
+  The position and total show progress through a finite deck of cards to
+  act on. This is a deliberate exception to the
+  [continuous browsing rule](artifacts-and-sharing.md#continuous-browsing)
+  to omit page and total counters and applies only to the For You bottom
+  paging bar.
+
 - Mark a card read only after it is the settled visible card in the foreground.
   Update the badge at that point. Peeking at a neighbor, cancelling a drag,
   and preloading preserve its unread state. Revisiting a read card
@@ -239,6 +251,11 @@ or the whole card when the card itself becomes inaccessible.
 
 ## Acceptance scenarios
 
+- With three cards, verify the bottom bar shows `1 / 3` and TalkBack reads
+  `Card 1 of 3`. Swipe in the card body to the second card and use Previous
+  to return. Verify the visual and spoken position follow the selected card.
+  Verify a swipe keeps the current card when the custom direction editor
+  or feedback panel is open and during a pending card submission.
 - Show unread counts 3, 2, 1 and zero by settling pages. Repeat with a
   short swipe, a cancelled swipe, and a prefetched neighbor. Rotate or
   change scale while reading and check per-card scroll and focus.
@@ -283,8 +300,8 @@ or the whole card when the card itself becomes inaccessible.
   the attachment sheet. Dismiss the IME and close the sheet. Verify the
   app bar and inline strip return with the original text and attachments.
 - Open Feedback and verify the native list row against the panel surface.
-  Try paging while the panel or editor is active. Fail a submission and
-  scroll the original row clear of the visible Snackbar to resubmit it.
+  Fail a submission and scroll the original row clear of the visible
+  Snackbar to resubmit it.
   On a regular-height phone, verify Cancel stays in place. At compact
   height and large text sizes, check the full-width header and scroll to
   the notice and the original row. With a direction error visible, open
