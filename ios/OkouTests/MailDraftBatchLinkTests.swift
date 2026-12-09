@@ -51,8 +51,9 @@ final class MailDraftBatchLinkTests: XCTestCase {
     } catch {
       XCTAssertEqual((error as? APIClientError)?.statusCode, 503)
     }
-    let gone = "63010000-0000-4000-8000-0000000000ee"
+    let gone = Fixture.ids[1]
     fixture.state.withLock {
+      $0.drafts[gone] = nil
       $0.batches[Fixture.otherBatchID] = .init(title: "Retried", ids: [Fixture.ids[0], gone])
     }
     failing.refresh()
