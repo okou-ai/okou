@@ -1,3 +1,9 @@
+import { getMemberRoleAndUpdateCache$ } from "./auth.service";
+import {
+  requireFeishuConversationAccess$,
+  FeishuConversationAccessDeniedError,
+} from "./feishu-conversation-access.service";
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -137,6 +143,7 @@ const loadFeishuChatDeliveryContext$ = command(
     const [binding] = await db
       .select({
         feishuOpenId: feishuOrgConnections.feishuOpenId,
+        installationOrgId: feishuOrgInstallations.orgId,
       })
       .from(feishuChatThreadRoutes)
       .innerJoin(
@@ -155,8 +162,9 @@ const loadFeishuChatDeliveryContext$ = command(
           eq(feishuChatThreadRoutes.userId, run.userId),
           eq(feishuChatThreadRoutes.connectionId, payload.connectionId),
           eq(feishuOrgConnections.userId, run.userId),
+          isNotNull(feishuOrgConnections.connectorId),
           eq(feishuOrgInstallations.id, payload.installationId),
-          eq(feishuOrgInstallations.orgId, run.orgId),
+          feishuAccountOwnerCondition(run),
         ),
       )
       .limit(1);
@@ -247,7 +255,7 @@ const loadFeishuAdmissionFailureContext$ = command(
             eq(feishuOrgConnections.userId, args.userId),
             eq(feishuOrgConnections.installationId, args.target.installationId),
             eq(feishuOrgInstallations.id, args.target.installationId),
-            eq(feishuOrgInstallations.orgId, args.orgId),
+            feishuAccountOwnerCondition(args),
           ),
         )
         .limit(1),
@@ -391,13 +399,23 @@ const buildFeishuChatReplyMessage$ = command(
       readonly content: string;
       readonly error: string | null;
       readonly runId: string;
-      readonly replyToMention?: string;
+      readonly target: FeishuDeliveryTarget;
+      readonly senderOpenId: string;
     },
     signal: AbortSignal,
   ) => {
+    const mentionerCount = await set(countFeishuMentioners$, {
+      installationId: args.target.installationId,
+      chatId: args.target.chatId,
+      threadId: args.target.threadId,
+    });
+    signal.throwIfAborted();
     const presentation = integrationAgentResponsePresentation({
       agentLabel: undefined,
-      replyToMention: args.replyToMention,
+      replyToMention:
+        args.target.replyInThread && mentionerCount > 1
+          ? `<at id=${args.senderOpenId}></at>`
+          : undefined,
     });
     const content = await set(formatIntegrationChatMessage$, args, signal);
     const recovery = await set(
@@ -410,6 +428,54 @@ const buildFeishuChatReplyMessage$ = command(
       footerText: presentation.footerText,
       modelRecoveryEventId: recovery?.eventId,
     });
+  },
+);
+
+const authorizeFeishuChatDelivery$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId: string;
+      readonly binding: { readonly installationOrgId: string } | undefined;
+      readonly target: FeishuDeliveryTarget;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    if (
+      !args.binding ||
+      (await set(getMemberRoleAndUpdateCache$, args.orgId, args.userId, signal))
+        .kind !== "member"
+    ) {
+      return false;
+    }
+    if (args.binding.installationOrgId === args.orgId) {
+      return true;
+    }
+    const access = await settle(
+      set(
+        requireFeishuConversationAccess$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          runId: args.runId,
+          installationId: args.target.installationId,
+          chat: args.target.chatId,
+          messageId: args.target.messageId,
+          write: true,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (access.ok) {
+      return true;
+    }
+    if (access.error instanceof FeishuConversationAccessDeniedError) {
+      return false;
+    }
+    throw access.error;
   },
 );
 
@@ -430,16 +496,17 @@ const deliverClaimedFeishuChatCallback$ = command(
       runFailureId,
       binding,
     } = await set(loadFeishuChatDeliveryContext$, args, signal);
-    if (!binding) {
+    if (
+      !binding ||
+      !(await set(
+        authorizeFeishuChatDelivery$,
+        { ...run, runId: args.callback.runId, binding, target: payload },
+        signal,
+      ))
+    ) {
       return "skipped_revoked";
     }
 
-    const mentionerCount = await set(countFeishuMentioners$, {
-      installationId: payload.installationId,
-      chatId: payload.chatId,
-      threadId: payload.threadId,
-    });
-    signal.throwIfAborted();
     const message = await set(
       buildFeishuChatReplyMessage$,
       {
@@ -449,10 +516,8 @@ const deliverClaimedFeishuChatCallback$ = command(
         content: messageContent,
         error: messageError,
         runFailureId,
-        replyToMention:
-          payload.replyInThread && mentionerCount > 1
-            ? `<at id=${binding.feishuOpenId}></at>`
-            : undefined,
+        target: payload,
+        senderOpenId: binding.feishuOpenId,
       },
       signal,
     );

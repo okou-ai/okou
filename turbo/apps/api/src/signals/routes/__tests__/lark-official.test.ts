@@ -1,3 +1,7 @@
+import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
+import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { createStore } from "ccstate";
+import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   createCipheriv,
   createHash,
@@ -30,8 +34,14 @@ import { larkOfficialEventsRoutes } from "../lark-official-events";
 import { larkOfficialReadRoutes } from "../lark-official-read";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
+import { createBddApi } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 
 const context = testContext();
+const memberships = createStore();
 
 const LARK_API = "https://open.larksuite.com";
 const OFFICIAL = {
@@ -46,7 +56,12 @@ interface Member {
   readonly orgId: string;
 }
 
-function signIn(member: Member): { authorization: string } {
+async function signIn(member: Member): Promise<{ authorization: string }> {
+  await memberships.set(
+    seedOrgMembership$,
+    { ...member, role: "member" },
+    context.signal,
+  );
   createRouteMocks(context).clerk.session(member.userId, member.orgId);
   return { authorization: "Bearer clerk-session" };
 }
@@ -105,7 +120,7 @@ async function setupCustomBot(
   context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
   const configured = await accept(
     customClient().setup({
-      headers: signIn(member),
+      headers: await signIn(member),
       body: {
         appId: `cli_custom_${randomUUID()}`,
         appSecret: "custom-secret",
@@ -124,7 +139,7 @@ async function setupCustomBot(
   }
   await accept(
     customClient().updateInstallation({
-      headers: signIn(member),
+      headers: await signIn(member),
       params: { installationId },
       body: { setupCompleted: true },
     }),
@@ -155,7 +170,7 @@ async function customBotMember(completed: boolean): Promise<Member> {
 /** The custom installations as the custom Lark status route reports them. */
 async function customInstallations(member: Member) {
   const status = await accept(
-    customClient().getStatus({ headers: signIn(member) }),
+    customClient().getStatus({ headers: await signIn(member) }),
     [200],
   );
   // The connect URL carries a fresh signed state on every read.
@@ -195,7 +210,10 @@ function mockSharedGroup(openId: string) {
     http.get(chatBase, () => {
       return HttpResponse.json({
         code: 0,
-        data: { chat_mode: conversation.mode },
+        data: {
+          chat_mode: conversation.mode,
+          moderation_permission: "all_members",
+        },
       });
     }),
     http.get(`${chatBase}/members/is_in_chat`, () => {
@@ -241,7 +259,7 @@ async function readSharedHistory(
 ) {
   return await accept(
     readClient().history({
-      headers: signIn(member),
+      headers: await signIn(member),
       query: {
         chat: "oc_shared",
         limit: 20,
@@ -256,7 +274,7 @@ async function readSharedHistory(
 async function listSharedChats(member: Member) {
   return await accept(
     readClient().listChats({
-      headers: signIn(member),
+      headers: await signIn(member),
       query: { limit: 20 },
     }),
     [200],
@@ -295,7 +313,7 @@ async function sendToSharedGroup(
 ) {
   return await accept(
     larkMessageClient().sendMessage({
-      headers: signIn(member),
+      headers: await signIn(member),
       body: {
         chat: "oc_shared",
         text: "hello from Okou",
@@ -415,7 +433,7 @@ async function authorizeOfficial(
 ) {
   acceptLarkAuthorization(tenantKey, openId);
   const started = await accept(
-    officialClient().connect({ headers: signIn(member) }),
+    officialClient().connect({ headers: await signIn(member) }),
     [200],
   );
   const redirect = await accept(
@@ -431,6 +449,7 @@ async function authorizeOfficial(
   const authorize = new URL(redirect.headers.get("location") ?? "");
   const completed = await accept(
     oauthClient().callback({
+      headers: { authorization: "Bearer clerk-session" },
       query: {
         state: authorize.searchParams.get("state") ?? "",
         code: `code-${randomUUID()}`,
@@ -460,13 +479,128 @@ async function connectedMember(tenantKey = `tenant_${randomUUID()}`) {
 
 async function readStatus(member: Member) {
   const status = await accept(
-    officialClient().getStatus({ headers: signIn(member) }),
+    officialClient().getStatus({ headers: await signIn(member) }),
     [200],
   );
   return status.body;
 }
 
 describe("Okou Official Lark bot", () => {
+  it(
+    "executes a shared Official tenant in the connected account's org and confines reads and sends to its source",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { tenantKey } = await connectedMember();
+      const orgId = `org_official_external_${randomUUID()}`;
+      const actor = { ...createBddApi(context).user({ orgId }), orgId };
+      const executing = await publicChatActor(context, { actor });
+      executing.ownsFeatureSwitches();
+      await updateFeatureSwitchesForUser(context, actor, {
+        [FeatureSwitchKey.LarkOfficialBot]: true,
+      });
+      const openId = `ou_external_${randomUUID()}`;
+      await authorizeOfficial(actor, tenantKey, openId);
+      const { installationId } = await readStatus(actor);
+      if (!installationId) {
+        throw new Error("Expected the shared Official tenant installation");
+      }
+      mockSharedGroup(openId);
+      server.use(
+        http.post(`${LARK_API}/open-apis/im/v1/messages/:id/reactions`, () => {
+          return HttpResponse.json({
+            code: 0,
+            data: { reaction_id: "reaction" },
+          });
+        }),
+      );
+      const execution = await executing.run(async () => {
+        const accepted = await deliverOfficialEvent({
+          schema: "2.0",
+          header: {
+            event_id: randomUUID(),
+            event_type: "im.message.receive_v1",
+            tenant_key: tenantKey,
+            app_id: OFFICIAL.appId,
+            token: OFFICIAL.verificationToken,
+          },
+          event: {
+            sender: { sender_id: { open_id: openId }, sender_type: "user" },
+            message: {
+              message_id: `om_${randomUUID()}`,
+              chat_id: "oc_shared",
+              chat_type: "group",
+              message_type: "text",
+              content: JSON.stringify({ text: "@_user_1 Analyze my report" }),
+              mentions: [
+                {
+                  key: "@_user_1",
+                  name: "Okou Official",
+                  id: { open_id: "ou_official_bot" },
+                },
+              ],
+            },
+          },
+        });
+        expect(accepted.status).toBe(200);
+        await flushWaitUntilForTest();
+        const dispatched = await createRunsApi(context).nextReceivedExecution(
+          executing.runnerGroup,
+        );
+        executing.rememberExecution(dispatched.runId, dispatched.sandboxToken);
+        return dispatched;
+      });
+      const headers = {
+        authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+      };
+      await accept(
+        readClient().history({
+          headers,
+          query: { chat: "oc_shared", limit: 20 },
+        }),
+        [200],
+      );
+      await accept(
+        readClient().history({
+          headers,
+          query: { chat: "oc_other", limit: 20 },
+        }),
+        [403],
+      );
+      await accept(
+        larkMessageClient().sendMessage({
+          headers,
+          body: { installationId, chat: "oc_shared", text: "Report ready" },
+        }),
+        [200],
+      );
+      await accept(
+        larkMessageClient().sendMessage({
+          headers,
+          body: { installationId, chat: "oc_other", text: "Unauthorized" },
+        }),
+        [404],
+      );
+      await accept(
+        readClient().history({
+          headers: await signIn(actor),
+          query: { chat: "oc_shared", limit: 20 },
+        }),
+        [404],
+      );
+      await accept(
+        officialClient().disconnect({ headers: await signIn(actor) }),
+        [200],
+      );
+      await accept(
+        larkMessageClient().sendMessage({
+          headers,
+          body: { installationId, chat: "oc_shared", text: "Revoked" },
+        }),
+        [404],
+      );
+    },
+  );
+
   it("lark-official-008 stops access after the tenant disables the Official app and ignores older lifecycle events", async () => {
     const { member, tenantKey } = await connectedMember();
     await expect(readStatus(member)).resolves.toMatchObject({
@@ -500,12 +634,15 @@ describe("Okou Official Lark bot", () => {
       isConnected: false,
     });
     await expect(
-      accept(officialClient().connect({ headers: signIn(member) }), [409]),
+      accept(
+        officialClient().connect({ headers: await signIn(member) }),
+        [409],
+      ),
     ).resolves.toMatchObject({ status: 409 });
     await expect(
       accept(
         readClient().history({
-          headers: signIn(member),
+          headers: await signIn(member),
           query: { chat: "oc_shared", limit: 20 },
         }),
         [404],
@@ -567,7 +704,7 @@ describe("Okou Official Lark bot", () => {
     mockSharedGroup(openId);
 
     await accept(
-      officialClient().disconnect({ headers: signIn(member) }),
+      officialClient().disconnect({ headers: await signIn(member) }),
       [200],
     );
     const disconnected = await readSharedHistory(member, [404]);
@@ -586,6 +723,126 @@ describe("Okou Official Lark bot", () => {
 
     expect(wrongTenant.completed.redirectUrl).toContain("tenant");
     expect(firstStatus.isConnected).toBeTruthy();
+  });
+
+  it("connects two organizations to the same Official tenant without transferring the installation", async () => {
+    const { member, tenantKey } = await connectedMember();
+    const first = await readStatus(member);
+    const other = {
+      userId: `user_${randomUUID()}`,
+      orgId: `org_${randomUUID()}`,
+    };
+    await updateFeatureSwitchesForUser(context, other, {
+      [FeatureSwitchKey.LarkOfficialBot]: true,
+    });
+    const authorization = await authorizeOfficial(other, tenantKey);
+    expect(authorization.completed.redirectUrl).toContain(
+      "https://applink.larksuite.com",
+    );
+    const second = await readStatus(other);
+    expect(second).toMatchObject({
+      isConnected: true,
+      installationId: first.installationId,
+    });
+    await accept(
+      officialClient().disconnect({ headers: await signIn(other) }),
+      [200],
+    );
+    expect((await readStatus(other)).isConnected).toBeFalsy();
+    expect((await readStatus(member)).isConnected).toBeTruthy();
+  });
+
+  it("does not move a linked Lark identity to another organization without disconnecting", async () => {
+    const { member, tenantKey, openId } = await connectedMember();
+    const other = { userId: member.userId, orgId: `org_${randomUUID()}` };
+    await updateFeatureSwitchesForUser(context, other, {
+      [FeatureSwitchKey.LarkOfficialBot]: true,
+    });
+    const attempted = await authorizeOfficial(other, tenantKey, openId);
+    expect(
+      new URL(attempted.completed.redirectUrl).searchParams.get("error"),
+    ).toContain("already connected");
+    expect((await readStatus(other)).isConnected).toBeFalsy();
+    expect((await readStatus(member)).isConnected).toBeTruthy();
+  });
+
+  it("rejects an OAuth callback after the signed-in account changes", async () => {
+    const { member } = await connectedMember();
+    const started = await accept(
+      officialClient().connect({ headers: await signIn(member) }),
+      [200],
+    );
+    const oauth = await accept(
+      oauthClient().connect({
+        query: {
+          state:
+            new URL(started.body.authorizationUrl).searchParams.get("state") ??
+            "",
+        },
+      }),
+      [307],
+    );
+    const other = {
+      userId: `user_${randomUUID()}`,
+      orgId: `org_${randomUUID()}`,
+    };
+    const changed = await accept(
+      oauthClient().callback({
+        headers: await signIn(other),
+        query: {
+          state:
+            new URL(oauth.headers.get("location") ?? "").searchParams.get(
+              "state",
+            ) ?? "",
+          code: "different-actor",
+          responseMode: "json",
+        },
+      }),
+      [200],
+    );
+    expect(
+      new URL(changed.body.redirectUrl).searchParams.get("error"),
+    ).toContain("active account or organization changed");
+    expect((await readStatus(member)).isConnected).toBeTruthy();
+  });
+
+  it("releases a departed member's Lark identity without removing the shared bot", async () => {
+    const { member, tenantKey, openId } = await connectedMember();
+    const event = {
+      type: "organizationMembership.deleted",
+      data: {
+        organization: { id: member.orgId },
+        public_user_data: { user_id: member.userId },
+      },
+    };
+    context.mocks.clerk.verifyWebhook.mockResolvedValue(event);
+    await accept(
+      setupApp({ context, routes: webhooksClerkRoutes })(
+        webhookClerkContract,
+      ).post({
+        body: JSON.stringify(event),
+        extraHeaders: {
+          "svix-id": `msg_${randomUUID()}`,
+          "svix-timestamp": String(Math.floor(now() / 1000)),
+          "svix-signature": "v1,signed-by-clerk",
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const other = {
+      userId: `user_${randomUUID()}`,
+      orgId: `org_${randomUUID()}`,
+    };
+    await updateFeatureSwitchesForUser(context, other, {
+      [FeatureSwitchKey.LarkOfficialBot]: true,
+    });
+    const reconnected = await authorizeOfficial(other, tenantKey, openId);
+    expect(reconnected.completed.redirectUrl).toContain(
+      "https://applink.larksuite.com",
+    );
+    expect((await readStatus(other)).isConnected).toBeTruthy();
+    expect((await readStatus(member)).isConnected).toBeFalsy();
   });
 
   it("lark-official-004 (2/2) connects a member of another workspace to a new tenant", async () => {
@@ -616,7 +873,7 @@ describe("Okou Official Lark bot", () => {
     acceptLarkAuthorization(`tenant_${randomUUID()}`, `ou_${randomUUID()}`);
 
     const started = await accept(
-      officialClient().connect({ headers: signIn(member) }),
+      officialClient().connect({ headers: await signIn(member) }),
       [200],
     );
     const redirect = await accept(
@@ -677,7 +934,7 @@ describe("Okou Official Lark bot", () => {
     const [updated, removed, duplicate] = await Promise.all([
       accept(
         customClient().updateInstallation({
-          headers: signIn(member),
+          headers: await signIn(member),
           params: { installationId: officialId },
           body: { setupCompleted: true },
         }),
@@ -685,14 +942,14 @@ describe("Okou Official Lark bot", () => {
       ),
       accept(
         customClient().removeInstallation({
-          headers: signIn(member),
+          headers: await signIn(member),
           params: { installationId: officialId },
         }),
         [404],
       ),
       accept(
         customClient().setup({
-          headers: signIn(member),
+          headers: await signIn(member),
           body: {
             appId: OFFICIAL.appId,
             appSecret: "copied-secret",
@@ -716,7 +973,7 @@ describe("Okou Official Lark bot", () => {
     await authorizeOfficial(member, `tenant_${randomUUID()}`);
 
     const disconnected = await accept(
-      officialClient().disconnect({ headers: signIn(member) }),
+      officialClient().disconnect({ headers: await signIn(member) }),
       [200],
     );
     const afterDisconnect = await readStatus(member);

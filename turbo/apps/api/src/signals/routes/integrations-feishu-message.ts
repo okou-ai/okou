@@ -1,3 +1,4 @@
+import { feishuRunSource } from "../services/feishu-run-source.service";
 import { defaultFeishuInstallationFilter } from "../services/feishu-installation-selection";
 import { feishuRequestPlatform$ } from "../context/feishu-platform";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
@@ -47,6 +48,18 @@ const messageInstallations$ = computed(async (get) => {
   }
   const body = parsed.data;
   const auth = get(organizationAuthContext$);
+  const source = await get(
+    feishuRunSource({
+      ...auth,
+      platform: get(feishuRequestPlatform$),
+      installationId: body.installationId,
+      chat: body.chat,
+      user: body.user,
+    }),
+  );
+  if (source) {
+    return [{ id: source.id }];
+  }
   return await get(db$)
     .select({ id: feishuOrgInstallations.id })
     .from(feishuOrgInstallations)
@@ -103,6 +116,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
       {
         orgId: auth.orgId,
         userId: auth.userId,
+        runId: "runId" in auth ? auth.runId : undefined,
         installationId: installation.id,
         user: body.user,
         chat: body.chat,

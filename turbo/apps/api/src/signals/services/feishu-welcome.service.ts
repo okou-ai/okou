@@ -1,5 +1,6 @@
+import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
@@ -26,6 +27,11 @@ export const notifyFeishuConnect$ = command(
     const db = set(writeDb$);
     const [installation] = await get(db$)
       .select({
+        userId: feishuOrgConnections.userId,
+        orgId:
+          sql`coalesce(${feishuOrgConnections.orgId}, ${feishuOrgInstallations.orgId})`.mapWith(
+            feishuOrgInstallations.orgId,
+          ),
         botName: feishuOrgInstallations.botName,
         platform: feishuOrgInstallations.platform,
       })
@@ -45,6 +51,15 @@ export const notifyFeishuConnect$ = command(
     signal.throwIfAborted();
     if (!installation) {
       throw new Error("Feishu installation not found");
+    }
+    const member = await set(
+      getMemberRoleAndUpdateCache$,
+      installation.orgId,
+      installation.userId,
+      signal,
+    );
+    if (member.kind !== "member") {
+      return;
     }
     await set(
       deliverFeishuMessage$,

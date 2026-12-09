@@ -5,6 +5,8 @@ import {
   randomUUID,
 } from "node:crypto";
 
+import { createStore } from "ccstate";
+import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   feishuConnectContract,
   larkConnectContract,
@@ -28,6 +30,7 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+const memberships = createStore();
 
 const API_ORIGINS = {
   feishu: "https://open.feishu.cn",
@@ -39,7 +42,12 @@ interface Admin {
   readonly orgId: string;
 }
 
-function signIn(admin: Admin): { authorization: string } {
+async function signIn(admin: Admin): Promise<{ authorization: string }> {
+  await memberships.set(
+    seedOrgMembership$,
+    { ...admin, role: "admin" },
+    context.signal,
+  );
   createRouteMocks(context).clerk.session(admin.userId, admin.orgId);
   return { authorization: "Bearer clerk-session" };
 }
@@ -90,7 +98,7 @@ async function installCompleted(
   const encryptKey = `${platform}-encrypt-${randomUUID()}`;
   const configured = await accept(
     connectClient(platform).setup({
-      headers: signIn(admin),
+      headers: await signIn(admin),
       body: {
         appId,
         appSecret: `${platform}-secret`,
@@ -106,7 +114,7 @@ async function installCompleted(
   }
   await accept(
     connectClient(platform).updateInstallation({
-      headers: signIn(admin),
+      headers: await signIn(admin),
       params: { installationId },
       body: { setupCompleted: true },
     }),
@@ -171,7 +179,7 @@ async function larkAdmin(): Promise<Admin> {
 
 async function readStatus(admin: Admin, platform: "feishu" | "lark") {
   const status = await accept(
-    connectClient(platform).getStatus({ headers: signIn(admin) }),
+    connectClient(platform).getStatus({ headers: await signIn(admin) }),
     [200],
   );
   return status.body;
@@ -302,6 +310,7 @@ describe("Lark integration", () => {
     const authorize = new URL(redirect.headers.get("location") ?? "");
     const callback = await accept(
       oauthClient().callback({
+        headers: await signIn(admin),
         query: {
           state: authorize.searchParams.get("state") ?? "",
           code: "lark-code",
@@ -335,7 +344,7 @@ describe("Lark integration", () => {
 
     const checked = await accept(
       connectClient("lark").checkAppId({
-        headers: signIn(admin),
+        headers: await signIn(admin),
         query: { appId: feishuInstallation.appId },
       }),
       [409],
@@ -357,7 +366,7 @@ describe("Lark integration", () => {
     const larkStatus = await readStatus(admin, "lark");
     const crossDelete = await accept(
       connectClient("feishu").removeInstallation({
-        headers: signIn(admin),
+        headers: await signIn(admin),
         params: { installationId: larkInstallationId },
       }),
       [404],
@@ -386,7 +395,7 @@ describe("Lark integration", () => {
     const feishuInstallationId = feishuInstallation.installationId;
     const larkInstallationId = larkInstallation.installationId;
 
-    const headers = signIn(admin);
+    const headers = await signIn(admin);
     const concurrentDeletes = await Promise.all([
       accept(
         connectClient("lark").removeInstallation({

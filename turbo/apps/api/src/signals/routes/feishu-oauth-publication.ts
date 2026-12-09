@@ -79,12 +79,16 @@ function feishuOAuthAdmission(args: TimedFeishuOAuthPublicationInput) {
   const query = new QueryBuilder();
   const installation = query.$with("oauth_installation").as(
     query
-      .select({ id: feishuOrgInstallations.id })
+      .select({
+        id: feishuOrgInstallations.id,
+        appId: feishuOrgInstallations.appId,
+        platform: feishuOrgInstallations.platform,
+        orgId: feishuOrgInstallations.orgId,
+      })
       .from(feishuOrgInstallations)
       .where(
         and(
           eq(feishuOrgInstallations.id, args.state.installationId),
-          eq(feishuOrgInstallations.orgId, args.state.orgId),
           isNotNull(feishuOrgInstallations.setupCompletedAt),
           or(
             eq(feishuOrgInstallations.installationType, "custom"),
@@ -118,6 +122,20 @@ function feishuOAuthAdmission(args: TimedFeishuOAuthPublicationInput) {
         and(
           eq(definitions.id, args.connector.id),
           eq(definitions.orgId, args.state.orgId),
+          exists(
+            query
+              .select()
+              .from(installation)
+              .where(
+                and(
+                  eq(configs.clientId, installation.appId),
+                  eq(
+                    definitions.slug,
+                    sql`'_' || ${installation.platform} || '-' || ${installation.id}::text`,
+                  ),
+                ),
+              ),
+          ),
         ),
       )
       .for("update", { of: definitions })
@@ -141,7 +159,10 @@ function feishuOAuthAdmission(args: TimedFeishuOAuthPublicationInput) {
         and(
           eq(members.installationId, args.state.installationId),
           eq(members.feishuOpenId, args.userInfo.openId),
-          not(eq(members.userId, args.state.userId)),
+          or(
+            not(eq(members.userId, args.state.userId)),
+            sql`coalesce(${members.orgId}, (SELECT org_id FROM ${feishuOrgInstallations} WHERE id = ${args.state.installationId}::uuid)) <> ${args.state.orgId}`,
+          ),
         ),
       ),
   );
@@ -171,7 +192,9 @@ function feishuOAuthMember(
   const removed = query.$with("oauth_previous_members", { id: members.id })
     .as(sql`
     DELETE FROM ${members} WHERE ${members.installationId} = ${args.state.installationId}::uuid
-      AND ${members.userId} = ${args.state.userId} AND ${members.feishuOpenId} <> ${args.userInfo.openId}
+      AND ${members.userId} = ${args.state.userId}
+      AND coalesce(${members.orgId}, (SELECT org_id FROM ${feishuOrgInstallations} WHERE id = ${args.state.installationId}::uuid)) = ${args.state.orgId}
+      AND ${members.feishuOpenId} <> ${args.userInfo.openId}
       AND ${prepared} AND EXISTS (${admission.eligible}) RETURNING id
   `);
   // The account FK is checked at the end of this statement. The member's
@@ -181,15 +204,15 @@ function feishuOAuthMember(
     connectorId: members.connectorId,
     dmWelcomeSent: members.dmWelcomeSent,
   }).as(sql`
-    INSERT INTO ${members} (installation_id, feishu_open_id, user_id, feishu_user_name, connector_id, updated_at)
-    SELECT ${args.state.installationId}::uuid, ${args.userInfo.openId}, ${args.state.userId},
+    INSERT INTO ${members} (installation_id, feishu_open_id, user_id, org_id, feishu_user_name, connector_id, updated_at)
+    SELECT ${args.state.installationId}::uuid, ${args.userInfo.openId}, ${args.state.userId}, ${args.state.orgId},
       ${args.userInfo.name}, ${proposedAccountId}::uuid, ${sql.param(args.at, members.updatedAt)}
     WHERE ${prepared} AND EXISTS (${admission.eligible})
       AND (SELECT count(*) FROM ${removed}) >= 0
     ON CONFLICT (feishu_open_id, installation_id) DO UPDATE SET
-      feishu_user_name = EXCLUDED.feishu_user_name,
+      org_id = EXCLUDED.org_id, feishu_user_name = EXCLUDED.feishu_user_name,
       connector_id = coalesce(${members.connectorId}, EXCLUDED.connector_id), updated_at = ${sql.param(args.at, members.updatedAt)}
-    WHERE ${members.userId} = EXCLUDED.user_id
+    WHERE ${members.userId} = EXCLUDED.user_id AND coalesce(${members.orgId}, (SELECT org_id FROM ${feishuOrgInstallations} WHERE id = ${args.state.installationId}::uuid)) = EXCLUDED.org_id
     RETURNING id, connector_id, dm_welcome_sent
   `);
   return { proposedAccountId, removed, claimed };

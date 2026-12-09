@@ -1,3 +1,5 @@
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import type { FeishuDisconnectArgs } from "./feishu-disconnect-plan";
 import { feishuDisconnectPublicationSql } from "./feishu-disconnect-publication";
 import { object, uuid } from "zod";
@@ -8,7 +10,7 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { secrets } from "@okouai/db/schema/secret";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, exists, or, asc, eq, inArray } from "drizzle-orm";
 import {
   FEISHU_OAUTH_SCOPES,
   type FeishuConnectStatus,
@@ -58,7 +60,11 @@ function feishuStatusResponse(
   const installation =
     installations.find((candidate) => {
       return candidate.id === args.preferredInstallationId;
-    }) ?? installations[0];
+    }) ??
+    installations.find((candidate) => {
+      return candidate.isConnected;
+    }) ??
+    installations[0];
   if (!installation) {
     return {
       platform: args.platform ?? "feishu",
@@ -105,12 +111,14 @@ function feishuStatusResponse(
 
 function feishuStatusInstallationReadPlan(args: {
   readonly orgId: string;
+  readonly userId: string;
   readonly platform?: FeishuPlatform;
   readonly installationType?: "custom" | "official";
 }) {
   return {
     columns: {
       id: feishuOrgInstallations.id,
+      orgId: feishuOrgInstallations.orgId,
       appId: feishuOrgInstallations.appId,
       platform: feishuOrgInstallations.platform,
       installationType: feishuOrgInstallations.installationType,
@@ -123,7 +131,24 @@ function feishuStatusInstallationReadPlan(args: {
       messageReceivedAt: feishuOrgInstallations.messageReceivedAt,
     },
     condition: and(
-      eq(feishuOrgInstallations.orgId, args.orgId),
+      or(
+        eq(feishuOrgInstallations.orgId, args.orgId),
+        exists(
+          new QueryBuilder()
+            .select({ id: feishuOrgConnections.id })
+            .from(feishuOrgConnections)
+            .where(
+              and(
+                eq(
+                  feishuOrgConnections.installationId,
+                  feishuOrgInstallations.id,
+                ),
+                eq(feishuOrgConnections.userId, args.userId),
+                eq(feishuOrgConnections.orgId, args.orgId),
+              ),
+            ),
+        ),
+      ),
       eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
       eq(
         feishuOrgInstallations.installationType,
@@ -136,6 +161,7 @@ function feishuStatusInstallationReadPlan(args: {
 type FeishuStatusInstallationRow = Pick<
   typeof feishuOrgInstallations.$inferSelect,
   | "id"
+  | "orgId"
   | "appId"
   | "platform"
   | "botName"
@@ -151,10 +177,15 @@ type FeishuStatusInstallationRow = Pick<
 function feishuInstallationStatusFromRow(
   installation: FeishuStatusInstallationRow,
   connectedUserNameByInstallationId: ReadonlyMap<string, string | null>,
-  args: { readonly orgId: string; readonly userId: string },
+  args: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly isAdmin: boolean;
+  },
 ): FeishuInstallationStatus {
   return {
     id: installation.id,
+    canManage: args.isAdmin && installation.orgId === args.orgId,
     platform: installation.platform,
     isConnected: connectedUserNameByInstallationId.has(installation.id),
     connectedUserName:
@@ -183,7 +214,7 @@ function feishuInstallationStatusFromRow(
 
 function feishuStatusMemberReadPlan(
   installations: readonly { readonly id: string }[],
-  userId: string,
+  args: { readonly userId: string; readonly orgId: string },
 ) {
   return {
     columns: {
@@ -199,7 +230,7 @@ function feishuStatusMemberReadPlan(
           return installation.id;
         }),
       ),
-      eq(feishuOrgConnections.userId, userId),
+      feishuAccountOwnerCondition(args),
     ),
   };
 }
@@ -226,7 +257,7 @@ export const feishuConnectStatus = (args: {
     if (installations.length === 0) {
       connectedUserNameByInstallationId = new Map();
     } else {
-      const memberPlan = feishuStatusMemberReadPlan(installations, userId);
+      const memberPlan = feishuStatusMemberReadPlan(installations, args);
       const rows = await db
         .select(memberPlan.columns)
         .from(feishuOrgConnections)

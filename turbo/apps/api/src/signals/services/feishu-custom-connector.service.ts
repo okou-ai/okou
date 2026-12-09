@@ -1,3 +1,9 @@
+import { isUniqueViolation } from "../../lib/pg-errors";
+import { settle } from "../utils";
+import {
+  feishuAccountConnectorId,
+  feishuAccountOwnerCondition,
+} from "./feishu-account-owner";
 import { LARK_OFFICIAL_SKILL_MARKDOWN } from "./lark-official-skill";
 import { LARK_OFFICIAL_OAUTH_SCOPES } from "@okouai/api-contracts/validators/lark-official";
 import { decryptPersistentSecretValue } from "./crypto.utils";
@@ -88,6 +94,7 @@ interface FeishuConnectorInstallation {
   readonly platform: FeishuPlatform;
   readonly orgId: string;
   readonly customConnectorId: string | null;
+  readonly sourceCustomConnectorId: string | null;
   readonly ownerUserId: string | null;
   readonly appId: string;
   readonly encryptedAppSecret: string;
@@ -216,9 +223,12 @@ function desiredConnectorDefinition(installation: FeishuConnectorInstallation) {
   };
 }
 
-function desiredOAuthConfig(installation: FeishuConnectorInstallation) {
+function desiredOAuthConfig(
+  installation: FeishuConnectorInstallation,
+  orgId = installation.orgId,
+) {
   return {
-    orgId: installation.orgId,
+    orgId,
     providerAdapter: "feishu" as const,
     clientId: installation.appId,
     encryptedClientSecret: installation.encryptedAppSecret,
@@ -259,12 +269,13 @@ function connectorDefinitionMatches(
 function oauthConfigMatches(
   config: typeof orgCustomConnectorOauthConfigs.$inferSelect | null,
   installation: FeishuConnectorInstallation,
+  orgId = installation.orgId,
 ): boolean {
   if (!config) {
     return false;
   }
   return (
-    config.orgId === installation.orgId &&
+    config.orgId === orgId &&
     config.providerAdapter === "feishu" &&
     config.clientId === installation.appId &&
     config.encryptedClientSecret === installation.encryptedAppSecret &&
@@ -278,19 +289,16 @@ function oauthConfigMatches(
   );
 }
 
-function feishuCustomConnectorIdColumns() {
+function feishuCustomConnectorIdColumns(orgId: string) {
   return {
-    customConnectorId: feishuOrgInstallations.customConnectorId,
+    customConnectorId: feishuAccountConnectorId(orgId),
   };
 }
 
 function feishuCustomConnectorIdCondition(
   args: EnsureFeishuCustomConnectorArgs,
 ) {
-  return and(
-    eq(feishuOrgInstallations.id, args.installationId),
-    eq(feishuOrgInstallations.orgId, args.orgId),
-  );
+  return and(eq(feishuOrgInstallations.id, args.installationId));
 }
 
 interface ExistingFeishuCustomConnector {
@@ -369,7 +377,8 @@ function feishuReconciliationReadPlan(args: EnsureFeishuCustomConnectorArgs) {
     from: feishuOrgInstallations,
     columns: {
       orgId: feishuOrgInstallations.orgId,
-      customConnectorId: feishuOrgInstallations.customConnectorId,
+      customConnectorId: feishuAccountConnectorId(args.orgId),
+      sourceCustomConnectorId: feishuOrgInstallations.customConnectorId,
       ownerUserId: feishuOrgInstallations.ownerUserId,
       appId: feishuOrgInstallations.appId,
       platform: feishuOrgInstallations.platform,
@@ -424,20 +433,23 @@ function feishuConnectorMutation(
         ),
         ...desiredConnectorDefinition(installation),
         ...customConnectorSkillBundleValues(prepared.skill),
-        createdBy: installation.ownerUserId ?? args.userId,
+        createdBy:
+          installation.orgId === args.orgId
+            ? (installation.ownerUserId ?? args.userId)
+            : args.userId,
       },
     } as const;
   }
   const needsRepair =
     !connectorDefinitionMatches(existing, installation, prepared.skill) ||
-    !oauthConfigMatches(existing.oauthConfig, installation);
+    !oauthConfigMatches(existing.oauthConfig, installation, args.orgId);
   if (!needsRepair) {
     return { kind: "unchanged" } as const;
   }
   const changed =
     existing.connector.authMode !== "oauth" ||
     !isDeepStrictEqual(existing.connector.fields, []) ||
-    !oauthConfigMatches(existing.oauthConfig, installation);
+    !oauthConfigMatches(existing.oauthConfig, installation, args.orgId);
   return {
     kind: "repair",
     values: {
@@ -454,8 +466,9 @@ function feishuConnectorMutation(
 function feishuOAuthConfigWrite(
   installation: FeishuConnectorInstallation,
   connectorId: string,
+  orgId: string,
 ) {
-  const config = desiredOAuthConfig(installation);
+  const config = desiredOAuthConfig(installation, orgId);
   return {
     values: { connectorId, ...config },
     conflict: {
@@ -476,7 +489,7 @@ function feishuObservedInstallationCondition(
       feishuOrgInstallations.encryptedAppSecret,
       installation.encryptedAppSecret,
     ),
-    sql`${feishuOrgInstallations.customConnectorId} IS NOT DISTINCT FROM ${installation.customConnectorId}::uuid`,
+    sql`${feishuOrgInstallations.customConnectorId} IS NOT DISTINCT FROM ${installation.sourceCustomConnectorId}::uuid`,
     sql`${feishuOrgInstallations.ownerUserId} IS NOT DISTINCT FROM ${installation.ownerUserId}`,
     sql`${feishuOrgInstallations.botName} IS NOT DISTINCT FROM ${installation.botName}`,
   );
@@ -595,6 +608,14 @@ const prepareFeishuReconciliation$ = command(
       installed,
       mutation,
       plan: feishuReconciliationPublicationPlan(args, installed, existing),
+      oauth: feishuOAuthConfigWrite(
+        installed,
+        prepared.connectorId,
+        args.orgId,
+      ),
+      needsLink:
+        installed.orgId === args.orgId &&
+        installed.sourceCustomConnectorId !== prepared.connectorId,
     };
   },
 );
@@ -607,7 +628,10 @@ function feishuDefinitionCreateSource(
   return customConnectorCreateSource({
     connectorId: prepared.connectorId,
     orgId: args.orgId,
-    userId: installed.ownerUserId ?? args.userId,
+    userId:
+      args.orgId === installed.orgId
+        ? (installed.ownerUserId ?? args.userId)
+        : args.userId,
     slug: getFeishuCustomConnectorSlug(args.installationId, installed.platform),
     definition: {
       kind: "http",
@@ -622,11 +646,12 @@ function feishuDefinitionCreateSource(
 function feishuOAuthPublicationSource(
   installation: FeishuConnectorInstallation,
   definitionId: SQL,
+  orgId: string,
 ) {
   return customConnectorOAuthCreateSource(
     definitionId,
-    installation.orgId,
-    desiredOAuthConfig(installation),
+    orgId,
+    desiredOAuthConfig(installation, orgId),
     installation.encryptedAppSecret,
   );
 }
@@ -714,7 +739,7 @@ const ensureFeishuCustomConnector$ = command(
     if (preparation.kind !== "prepared") {
       return preparation;
     }
-    const { installed, mutation, plan } = preparation;
+    const { installed, mutation, plan, oauth, needsLink } = preparation;
     const definition =
       mutation.kind === "create"
         ? db.$with("feishu_published_definition").as(
@@ -750,7 +775,6 @@ const ensureFeishuCustomConnector$ = command(
                   ),
                 ),
             );
-    const oauth = feishuOAuthConfigWrite(installed, prepared.connectorId);
     const config =
       mutation.kind === "unchanged"
         ? db.$with("feishu_published_oauth").as(
@@ -779,6 +803,7 @@ const ensureFeishuCustomConnector$ = command(
                       sql`${definition.id}`.mapWith(
                         orgCustomConnectorOauthConfigs.connectorId,
                       ),
+                      args.orgId,
                     ),
                   )
                   .from(definition),
@@ -797,6 +822,7 @@ const ensureFeishuCustomConnector$ = command(
         .where(
           and(
             feishuCustomConnectorIdCondition(args),
+            eq(feishuOrgInstallations.orgId, args.orgId),
             configured,
             sql`${feishuOrgInstallations.customConnectorId} IS DISTINCT FROM ${prepared.connectorId}::uuid`,
           ),
@@ -814,7 +840,7 @@ const ensureFeishuCustomConnector$ = command(
           definition,
           config,
           linked,
-          installed.customConnectorId !== prepared.connectorId,
+          needsLink,
         ),
       )
       .from(sql`(VALUES (1)) AS feishu_publication_result`);
@@ -836,11 +862,11 @@ export const ensureManagedFeishuConnector$ = command(
     const db = set(writeDb$);
     const installation = await set(loadFeishuConnectorConfig$, args);
     signal.throwIfAborted();
-    if (!installation || installation.orgId !== args.orgId) {
+    if (!installation) {
       return null;
     }
     const targetQuery = db
-      .select(feishuCustomConnectorIdColumns())
+      .select(feishuCustomConnectorIdColumns(args.orgId))
       .from(feishuOrgInstallations);
     const [target] = await targetQuery
       .where(feishuCustomConnectorIdCondition(args))
@@ -869,7 +895,32 @@ export const ensureManagedFeishuConnector$ = command(
         signal,
       );
       const result = await (async () => {
-        const attempt = await reconciliation;
+        const outcome = await settle(reconciliation, signal);
+        if (!outcome.ok) {
+          // The losing statement rolled back atomically. Resolve only the
+          // committed definition winner; do not replay an uncertain publication.
+          if (
+            isUniqueViolation(
+              outcome.error,
+              "idx_org_custom_connectors_org_slug",
+            )
+          ) {
+            const [winner] = await db
+              .select(feishuCustomConnectorIdColumns(args.orgId))
+              .from(feishuOrgInstallations)
+              .where(feishuCustomConnectorIdCondition(args))
+              .limit(1);
+            signal.throwIfAborted();
+            if (winner?.customConnectorId) {
+              return {
+                kind: "stale-target" as const,
+                connectorId: winner.customConnectorId,
+              };
+            }
+          }
+          throw outcome.error;
+        }
+        const attempt = outcome.value;
         if (attempt.kind === "reconciled" && attempt.connector.runtimeChanged) {
           await set(
             publishConnectorRuntimeSyncWakeups$,
@@ -1016,12 +1067,13 @@ export const deleteFeishuInstallationAndCustomConnector$ = command(
 export function feishuConnectorAccountMutationReadPlan(args: {
   readonly installationId: string;
   readonly userId: string;
+  readonly orgId: string;
 }) {
   return {
     columns: { connectorId: feishuOrgConnections.connectorId },
     condition: and(
       eq(feishuOrgConnections.installationId, args.installationId),
-      eq(feishuOrgConnections.userId, args.userId),
+      feishuAccountOwnerCondition(args),
     ),
   };
 }
@@ -1049,15 +1101,14 @@ interface FeishuOAuthConnectionScope {
 export function feishuOAuthMemberReadPlan(args: FeishuOAuthConnectionScope) {
   return {
     from: feishuOrgConnections,
-    needsRead:
-      args.memberConnectorId === undefined || args.feishuOpenId === undefined,
+    needsRead: true,
     columns: {
       connectorId: feishuOrgConnections.connectorId,
       feishuOpenId: feishuOrgConnections.feishuOpenId,
     },
     condition: and(
       eq(feishuOrgConnections.installationId, args.installationId),
-      eq(feishuOrgConnections.userId, args.userId),
+      feishuAccountOwnerCondition(args),
     ),
   };
 }
@@ -1069,33 +1120,23 @@ export function feishuOAuthMemberFromRows(
     "connectorId" | "feishuOpenId"
   >[],
 ) {
-  let memberConnectorId = args.memberConnectorId;
-  let feishuOpenId = args.feishuOpenId;
-  if (memberConnectorId === undefined || feishuOpenId === undefined) {
-    if (connectionRows.length !== 1) {
-      return null;
-    }
-    const [connectionRow] = connectionRows;
-    if (
-      !connectionRow ||
-      (memberConnectorId !== undefined &&
-        memberConnectorId !== connectionRow.connectorId) ||
-      (feishuOpenId !== undefined &&
-        feishuOpenId !== connectionRow.feishuOpenId)
-    ) {
-      return null;
-    }
-    memberConnectorId = connectionRow.connectorId;
-    feishuOpenId = connectionRow.feishuOpenId;
+  if (connectionRows.length !== 1) {
+    return null;
   }
+  const member = connectionRows[0];
   if (
-    memberConnectorId === undefined ||
-    memberConnectorId === null ||
-    feishuOpenId === undefined
+    !member?.connectorId ||
+    (args.memberConnectorId !== undefined &&
+      args.memberConnectorId !== member.connectorId) ||
+    (args.feishuOpenId !== undefined &&
+      args.feishuOpenId !== member.feishuOpenId)
   ) {
     return null;
   }
-  return { memberConnectorId, feishuOpenId };
+  return {
+    memberConnectorId: member.connectorId,
+    feishuOpenId: member.feishuOpenId,
+  };
 }
 
 export function feishuOAuthInstallationReadPlan(
@@ -1103,11 +1144,8 @@ export function feishuOAuthInstallationReadPlan(
 ) {
   return {
     from: feishuOrgInstallations,
-    columns: { customConnectorId: feishuOrgInstallations.customConnectorId },
-    condition: and(
-      eq(feishuOrgInstallations.orgId, args.orgId),
-      eq(feishuOrgInstallations.id, args.installationId),
-    ),
+    columns: { customConnectorId: feishuAccountConnectorId(args.orgId) },
+    condition: and(eq(feishuOrgInstallations.id, args.installationId)),
   };
 }
 

@@ -1,3 +1,4 @@
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
@@ -127,7 +128,7 @@ function createFeishuStoredLaunchContext(
               .from(userFeatureSwitches)
               .where(
                 and(
-                  eq(userFeatureSwitches.orgId, args.orgId),
+                  eq(userFeatureSwitches.orgId, feishuOrgInstallations.orgId),
                   isNotNull(ownerId),
                   or(
                     eq(feishuOrgInstallations.platform, "lark"),
@@ -137,7 +138,12 @@ function createFeishuStoredLaunchContext(
                     ne(feishuOrgInstallations.installationType, "official"),
                     isNotNull(feishuOrgInstallations.setupCompletedAt),
                   ),
-                  actorFeatureSwitches$ ? ne(ownerId, args.userId) : undefined,
+                  actorFeatureSwitches$
+                    ? or(
+                        ne(ownerId, args.userId),
+                        ne(feishuOrgInstallations.orgId, args.orgId),
+                      )
+                    : undefined,
                   or(
                     eq(userFeatureSwitches.userId, ownerId),
                     eq(userFeatureSwitches.userId, ORG_SENTINEL_USER_ID),
@@ -154,6 +160,7 @@ function createFeishuStoredLaunchContext(
         chatType: chatFeishuContext.chatType,
         tenantKey: feishuOrgInstallations.feishuTenantKey,
         platform: feishuOrgInstallations.platform,
+        installationOrgId: feishuOrgInstallations.orgId,
         installationType: feishuOrgInstallations.installationType,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
         ownerUserId: feishuOrgInstallations.ownerUserId,
@@ -207,7 +214,7 @@ function createFeishuStoredLaunchContext(
         feishuOrgInstallations,
         and(
           eq(feishuOrgInstallations.id, chatFeishuContext.installationId),
-          eq(feishuOrgInstallations.orgId, args.orgId),
+          feishuAccountOwnerCondition(args),
         ),
       )
       .where(
@@ -250,12 +257,16 @@ export function createFeishuLaunchContext(
     const { row, args } = stored;
     const availability = feishuInstallationAvailabilityReadPlan({
       ...row,
-      orgId: args.orgId,
+      orgId: row.installationOrgId,
     });
     if (availability.kind === "resolved") {
       return availability.enabled ? requiredFeishuLaunchContext(row) : null;
     }
-    if (actorFeatureSwitches$ && availability.scope.userId === args.userId) {
+    if (
+      actorFeatureSwitches$ &&
+      row.installationOrgId === args.orgId &&
+      availability.scope.userId === args.userId
+    ) {
       const enabled = isFeishuInstallationFeatureEnabled(
         availability.scope.installationType,
         await get(actorFeatureSwitches$),

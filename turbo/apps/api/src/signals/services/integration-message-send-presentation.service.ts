@@ -1,3 +1,4 @@
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
@@ -41,7 +42,7 @@ export const resolveFeishuMessageSendFooter$ = command(
         and(
           eq(feishuOrgConnections.installationId, args.installationId),
           eq(feishuOrgConnections.userId, labels.runOwner.userId),
-          eq(feishuOrgInstallations.orgId, labels.runOwner.orgId),
+          feishuAccountOwnerCondition(labels.runOwner),
         ),
       )
       .limit(1);
