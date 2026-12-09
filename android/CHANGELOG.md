@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.106.0](https://github.com/okou-ai/okou/compare/android-v0.105.1...android-v0.106.0) (2026-12-09)
+
+
+### Features
+
+* **android:** add directory cards to blank workspace search ([#55144](https://github.com/okou-ai/okou/issues/55144)) ([0e62bb1](https://github.com/okou-ai/okou/commit/0e62bb1b64c9aa83d2168f5180a3f44cb7519cc3))
+
 ## [0.105.1](https://github.com/okou-ai/okou/compare/android-v0.105.0...android-v0.105.1) (2026-12-08)
 
 
