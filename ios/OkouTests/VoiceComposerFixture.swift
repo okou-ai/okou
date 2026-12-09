@@ -111,11 +111,14 @@ final class VoiceComposerState: Sendable {
 }
 
 final class VoiceComposerFixture: Sendable {
+  static let voiceClipID = "73000000-0000-4000-8000-000000000002"
   let state: VoiceComposerState
   let http: ChatHTTPFixture
   init() {
     let state = VoiceComposerState()
     self.state = state
+    let recording = Bundle(for: VoiceComposerFixture.self).url(
+      forResource: "voice-speech", withExtension: "wav")
     http = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-drafts/composer":
@@ -136,7 +139,7 @@ final class VoiceComposerFixture: Sendable {
           request.url?.deletingLastPathComponent()
             .appendingPathComponent("voice-object"))
         return try ChatHTTPResponse(json: [
-          "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+          "id": MessageJSON.string(VoiceComposerFixture.voiceClipID),
           "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
           "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
         ])
@@ -145,10 +148,20 @@ final class VoiceComposerFixture: Sendable {
         return ChatHTTPResponse(body: "")
       case "/api/uploads/complete":
         return try ChatHTTPResponse(json: [
-          "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+          "id": MessageJSON.string(VoiceComposerFixture.voiceClipID),
           "filename": .string("Voice recording.wav"), "contentType": .string("audio/wav"),
           "size": .number(32044), "url": .string("/artifacts/voice.wav")
         ])
+      case "/api/web/file-url":
+        // The draft's voice chip resolves the uploaded clip to show its length.
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url",
+            query: ["file_id": VoiceComposerFixture.voiceClipID]),
+          let recording
+        else { throw URLError(.unsupportedURL) }
+        return try ChatHTTPResponse(
+          json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
       case "/api/voice-io/quota":
         let quota = state.value.withLock { value in
           value.quotaApproved = false
@@ -208,6 +221,18 @@ final class VoiceComposerFixture: Sendable {
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
       storage: storage, didFail: didFail, voiceCapture: capture)
+  }
+}
+
+/// Waits until the draft's voice chip shows its clip's length. The chip reads the clip when it
+/// appears, so a case that leaves a clip in a mounted composer finishes that read itself instead
+/// of leaving its request to arrive during the next case.
+@MainActor
+func waitForComposerVoiceClip(
+  in window: UIWindow, file: StaticString = #filePath, line: UInt = #line
+) async throws {
+  try await eventually(file: file, line: line) {
+    nativeViews(in: window).contains { ($0 as? VoiceClipControl)?.duration != nil }
   }
 }
 

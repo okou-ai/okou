@@ -133,7 +133,10 @@ describe("workflow schema physical identity", () => {
           "idx_workflows_org_owner",
           "idx_workflows_public_org_name_unique",
         ],
-        checks: ["workflows_official_installation_check"],
+        checks: [
+          "workflows_official_installation_check",
+          "workflows_organization_role_check",
+        ],
       },
       workflowUserAutomationThreads: {
         indexes: [

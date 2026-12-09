@@ -20,6 +20,7 @@ import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$ } from "../external/db";
 import { dailyCheckinStatus$ } from "./daily-check-in.service";
 import { getStartedUtcDay } from "./get-started-rewards.service";
+import type { RewardCatalog } from "./reward-catalog";
 
 const summary = object({
   groups: array(
@@ -38,9 +39,16 @@ const summary = object({
 });
 
 function advertisedCredits(
-  offer: { covered: number; offer: number } | undefined,
+  offer: { covered: number; offer: number; offeredCount: number } | undefined,
   rule: { readonly amount: number; readonly limit: number | null },
+  catalogAmount: number | undefined,
 ) {
+  if (offer && offer.offeredCount > 0) {
+    return offer.offer;
+  }
+  if (catalogAmount !== undefined) {
+    return catalogAmount;
+  }
   const mode = env("OKOU_TASK_INVOICE_OFFERS_ONLY");
   if (
     mode === "true" ||
@@ -61,6 +69,7 @@ export const readGetStartedStatus$ = command(
       admin: boolean;
       showInvites: boolean;
     },
+    catalog: RewardCatalog | null,
     signal: AbortSignal,
   ): Promise<GetStartedStatus> => {
     const { userId, orgId, admin, showInvites } = identity;
@@ -162,7 +171,7 @@ export const readGetStartedStatus$ = command(
               : Math.min(group?.completed ?? 0, rule.limit ?? Infinity);
           return {
             key,
-            rewardAmount: advertisedCredits(group, rule),
+            rewardAmount: advertisedCredits(group, rule, catalog?.rewards[key]),
             offeredCount: group?.offeredCount ?? 0,
             rewardTarget: rule.target,
             limit: rule.limit,

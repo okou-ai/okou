@@ -171,7 +171,7 @@ test("workspace-workflow-permissions-001 (1/4) lets a member create and copy pri
       visibility: "private",
       ownerUserId: alice.userId,
       canManage: true,
-      canPublish: false,
+      canPublish: true,
     });
   }
   const copyId = copy.body.id;
@@ -192,9 +192,17 @@ test("workspace-workflow-permissions-001 (1/4) lets a member create and copy pri
   await accept(copyWorkflow(alice, sourceId), [409]);
 });
 
-test("workspace-workflow-permissions-001 (2/4) forbids a member's public creation and publication", async () => {
+test("workspace-workflow-permissions-001 (2/4) lets a member create and publish her own shared Workflows", async () => {
   const { alice, sourceId } = await teamWithPublicWorkflow();
   const copyId = await aliceOverrideCopy(alice, sourceId);
+  await accept(
+    app(workflowsDetailContract).update({
+      headers: as(alice),
+      params: { workflowId: copyId },
+      body: { name: `alice-shared-${randomUUID().slice(0, 8)}` },
+    }),
+    [200],
+  );
 
   const publicCreation = await app(workflowsCollectionContract).create({
     headers: as(alice),
@@ -209,7 +217,7 @@ test("workspace-workflow-permissions-001 (2/4) forbids a member's public creatio
   });
 
   expect([publicCreation.status, memberPublish.status]).toStrictEqual([
-    403, 403,
+    201, 200,
   ]);
 });
 

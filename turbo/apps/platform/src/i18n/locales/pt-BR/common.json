@@ -7988,6 +7988,16 @@
       "noWorkflows": "Nenhum fluxo de trabalho ainda. Crie um no chat para continuar."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Membros podem editar conteúdo e arquivos",
+        "help": "Escolha quem pode usar e editar este fluxo de trabalho.",
+        "label": "Acesso",
+        "onlyMeHelp": "Somente você pode acessar",
+        "ownerHelp": "Somente você pode alterar o acesso ou excluir este fluxo de trabalho.",
+        "sharedHelp": "Somente o proprietário pode alterar o acesso ou excluir este fluxo de trabalho.",
+        "viewerHelp": "Membros podem usar e copiar",
+        "workspaceRole": "Espaço de trabalho · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} e todas as automações vinculadas serão excluídos.",
         "dangerDescription": "Exclua este fluxo de trabalho e suas automações. Esta ação não pode ser desfeita.",

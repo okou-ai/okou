@@ -7988,6 +7988,16 @@
       "noWorkflows": "Nessun flusso di lavoro ancora. Creane uno in chat per continuare."
     },
     "detail": {
+      "access": {
+        "editorHelp": "I membri possono modificare contenuti e file",
+        "help": "Scegli chi può usare e modificare questo workflow.",
+        "label": "Accesso",
+        "onlyMeHelp": "Solo tu puoi accedere",
+        "ownerHelp": "Solo tu puoi modificare l’accesso o eliminare questo workflow.",
+        "sharedHelp": "Solo il proprietario può modificare l’accesso o eliminare questo workflow.",
+        "viewerHelp": "I membri possono usare e copiare",
+        "workspaceRole": "Spazio di lavoro · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} e tutte le automazioni associate verranno eliminate.",
         "dangerDescription": "Elimina questo flusso di lavoro e le relative automazioni. Questa azione non può essere annullata.",

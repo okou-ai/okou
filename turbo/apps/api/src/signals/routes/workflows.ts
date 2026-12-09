@@ -18,6 +18,8 @@ import {
   type CopyWorkflowDatabaseResult,
 } from "./workflow-copy-publication-plans";
 import { randomUUID } from "node:crypto";
+import { FeatureSwitchKey, isFeatureEnabled } from "@okouai/core";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 import { command, computed } from "ccstate";
 import {
@@ -106,6 +108,7 @@ import {
   loadVisibleWorkflowById$,
   type VisibleWorkflow,
   requireWorkflowPermission,
+  canEditWorkflow,
   workflowSummary,
   workflowList,
   type WorkflowMember,
@@ -279,9 +282,6 @@ function workflowCreationRowValues(
 
 const validateWorkflowCreation$ = command(
   async ({ set }, args: WorkflowCreationInput, signal: AbortSignal) => {
-    if (args.visibility === "public" && args.member.role !== "admin") {
-      return forbidden("Only workspace admins can create public workflows");
-    }
     return await set(
       requireWorkflowSlugAvailable$,
       {
@@ -391,6 +391,9 @@ function workflowCreationSource(
       visibility: sql`${sql.param(v.visibility, workflows.visibility)}`
         .mapWith(workflows.visibility)
         .as("visibility"),
+      organizationRole: sql`'viewer'`
+        .mapWith(workflows.organizationRole)
+        .as("organization_role"),
       instruction: sql`${sql.param(v.instruction, workflows.instruction)}`
         .mapWith(nullableDriverValueDecoder(workflows.instruction))
         .as("instruction"),
@@ -791,13 +794,10 @@ const updateWorkflowInner$ = command(
       return conflict(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
     }
 
-    const permissionError = requireWorkflowPermission(
-      visible.workflow,
-      member,
-      "update workflow",
-    );
-    if (permissionError) {
-      return permissionError;
+    if (!canEditWorkflow(visible.workflow, member)) {
+      return forbidden(
+        "Only the workflow owner or a shared editor can update workflow",
+      );
     }
 
     if (
@@ -1451,9 +1451,11 @@ const applyWorkflowVisibility$ = command(
         | "name"
         | "officialDefinitionName"
         | "visibility"
+        | "organizationRole"
       >;
       readonly updatedByUserId: string;
       readonly visibility: "public" | "private";
+      readonly organizationRole?: "viewer" | "editor";
     },
     signal: AbortSignal,
   ): Promise<boolean | ReturnType<typeof conflict>> => {
@@ -1463,6 +1465,7 @@ const applyWorkflowVisibility$ = command(
         .update(workflows)
         .set({
           visibility: args.visibility,
+          organizationRole: args.organizationRole ?? "viewer",
           updatedBy: args.updatedByUserId,
           updatedAt: nowDate(),
         })
@@ -1472,6 +1475,7 @@ const applyWorkflowVisibility$ = command(
             eq(workflows.orgId, args.workflow.orgId),
             eq(workflows.ownerUserId, args.workflow.ownerUserId),
             eq(workflows.visibility, args.workflow.visibility),
+            eq(workflows.organizationRole, args.workflow.organizationRole),
             isNull(workflows.officialDefinitionName),
           ),
         )
@@ -1571,10 +1575,6 @@ const publishInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (workflow.visibility === "public") {
     return { status: 200 as const, body: summaryFrom(loaded, {}) };
-  }
-
-  if (member.role !== "admin") {
-    return forbidden("Only workspace admins can publish workflows");
   }
 
   const slugError = await set(
@@ -1686,7 +1686,144 @@ const demoteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+function workflowAccess(workflow: WorkflowRow, member: WorkflowMember) {
+  return {
+    visibility:
+      workflow.visibility === "public"
+        ? ("organization" as const)
+        : ("private" as const),
+    organizationRole: workflow.organizationRole,
+    canEdit: canEditWorkflow(workflow, member),
+    canManage: workflowSummary({ workflow, member }).canManage,
+  };
+}
+
+const loadWorkflowSharing$ = command(
+  async ({ get, set }, workflowId: string, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const auth = get(organizationAuthContext$);
+    const context = await set(
+      loadUserFeatureSwitchContext$,
+      auth.orgId,
+      auth.userId,
+      signal,
+    );
+    if (!isFeatureEnabled(FeatureSwitchKey.WorkflowSharingRoles, context)) {
+      return forbidden("Workflow sharing roles are not available");
+    }
+    return await set(
+      loadVisibilityTransition$,
+      {
+        orgId: auth.orgId,
+        member: memberFromAuth(auth),
+        workflowId,
+      },
+      signal,
+    );
+  },
+);
+
+const getWorkflowAccessInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { workflowId } = get(
+      pathParamsOf(workflowVisibilityContract.getAccess),
+    );
+    const loaded = await set(loadWorkflowSharing$, workflowId, signal);
+    if ("status" in loaded) {
+      return loaded;
+    }
+    return {
+      status: 200 as const,
+      body: workflowAccess(loaded.workflow, loaded.member),
+    };
+  },
+);
+
+const updateWorkflowAccessBody$ = bodyResultOf(
+  workflowVisibilityContract.updateAccess,
+);
+const updateWorkflowAccessInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { workflowId } = get(
+      pathParamsOf(workflowVisibilityContract.updateAccess),
+    );
+    const parsed = await get(updateWorkflowAccessBody$);
+    signal.throwIfAborted();
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+    const loaded = await set(loadWorkflowSharing$, workflowId, signal);
+    if ("status" in loaded) {
+      return loaded;
+    }
+    if (loaded.workflow.officialDefinitionName !== null) {
+      return conflict(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
+    }
+    const denied = requireWorkflowPermission(
+      loaded.workflow,
+      loaded.member,
+      "change workflow sharing",
+    );
+    if (denied) {
+      return denied;
+    }
+    const visibility =
+      parsed.data.visibility === "organization" ? "public" : "private";
+    const organizationRole =
+      visibility === "private" ? "viewer" : parsed.data.organizationRole;
+    if (loaded.workflow.visibility !== visibility) {
+      const slugError = await set(
+        requireWorkflowSlugAvailable$,
+        {
+          orgId: loaded.workflow.orgId,
+          ownerUserId: loaded.workflow.ownerUserId,
+          visibility,
+          name: loaded.workflow.name,
+          excludeWorkflowId: workflowId,
+        },
+        signal,
+      );
+      if (slugError) {
+        return slugError;
+      }
+    }
+    const updated = await set(
+      applyWorkflowVisibility$,
+      {
+        workflow: loaded.workflow,
+        updatedByUserId: loaded.member.userId,
+        visibility,
+        organizationRole,
+      },
+      signal,
+    );
+    if (typeof updated !== "boolean") {
+      return updated;
+    }
+    if (!updated) {
+      return conflict(
+        "Workflow changed during sharing update; retry the request",
+      );
+    }
+    return {
+      status: 200 as const,
+      body: workflowAccess(
+        { ...loaded.workflow, visibility, organizationRole },
+        loaded.member,
+      ),
+    };
+  },
+);
+
 export const workflowsRoutes: readonly RouteEntry[] = [
+  {
+    route: workflowVisibilityContract.getAccess,
+    handler: authRoute(workflowReadAuth, getWorkflowAccessInner$),
+  },
+  {
+    route: workflowVisibilityContract.updateAccess,
+    handler: authRoute(workflowWriteAuth, updateWorkflowAccessInner$),
+  },
   {
     route: workflowsDetailContract.ownerProfile,
     handler: authRoute(workflowReadAuth, getWorkflowOwnerProfileInner$),

@@ -37,6 +37,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     XCTAssertTrue(composer.hasContent)
     XCTAssertEqual(fixture.state.value.withLock { $0.audioUploads }, 0)
     XCTAssertEqual(fixture.state.value.withLock { $0.polishRequests }, 0)
+    try await waitForComposerVoiceClip(in: window)
     composer.close()
     let reopened = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { reopened.close() }

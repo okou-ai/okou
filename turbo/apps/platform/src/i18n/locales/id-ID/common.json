@@ -7866,6 +7866,16 @@
       "noWorkflows": "Belum ada alur kerja. Buat satu di chat untuk melanjutkan."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Anggota dapat mengedit konten dan file",
+        "help": "Pilih siapa yang dapat menggunakan dan mengedit alur kerja ini.",
+        "label": "Akses",
+        "onlyMeHelp": "Hanya Anda yang dapat mengakses",
+        "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus alur kerja ini.",
+        "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus alur kerja ini.",
+        "viewerHelp": "Anggota dapat menggunakan dan menyalin",
+        "workspaceRole": "Ruang kerja · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} dan semua otomatisasi yang terikat akan dihapus.",
         "dangerDescription": "Hapus alur kerja ini dan otomatisasinya. Tindakan ini tidak dapat dibatalkan.",

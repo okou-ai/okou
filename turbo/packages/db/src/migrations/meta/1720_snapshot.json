@@ -1,5 +1,5 @@
 {
-  "id": "9c04366e-a0f1-406b-9d67-ac8d1f830875",
+  "id": "d9d2c176-9867-459e-8829-e1704526ff89",
   "prevId": "4ace71f0-5d66-42d6-b993-ac39a4351693",
   "version": "7",
   "dialect": "postgresql",
@@ -21294,113 +21294,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.gmail_send_queue": {
-      "name": "gmail_send_queue",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "mail_draft_id": {
-          "name": "mail_draft_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector_id": {
-          "name": "connector_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "gmail_send_queue_mail_draft_unique": {
-          "name": "gmail_send_queue_mail_draft_unique",
-          "columns": [
-            {
-              "expression": "mail_draft_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_gmail_send_queue_connector_created": {
-          "name": "idx_gmail_send_queue_connector_created",
-          "columns": [
-            {
-              "expression": "connector_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gmail_send_queue_mail_draft_id_mail_drafts_id_fk": {
-          "name": "gmail_send_queue_mail_draft_id_mail_drafts_id_fk",
-          "tableFrom": "gmail_send_queue",
-          "tableTo": "mail_drafts",
-          "columnsFrom": [
-            "mail_draft_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.mail_draft_batches": {
       "name": "mail_draft_batches",
       "schema": "",
@@ -37402,6 +37295,13 @@
           "notNull": true,
           "default": "'private'"
         },
+        "organization_role": {
+          "name": "organization_role",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'viewer'"
+        },
         "instruction": {
           "name": "instruction",
           "type": "text",
@@ -38447,6 +38347,13 @@
           "notNull": true,
           "default": "'private'"
         },
+        "organization_role": {
+          "name": "organization_role",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'viewer'"
+        },
         "instruction": {
           "name": "instruction",
           "type": "text",
@@ -38692,6 +38599,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "workflows_organization_role_check": {
+          "name": "workflows_organization_role_check",
+          "value": "\"workflows\".\"organization_role\" IN ('viewer', 'editor')"
+        },
         "workflows_official_installation_check": {
           "name": "workflows_official_installation_check",
           "value": "\"workflows\".\"official_definition_name\" IS NULL OR (\n          \"workflows\".\"official_definition_name\" = \"workflows\".\"name\"\n          AND \"workflows\".\"visibility\" = 'private'\n          AND \"workflows\".\"instruction\" IS NULL\n          AND \"workflows\".\"display_name\" IS NULL\n          AND \"workflows\".\"description\" IS NULL\n        )"

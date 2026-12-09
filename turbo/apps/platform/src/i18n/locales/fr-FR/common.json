@@ -7988,6 +7988,16 @@
       "noWorkflows": "Pas encore de workflow. Créez-en un en chat pour continuer."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Les membres peuvent modifier le contenu et les fichiers",
+        "help": "Choisissez qui peut utiliser et modifier ce workflow.",
+        "label": "Accès",
+        "onlyMeHelp": "Vous seul avez accès",
+        "ownerHelp": "Vous seul pouvez modifier l’accès ou supprimer ce workflow.",
+        "sharedHelp": "Seul le propriétaire peut modifier l’accès ou supprimer ce workflow.",
+        "viewerHelp": "Les membres peuvent utiliser et copier",
+        "workspaceRole": "Espace de travail · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} et toutes les automatisations associées seront supprimés.",
         "dangerDescription": "Supprimer ce workflow et ses automatisations. Cette action est irréversible.",
