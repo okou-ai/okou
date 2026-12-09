@@ -24,6 +24,10 @@ affected content and cache, stops pending retries, and prevents late results
 from restoring access. A write rejection on a still-readable resource leaves
 its authorized content available. See [workspace entry](../features/workspace.md).
 
+When a persisted server cache cannot be read or written, keep the confirmed
+content already in memory usable and let subsequent sync restore the local
+copy. Cache storage failures stay silent in the UI.
+
 Media bytes are an application-owned disposable cache, separate from
 permission-scoped business snapshots. Keep cached images and thumbnails
 across restarts and authorization changes; the image library owns memory

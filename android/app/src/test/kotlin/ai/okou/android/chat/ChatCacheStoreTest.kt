@@ -20,6 +20,7 @@ import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chatEventWire
+import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
@@ -30,7 +31,6 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -90,13 +90,12 @@ class ChatCacheStoreTest {
                 assertNull(
                     store.prepareChatList(identity.copy(userId = "other"), Dispatchers.Default),
                 )
-                val rejected = runCatching {
+                assertNull(
                     store.prepareChatList(
                         identity.copy(authorizationScope = "changed"),
                         Dispatchers.Default,
-                    )
-                }
-                assertTrue(rejected.exceptionOrNull() is IOException)
+                    ),
+                )
                 assertEquals(checkpoint, lease.load()?.checkpoint)
             }
     }
@@ -340,7 +339,7 @@ class ChatCacheStoreTest {
         store
             .open(identity.copy(authorizationScope = "restricted")) { true }
             .use {
-                assertTrue(runCatching { it.loadProjects() }.exceptionOrNull() is IOException)
+                assertNull(it.loadProjects())
                 it.saveProjects(snapshot, 3456)
                 assertEquals(snapshot, checkNotNull(it.loadProjects()).checkpoint)
             }
@@ -403,11 +402,75 @@ class ChatCacheStoreTest {
         store
             .open(identity.copy(authorizationScope = "restricted")) { true }
             .use {
-                assertTrue(runCatching { it.load() }.exceptionOrNull() is IOException)
+                assertNull(it.load())
                 val rebuilt =
                     checkpoint(chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23))
                 it.save(rebuilt, 3456)
                 assertEquals(rebuilt, checkNotNull(it.load()).checkpoint)
+            }
+    }
+
+    @Test
+    fun historyAuthorizationAndEventVersionMismatchesRequireAFullReplacement() = runTest {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val restricted = identity.copy(authorizationScope = "restricted")
+        val rows =
+            listOf(
+                HistoryEvent.decode(historyEventWire(id = "first", seq = 1)),
+                HistoryEvent.decode(historyEventWire(id = "last", seq = 2)),
+            )
+        val full = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor("last", 2))
+        val visible = full.copy(rows = rows.takeLast(1))
+        store.open(identity) { true }.use { it.saveHistory(full, 1234) }
+        store
+            .open(restricted) { true }
+            .use {
+                assertNull(it.loadHistory(CHAT_PERSONAL))
+                it.saveHistory(visible, 2345)
+                assertEquals(visible, it.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            }
+        store.close()
+        BundledSQLiteDriver().open(root.resolve("chats.db").path).use {
+            it.execSQL("UPDATE history_scopes SET eventVersion = 'old-event-version'")
+        }
+        store
+            .open(restricted) { true }
+            .use {
+                assertNull(it.loadHistory(CHAT_PERSONAL))
+                it.saveHistory(full, 3456)
+                assertEquals(full, it.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            }
+    }
+
+    @Test
+    fun corruptDatabaseReopensAndAcceptsConfirmedSnapshots() = runTest {
+        val root = temporary.newFolder()
+        val store = cache(root)
+        val original = checkpoint()
+        val unread = CachedUnread(1234, mapOf(CHAT_PERSONAL to CHAT_DATE))
+        store
+            .open(identity) { true }
+            .use {
+                it.save(original, 1234)
+                assertTrue(it.saveUnread(unread))
+            }
+        store.close()
+        root.resolve("chats.db").writeText("This is not a SQLite database.")
+
+        store
+            .open(identity) { true }
+            .use {
+                assertNull(it.load())
+                assertEquals(unread, it.loadUnread())
+                assertTrue(it.save(original, 2345))
+            }
+        store.close()
+        store
+            .open(identity) { true }
+            .use {
+                assertEquals(original, it.load()?.checkpoint)
+                assertEquals(2345L, it.load()?.confirmedAt)
             }
     }
 

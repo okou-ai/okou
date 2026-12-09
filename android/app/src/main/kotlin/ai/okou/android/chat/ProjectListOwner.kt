@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
+import android.util.Log
 import java.util.UUID
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -58,7 +59,6 @@ internal constructor(
     val phase: ChatReadPhase = ChatReadPhase.Idle,
     internal val skeletonStartedAt: TimeMark? = null,
     val source: ChatListSource? = null,
-    val cacheUnavailable: Boolean = false,
     internal val refreshFailureOrder: Long? = null,
     val renamingId: String? = null,
     internal val pendingDeletes: Map<String, String> = emptyMap(),
@@ -143,6 +143,7 @@ internal class ProjectListOwner(
         }
 
     private var confirmedProjects: ConfirmedProjects? = null
+    private var persistedCacheEpoch: Long? = null
     private var createRequest: CreateRequest? = null
     private val createReceipts = mutableMapOf<String, ConfirmedProject>()
     private val renameReceipts = mutableMapOf<String, ProjectRenameReceipt>()
@@ -346,13 +347,17 @@ internal class ProjectListOwner(
                 requireCurrent()
                 if (state.source != ChatListSource.Network) {
                     confirmedProjects = restored
+                    persistedCacheEpoch = cached.databaseEpoch
                     publishProjects(state.copy(source = ChatListSource.Cache))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (current()) state = state.copy(cacheUnavailable = true)
+                if (current()) {
+                    persistedCacheEpoch = null
+                    Log.w("ProjectListOwner", "Could not read the Project list cache")
+                }
             }
         }
     }
@@ -365,8 +370,9 @@ internal class ProjectListOwner(
             ConfirmedProjects(checkpoint, replayProjects(checkpoint), hasArchiveMetadata)
         }
 
-    private suspend fun persistProjects(candidate: ConfirmedProjects): ConfirmedProjects =
-        try {
+    private suspend fun persistProjects(candidate: ConfirmedProjects): ConfirmedProjects {
+        val epoch = cache.databaseEpoch
+        return try {
             val written = cache.saveProjects(candidate.checkpoint, System.currentTimeMillis())
             val disk = if (written) null else cache.loadProjects()
             requireCurrent()
@@ -379,15 +385,17 @@ internal class ProjectListOwner(
                     } ?: replayConfirmedProjects(disk.checkpoint, disk.hasArchiveMetadata)
                 else candidate
             requireCurrent()
-            state = state.copy(cacheUnavailable = false)
+            persistedCacheEpoch = if (written) epoch else disk?.databaseEpoch
             selected
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             requireCurrent()
-            state = state.copy(cacheUnavailable = true)
+            persistedCacheEpoch = null
+            Log.w("ProjectListOwner", "Could not save the Project list cache")
             candidate
         }
+    }
 
     fun createProject(input: String, fromThreadId: String?) {
         if (!current()) return
@@ -898,7 +906,8 @@ internal class ProjectListOwner(
                         else checkNotNull(previous)
                     requireCurrent()
                     val selected =
-                        if (candidate === previous && !state.cacheUnavailable) candidate
+                        if (candidate === previous && persistedCacheEpoch == cache.databaseEpoch)
+                            candidate
                         else persistProjects(candidate)
                     requireCurrent()
                     confirmedProjects = selected

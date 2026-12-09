@@ -16,6 +16,7 @@ import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.settings.ModelEffort
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -166,7 +167,6 @@ data class ChatListUiState(
     internal val listRefreshFailureOrder: Long? = null,
     val confirmedAt: Long? = null,
     val source: ChatListSource? = null,
-    val cacheUnavailable: Boolean = false,
     val projectList: ProjectListUiState = ProjectListUiState(),
     val indicators: Indicators? = null,
     internal val draftThreadIds: Set<String>? = null,
@@ -203,9 +203,6 @@ data class ChatListUiState(
 
     val projectsSource: ChatListSource?
         get() = projectList.source
-
-    val projectCacheUnavailable: Boolean
-        get() = projectList.cacheUnavailable
 
     val renamingProjectId: String?
         get() = projectList.renamingId
@@ -515,6 +512,7 @@ class ChatListModel(
 
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
+    private var persistedCacheEpoch: Long? = null
     private val projection = ChatListProjection()
     private val modelEdits =
         ChatModelEditOwner(
@@ -779,18 +777,20 @@ class ChatListModel(
     /** The commit identifies when a newer checkpoint already on disk needs to be loaded. */
     private suspend fun persistChats(saved: CachedChats): CachedChats = writes.withLock {
         requireCurrent()
+        val epoch = cache.databaseEpoch
         try {
             val written = cache.save(saved.checkpoint, saved.confirmedAt)
             val disk = if (!written) cache.load() else null
             requireCurrent()
-            mutable.value = mutable.value.copy(cacheUnavailable = false)
+            persistedCacheEpoch = if (written) epoch else disk?.databaseEpoch
             if (disk != null && disk.checkpoint.cursor.seqId > saved.checkpoint.cursor.seqId) disk
             else saved
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             requireCurrent()
-            mutable.value = mutable.value.copy(cacheUnavailable = true)
+            persistedCacheEpoch = null
+            Log.w("ChatListModel", "Could not save the chat list cache")
             saved
         }
     }
@@ -1461,6 +1461,7 @@ class ChatListModel(
                 requireCurrent()
                 val state = mutable.value
                 confirmed = saved
+                persistedCacheEpoch = saved.databaseEpoch
                 projection.restore(saved.checkpoint, rows)
                 publishRows(
                     state.copy(confirmedAt = saved.confirmedAt, source = ChatListSource.Cache),
@@ -1469,7 +1470,10 @@ class ChatListModel(
                 throw cancelled
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (current()) mutable.value = mutable.value.copy(cacheUnavailable = true)
+                if (current()) {
+                    persistedCacheEpoch = null
+                    Log.w("ChatListModel", "Could not read the chat list cache")
+                }
             }
         }
         restoreJob = chatRestore
@@ -1757,7 +1761,7 @@ class ChatListModel(
         requireCurrent()
         val refreshed = CachedChats(checkpoint, wallMillis())
         val saved =
-            if (!result.changed && previous != null && !mutable.value.cacheUnavailable) {
+            if (!result.changed && previous != null && persistedCacheEpoch == cache.databaseEpoch) {
                 refreshed.also {
                     if (it.confirmedAt != previous.confirmedAt) chatConfirmationWrites.trySend(it)
                 }
