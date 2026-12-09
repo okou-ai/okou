@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.9.0](https://github.com/okou-ai/okou/compare/api-v3.8.0...api-v3.9.0) (2026-12-09)
+
+
+### Features
+
+* add workspaces entity, skills indexing, and loopback file search ([#55318](https://github.com/okou-ai/okou/issues/55318)) ([533b5fb](https://github.com/okou-ai/okou/commit/533b5fb7652bf5758aeafc75f5b8acce380922d8))
+
+
+### Bug Fixes
+
+* **api:** pass AXIOM_USAGE_QUERY_TOKEN from Doppler to API deployments ([#55341](https://github.com/okou-ai/okou/issues/55341)) ([b5ee1cc](https://github.com/okou-ai/okou/commit/b5ee1cc1e2bd260f952737111da3853304365220))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.8.0
+    * @okouai/core bumped to 8.932.1
+    * @okouai/db bumped to 3.5.0
+    * @okouai/pi-agent-runtime bumped to 1.54.8
+
 ## [3.8.0](https://github.com/okou-ai/okou/compare/api-v3.7.0...api-v3.8.0) (2026-12-09)
 
 

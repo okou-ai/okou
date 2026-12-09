@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/okou-ai/okou/compare/desktop-v1.1.0...desktop-v1.2.0) (2026-12-09)
+
+
+### Features
+
+* add workspaces entity, skills indexing, and loopback file search ([#55318](https://github.com/okou-ai/okou/issues/55318)) ([533b5fb](https://github.com/okou-ai/okou/commit/533b5fb7652bf5758aeafc75f5b8acce380922d8))
+
 ## [1.1.0](https://github.com/okou-ai/okou/compare/desktop-v1.0.0...desktop-v1.1.0) (2026-12-09)
 
 
