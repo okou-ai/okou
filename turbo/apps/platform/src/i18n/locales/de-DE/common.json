@@ -2520,10 +2520,13 @@
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"
       },
+      "emptyPrompt": "Gib Okou eine Aufgabe. Nutze / für Aktionen und @ für Kontext.",
+      "emptyPromptCompact": "Wobei kann ich helfen?",
       "followupAcceptLabel": "Übernehmen",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Chats oder Projekte suchen…",
+      "mentionArtifactHint": "Chats, Projekte und Artefakte suchen…",
+      "mentionHint": "Chats und Projekte suchen…",
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
       "presentationFormat": {
@@ -2561,7 +2564,7 @@
         "unpin": "Chat lösen"
       },
       "slashPanel": {
-        "hint": "Aktion auswählen",
+        "hint": "Aktionen und Workflows suchen…",
         "useTemplate": "Vorlage {{title}} verwenden"
       },
       "temporarilySwitchTo": "Vorübergehend wechseln zu",

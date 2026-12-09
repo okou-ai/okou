@@ -192,6 +192,9 @@ internal fun ChatComposerField(
     val colors = MaterialTheme.colorScheme
     val cardShape = RoundedCornerShape(20.dp)
     val label = stringResource(inputLabel)
+    val placeholder =
+        if (inputLabel == R.string.composer_message) stringResource(R.string.composer_empty_prompt)
+        else label
     val sendLabel = stringResource(R.string.composer_send)
     var inputFocused by remember { mutableStateOf(false) }
     val editorFocus = remember(editorKey) { FocusRequester() }
@@ -794,7 +797,7 @@ internal fun ChatComposerField(
                                 ) {
                                     if (input.value.text.isEmpty()) {
                                         Text(
-                                            label,
+                                            placeholder,
                                             modifier = Modifier.clearAndSetSemantics {},
                                             color = colors.onSurfaceVariant,
                                             style = textStyle,

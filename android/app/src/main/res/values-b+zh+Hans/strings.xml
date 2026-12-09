@@ -69,6 +69,7 @@
     <string name="composer_new">新聊天</string>
     <string name="composer_new_project">在项目中新建聊天</string>
     <string name="composer_message">发消息</string>
+    <string name="composer_empty_prompt">想让我帮你做什么？</string>
     <string name="composer_send">发送</string>
     <string name="composer_send_to">发送到</string>
     <string name="composer_use_project_name">使用此名称</string>

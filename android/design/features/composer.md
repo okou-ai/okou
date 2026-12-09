@@ -15,8 +15,8 @@ and [For You](for-you.md#directions-and-send-outcomes) at the same pre-IME
 window size and available pane width. Use `SurfaceContainerLow`, 20dp corners
 and 1dp `Outline` for the input frame. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use Material 3 default
-`bodyLarge` (16/24sp) `OnSurface` text. For empty text show `Message` with the same size, spacing
-and line height in supporting color. Align the empty cursor and hint
+`bodyLarge` (16/24sp) `OnSurface` text. For empty chat text show `What can I help with?` as a single line in supporting
+color with the same size, spacing and line height. Align the empty cursor and hint
 starts. Draft and selection include only actual input.
 
 | Area                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                               |

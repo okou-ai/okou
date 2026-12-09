@@ -2550,10 +2550,13 @@
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} slides"
       },
+      "emptyPrompt": "Dê uma tarefa ao Okou. Use / para ações e @ para adicionar contexto.",
+      "emptyPromptCompact": "Como posso ajudar?",
       "followupAcceptLabel": "Aceitar",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Pesquise conversas ou projetos…",
+      "mentionArtifactHint": "Buscar conversas, projetos e artefatos…",
+      "mentionHint": "Buscar conversas e projetos…",
       "message": "Mensagem",
       "modelForThisChat": "Modelo para este chat",
       "presentationFormat": {
@@ -2591,7 +2594,7 @@
         "unpin": "Desafixar conversa"
       },
       "slashPanel": {
-        "hint": "Escolha uma ação",
+        "hint": "Buscar ações e fluxos…",
         "useTemplate": "Usar o modelo {{title}}"
       },
       "temporarilySwitchTo": "Mudar temporariamente para",

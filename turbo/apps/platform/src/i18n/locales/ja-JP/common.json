@@ -2514,9 +2514,12 @@
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}}枚"
       },
+      "emptyPrompt": "Okou にタスクを頼みましょう。操作には /、参照には @ を使えます。",
+      "emptyPromptCompact": "何をお手伝いしましょうか？",
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
+      "mentionArtifactHint": "チャット、プロジェクト、成果物を検索…",
       "mentionHint": "チャットやプロジェクトを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
@@ -2555,7 +2558,7 @@
         "unpin": "ピン留めを解除"
       },
       "slashPanel": {
-        "hint": "アクションを選択",
+        "hint": "操作やワークフローを検索…",
         "useTemplate": "テンプレート {{title}} を使う"
       },
       "temporarilySwitchTo": "一時的な切り替え先",
