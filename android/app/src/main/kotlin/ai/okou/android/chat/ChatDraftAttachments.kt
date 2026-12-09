@@ -84,6 +84,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -543,14 +544,14 @@ internal fun ChatAttachmentFilePreview(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
+    val mediaType =
+        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).ifBlank {
+            "application/octet-stream"
+        }
     var unavailable by remember(cached) { mutableStateOf(!cached) }
     val text by
-        produceState<String?>(null, file, cached) {
-            if (
-                cached &&
-                    (contentType.startsWith("text/", ignoreCase = true) ||
-                        contentType == "application/json")
-            )
+        produceState<String?>(null, file, cached, mediaType) {
+            if (cached && (mediaType.startsWith("text/") || mediaType == "application/json"))
                 value =
                     withContext(Dispatchers.IO) {
                         try {
@@ -564,7 +565,7 @@ internal fun ChatAttachmentFilePreview(
                     }
         }
     val save =
-        rememberLauncherForActivityResult(CreateDocument(contentType)) { uri ->
+        rememberLauncherForActivityResult(CreateDocument(mediaType)) { uri ->
             if (uri != null)
                 scope.launch {
                     unavailable =
@@ -608,12 +609,16 @@ internal fun ChatAttachmentFilePreview(
                     TextButton(
                         onClick = {
                             snackbar.currentSnackbarData?.dismiss()
-                            save.launch(filename)
+                            try {
+                                save.launch(filename)
+                            } catch (_: ActivityNotFoundException) {
+                                unavailable = true
+                            }
                         },
                     ) {
                         Text(stringResource(R.string.chat_attachment_save))
                     }
-                    if (!contentType.isAttachmentImage)
+                    if (!mediaType.isAttachmentImage)
                         TextButton(
                             onClick = {
                                 val uri =
@@ -626,7 +631,7 @@ internal fun ChatAttachmentFilePreview(
                                 try {
                                     context.startActivity(
                                         Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(uri, contentType)
+                                            .setDataAndType(uri, mediaType)
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                     )
                                 } catch (_: ActivityNotFoundException) {
@@ -641,7 +646,7 @@ internal fun ChatAttachmentFilePreview(
             }
         },
     ) {
-        if (contentType.isAttachmentImage && !unavailable)
+        if (mediaType.isAttachmentImage && !unavailable)
             AsyncImage(
                 model = file,
                 contentDescription = filename,
@@ -650,7 +655,7 @@ internal fun ChatAttachmentFilePreview(
                 onError = { unavailable = true },
             )
         Text(
-            attachmentSummary(contentType, size),
+            attachmentSummary(mediaType, size),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )

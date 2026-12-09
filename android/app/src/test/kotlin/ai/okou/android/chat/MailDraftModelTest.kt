@@ -460,6 +460,101 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun gmailConflictReconnectDoesNotLockOutSendAfterReconnecting() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            fixture.onSend = {
+                fixture.drafts[firstMailId] =
+                    it.copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        detailAvailable = false,
+                    )
+                throw ApiFailure.Http(409, null, "Reconnect Gmail before continuing", null)
+            }
+
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+
+            val reconnecting = checkNotNull(model.state.value[firstMailId])
+            assertTrue(reconnecting.draft?.needsReconnect == true)
+            assertEquals(null, reconnecting.error)
+            assertTrue(model.recoverWrites().isEmpty())
+
+            fixture.drafts[firstMailId] = reviewed
+            fixture.onSend = { it.copy(status = MailDraftStatus.SENT) }
+            model.refresh(firstMailId)
+            advanceUntilIdle()
+
+            val restored = checkNotNull(model.state.value[firstMailId])
+            assertEquals(null, restored.error)
+            assertTrue(restored.canSend)
+            assertTrue(restored.canDelete)
+
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.sends)
+        }
+    }
+
+    @Test
+    fun preflightReadFailureReportsUnavailableWithoutDuplicateRead() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            fixture.readFailure = ApiFailure.Http(404, null, null, null)
+
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+
+            val entry = checkNotNull(model.state.value[firstMailId])
+            assertTrue(entry.unavailable)
+            assertEquals(null, entry.draft)
+            assertEquals(MailDraftModel.Error.ReadFailed, entry.error)
+            assertTrue(fixture.sends.isEmpty())
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        }
+    }
+
+    @Test
+    fun sendingDraftRefreshesOnReviewEntryAndWriteErrorClearsWhenDraftChanges() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+            fixture.drafts[firstMailId] = sending.copy(status = MailDraftStatus.SENDING)
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            fixture.drafts[firstMailId] = sending.copy(status = MailDraftStatus.SENT)
+
+            model.activate(listOf(firstMailId), reviewing = true)
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+
+            // A 400 rejection keeps its error while the draft is unchanged, then clears on edit.
+            model.activate(listOf(secondMailId))
+            runCurrent()
+            val second = fixture.drafts.getValue(secondMailId)
+            fixture.onSend = { throw ApiFailure.Http(400, null, "Invalid recipient", null) }
+            model.send(secondMailId, second)
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftModel.Error.WriteRejected,
+                model.state.value[secondMailId]?.error,
+            )
+
+            fixture.drafts[secondMailId] = second.copy(to = listOf("fixed@example.com"))
+            model.refresh(secondMailId)
+            advanceUntilIdle()
+            assertEquals(null, model.state.value[secondMailId]?.error)
+        }
+    }
+
+    @Test
     fun connectorSignalsRefreshOnlyVisibleDraftsFromTheMatchingProvider() = runTest {
         withFixture { fixture ->
             fixture.drafts[secondMailId] = mailDraft("Outlook", MailDraftProvider.OUTLOOK)

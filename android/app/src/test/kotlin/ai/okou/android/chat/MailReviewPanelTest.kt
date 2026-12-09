@@ -265,6 +265,83 @@ class MailReviewPanelTest {
         }
     }
 
+    @Test
+    fun deletedDraftWithoutDetailsOmitsNoRecipients() {
+        val deletedWithoutDetails =
+            mailDraft()
+                .copy(
+                    to = emptyList(),
+                    status = MailDraftStatus.DELETED,
+                    detailAvailable = false,
+                )
+        val deletedFixture = Fixture(batchEnabled = false, draft = deletedWithoutDetails)
+        try {
+            content(deletedFixture)
+            compose.waitUntilAtLeastOneExists(hasText("Deleted"), 10_000)
+            compose.onNodeWithText("No recipients").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { deletedFixture.close() }
+        }
+    }
+
+    @Test
+    fun sendingDraftOffersCheckStatusInReviewPanel() {
+        val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+        val sendingFixture =
+            Fixture(
+                batchEnabled = false,
+                draft = sending.copy(status = MailDraftStatus.SENDING),
+            )
+        try {
+            content(sendingFixture)
+            compose.waitUntilAtLeastOneExists(hasText("Sending…"), 10_000)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.runOnIdle {
+                sendingFixture.setFirstDraft(sending.copy(status = MailDraftStatus.SENT))
+            }
+            compose.onNodeWithText("Check status").performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Sent") and hasAnyAncestor(hasTestTag("mail-review-panel")),
+                10_000,
+            )
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { sendingFixture.close() }
+        }
+    }
+
+    @Test
+    fun parameterizedJsonAttachmentContentTypePreviewsText() {
+        val draft =
+            mailDraft()
+                .copy(
+                    attachments =
+                        listOf(
+                            MailDraftAttachment(
+                                "payload.json",
+                                "application/json; charset=utf-8",
+                                12,
+                                "1",
+                            ),
+                        ),
+                )
+        val fixture = Fixture(batchEnabled = false, draft = draft)
+        fixture.partText = """{"ok":true}"""
+        try {
+            content(fixture)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose
+                .onNodeWithText("payload.json")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            compose.waitUntilAtLeastOneExists(hasText("""{"ok":true}"""), 10_000)
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
     private fun content(fixture: Fixture) {
         compose.setContent {
             OkouTheme(dark = false) {
@@ -343,6 +420,10 @@ class MailReviewPanelTest {
 
         init {
             authorization?.let { owners.put("authorization", it) }
+        }
+
+        fun setFirstDraft(draft: MailDraft) {
+            drafts[firstMailId] = draft
         }
 
         fun replaceFirstDraft(draft: MailDraft) {

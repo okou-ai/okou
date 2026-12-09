@@ -212,7 +212,12 @@ internal fun MailReviewCard(
                             val label =
                                 when (draft.to.size) {
                                     0 ->
-                                        if (draft.cc.isEmpty() && draft.bcc.isEmpty())
+                                        if (
+                                            draft.detailAvailable &&
+                                                !draft.needsReconnect &&
+                                                draft.cc.isEmpty() &&
+                                                draft.bcc.isEmpty()
+                                        )
                                             stringResource(R.string.mail_review_no_recipients)
                                         else null
                                     1 ->
@@ -344,10 +349,14 @@ internal fun MailReviewPanel(
                 Column(
                     Modifier.fillMaxWidth()
                         .focusRequester(rowFocus)
-                        .clickable(enabled = member.available, role = Role.Button) {
-                            model.refreshFailedRead(mailId)
-                            selected = mailId
-                        }
+                        .then(
+                            if (member.available)
+                                Modifier.clickable(role = Role.Button) {
+                                    model.refreshFailedRead(mailId)
+                                    selected = mailId
+                                }
+                            else Modifier.focusable(),
+                        )
                         .testTag("mail-review-batch-row")
                         .heightIn(min = 48.dp)
                         .padding(vertical = 8.dp),
@@ -456,12 +465,18 @@ private fun MailDraftDetails(
             Error.DeleteUnconfirmed -> R.string.mail_review_delete_unconfirmed
             null -> null
         }
-    if (error != null && !entry.unavailable) {
+    val terminalBatchStatus =
+        member?.draftStatus?.takeIf {
+            it == MailDraftStatus.SENT || it == MailDraftStatus.DELETED
+        }
+    val effectiveStatus = terminalBatchStatus ?: draft?.status ?: member?.draftStatus
+    val unconfirmed = entry.error == Error.SendUnconfirmed || entry.error == Error.DeleteUnconfirmed
+    if (error != null && (!entry.unavailable || unconfirmed)) {
         Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-        if (entry.error == Error.SendUnconfirmed || entry.error == Error.DeleteUnconfirmed) {
-            TextButton(onClick = { model.refresh(id) }) {
-                Text(stringResource(R.string.mail_review_check_status))
-            }
+    }
+    if (unconfirmed || (!entry.unavailable && effectiveStatus == MailDraftStatus.SENDING)) {
+        TextButton(onClick = { model.refresh(id) }) {
+            Text(stringResource(R.string.mail_review_check_status))
         }
     }
     if (
@@ -549,7 +564,7 @@ private fun MailDraftStatusText(entry: Entry?, member: MailDraftBatchDraftsItem?
         stringResource(label),
         style = MaterialTheme.typography.bodySmall,
         color =
-            if (draft?.needsReconnect == true) MaterialTheme.colorScheme.error
+            if (label == R.string.mail_review_reconnect_required) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

@@ -256,7 +256,9 @@ internal constructor(
         if (
             !entry.busy &&
                 id !in reads &&
-                (entry.error == Error.ReadFailed || entry.error == Error.RateLimited)
+                (entry.error == Error.ReadFailed ||
+                    entry.error == Error.RateLimited ||
+                    entry.draft?.status == MailDraftStatus.SENDING)
         ) {
             refresh(id)
         }
@@ -322,6 +324,8 @@ internal constructor(
                 unconfirmedWrites[id]?.unconfirmedError
                     ?: existing?.error?.takeIf {
                         draft.status == MailDraftStatus.DRAFT &&
+                            !draft.needsReconnect &&
+                            existing.draft == draft &&
                             (it == Error.WriteRejected || it == Error.ReviewChanged)
                     }
         put(id, Entry(draft, error, busy = existing?.busy == true))
@@ -394,7 +398,14 @@ internal constructor(
         cancelRead(id)
         viewModelScope.launch {
             try {
-                val fresh = permits.withPermit { service.get(id) }
+                val fresh =
+                    try {
+                        permits.withPermit { service.get(id) }
+                    } catch (error: ApiFailure) {
+                        currentCoroutineContext().ensureActive()
+                        readFailure(id, error)
+                        return@launch
+                    }
                 if (fresh != reviewed) {
                     acceptRead(id, fresh)
                     if (
@@ -436,14 +447,16 @@ internal constructor(
             } catch (error: ApiFailure) {
                 val latest = mutable.value[id] ?: current
                 val rateLimited = error.isMailRateLimited()
-                if (rateLimited || error.definitivelyRejectedWrite()) unconfirmedWrites.remove(id)
+                if (rateLimited || error.isDefinitivelyRejectedMailWrite()) {
+                    unconfirmedWrites.remove(id)
+                }
                 val message =
                     unconfirmedWrites[id]?.unconfirmedError
                         ?: if (rateLimited) Error.RateLimited else Error.WriteRejected
                 put(id, latest.copy(error = message))
                 report(error)
                 // Readback after a confirmed rate limit adds pressure to the same provider.
-                if (!rateLimited) pending.add(id)
+                if (!rateLimited && !error.isWorkspaceSessionFailure()) pending.add(id)
             } finally {
                 val updated = mutable.value[id]
                 val unconfirmed = unconfirmedWrites[id]
@@ -484,3 +497,6 @@ private fun MailDraftBatchDraftsItemStatus.isTerminal(): Boolean =
 
 private fun ApiFailure.isMailRateLimited(): Boolean =
     this is ApiFailure.Http && code == "MAIL_RATE_LIMITED" && (status == 400 || status == 409)
+
+private fun ApiFailure.isDefinitivelyRejectedMailWrite(): Boolean =
+    definitivelyRejectedWrite() || this is ApiFailure.Http && status == 409
