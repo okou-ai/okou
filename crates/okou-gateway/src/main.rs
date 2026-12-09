@@ -19,6 +19,7 @@ use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabi
 use okou_gateway::service::{
     InstallOptions, install_user_service, service_file_path, uninstall_user_service,
 };
+use okou_gateway::shell::raise_open_file_limit;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -134,6 +135,7 @@ fn main() -> ExitCode {
         None
     };
 
+    let _ = raise_open_file_limit();
     init_tracing();
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
