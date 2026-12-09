@@ -46,10 +46,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -78,6 +80,34 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal class ComposerWorkflowOverlay {
+    private class Registration(val owner: Any, var composerBounds: Rect, val dismiss: () -> Unit)
+
+    private var registration by mutableStateOf<Registration?>(null)
+    val open: Boolean
+        get() = registration != null
+
+    var contentCoordinates: LayoutCoordinates? = null
+
+    fun register(owner: Any, composerBounds: Rect, dismiss: () -> Unit) {
+        registration = Registration(owner, composerBounds, dismiss)
+    }
+
+    fun updateComposerBounds(owner: Any, bounds: Rect) {
+        registration?.takeIf { it.owner === owner }?.composerBounds = bounds
+    }
+
+    fun unregister(owner: Any) {
+        if (registration?.owner === owner) registration = null
+    }
+
+    fun onContentPress(position: Offset) {
+        val current = registration ?: return
+        val coordinates = contentCoordinates?.takeIf { it.isAttached } ?: return
+        if (!current.composerBounds.contains(coordinates.localToRoot(position))) current.dismiss()
+    }
+}
 
 @Composable
 internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boolean): Int? {
@@ -109,7 +139,6 @@ internal fun ComposerWorkflowPopup(
     candidates: WorkflowCandidates,
     position: LazyListState,
     highlighted: String?,
-    onHeight: (Int) -> Unit,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -142,7 +171,6 @@ internal fun ComposerWorkflowPopup(
         Surface(
             Modifier.width(with(density) { anchor.width.toDp() })
                 .heightIn(max = with(density) { heightLimit.toDp() })
-                .onSizeChanged { onHeight(it.height) }
                 .testTag("composer-workflow-popup"),
             shape = shape,
             color = MaterialTheme.colorScheme.surface,

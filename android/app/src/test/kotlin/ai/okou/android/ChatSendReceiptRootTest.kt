@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -392,6 +394,56 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             releaseQueueStatus.countDown()
             releaseHistory.countDown()
         }
+    }
+
+    @Test
+    fun activeStopScrollsWithTheTranscriptInsteadOfAppearingInTheToolbar() {
+        val app = compose.activity.application as ComposerRootApplication
+        val api = app.fixture.chats
+        val lastId = UUID.randomUUID().toString()
+        val rows =
+            (1L..24L).map { sequence ->
+                historyEventWire(
+                    id = if (sequence == 24L) lastId else UUID.randomUUID().toString(),
+                    seq = sequence,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $sequence"}]}}""",
+                )
+            }
+        api.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        val originalHistory = api.historyRows
+        api.historyRows = { request ->
+            val url = checkNotNull(request.requestUrl)
+            if (url.pathSegments[2] != CHAT_PERSONAL) originalHistory(request)
+            else {
+                val since = checkNotNull(url.queryParameter("sinceSeqId")).toInt()
+                jsonResponse(
+                    """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":"$lastId","lastSeqId":${rows.size}},"hasMore":false}""",
+                )
+            }
+        }
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        captureOwners()
+
+        val stop = hasContentDescription(app.getString(R.string.controls_stop))
+        val inlineStop = stop and hasAnyAncestor(hasTestTag("conversation"))
+        compose.waitUntilExactlyOneExists(inlineStop, 10_000)
+        compose.onNode(stop).assertIsDisplayed().assertHasClickAction()
+
+        val transcript = compose.onNodeWithTag("conversation")
+        transcript.performScrollToIndex(12)
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_jump"), 5_000)
+        compose
+            .onNodeWithContentDescription(app.getString(R.string.chat_actions))
+            .assertIsDisplayed()
+        compose.onNode(stop).assertIsNotDisplayed()
+
+        compose.onNodeWithTag("conversation_jump").performClick()
+        compose.waitUntilExactlyOneExists(inlineStop, 5_000)
+        compose.onNode(stop).assertIsDisplayed().assertHasClickAction()
     }
 
     @Test

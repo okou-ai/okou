@@ -40,7 +40,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
@@ -63,7 +62,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -453,7 +451,6 @@ internal fun ConversationActivity(
     stopped: Boolean = false,
     runningFrame: LongState? = null,
     controls: ConversationRunControls? = null,
-    stopPlacement: ConversationStopPlacement? = null,
     alignTail: Boolean = false,
 ) {
     val color = MaterialTheme.colorScheme.primary
@@ -463,8 +460,7 @@ internal fun ConversationActivity(
             // The circular Material symbols paint 800 of their 960 viewport units.
             val artworkHeight =
                 when {
-                    controls?.canStop == true && stopPlacement != null ->
-                        ConversationStopGlyphSize * (5f / 6f)
+                    controls?.canStop == true -> ConversationStopGlyphSize * (5f / 6f)
                     queued -> ActivityIndicatorSize * (5f / 6f)
                     stopped -> ActivityIndicatorSize / 2
                     else -> 14.dp
@@ -508,23 +504,8 @@ internal fun ConversationActivity(
             }
         }
         ConversationMeta(label, Modifier.weight(1f), maxLines = 1)
-        if (controls?.currentRunId != null && stopPlacement != null) {
-            DisposableEffect(stopPlacement) {
-                onDispose { stopPlacement.reportInlineSlot(null) }
-            }
-            Box(
-                Modifier.size(ConversationStopTouchSize).onGloballyPositioned { slot ->
-                    val bounds = slot.boundsInRoot()
-                    stopPlacement.reportInlineSlot(
-                        bounds.takeIf {
-                            bounds.width >= slot.size.width - 0.5f &&
-                                bounds.height >= slot.size.height - 0.5f
-                        },
-                    )
-                },
-            ) {
-                ConversationStopButton(controls, stopPlacement, inline = true)
-            }
+        if (controls?.currentRunId != null) {
+            ConversationStopButton(controls)
         } else {
             Spacer(Modifier.width(ConversationStopTouchSize))
         }

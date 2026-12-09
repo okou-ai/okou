@@ -27,6 +27,7 @@ import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationCodeReading
@@ -47,8 +48,6 @@ import ai.okou.android.chat.ConversationRoute
 import ai.okou.android.chat.ConversationShareActions
 import ai.okou.android.chat.ConversationShareSelectAll
 import ai.okou.android.chat.ConversationShareSheet
-import ai.okou.android.chat.ConversationStopButton
-import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ForYouRowKey
@@ -2790,7 +2789,7 @@ internal fun OkouApp(
         }
         if (searchExit === exit) finishSearchExit()
     }
-    val stopPlacement = remember(controlThreadId) { ConversationStopPlacement() }
+    val workflowOverlay = remember { ComposerWorkflowOverlay() }
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = controlThreadId != null && navigation.chatResourcesId == null
     val queueOpenState = if (canOpenQueue) rememberConversationQueueFlag(controlThreadId) else null
@@ -2891,12 +2890,6 @@ internal fun OkouApp(
     val detailActions =
         captureWorkspacePageContent<@Composable () -> Unit> {
             {
-                if (
-                    !conversationMissing &&
-                        !stopPlacement.inline &&
-                        runActions?.currentRunId != null
-                )
-                    ConversationStopButton(runActions, stopPlacement, inline = false)
                 if (queueCount > 0) {
                     ConversationQueueButton(
                         queueCount,
@@ -4008,7 +4001,7 @@ internal fun OkouApp(
                                                     editorState = forYouEditorState,
                                                     wide = listWidth != null,
                                                     compactEditor = compactForYouEditor,
-                                                    stopPlacement = stopPlacement,
+                                                    workflowOverlay = workflowOverlay,
                                                     appBarHeight =
                                                         if (compactForYouEditor) 0.dp
                                                         else appBarHeight,
@@ -4026,7 +4019,7 @@ internal fun OkouApp(
                                                     composer = composer,
                                                     historyAvailable = !awaitingCreatedChat,
                                                     controls = runActions,
-                                                    stopPlacement = stopPlacement,
+                                                    workflowOverlay = workflowOverlay,
                                                     feedback =
                                                         conversationSnackbar.takeIf {
                                                             visibleConversationId == target.id &&
@@ -4244,7 +4237,7 @@ internal fun OkouApp(
                                                             usageAuthorized = workspaceReady,
                                                             onBrowserUnavailable =
                                                                 ::reportBrowserUnavailable,
-                                                            stopPlacement = stopPlacement,
+                                                            workflowOverlay = workflowOverlay,
                                                             feedback =
                                                                 conversationSnackbar.takeIf {
                                                                     visibleConversationId ==
@@ -4397,7 +4390,7 @@ internal fun OkouApp(
                                                 attachmentPicker = attachmentPicker,
                                                 openUploadedAttachment = openComposerAttachment,
                                                 attachmentImages = chatArtifacts?.inlineImages,
-                                                stopPlacement = stopPlacement,
+                                                workflowOverlay = workflowOverlay,
                                                 appBarHeight = appBarHeight,
                                                 sendProjects =
                                                     list.projects.takeIf {
@@ -4480,15 +4473,15 @@ internal fun OkouApp(
         Scaffold(
             modifier =
                 Modifier.fillMaxSize()
-                    .onGloballyPositioned { stopPlacement.contentCoordinates = it }
-                    .pointerInput(stopPlacement) {
+                    .onGloballyPositioned { workflowOverlay.contentCoordinates = it }
+                    .pointerInput(workflowOverlay) {
                         awaitEachGesture {
                             val down =
                                 awaitFirstDown(
                                     requireUnconsumed = false,
                                     pass = PointerEventPass.Initial,
                                 )
-                            stopPlacement.onContentPress(down.position)
+                            workflowOverlay.onContentPress(down.position)
                         }
                     },
             containerColor = MaterialTheme.colorScheme.background,
