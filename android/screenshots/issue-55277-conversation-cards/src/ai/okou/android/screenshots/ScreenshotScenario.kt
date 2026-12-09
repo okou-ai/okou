@@ -190,7 +190,7 @@ class ScreenshotScenario {
                         InputObservation(threadId, eventId, null)
 
                     override suspend fun sendInput(request: SendRequestVariant1) =
-                        AcceptedInput(request.threadId)
+                        AcceptedInput(checkNotNull(request.threadId))
                 }
             auth.state.value = testAuthenticationState(user = "conversation-cards-$suffix")
 
