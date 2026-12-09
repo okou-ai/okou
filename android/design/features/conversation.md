@@ -1018,14 +1018,21 @@ ordering, and line breaks. Inline code stays with body text.
   line included. Append received text even if its fence never closes
   after finish, stop, or interruption. At line 13 add the footer in
   place, then update the count. Color updates preserve geometry.
-- Keep source during local Mermaid rendering. When ready, fit the
-  diagram in the same container with `Show source` / `Hide source`.
+- Keep source until the Mermaid fence closes and its local preview is ready.
+  Render supported flowcharts, sequence, state, class, entity-relationship,
+  XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.
+  When ready, fit the diagram in the same container with `Show source` / `Hide source`.
   Preserve source visibility when it has focus, selection, horizontal
   scroll or full-code viewing. Use code preview and full-code
   behavior for expanded source. Diagrams open in single-image viewer
-  mode for pan, zoom and Back. On invalid or unsupported diagram keep
-  source and show `Couldn’t render this diagram` once in that block. Rerender
-  after valid source changes.
+  mode for pan, zoom and Back. For invalid diagrams, unsupported syntax
+  (including Gantt calendar exclusions), other diagram families, or diagrams
+  beyond the preview budget, keep copyable source and show
+  `Couldn’t render this diagram` once in that block. Rerender after valid source changes.
+- Give default chart labels `OnSurface` or `OnSurfaceVariant` and keep axes,
+  borders, and gridlines visible on the card. Keep categorical and status hues
+  distinct in both appearances. Use toned fills for dark appearance and verify
+  labels drawn on fills, including pie percentages.
 - Preview source scrolls horizontally while vertical scrolling
   belongs to the conversation. Full code scrolls independently on
   both axes and uses native selection. Start at the first line.
@@ -1186,6 +1193,10 @@ are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- Open supported diagrams from the latest and earlier replies. In light and
+  dark appearance check CJK labels, chart axes, categorical colors and
+  percentages, then open a preview, zoom, and verify focus on Back. For an
+  unsupported or oversized diagram, open and copy its complete source.
 - Open an artifact from Conversation Resources and page the preview.
   Verify the opening row, scroll position and focus on Back after
   shrinking the window or refreshing the list to move the opening row
