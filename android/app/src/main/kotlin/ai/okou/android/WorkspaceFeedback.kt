@@ -209,8 +209,8 @@ internal fun WorkspaceChatFeedback(
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
     runControls: ConversationRunControls?,
-    copyFeedback: List<FeedbackReceipt<Int>>,
-    dismissCopyFeedback: (FeedbackReceipt<Int>) -> Unit,
+    copyFeedback: List<FeedbackReceipt<CopyFeedbackNotice>>,
+    dismissCopyFeedback: (FeedbackReceipt<CopyFeedbackNotice>) -> Unit,
     visibleWorkflowId: String?,
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
@@ -319,8 +319,8 @@ internal fun WorkspaceChatFeedback(
             composerPolicyFailures.firstOrNull {
                 it.value.origin.composerTargetKey == activeComposerKey
             }
-    val copyError = copyFeedback.firstOrNull { it.value == R.string.conversation_code_copy_failed }
-    val copyResult = copyFeedback.firstOrNull { it.value != R.string.conversation_code_copy_failed }
+    val copyError = copyFeedback.firstOrNull { it.value.isError }
+    val copyResult = copyFeedback.firstOrNull { !it.value.isError }
     PaneFeedback(
         errors =
             listOf(
@@ -378,7 +378,7 @@ internal fun WorkspaceChatFeedback(
                         PaneFeedbackFailure(
                             conversationSnackbar,
                             error,
-                            stringResource(error.value),
+                            stringResource(error.value.message),
                         ) {
                             dismissCopyFeedback(error)
                         }
@@ -398,7 +398,7 @@ internal fun WorkspaceChatFeedback(
                 PaneFeedbackResult(
                     conversationSnackbar,
                     copyResult,
-                    stringResource(copyResult.value),
+                    stringResource(copyResult.value.message),
                 ) {
                     dismissCopyFeedback(copyResult)
                 }

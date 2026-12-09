@@ -38,6 +38,7 @@
     <string name="conversation_usage_unspecified">उपयोग</string>
     <string name="conversation_copy_reply">जवाब कॉपी करें</string>
     <string name="conversation_reply_copied">जवाब कॉपी हो गया</string>
+    <string name="conversation_reply_copy_failed">जवाब कॉपी नहीं हो सका।</string>
     <string name="conversation_queue">कतार</string>
     <string name="conversation_queue_automation">वर्कफ़्लो ऑटोमेशन</string>
     <string name="conversation_skip_automation">इस ऑटोमेशन को छोड़ें</string>

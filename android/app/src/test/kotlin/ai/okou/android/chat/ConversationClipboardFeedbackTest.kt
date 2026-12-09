@@ -1,0 +1,115 @@
+package ai.okou.android.chat
+
+import ai.okou.android.ConversationCopyFeedback
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.R
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.copyPlainTextWithFeedback
+import android.os.Build
+import android.os.TransactionTooLargeException
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [32, 35], application = TestOkouApplication::class)
+class ConversationClipboardFeedbackTest {
+    @Test
+    fun writesTheFullTextAndConfirmsOnlyWithoutSystemFeedback() = runTest {
+        val clipboard = ConversationTestClipboard()
+        val source = "  first line\r\n\tSecond line\n".repeat(1_024)
+
+        val notice = clipboard.copyCode(source)
+
+        val clip = checkNotNull(clipboard.getClipEntry()).clipData
+        assertEquals("text/plain", clip.description.getMimeType(0))
+        assertEquals(source, clip.getItemAt(0).text.toString())
+        if (Build.VERSION.SDK_INT == 32) {
+            assertEquals(CopyFeedbackNotice(R.string.conversation_code_copied), notice)
+        } else {
+            assertNull(notice)
+        }
+    }
+
+    @Test
+    fun binderAndPermissionRejectionsReportCopyFailure() = runTest {
+        val clipboard = ConversationTestClipboard()
+        val failure = CopyFeedbackNotice(R.string.conversation_code_copy_failed, isError = true)
+        clipboard.rejection = RuntimeException(TransactionTooLargeException())
+        assertEquals(failure, clipboard.copyCode("Large clipboard write"))
+        clipboard.rejection = SecurityException()
+        assertEquals(failure, clipboard.copyCode("Disallowed clipboard write"))
+        assertNull(clipboard.getClipEntry())
+    }
+
+    @Test
+    fun preservesCancellationFromTheClipboard() {
+        val cancellation = CancellationException("Copy cancelled")
+        val clipboard = ConversationTestClipboard().apply { rejection = cancellation }
+
+        val actual =
+            assertThrows(CancellationException::class.java) {
+                runTest { clipboard.copyCode("Cancelled clipboard write") }
+            }
+        assertSame(cancellation, actual)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun keepsErrorsInOrderReplacesResultsAndRetiresThePreviousThread() {
+        val feedback = ConversationCopyFeedback()
+        val failedReply =
+            CopyFeedbackNotice(R.string.conversation_reply_copy_failed, isError = true)
+        val failedCode = CopyFeedbackNotice(R.string.conversation_code_copy_failed, isError = true)
+        val copiedCode = CopyFeedbackNotice(R.string.conversation_code_copied)
+        feedback.showFor("first")
+        feedback.report("first", CopyFeedbackNotice(R.string.conversation_reply_copied))
+        feedback.report("first", failedReply)
+        feedback.report("first", failedCode)
+        feedback.report("first", copiedCode)
+        assertEquals(listOf(failedReply, failedCode, copiedCode), feedback.notices.map { it.value })
+
+        feedback.dismiss(feedback.notices.first())
+        assertEquals(listOf(failedCode, copiedCode), feedback.notices.map { it.value })
+        feedback.showFor("second")
+        feedback.report("first", failedReply)
+        assertTrue(feedback.notices.isEmpty())
+
+        feedback.report("second", failedReply)
+        feedback.showFor(null)
+        assertTrue(feedback.notices.isEmpty())
+    }
+
+    private suspend fun Clipboard.copyCode(text: String) =
+        copyPlainTextWithFeedback(
+            text,
+            R.string.conversation_code_copied,
+            R.string.conversation_code_copy_failed,
+        )
+}
+
+internal class ConversationTestClipboard : Clipboard {
+    var rejection: RuntimeException? = null
+    var attempts = 0
+        private set
+
+    private var entry: ClipEntry? = null
+
+    override suspend fun getClipEntry(): ClipEntry? = entry
+
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+        attempts++
+        rejection?.let { throw it }
+        entry = clipEntry
+    }
+}

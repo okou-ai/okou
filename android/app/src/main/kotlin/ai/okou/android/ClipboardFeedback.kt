@@ -2,12 +2,65 @@ package ai.okou.android
 
 import android.content.ClipData
 import android.os.Build
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import kotlinx.coroutines.CancellationException
 
 internal val hasSystemClipboardFeedback: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 internal suspend fun Clipboard.copyPlainText(text: String) {
     setClipEntry(ClipEntry(ClipData.newPlainText(null, text)))
+}
+
+internal data class CopyFeedbackNotice(
+    @param:StringRes val message: Int,
+    val isError: Boolean = false,
+)
+
+private suspend fun Clipboard.tryCopyPlainText(text: String): Boolean =
+    try {
+        copyPlainText(text)
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: RuntimeException) {
+        false
+    }
+
+internal suspend fun Clipboard.copyPlainTextWithFeedback(
+    text: String,
+    @StringRes copiedMessage: Int,
+    @StringRes failedMessage: Int,
+): CopyFeedbackNotice? =
+    when {
+        !tryCopyPlainText(text) -> CopyFeedbackNotice(failedMessage, isError = true)
+        hasSystemClipboardFeedback -> null
+        else -> CopyFeedbackNotice(copiedMessage)
+    }
+
+internal class ConversationCopyFeedback {
+    private var threadId: String? = null
+    var notices by mutableStateOf<List<FeedbackReceipt<CopyFeedbackNotice>>>(emptyList())
+        private set
+
+    fun showFor(threadId: String?) {
+        if (this.threadId == threadId) return
+        this.threadId = threadId
+        notices = emptyList()
+    }
+
+    fun report(threadId: String, notice: CopyFeedbackNotice) {
+        if (this.threadId != threadId) return
+        val pending = if (notice.isError) notices else notices.filter { it.value.isError }
+        notices = pending + FeedbackReceipt(notice)
+    }
+
+    fun dismiss(receipt: FeedbackReceipt<CopyFeedbackNotice>) {
+        notices = notices - receipt
+    }
 }

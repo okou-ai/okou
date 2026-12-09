@@ -882,6 +882,7 @@ internal fun OkouApp(
     val developerOptionsPosition = rememberScrollState()
     settingsVisibility(settings.takeUnless { showingDirectConnector || showingDirectWorkflow })
     val conversations = rememberConversationUiState()
+    val copyFeedback = remember(chats) { ConversationCopyFeedback() }
     val conversationNavigationErrors =
         remember(chats) {
             mutableStateListOf<ConversationNavigationError>()
@@ -2484,12 +2485,12 @@ internal fun OkouApp(
         suspendedReadVisit?.showRunActivity(null)
     }
     if (visibleConversationId != null) {
-        DisposableEffect(codeReading, visibleConversationId) {
-            codeReading.showFeedbackFor(visibleConversationId)
+        DisposableEffect(copyFeedback, visibleConversationId) {
+            copyFeedback.showFor(visibleConversationId)
             onDispose {
                 // The destination can already have its own navigation error.
                 conversationNavigationErrors.removeAll { it.threadId == visibleConversationId }
-                codeReading.showFeedbackFor(null)
+                copyFeedback.showFor(null)
             }
         }
     }
@@ -2575,9 +2576,8 @@ internal fun OkouApp(
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
             runControls = runActions,
-            copyFeedback =
-                codeReading.copyFeedback.takeIf { visibleConversationId != null }.orEmpty(),
-            dismissCopyFeedback = codeReading::dismissFeedback,
+            copyFeedback = copyFeedback.notices.takeIf { visibleConversationId != null }.orEmpty(),
+            dismissCopyFeedback = copyFeedback::dismiss,
             visibleWorkflowId =
                 workflowRoute.id.takeIf { showingDirectWorkflow || hubSelectedWorkflowId != null },
             confirmingProjectDelete = confirmingProjectDelete,
@@ -4083,6 +4083,9 @@ internal fun OkouApp(
                                                     onLink = ::openMessageLink,
                                                     onBrowserUnavailable =
                                                         ::reportBrowserUnavailable,
+                                                    onCopyFeedback = {
+                                                        copyFeedback.report(target.id, it)
+                                                    },
                                                     canOpenTriggerLink = ::canOpenTriggerLink,
                                                     linkFocusKey = linkFocusKey,
                                                     onLinkFocusRestored = {
@@ -4237,6 +4240,12 @@ internal fun OkouApp(
                                                             usageAuthorized = workspaceReady,
                                                             onBrowserUnavailable =
                                                                 ::reportBrowserUnavailable,
+                                                            onCopyFeedback = {
+                                                                copyFeedback.report(
+                                                                    provisionalId,
+                                                                    it,
+                                                                )
+                                                            },
                                                             workflowOverlay = workflowOverlay,
                                                             feedback =
                                                                 conversationSnackbar.takeIf {

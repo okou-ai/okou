@@ -37,6 +37,7 @@
     <string name="conversation_usage_unspecified">사용량</string>
     <string name="conversation_copy_reply">답변 복사</string>
     <string name="conversation_reply_copied">답변을 복사했어요</string>
+    <string name="conversation_reply_copy_failed">답변을 복사하지 못했어요.</string>
     <string name="conversation_queue">대기열</string>
     <string name="conversation_queue_automation">워크플로 자동화</string>
     <string name="conversation_skip_automation">이번 자동화 건너뛰기</string>

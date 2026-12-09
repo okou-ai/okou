@@ -1,13 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.FeedbackReceipt
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.copyPlainText
-import ai.okou.android.hasSystemClipboardFeedback
+import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
@@ -83,7 +82,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -104,29 +102,6 @@ internal class ConversationCodeReading(
     val visit by saved
     var returning by mutableStateOf<ConversationCodeVisit?>(null)
         private set
-
-    var copyFeedback by mutableStateOf<List<FeedbackReceipt<Int>>>(emptyList())
-        private set
-
-    private var feedbackThreadId: String? = null
-
-    fun showFeedbackFor(threadId: String?) {
-        if (feedbackThreadId == threadId) return
-        feedbackThreadId = threadId
-        copyFeedback = emptyList()
-    }
-
-    fun reportFeedback(threadId: String, message: Int) {
-        if (feedbackThreadId != threadId) return
-        val pending =
-            if (message == R.string.conversation_code_copy_failed) copyFeedback
-            else copyFeedback.filter { it.value == R.string.conversation_code_copy_failed }
-        copyFeedback = pending + FeedbackReceipt(message)
-    }
-
-    fun dismissFeedback(receipt: FeedbackReceipt<Int>) {
-        copyFeedback = copyFeedback - receipt
-    }
 
     fun open(
         threadId: String,
@@ -161,7 +136,7 @@ internal data class ConversationCodeActions(
     val open: (ConversationCodeTarget, previewOffsetPx: Int) -> Unit,
     val returning: ConversationCodeVisit?,
     val restored: (ConversationCodeVisit) -> Unit,
-    val feedback: (Int) -> Unit,
+    val feedback: (CopyFeedbackNotice) -> Unit,
     val mermaid: ConversationMermaidRenderer? = null,
     val beforeDiagramResize: () -> Unit = {},
 )
@@ -471,11 +446,11 @@ private fun FullCodePage(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val copy =
-        copyConversationCode(source?.text.orEmpty()) { message ->
+        copyConversationCode(source?.text.orEmpty()) { notice ->
             scope.launch {
-                val text = resources.getString(message)
-                if (message == R.string.conversation_code_copied) feedback.showFeedbackResult(text)
-                else feedback.showFeedbackFailure(text)
+                val text = resources.getString(notice.message)
+                if (notice.isError) feedback.showFeedbackFailure(text)
+                else feedback.showFeedbackResult(text)
             }
         }
     val backFocus = remember { FocusRequester() }
@@ -636,21 +611,22 @@ private fun CodeIconButton(
 }
 
 @Composable
-private fun copyConversationCode(source: String, feedback: (Int) -> Unit): () -> Unit {
+private fun copyConversationCode(
+    source: String,
+    feedback: (CopyFeedbackNotice) -> Unit,
+): () -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    val currentFeedback by rememberUpdatedState(feedback)
     return {
         scope.launch {
-            val message =
-                try {
-                    clipboard.copyPlainText(source)
-                    R.string.conversation_code_copied.takeUnless { hasSystemClipboardFeedback }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: RuntimeException) {
-                    R.string.conversation_code_copy_failed
-                }
-            message?.let(feedback)
+            clipboard
+                .copyPlainTextWithFeedback(
+                    source,
+                    R.string.conversation_code_copied,
+                    R.string.conversation_code_copy_failed,
+                )
+                ?.let(currentFeedback)
         }
     }
 }

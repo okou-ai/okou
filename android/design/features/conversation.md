@@ -621,8 +621,11 @@ selection have independent interaction bounds.
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image
 description and stable permitted link where the image occurred. A linked image
-copies the outer destination. Android 13 and later supply system clipboard
-feedback. Earlier releases use `Reply copied` once in a Snackbar.
+copies the outer destination. Copy the full rendered text. Android 13 and later
+supply system feedback after a successful write. Earlier releases use
+`Reply copied` once in a Snackbar. If the clipboard rejects the write, show
+`Couldn’t copy reply.` in the conversation Snackbar on all supported releases.
+This applies to replies with plain text and replies with code.
 
 Show Share reply for a persisted, shareable assistant reply. Open the shared
 Preview with the reply and its preceding shareable prompt, when one exists
@@ -659,6 +662,11 @@ when the panel closes.
 - Copy a reply with a table and an authorized inline image. Share a persisted
   reply after a steer and verify Preview contains the corresponding prompt
   and reply. Dismiss Preview to the same draft and reading position.
+- Copy a plain-text reply, including in a provisional conversation. Verify
+  the complete text, `Reply copied` on Android 12L and earlier, and system
+  confirmation on Android 13 and later. If the write is rejected, verify the
+  conversation shows the copy failure through its
+  [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
 - For a run with multiple display turns, check that only the last has usage.
   Verify a textless failed run, a stopped run, zero credits, and a run without
   a usage hint. Hold a cold read through 250ms and verify the action slot keeps
