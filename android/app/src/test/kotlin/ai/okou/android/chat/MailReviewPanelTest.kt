@@ -1,7 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
+import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
+import ai.okou.android.connectors.ConnectorModel
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -45,9 +49,10 @@ class MailReviewPanelTest {
         val fixture = Fixture(batchEnabled = true)
         try {
             content(fixture)
-            compose.onAllNodesWithTag("mail-review-card").assertCountEquals(2)
+            compose.waitUntilNodeCount(hasTestTag("mail-review-card"), 2, 10_000)
             compose.onNodeWithText("Release campaign").performClick()
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
             compose.onNodeWithText("Quarterly follow-up").performClick()
             compose.onNodeWithText("Review this email before sending.").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
@@ -108,6 +113,44 @@ class MailReviewPanelTest {
         assertEquals(listOf(known), rendered.images.values.toList())
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun reconnectTargetsTheDraftAccountEvenWhenAnotherAccountIsDefault() {
+        ConnectorApiFixture().use { connectors ->
+            val defaultId = "10000000-0000-4000-8000-000000000014"
+            connectors.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            connectors.addAccount("gmail", defaultId, "Default mailbox")
+            connectors.selectDefaultAccount(defaultId)
+            val draft =
+                mailDraft()
+                    .copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
+                    )
+            val authorization =
+                ConnectorModel(
+                    connectors.service,
+                    authorized = { true },
+                    sessionFailure = { throw it },
+                )
+            val fixture =
+                Fixture(batchEnabled = false, draft = draft, authorization = authorization)
+            try {
+                content(fixture)
+                compose.onNodeWithTag("mail-review-card").performClick()
+                compose.onNodeWithText("Reconnect").performClick()
+                val matched =
+                    hasText("Draft mailbox") and hasAnyAncestor(hasTestTag("connector-sheet"))
+                compose.waitUntilAtLeastOneExists(matched, 10_000)
+                compose.onNode(matched).assertIsDisplayed()
+                compose.onNodeWithText("Default mailbox").assertDoesNotExist()
+                compose.onNodeWithText("Send").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { fixture.close() }
+            }
+        }
+    }
+
     private fun content(fixture: Fixture) {
         compose.setContent {
             OkouTheme(dark = false) {
@@ -150,18 +193,27 @@ class MailReviewPanelTest {
         }
     }
 
-    private class Fixture(batchEnabled: Boolean) : MailDraftService, AutoCloseable {
+    private class Fixture(
+        batchEnabled: Boolean,
+        draft: MailDraft = mailDraft(),
+        authorization: ConnectorModel? = null,
+    ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val drafts =
             mutableMapOf(
-                firstMailId to mailDraft(),
+                firstMailId to draft,
                 secondMailId to mailDraft("Quarterly follow-up"),
             )
         var deletes = 0
         val model =
-            MailDraftModel(this, { batchEnabled }, { throw AssertionError(it) }).also {
-                owners.put("mail", it)
-            }
+            MailDraftModel(this, { batchEnabled }, { throw AssertionError(it) }, authorization)
+                .also {
+                    owners.put("mail", it)
+                }
+
+        init {
+            authorization?.let { owners.put("authorization", it) }
+        }
 
         override suspend fun get(id: String) = drafts.getValue(id)
 
