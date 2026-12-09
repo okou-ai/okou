@@ -601,16 +601,10 @@ async fn apply_multi_batch_archives<'a>(
         };
     let total_batches = archive_batches.len() + decoded.len() - usize::from(fold_last_ordered);
     let mut archive_iter = archive_batches.into_iter();
-    let Some(first_batch) = archive_iter.next() else {
-        pending_archives.finish_without_staging(target.telemetry);
-        return Err(RunnerError::Internal(
-            "planned archive batch exceeded binary limit".into(),
-        ));
-    };
-    let first_paths = first_batch.source_path_refs();
-    let Some(first_vectored) =
+    let Some(first_vectored) = archive_iter.next().and_then(|first_batch| {
+        let first_paths = first_batch.source_path_refs();
         pending_archives.inline_input_for_sources(&first_batch.manifest_json, &first_paths)
-    else {
+    }) else {
         pending_archives.finish_without_staging(target.telemetry);
         return Err(RunnerError::Internal(
             "planned archive batch exceeded binary limit".into(),
@@ -1112,9 +1106,20 @@ impl StorageInput<'_> {
         }
     }
 
+    fn transport(&self) -> StorageTransport<'_> {
+        match self {
+            Self::Files { input, .. } => {
+                StorageTransport::Dedicated(StorageManifestPayload::Binary(input))
+            }
+            Self::Json(bytes) if bytes.len() <= guest_control_proto::MAX_EXEC_STDIN_BYTES => {
+                StorageTransport::Dedicated(StorageManifestPayload::Json(bytes))
+            }
+            Self::Json(bytes) => StorageTransport::FallbackJson(bytes),
+        }
+    }
+
     fn uses_dedicated_transport(&self) -> bool {
-        matches!(self, Self::Files { .. })
-            || self.manifest_bytes() <= guest_control_proto::MAX_EXEC_STDIN_BYTES
+        matches!(self.transport(), StorageTransport::Dedicated(_))
     }
 }
 
@@ -1471,15 +1476,7 @@ async fn apply_storage_input(
 ) -> RunnerResult<StorageApplyOutcome> {
     let run_id = context.run_id.to_string();
     let runtime_dir = guest_runtime_dir(context.run_id)?;
-    let transport_input = match input {
-        StorageInput::Files { input, .. } => {
-            StorageTransport::Dedicated(StorageManifestPayload::Binary(input))
-        }
-        StorageInput::Json(bytes) if bytes.len() <= guest_control_proto::MAX_EXEC_STDIN_BYTES => {
-            StorageTransport::Dedicated(StorageManifestPayload::Json(bytes))
-        }
-        StorageInput::Json(bytes) => StorageTransport::FallbackJson(bytes),
-    };
+    let transport_input = input.transport();
     let use_dedicated = matches!(transport_input, StorageTransport::Dedicated(_));
     let transport = if use_dedicated {
         "dedicated"

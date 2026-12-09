@@ -34,56 +34,16 @@ pub struct DecodedGuestStorageManifestResult<'a> {
     pub resource_summary: &'a [u8],
 }
 
-/// Storage-manifest payload borrowed by [`StorageManifestFrame`].
-#[derive(Clone, Copy, Debug)]
-pub enum StorageManifestFramePayload<'a> {
-    /// Contiguous JSON manifest or encoded binary storage-files input.
-    Bytes(&'a [u8]),
-    /// Pre-validated vectored binary storage-files input.
-    Vectored(&'a guest_contracts::storage_files::VectoredStorageInput<'a>),
-}
-
-/// A complete guest storage-manifest request frame with borrowed payload slices.
+/// A complete guest storage-manifest request frame with borrowed binary payload slices.
 pub struct StorageManifestFrame<'a> {
     header: Vec<u8>,
-    payload: StorageManifestFramePayload<'a>,
-}
-
-enum StorageManifestFramePayloadSlices<'a> {
-    Bytes(std::option::IntoIter<&'a [u8]>),
-    Vectored(guest_contracts::storage_files::VectoredStorageSlices<'a>),
-}
-
-impl<'a> Iterator for StorageManifestFramePayloadSlices<'a> {
-    type Item = &'a [u8];
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::Bytes(iter) => iter.next(),
-            Self::Vectored(iter) => iter.next(),
-        }
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        match self {
-            Self::Bytes(iter) => iter.size_hint(),
-            Self::Vectored(iter) => iter.size_hint(),
-        }
-    }
+    input: &'a guest_contracts::storage_files::VectoredStorageInput<'a>,
 }
 
 impl StorageManifestFrame<'_> {
     /// Iterate over the slices in wire order. Send all slices as one frame.
     pub fn slices(&self) -> impl Iterator<Item = &[u8]> + '_ {
-        let payload = match self.payload {
-            StorageManifestFramePayload::Bytes(bytes) => StorageManifestFramePayloadSlices::Bytes(
-                (!bytes.is_empty()).then_some(bytes).into_iter(),
-            ),
-            StorageManifestFramePayload::Vectored(input) => {
-                StorageManifestFramePayloadSlices::Vectored(input.slices())
-            }
-        };
-        std::iter::once(self.header.as_slice()).chain(payload)
+        std::iter::once(self.header.as_slice()).chain(self.input.slices())
     }
 }
 
@@ -169,38 +129,6 @@ pub fn encode_guest_storage_manifest_request_frame_into(
     )
 }
 
-/// Encode the frame prefix and return the validated payload as a borrowed suffix.
-///
-/// Send `prefix` and the returned suffix in order under the same frame write.
-/// The encoded body length covers both parts.
-///
-/// # Errors
-///
-/// Uses the same validation as [`encode_guest_storage_manifest_request_frame_into`].
-pub fn encode_guest_storage_manifest_request_frame_prefix_into<'a>(
-    prefix: &mut Vec<u8>,
-    seq: u32,
-    timeout_ms: u32,
-    run_id: &str,
-    runtime_dir: &str,
-    manifest_json: &'a [u8],
-) -> Result<&'a [u8], ProtocolError> {
-    let context = RunContext {
-        run_id,
-        runtime_dir,
-    };
-    let request = validate_request(timeout_ms, context, manifest_json)?;
-    encode_with_borrowed_payload_into(
-        prefix,
-        MSG_GUEST_STORAGE_MANIFEST,
-        seq,
-        request_prefix_len(&request.context),
-        manifest_json.len(),
-        |prefix| append_request_prefix(prefix, timeout_ms, &request),
-    )?;
-    Ok(manifest_json)
-}
-
 /// Encode the outer frame prefix and borrow the validated storage-manifest payload slices.
 ///
 /// Send all slices returned by [`StorageManifestFrame::slices`] in order under
@@ -215,31 +143,23 @@ pub fn encode_guest_storage_manifest_request_frame_parts<'a>(
     timeout_ms: u32,
     run_id: &str,
     runtime_dir: &str,
-    payload: StorageManifestFramePayload<'a>,
+    input: &'a guest_contracts::storage_files::VectoredStorageInput<'a>,
 ) -> Result<StorageManifestFrame<'a>, ProtocolError> {
     let context = RunContext {
         run_id,
         runtime_dir,
     };
-    let (request, borrowed_len) = match payload {
-        StorageManifestFramePayload::Bytes(bytes) => {
-            (validate_request(timeout_ms, context, bytes)?, bytes.len())
-        }
-        StorageManifestFramePayload::Vectored(input) => (
-            validate_vectored_request(timeout_ms, context, input)?,
-            input.total_len(),
-        ),
-    };
+    let request = validate_vectored_request(timeout_ms, context, input)?;
     let mut header = Vec::new();
     encode_with_borrowed_payload_into(
         &mut header,
         MSG_GUEST_STORAGE_MANIFEST,
         seq,
         request_prefix_len(&request.context),
-        borrowed_len,
+        input.total_len(),
         |header| append_request_prefix(header, timeout_ms, &request),
     )?;
-    Ok(StorageManifestFrame { header, payload })
+    Ok(StorageManifestFrame { header, input })
 }
 
 /// Decode a fixed guest storage-manifest request payload.

@@ -537,6 +537,21 @@ fn vectored_encoders_match_contiguous_bytes_across_all_formats_and_high_slice_co
     let prepared_vectored = prepared.into_vectored();
     assert_eq!(collect_vectored(&prepared_vectored), expected_files);
 
+    // All-empty files batch (borrowed_slices == 0) emits one coalesced inline slice.
+    let empty_only = [StorageFile {
+        path: "zero".into(),
+        mode: 0o644,
+        mtime: 3,
+        content: Vec::new(),
+    }];
+    let empty_groups = [("/empty", empty_only.as_slice())];
+    let empty_vectored = encode_vectored_input(b"{}", &empty_groups).unwrap();
+    assert_eq!(empty_vectored.slices().len(), 1);
+    assert_eq!(
+        collect_vectored(&empty_vectored),
+        encode_input(b"{}", &empty_groups).unwrap()
+    );
+
     // 2. Inline archives, mixed, and ordered inputs (borrowing archive & file slices).
     let archive_a_path = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
     let archive_b_path = format!("{STAGED_ARCHIVE_DIR}/b.tar.gz");

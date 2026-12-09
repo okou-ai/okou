@@ -156,7 +156,7 @@ pub(crate) async fn request_on_shared(
     write_registered_request_and_wait(budget, rx, None, async |budget, progress, timing| {
         write_request_frame(
             shared,
-            OutboundFrame::bytes(data.as_slice(), &[]),
+            OutboundFrame::bytes(data.as_slice()),
             budget,
             || Ok(()),
             progress,
@@ -262,7 +262,7 @@ fn contiguous_frame_builder(
     move |seq| {
         let mut frame = Vec::new();
         build_frame(seq, &mut frame)?;
-        Ok(OutboundFrame::bytes(frame, &[]))
+        Ok(OutboundFrame::bytes(frame))
     }
 }
 

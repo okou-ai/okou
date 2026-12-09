@@ -40,10 +40,7 @@ pub(crate) struct FrameWriteTiming {
 }
 
 pub(crate) enum OutboundFrame<'a> {
-    Bytes {
-        prefix: Cow<'a, [u8]>,
-        suffix: &'a [u8],
-    },
+    Bytes(Cow<'a, [u8]>),
     WriteFiles(WriteFilesFrame<'a>),
     StorageManifest(StorageManifestFrame<'a>),
 }
@@ -70,20 +67,14 @@ async fn write_vectored_slices<'a>(
 }
 
 impl<'a> OutboundFrame<'a> {
-    pub(crate) fn bytes(prefix: impl Into<Cow<'a, [u8]>>, suffix: &'a [u8]) -> Self {
-        Self::Bytes {
-            prefix: prefix.into(),
-            suffix,
-        }
+    pub(crate) fn bytes(data: impl Into<Cow<'a, [u8]>>) -> Self {
+        Self::Bytes(data.into())
     }
 
     async fn write_to(&self, writer: &mut OwnedWriteHalf) -> io::Result<()> {
         match self {
-            Self::Bytes { prefix, suffix } => {
-                writer.write_all(prefix).await?;
-                if !suffix.is_empty() {
-                    writer.write_all(suffix).await?;
-                }
+            Self::Bytes(data) => {
+                writer.write_all(data).await?;
             }
             Self::WriteFiles(frame) => {
                 write_vectored_slices(
@@ -142,7 +133,7 @@ impl Shared {
         pre_write: impl FnOnce() -> io::Result<FrameWriteDecision>,
         write_finished: impl FnOnce(FrameWriteTiming, &io::Result<()>),
     ) -> io::Result<FrameWriteDecision> {
-        self.write_outbound_frame(OutboundFrame::bytes(data, &[]), pre_write, write_finished)
+        self.write_outbound_frame(OutboundFrame::bytes(data), pre_write, write_finished)
             .await
     }
 

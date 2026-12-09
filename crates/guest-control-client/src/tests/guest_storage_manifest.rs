@@ -379,17 +379,15 @@ async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
     let files = large_storage_files();
     let vectored = large_vectored_storage_input(&files);
     let expected = vectored.to_vec();
-    let mut prefix = Vec::new();
-    guest_control_proto::encode_guest_storage_manifest_request_frame_prefix_into(
-        &mut prefix,
-        1,
-        100,
-        "run",
-        "/run",
-        &expected,
+    let prefix_len = guest_control_proto::encode_guest_storage_manifest_request_frame_parts(
+        1, 100, "run", "/run", &vectored,
     )
-    .unwrap();
-    let mut received = vec![0; prefix.len() + storage_files::INPUT_MAGIC.len()];
+    .unwrap()
+    .slices()
+    .next()
+    .unwrap()
+    .len();
+    let mut received = vec![0; prefix_len + storage_files::INPUT_MAGIC.len()];
     let mut request = Box::pin(host.guest_storage_manifest(
         StorageManifestPayload::Binary(&vectored),
         "run",
@@ -403,7 +401,7 @@ async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
             result.expect("peer did not observe the start of the payload").unwrap();
         }
     }
-    assert_eq!(&received[prefix.len()..], storage_files::INPUT_MAGIC);
+    assert_eq!(&received[prefix_len..], storage_files::INPUT_MAGIC);
     drop(request);
 
     tokio::time::timeout(
@@ -413,8 +411,8 @@ async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
     .await
     .expect("peer did not observe connection closure")
     .unwrap();
-    assert!(received.len() < prefix.len() + expected.len());
-    assert!(expected.starts_with(&received[prefix.len()..]));
+    assert!(received.len() < prefix_len + expected.len());
+    assert!(expected.starts_with(&received[prefix_len..]));
     let error = host
         .file_write_status(LARGE_STORAGE_REQUEST_TIMEOUT)
         .await

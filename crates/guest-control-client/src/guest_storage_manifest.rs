@@ -10,8 +10,7 @@ use std::time::{Duration, Instant};
 
 use guest_control_proto::{
     ExecTermination, MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT, RawMessage,
-    StorageManifestFramePayload, decode_guest_storage_manifest_result,
-    encode_guest_storage_manifest_request_frame_into,
+    decode_guest_storage_manifest_result, encode_guest_storage_manifest_request_frame_into,
     encode_guest_storage_manifest_request_frame_parts,
 };
 
@@ -200,7 +199,7 @@ impl GuestControlClient {
                         manifest_json,
                     )
                     .map_err(protocol_error::invalid_input)?;
-                    Ok(OutboundFrame::bytes(frame, &[]))
+                    Ok(OutboundFrame::bytes(frame))
                 }
                 StorageManifestPayload::Binary(input) => {
                     encode_guest_storage_manifest_request_frame_parts(
@@ -208,7 +207,7 @@ impl GuestControlClient {
                         process_timeout_ms,
                         run_id,
                         runtime_dir,
-                        StorageManifestFramePayload::Vectored(input),
+                        input,
                     )
                     .map(OutboundFrame::StorageManifest)
                     .map_err(protocol_error::invalid_input)
