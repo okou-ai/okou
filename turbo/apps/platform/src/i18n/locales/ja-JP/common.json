@@ -7222,11 +7222,8 @@
       "breakdownShort": "入力 {{input}} · 出力 {{output}} · キャッシュ {{cache}}",
       "emptyBillingPeriod": "サブスクリプションのトークン使用量に対応する請求期間がありません。",
       "emptyRange": "この期間にサブスクリプションのトークン使用量はありません。",
-      "granularityDaily": "日別",
-      "granularityHourly": "時間別",
       "loadError": "サブスクリプションのトークン使用量を読み込めませんでした。",
       "noBucketUsage": "この時間帯の使用量はありません。",
-      "periodMeta": "{{granularity}} · {{requests}} 件のリクエスト",
       "title": "サブスクリプション トークン使用量",
       "tokenCount": "{{value}} トークン",
       "tokensUnit": "トークン"

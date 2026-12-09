@@ -118,7 +118,7 @@ test("usage-subscription-tokens-ui-001 keeps Credit usage unchanged and does not
   expect(tokenEndpointCalled).toBeFalsy();
 });
 
-test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows total tokens, stacked chart, per-model tokens above thread list, and switches granularity on 7d", async () => {
+test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows total tokens, stacked chart, per-model tokens above thread list, and updates on 7d", async () => {
   const seenRanges: string[] = [];
   context.mocks.api(
     usageSubscriptionTokensContract.get,
@@ -266,7 +266,6 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
   expect(
     within(card).getByTestId("subscription-token-total"),
   ).toHaveTextContent("248.8K");
-  expect(within(card).getByText("Hourly · 12 requests")).toBeVisible();
   expect(
     within(card).getByTestId("subscription-token-usage-chart"),
   ).toBeVisible();
@@ -284,16 +283,15 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
     ),
   ).toBeTruthy();
 
-  // Switch to Last 7 days -> daily granularity
+  // Switch to Last 7 days
   click(await action("Today"));
   click(
     await within(await screen.findByRole("menu")).findByText("Last 7 days"),
   );
-  await within(dialog).findByText("Daily · 19 requests");
+  await within(dialog).findByText("Gemini 4 Neon");
   expect(
     within(dialog).getByTestId("subscription-token-total"),
   ).toHaveTextContent("540K");
-  expect(within(dialog).getByText("Gemini 4 Neon")).toBeVisible();
   expect(seenRanges).toStrictEqual(["today", "7d"]);
 
   // Team usage tab stays unaffected (no subscription token card)

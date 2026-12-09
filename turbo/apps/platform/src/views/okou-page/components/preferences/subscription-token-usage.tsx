@@ -335,69 +335,48 @@ function SubscriptionTokenUsageHeader({
   const { t } = useTranslation();
   const cacheTokens =
     data.totals.cacheReadTokens + data.totals.cacheWriteTokens;
-  const granularityLabel =
-    data.granularity === "hour"
-      ? t(($) => {
-          return $.usage.subscriptionTokens.granularityHourly;
-        })
-      : t(($) => {
-          return $.usage.subscriptionTokens.granularityDaily;
-        });
 
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex flex-col gap-1">
-        <p className="text-xs font-medium text-muted-foreground">
-          {t(($) => {
-            return $.usage.subscriptionTokens.title;
-          })}
-        </p>
-        <p className="flex items-baseline gap-1.5">
-          <span
-            className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
-            data-testid="subscription-token-total"
-          >
-            {formatTokenCount(
-              data.totals.totalTokens,
-              compactFormat,
-              numberFormat,
-            )}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.usage.subscriptionTokens.tokensUnit;
-            })}
-          </span>
-        </p>
-        <p className="font-mono text-xs text-muted-foreground tabular-nums">
-          {t(
-            ($) => {
-              return $.usage.subscriptionTokens.breakdownShort;
-            },
-            {
-              input: formatTokenCount(
-                data.totals.inputTokens,
-                compactFormat,
-                numberFormat,
-              ),
-              output: formatTokenCount(
-                data.totals.outputTokens,
-                compactFormat,
-                numberFormat,
-              ),
-              cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
-            },
+    <div className="flex flex-col gap-1">
+      <p className="text-xs font-medium text-muted-foreground">
+        {t(($) => {
+          return $.usage.subscriptionTokens.title;
+        })}
+      </p>
+      <p className="flex items-baseline gap-1.5">
+        <span
+          className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
+          data-testid="subscription-token-total"
+        >
+          {formatTokenCount(
+            data.totals.totalTokens,
+            compactFormat,
+            numberFormat,
           )}
-        </p>
-      </div>
-      <p className="text-xs text-muted-foreground tabular-nums">
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {t(($) => {
+            return $.usage.subscriptionTokens.tokensUnit;
+          })}
+        </span>
+      </p>
+      <p className="font-mono text-xs text-muted-foreground tabular-nums">
         {t(
           ($) => {
-            return $.usage.subscriptionTokens.periodMeta;
+            return $.usage.subscriptionTokens.breakdownShort;
           },
           {
-            granularity: granularityLabel,
-            requests: numberFormat.format(data.totals.requests),
+            input: formatTokenCount(
+              data.totals.inputTokens,
+              compactFormat,
+              numberFormat,
+            ),
+            output: formatTokenCount(
+              data.totals.outputTokens,
+              compactFormat,
+              numberFormat,
+            ),
+            cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
           },
         )}
       </p>

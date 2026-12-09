@@ -7336,11 +7336,8 @@
       "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
       "emptyBillingPeriod": "Nessun periodo di fatturazione attivo per il consumo di token dell’abbonamento.",
       "emptyRange": "Nessun consumo di token dell’abbonamento in questo intervallo.",
-      "granularityDaily": "Giornaliero",
-      "granularityHourly": "Orario",
       "loadError": "Impossibile caricare il consumo di token dell’abbonamento.",
       "noBucketUsage": "Nessun utilizzo in questo intervallo.",
-      "periodMeta": "{{granularity}} · {{requests}} richieste",
       "title": "Consumo token abbonamento",
       "tokenCount": "{{value}} token",
       "tokensUnit": "token"

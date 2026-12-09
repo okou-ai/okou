@@ -7222,11 +7222,8 @@
       "breakdownShort": "Masuk {{input}} · Keluar {{output}} · Cache {{cache}}",
       "emptyBillingPeriod": "Tidak ada periode penagihan aktif untuk penggunaan token langganan.",
       "emptyRange": "Tidak ada penggunaan token langganan dalam rentang waktu ini.",
-      "granularityDaily": "Harian",
-      "granularityHourly": "Per jam",
       "loadError": "Tidak dapat memuat penggunaan token langganan.",
       "noBucketUsage": "Tidak ada penggunaan pada interval ini.",
-      "periodMeta": "{{granularity}} · {{requests}} permintaan",
       "title": "Penggunaan token langganan",
       "tokenCount": "{{value}} token",
       "tokensUnit": "token"

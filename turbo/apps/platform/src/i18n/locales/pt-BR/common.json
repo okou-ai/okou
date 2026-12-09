@@ -7336,11 +7336,8 @@
       "breakdownShort": "Entrada {{input}} · Saída {{output}} · Cache {{cache}}",
       "emptyBillingPeriod": "Nenhum período de cobrança ativo para o uso de tokens de assinatura.",
       "emptyRange": "Nenhum uso de tokens de assinatura neste período.",
-      "granularityDaily": "Diário",
-      "granularityHourly": "Por hora",
       "loadError": "Não foi possível carregar o uso de tokens de assinatura.",
       "noBucketUsage": "Sem uso neste intervalo.",
-      "periodMeta": "{{granularity}} · {{requests}} solicitações",
       "title": "Uso de tokens de assinatura",
       "tokenCount": "{{value}} tokens",
       "tokensUnit": "tokens"
