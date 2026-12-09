@@ -21,11 +21,13 @@ import type { input as zInput } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { vncConnectionsRoutes } from "../vnc-connections";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 import { inlineSshKey } from "./helpers/ssh-credential";
@@ -2237,5 +2239,74 @@ describe("VNC owner configuration (client certificates)", () => {
     ).toStrictEqual([targetDeviceId]);
     expect(remainingSsh.body.connections).toStrictEqual([]);
     expect(remainingVnc.body.connections).toStrictEqual([]);
+  });
+
+  it("publishes remoteDevicesChanged on VNC connection create, update, and delete", async () => {
+    const owner = await signedInAdmin();
+    const channel = `user-org:${owner.userId}:${owner.orgId}`;
+    const resetAbly = () => {
+      context.mocks.ably.channelGet.mockClear();
+      context.mocks.ably.publish.mockClear();
+    };
+    const createBody: CreateHostBody = {
+      id: randomUUID(),
+      displayName: "Realtime VNC Host",
+      host: "realtime-vnc.example.com",
+      credential: {
+        create: {
+          name: "Realtime VNC Password",
+          authentication: vncPassword("secretpw"),
+        },
+      },
+      security: x509Vnc,
+    };
+
+    resetAbly();
+    const created = await accept(
+      hosts().create({ headers, body: createBody }),
+      [201],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([channel]);
+
+    resetAbly();
+    await accept(hosts().create({ headers, body: createBody }), [204]);
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([]);
+
+    resetAbly();
+    const updated = await accept(
+      hosts().update({
+        headers,
+        params: { connectionId: created.body.id },
+        body: {
+          expectedGeneration: created.body.generation,
+          displayName: "Renamed VNC Host",
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([channel]);
+
+    resetAbly();
+    await accept(
+      hosts().delete({
+        headers,
+        params: { connectionId: updated.body.id },
+        body: { expectedGeneration: updated.body.generation },
+      }),
+      [204],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([channel]);
   });
 });

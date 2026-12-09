@@ -8,8 +8,10 @@ import { createStore } from "ccstate";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 import { inlineSshKey } from "./helpers/ssh-credential";
@@ -300,5 +302,70 @@ describe("SSH connection routes", () => {
       generation: 2,
     });
     await expect(listHosts()).resolves.toStrictEqual([reset.body]);
+  });
+
+  it("publishes remoteDevicesChanged on SSH connection create, update, and delete", async () => {
+    useSecretKmsProbe();
+    const actor = await newActor();
+    signIn(actor);
+    const channel = `user-org:${actor.userId}:${actor.orgId}`;
+    const resetAbly = () => {
+      context.mocks.ably.channelGet.mockClear();
+      context.mocks.ably.publish.mockClear();
+    };
+    const createBody = {
+      id: randomUUID(),
+      displayName: "Realtime SSH Host",
+      host: "realtime-ssh.example.com",
+      credential: inlineSshKey("deploy", `key-${randomUUID()}\n`),
+    };
+
+    resetAbly();
+    const created = await accept(
+      hosts().create({ headers, body: createBody }),
+      [201],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([channel]);
+
+    resetAbly();
+    await accept(hosts().create({ headers, body: createBody }), [204]);
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([]);
+
+    resetAbly();
+    const updated = await accept(
+      hosts().update({
+        headers,
+        params: { connectionId: created.body.id },
+        body: {
+          expectedGeneration: created.body.generation,
+          displayName: "Renamed SSH Host",
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([channel]);
+
+    resetAbly();
+    await accept(
+      hosts().delete({
+        headers,
+        params: { connectionId: updated.body.id },
+        body: { expectedGeneration: updated.body.generation },
+      }),
+      [204],
+    );
+    await flushWaitUntilForTest();
+    expect(
+      channelsPublishedTo(context.mocks, "remoteDevicesChanged"),
+    ).toStrictEqual([channel]);
   });
 });
