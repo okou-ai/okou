@@ -33,14 +33,49 @@ const accounts = () => {
 function actor(orgId = `org_${randomUUID()}`, userId = `user_${randomUUID()}`) {
   return { orgId, userId };
 }
-function signIn(owner: ReturnType<typeof actor>) {
-  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+async function signIn(owner: ReturnType<typeof actor>) {
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.AuditEvents]: true,
+  });
 }
 
 describe("member audit history", () => {
+  it("gates history reads while continuing to collect committed activity", async () => {
+    const owner = actor();
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const connected = await accept(
+      setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorManualGrantContract,
+      ).connect({
+        headers,
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: "audit-rollout-test-key" },
+          account: { intent: "add", displayName: "Rollout account" },
+        },
+      }),
+      [200],
+    );
+    const hidden = await accept(history().list({ headers, query: {} }), [403]);
+    expect(hidden.headers.get("cache-control")).toBe("no-store");
+    await signIn(owner);
+    const visible = await accept(history().list({ headers, query: {} }), [200]);
+    expect(visible.body.events).toStrictEqual([
+      expect.objectContaining({
+        action: "account.connected",
+        accountId: connected.body.connectionId,
+      }),
+    ]);
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.AuditEvents]: false,
+    });
+    await accept(history().list({ headers, query: {} }), [403]);
+  });
+
   it("retains account lifecycle and permission facts after disconnect without exposing credentials", async () => {
     const owner = actor();
-    signIn(owner);
+    await signIn(owner);
     const secret = `private-api-key-${randomUUID()}`;
     const connected = await accept(
       setupApp({ context, routes: builtinConnectorsRoutes })(
@@ -151,11 +186,11 @@ describe("member audit history", () => {
       [200],
     );
     expect(second.body.events[0]?.action).toBe("account.renamed");
-    signIn(actor(owner.orgId));
+    await signIn(actor(owner.orgId));
     expect(
       (await accept(history().list({ headers, query: {} }), [200])).body.events,
     ).toStrictEqual([]);
-    signIn(actor(undefined, owner.userId));
+    await signIn(actor(undefined, owner.userId));
     expect(
       (await accept(history().list({ headers, query: {} }), [200])).body.events,
     ).toStrictEqual([]);
@@ -166,7 +201,7 @@ describe("member audit history", () => {
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
     });
-    signIn(owner);
+    await signIn(owner);
     const deviceId = randomUUID();
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,

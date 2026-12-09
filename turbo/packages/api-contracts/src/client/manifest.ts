@@ -59,6 +59,10 @@ export const clientDescriptorManifest = [
     contracts: ["atomSubscriptionGrantsContract"],
   },
   {
+    module: "audit-events",
+    contracts: ["auditEventsContract"],
+  },
+  {
     module: "auth",
     contracts: ["authContract"],
   },
@@ -695,6 +699,10 @@ export const clientDescriptorManifest = [
   {
     module: "run-wss",
     contracts: ["runWssContract"],
+  },
+  {
+    module: "runner-remote-audit",
+    contracts: ["runnerRemoteAuditContract"],
   },
   {
     module: "runner-ssh",

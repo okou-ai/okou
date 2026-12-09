@@ -5,16 +5,30 @@ import {
   auditDetailsSchema,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEvents } from "@okouai/db/schema/audit-event";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$ } from "../external/db";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
 const query$ = queryOf(auditEventsContract.list);
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
+  set(setResHeader$, "Cache-Control", "no-store");
+  const featureContext = await set(
+    loadUserFeatureSwitchContext$,
+    owner.orgId,
+    owner.userId,
+    signal,
+  );
+  if (!isFeatureEnabled(FeatureSwitchKey.AuditEvents, featureContext)) {
+    return resourceUnavailable("Audit history is not available");
+  }
   const query = get(query$);
   const db = get(db$);
   const ownerWhere = and(
@@ -75,7 +89,6 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     .orderBy(desc(auditEvents.sequence))
     .limit(query.limit + 1);
   signal.throwIfAborted();
-  set(setResHeader$, "Cache-Control", "no-store");
   const page = rows.slice(0, query.limit);
   return {
     status: 200 as const,

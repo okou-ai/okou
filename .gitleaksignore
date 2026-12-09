@@ -1,2 +1,4 @@
 # Never-issued fixture for the preview listener's mock SSH host in this commit.
 a936c6f1955e83125051dfdb5d307c585e3d84ba:.github/scripts/tests/cleanup-metal-test.py:stripe-access-token:1732
+# Never-issued audit account UUID fixture in the original PR commit, not a credential.
+116207b77f5c0757d60bd4e91800099021e4c712:crates/runner/mitm-addon/tests/test_response_handler_logging.py:generic-api-key:143

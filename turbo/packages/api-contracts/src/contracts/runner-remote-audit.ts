@@ -12,7 +12,7 @@ export const runnerRemoteAuditContract = c.router({
     pathParams: object({ runId: uuid() }),
     body: object({
       eventId: uuid(),
-      accessEventId: uuid().nullable().optional(),
+      accessEventId: uuid(),
       connectionId: uuid(),
       connectionKind: zenum(["ssh", "vnc"]),
       operation: zenum([

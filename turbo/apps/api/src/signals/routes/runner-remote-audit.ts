@@ -3,8 +3,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { runnerRemoteAuditContract } from "@okouai/api-contracts/contracts/runner-remote-audit";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { auditEvents } from "@okouai/db/schema/audit-event";
-import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { vncConnections } from "@okouai/db/schema/vnc-connection";
 import { runnerAuth$ } from "../auth/runner-auth";
 import { authorization$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -44,8 +42,6 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return badRequestMessage("Invalid remote operation receipt");
   }
-  const connection =
-    event.connectionKind === "ssh" ? sshConnections : vncConnections;
   const rows = await set(writeDb$)
     .select({
       id: agentRuns.id,
@@ -62,9 +58,7 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
               : "operation.completed",
         runId: agentRuns.id,
         threadId: agentRuns.chatThreadId,
-        deviceId: event.accessEventId
-          ? auditEvents.deviceId
-          : connection.remoteDeviceId,
+        deviceId: auditEvents.deviceId,
         connectionId: event.connectionId,
         connectionKind: event.connectionKind,
         sessionId: event.sessionId,
@@ -72,21 +66,17 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
         sourceEventId: `${runId}:remote:${event.eventId}`,
         occurredAt: sql`${event.occurredAt}::timestamptz AT TIME ZONE 'UTC'`,
         details: auditDetailsSql({
-          displayName: event.accessEventId
-            ? sql`${auditEvents.details}->>'displayName'`
-            : connection.displayName,
+          displayName: sql`${auditEvents.details}->>'displayName'`,
           operation: event.operation,
           exitCode: event.exitCode ?? null,
         }),
       }).as("audit_event_id"),
     })
     .from(agentRuns)
-    .leftJoin(
+    .innerJoin(
       auditEvents,
       and(
-        event.accessEventId
-          ? eq(auditEvents.id, event.accessEventId)
-          : sql`false`,
+        eq(auditEvents.id, event.accessEventId),
         eq(auditEvents.orgId, agentRuns.orgId),
         eq(auditEvents.userId, agentRuns.userId),
         eq(auditEvents.runId, agentRuns.id),
@@ -96,20 +86,9 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(auditEvents.outcome, "success"),
       ),
     )
-    .leftJoin(
-      connection,
-      and(
-        eq(connection.id, event.connectionId),
-        eq(connection.orgId, agentRuns.orgId),
-        eq(connection.userId, agentRuns.userId),
-      ),
-    )
     .where(
       and(
         eq(agentRuns.id, runId),
-        event.accessEventId
-          ? eq(auditEvents.id, event.accessEventId)
-          : eq(connection.id, event.connectionId),
         eq(agentRuns.runnerId, event.runnerIdentity.runnerId),
         eq(
           agentRuns.runnerHeartbeatGeneration,

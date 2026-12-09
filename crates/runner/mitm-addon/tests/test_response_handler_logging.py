@@ -140,7 +140,7 @@ def test_response_log_includes_firewall_auth_metadata(tmp_path, real_flow, mitm_
             metadata_keys.FIREWALL_ACTION: "ALLOW",
             metadata_keys.FIREWALL_BASE: "https://api.example.com",
             metadata_keys.FIREWALL_NAME: "model-provider:example",
-            metadata_keys.FIREWALL_SOURCE_ID: "638be66b-e10e-4d24-9429-d85b9afc04fd",
+            metadata_keys.FIREWALL_SOURCE_ID: "00000000-0000-4000-8000-000000000001",
             metadata_keys.FIREWALL_PERMISSION: "read",
             metadata_keys.FIREWALL_RULE_MATCH: "GET /items",
             metadata_keys.FIREWALL_BILLABLE: True,
@@ -166,7 +166,7 @@ def test_response_log_includes_firewall_auth_metadata(tmp_path, real_flow, mitm_
     [entry] = read_jsonl_entries_after_flush(Path(log_path))
     assert entry["firewall_base"] == "https://api.example.com"
     assert entry["firewall_name"] == "model-provider:example"
-    assert entry["firewall_source_id"] == "638be66b-e10e-4d24-9429-d85b9afc04fd"
+    assert entry["firewall_source_id"] == "00000000-0000-4000-8000-000000000001"
     assert str(UUID(entry["audit_event_id"])) == entry["audit_event_id"]
     assert entry["firewall_permission"] == "read"
     assert entry["firewall_rule_match"] == "GET /items"

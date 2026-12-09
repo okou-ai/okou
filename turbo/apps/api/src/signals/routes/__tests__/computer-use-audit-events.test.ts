@@ -370,6 +370,11 @@ describe("Computer Use audit events", () => {
 
       const full = await api.listComputerUseAuditEvents(member, { limit: 200 });
       expect(full.auditEvents).toHaveLength(2);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: member.userId, orgId: requireOrgId(member) },
+        { [FeatureSwitchKey.AuditEvents]: true },
+      );
       createRouteMocks(context).clerk.session(
         member.userId,
         member.orgId,

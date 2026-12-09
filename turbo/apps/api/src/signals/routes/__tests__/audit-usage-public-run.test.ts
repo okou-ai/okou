@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
+import { uuid } from "zod";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -24,12 +26,21 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
 import { inlineSshKey } from "./helpers/ssh-credential";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 
 test("attributes real-run network and remote receipts to exact identities and deduplicates delivery", async () => {
   const owner = await publicChatActor(context);
   const { actor } = owner;
+  if (!actor.orgId) {
+    throw new Error("Expected a workspace member");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId },
+    { [FeatureSwitchKey.AuditEvents]: true },
+  );
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -111,8 +122,9 @@ test("attributes real-run network and remote receipts to exact identities and de
     [200],
   );
   expect(handoff.body.outcome).toBe("resolved");
-  const accessEventId = handoff.headers.get("x-okou-access-audit-id");
-  expect(accessEventId).toBeTruthy();
+  const accessEventId = uuid().parse(
+    handoff.headers.get("x-okou-access-audit-id"),
+  );
   const timestamp = nowDate().toISOString();
   const telemetry = setupApp({
     context,

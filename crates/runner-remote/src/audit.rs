@@ -24,7 +24,7 @@ struct Receipt<'a> {
     connection_kind: &'static str,
     operation: &'static str,
     session_id: Option<Uuid>,
-    access_event_id: Option<Uuid>,
+    access_event_id: Uuid,
     success: bool,
     exit_code: Option<u32>,
     occurred_at: String,
@@ -45,10 +45,11 @@ pub(crate) async fn report(
 ) {
     // The additive resolve header is both an immutable handoff and the API's
     // receipt capability. Older API versions do not advertise this endpoint.
-    // Retire the missing-header branch after those API versions have drained.
-    if operation.access_event_id.is_none() {
+    // Retire this bridge once those serving APIs have drained and are excluded
+    // from supported rollback targets; follow-up is tracked in the owning PR.
+    let Some(access_event_id) = operation.access_event_id else {
         return;
-    }
+    };
     let runner_id = identity.runner_id().to_string();
     let body = Receipt {
         event_id: Uuid::new_v4(),
@@ -56,7 +57,7 @@ pub(crate) async fn report(
         connection_kind: operation.kind,
         operation: operation.operation,
         session_id: operation.session,
-        access_event_id: operation.access_event_id,
+        access_event_id,
         success: operation.success,
         exit_code: operation.exit_code,
         occurred_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
