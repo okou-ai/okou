@@ -69,6 +69,7 @@
     <string name="composer_new">新しいチャット</string>
     <string name="composer_new_project">このプロジェクトで新しいチャット</string>
     <string name="composer_message">メッセージ</string>
+    <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
     <string name="composer_send">送信</string>
     <string name="composer_send_to">送信先</string>
     <string name="composer_use_project_name">この名前を使用</string>

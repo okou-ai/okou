@@ -30,9 +30,19 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         return observation.disposition != null
     }
 
-    /** A confirmed HTTP response or input record settles delivery. */
-    suspend fun send(threadId: String, actionId: String, prompt: String): Boolean =
-        isRecorded(threadId, actionId) || submit(threadId, actionId, prompt) == null
+    /** A receipt settles the original action even if its prerequisite has since changed. */
+    suspend fun sendIfAllowed(
+        threadId: String,
+        actionId: String,
+        prompt: String,
+        stillAllowed: suspend () -> Boolean,
+    ): FollowupDelivery {
+        if (isRecorded(threadId, actionId)) return FollowupDelivery.Sent
+        if (!stillAllowed()) return FollowupDelivery.PrerequisiteLost
+        currentCoroutineContext().ensureActive()
+        return if (submit(threadId, actionId, prompt) == null) FollowupDelivery.Sent
+        else FollowupDelivery.Unconfirmed
+    }
 
     /** Resend only the original input, after verifying its receipt and prerequisite. */
     suspend fun <K> sendAutomatically(

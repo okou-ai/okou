@@ -42,29 +42,30 @@ export function MailDraftBatchCard({
   const summary = useLastLoadable(
     resolved?.cardSummary$ ?? signals.cachedPreview$,
   );
-  if (
+  const unavailable =
     switches.state === "hasError" ||
     (switches.state === "hasData" &&
       !switches.data[FeatureSwitchKey.MailBatchSend]) ||
     batch.state === "hasError" ||
     resolved === null ||
     summary.state === "hasError" ||
-    (summary.state === "hasData" && summary.data === null)
-  ) {
-    return children;
-  }
+    (summary.state === "hasData" && summary.data === null);
   return (
     <div
       data-testid={resolved ? "mail-draft-batch-card-shell" : undefined}
-      className="h-[76px] w-full max-w-xl"
+      className="flex h-[76px] w-full max-w-xl items-center"
     >
-      <MailDraftBatchCardContent
-        link={signals}
-        resolved={resolved}
-        preview={
-          summary.state === "hasData" ? (summary.data ?? cached) : cached
-        }
-      />
+      {unavailable ? (
+        children
+      ) : (
+        <MailDraftBatchCardContent
+          link={signals}
+          resolved={resolved}
+          preview={
+            summary.state === "hasData" ? (summary.data ?? cached) : cached
+          }
+        />
+      )}
     </div>
   );
 }

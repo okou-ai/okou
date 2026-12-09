@@ -2520,10 +2520,13 @@
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
       },
+      "emptyPrompt": "Give Okou a task. Use / for actions and @ for context.",
+      "emptyPromptCompact": "What can I help with?",
       "followupAcceptLabel": "Accept",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Search chats or projects…",
+      "mentionArtifactHint": "Search chats, projects, and artifacts…",
+      "mentionHint": "Search chats and projects…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "presentationFormat": {
@@ -2561,7 +2564,7 @@
         "unpin": "Unpin chat"
       },
       "slashPanel": {
-        "hint": "choose an action",
+        "hint": "Search actions and workflows…",
         "useTemplate": "Use template {{title}}"
       },
       "temporarilySwitchTo": "Temporarily switch to",
@@ -2793,6 +2796,7 @@
             "amount": "+{{amount}} credits",
             "confirm": "Back to work",
             "description": "Credits pay for the work itself: every run, every artifact, every workflow that runs on a schedule.",
+            "pendingDescription": "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
             "title": "Checked in for today"
           },
           "connector": {
@@ -3187,6 +3191,7 @@
         "default": "Thinking..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "View run logs",
       "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
       "workingFor": "Working for {{duration}}"

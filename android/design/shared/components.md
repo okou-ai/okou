@@ -346,8 +346,8 @@ The [Model accounts card header](../features/settings.md#model-accounts-and-quot
 is the registered exception for a row that shares one `SurfaceContainerLow`
 with its details.
 
-Text-only single-choice settings use the shared adaptive panel with its 16dp
-side padding and 28dp grouped shape. Use `titleLarge` and leave
+Text-only single-choice settings use the [shared adaptive panel](#menus-panels-and-confirmation-dialogs)
+with 16dp side padding and a 28dp grouped shape. Use `titleLarge` and leave
 8dp below the header. At least 56dp row height (72dp with supporting text),
 12dp corner radius, shared [ListItem padding](#list-rows), and 12dp element
 spacing, with `bodyLarge` (16/24sp) wrapping label and `bodyMedium` (14/20sp)
@@ -375,20 +375,28 @@ for its two-line variant.
   use the default 38% `OnSurface`. Scroll a constrained menu internally.
   Direction keys skip disabled choices. Tab or Escape dismisses and restores
   origin focus.
-- On phones use `ModalBottomSheet`, default `SurfaceContainerLow`, top shape
+- On phones at regular heights (480dp and above), use `ModalBottomSheet`,
+  default `SurfaceContainerLow`, top shape
   (28dp in the default theme), shadow, and `BottomSheetDefaults.SheetMaxWidth`
   (640dp reference). Use the default visible handle (`OnSurfaceVariant`,
   32 × 4dp reference) where drag dismissal is available. Respect the top
   safe area and keep the measured body during drag. From scrolled content,
   drag it to the top and hand the remaining displacement of the same gesture
   to the sheet. Use native release, dismiss, rebound, and predictive Back.
-- A wide centered panel has 28dp corners and a 460dp width cap. It has no
-  drag handle. Use shared side padding of 16dp, bottom padding of 22dp
-  (12dp in a short window) and separate system insets. A reading or editing
-  panel below 480dp of window height fills the available window with square
-  corners. Its small `TopAppBar` and 1dp `OutlineVariant` bottom divider span
-  the safe width. The body and footer have their own 16dp side padding.
-  Use `titleLarge` (22/28sp) for panel titles.
+- At regular heights, the wide centered panel has 28dp corners, a 460dp width
+  cap and no drag handle. Use 16dp side padding, 22dp bottom padding and
+  separate system insets for both regular-height variants.
+- Every adaptive `SettingsSheet` fills the available window with square
+  corners below 480dp of pre-IME window height. This includes reading, editing,
+  single-choice and update-detail panels at any width. Use a small
+  `TopAppBar` with Back and a 1dp `OutlineVariant` bottom divider spanning
+  the safe width. The body and footer have their own 16dp side padding, with
+  12dp bottom padding and separate system insets.
+- Keep a reading footer pinned when a body line fits above it. Reduce the
+  gaps above and below the body when needed to fit that line. If the inset
+  viewport is shorter, let the body and footer scroll together. Keep the app
+  bar fixed while at least one 48dp touch target fits below it.
+- Use `titleLarge` (22/28sp) for panel titles.
   Panel option and action rows align with Material 3 `ListItem` geometry:
   56dp one-line or 72dp two-line minimum height, 12dp corners, shared
   [ListItem padding](#list-rows), 12dp element spacing, `bodyLarge` (16/24sp) titles,
@@ -467,6 +475,13 @@ with the same bounds and accessibility status. Its default color is
 `Primary`. Waiting thresholds count elapsed time from the operation independent
 of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
+
+Primary page push and pop use a 250ms horizontal shared-axis transition.
+On push, move the source 30dp toward start and bring the destination in from
+30dp toward end. Pop reverses those directions. Use standard easing for
+translation, accelerating fade-out for the first 90ms and decelerating
+fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
+return follows the same visual path from the current progress.
 
 ## Icons
 

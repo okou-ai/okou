@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.0](https://github.com/okou-ai/okou/compare/ios-v0.91.1...ios-v0.92.0) (2026-12-09)
+
+
+### Features
+
+* **app:** add contextual composer placeholders ([#55250](https://github.com/okou-ai/okou/issues/55250)) ([21996d8](https://github.com/okou-ai/okou/commit/21996d8bbbba6ce59f533db5dfdc081b1e77327a))
+
 ## [0.91.1](https://github.com/okou-ai/okou/compare/ios-v0.91.0...ios-v0.91.1) (2026-12-09)
 
 

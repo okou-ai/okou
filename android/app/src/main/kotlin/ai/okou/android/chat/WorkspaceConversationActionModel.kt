@@ -55,7 +55,7 @@ internal constructor(
     composer: ChatComposerService,
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
-    recovered: Map<ConversationWorkspaceRequest, Entry> = emptyMap(),
+    recovered: Recovery = Recovery(),
     walletInvalidations: Flow<Unit> = emptyFlow(),
     onPlanChanged: () -> Unit = {},
     resetInvalidations: Flow<Unit> = emptyFlow(),
@@ -86,6 +86,11 @@ internal constructor(
         val outcome: ResetSubscriptionResultOutcome? = null,
     )
 
+    internal data class Recovery(
+        val cards: Map<ConversationWorkspaceRequest, Entry> = emptyMap(),
+        val handoffs: Map<ConversationHandoff, ConversationHandoffModel.Entry> = emptyMap(),
+    )
+
     private val continuation = ChatActionContinuation(composer)
     internal val handoffs =
         ConversationHandoffModel(
@@ -95,10 +100,11 @@ internal constructor(
             onAccepted,
             onFailure,
             onPlanChanged,
+            recovered.handoffs,
         )
 
     private val browserInFlight = mutableSetOf<String>()
-    private val mutable = MutableStateFlow(recovered)
+    private val mutable = MutableStateFlow(recovered.cards)
     private val visibleBrowsers = VisibleConversationCards<ConversationWorkspaceRequest.Browser>()
     private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
     private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
@@ -113,7 +119,9 @@ internal constructor(
         }
     }
 
-    internal fun recover(): Map<ConversationWorkspaceRequest, Entry> = buildMap {
+    internal fun recover(): Recovery = Recovery(recoverCards(), handoffs.recoveryEntries())
+
+    private fun recoverCards(): Map<ConversationWorkspaceRequest, Entry> = buildMap {
         for ((request, entry) in mutable.value) {
             val phase =
                 when (entry.phase) {

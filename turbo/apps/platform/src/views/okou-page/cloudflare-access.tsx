@@ -456,7 +456,11 @@ function CloudflareAccessEditorFields({
       )}
       {dialog.config &&
         (standard ? (
-          <RemoteNetworkConnections config={dialog.config} standard />
+          <RemoteNetworkConnections
+            config={dialog.config}
+            standard
+            showInUseNote
+          />
         ) : (
           <AccessImpact config={dialog.config} />
         ))}

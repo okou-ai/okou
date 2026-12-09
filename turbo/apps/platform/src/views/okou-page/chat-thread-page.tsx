@@ -76,6 +76,7 @@ import {
   File,
   Copy,
   Check,
+  ChartLine,
   SwatchBook,
   ArrowDown,
   ArrowUpRight,
@@ -193,6 +194,7 @@ import {
   ChatConversationLocator,
 } from "./chat-conversation-locator.tsx";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
   captureChatWorkHistoryExpanded,
@@ -6596,6 +6598,40 @@ function UserMessageAttachments({
   );
 }
 
+function RunLogsAction({ runId }: { runId: string }) {
+  const { t } = useTranslation();
+  const label = t(($) => {
+    return $.chat.run.viewLogs;
+  });
+  return (
+    <TooltipProvider delay={300}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <a
+              href={resolveRunDebugUrl(runId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={label}
+              className={cn(
+                buttonVariants({
+                  variant: "quiet",
+                  size: "icon-xs",
+                  iconSize: "sm",
+                }),
+                "text-muted-foreground/60",
+              )}
+            >
+              <ChartLine />
+            </a>
+          }
+        />
+        <TooltipContent side="bottom">{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 // The row below a user message is part of that message's frame, not a thing the
 // copy button brings with it. It stays even when there is no button to show —
 // a message nobody can copy, or a mode that offers no per-message action — so
@@ -6603,16 +6639,21 @@ function UserMessageAttachments({
 function UserMessageActions({
   showCopy,
   onCopy,
+  runId,
 }: {
   showCopy: boolean;
   onCopy: () => Promise<boolean>;
+  runId: string | null | undefined;
 }) {
   const { t } = useTranslation();
+  const showRunLogs =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.OkouDebug] === true;
   return (
     <div
       data-chat-user-message-actions
       className={CHAT_THREAD_USER_MESSAGE_ACTIONS_CLASS}
     >
+      {showRunLogs && runId ? <RunLogsAction runId={runId} /> : null}
       {showCopy ? (
         <CopyButton
           copyAction={onCopy}
@@ -7360,9 +7401,11 @@ function UserMessageContent({
 function UserMessageTextActions({
   text,
   thread,
+  runId,
 }: {
-  text: string;
+  text: string | undefined;
   thread: ChatPanelSignals;
+  runId: string | null | undefined;
 }) {
   const copyEvent = useSet(thread.copyEvent$);
   const pageSignal = useGet(pageSignal$);
@@ -7373,9 +7416,10 @@ function UserMessageTextActions({
 
   return (
     <UserMessageActions
-      showCopy
+      showCopy={Boolean(text)}
+      runId={runId}
       onCopy={() => {
-        return copyEvent({ text, attachments: [] }, pageSignal);
+        return copyEvent({ text: text ?? "", attachments: [] }, pageSignal);
       }}
     />
   );
@@ -7389,9 +7433,8 @@ function WorkflowUserMessage({
   thread: ChatPanelSignals;
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const switches = useLastResolved(featureSwitches$);
+  const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
   );
@@ -7430,8 +7473,13 @@ function WorkflowUserMessage({
         <div className="flex w-full flex-col items-end">
           <MessageAnnotation renderPart={renderPart} />
           {body}
-          {workflowBody ? (
-            <UserMessageTextActions text={workflowBody} thread={thread} />
+          {workflowBody ||
+          (switches?.[FeatureSwitchKey.OkouDebug] && event.runId) ? (
+            <UserMessageTextActions
+              text={workflowBody}
+              thread={thread}
+              runId={event.runId}
+            />
           ) : null}
         </div>
       </div>
@@ -7628,6 +7676,9 @@ function PagedUserMessage({
                 <UserMessageActions
                   showCopy={canCopy && sharingPhase === "idle"}
                   onCopy={handleCopy}
+                  runId={
+                    sharingPhase === "idle" ? inputEvent?.runId : undefined
+                  }
                 />
               )}
             </>

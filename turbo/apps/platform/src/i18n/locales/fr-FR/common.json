@@ -2550,10 +2550,13 @@
         "slideCountAuto": "Automatique",
         "slideCountRange": "{{range}} diapositives"
       },
+      "emptyPrompt": "Donne une tâche à Okou. Saisis / pour les actions et @ pour le contexte.",
+      "emptyPromptCompact": "Comment puis-je t’aider ?",
       "followupAcceptLabel": "Accepter",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Rechercher des chats ou des projets…",
+      "mentionArtifactHint": "Rechercher des chats, projets et artefacts…",
+      "mentionHint": "Rechercher des chats et projets…",
       "message": "Message",
       "modelForThisChat": "Modèle pour cette discussion",
       "presentationFormat": {
@@ -2591,7 +2594,7 @@
         "unpin": "Désépingler la discussion"
       },
       "slashPanel": {
-        "hint": "Choisir une action",
+        "hint": "Rechercher des actions et workflows…",
         "useTemplate": "Utiliser le modèle {{title}}"
       },
       "temporarilySwitchTo": "Passer temporairement à",
@@ -2829,6 +2832,7 @@
             "amount": "+{{amount}} crédits",
             "confirm": "Retour au travail",
             "description": "Les crédits paient le travail lui-même : chaque exécution, chaque artefact, chaque workflow qui tourne à l'heure dite.",
+            "pendingDescription": "Votre pointage est enregistré. Les crédits auxquels vous avez droit sont généralement ajoutés sous 10 minutes.",
             "title": "C'est fait pour aujourd'hui"
           },
           "connector": {
@@ -3239,6 +3243,7 @@
         "default": "Réflexion en cours..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "Voir les journaux d'exécution",
       "waitingIn": "En attente",
       "workedFor": "Fonctionné pendant {{duration}}",
       "workingFor": "En cours depuis {{duration}}"

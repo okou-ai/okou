@@ -2550,10 +2550,13 @@
         "slideCountAuto": "Automatico",
         "slideCountRange": "{{range}} diapositive"
       },
+      "emptyPrompt": "Assegna un compito a Okou. Usa / per le azioni e @ per il contesto.",
+      "emptyPromptCompact": "Come posso aiutarti?",
       "followupAcceptLabel": "Accetta",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Cerca chat o progetti…",
+      "mentionArtifactHint": "Cerca chat, progetti e artefatti…",
+      "mentionHint": "Cerca chat e progetti…",
       "message": "Messaggio",
       "modelForThisChat": "Modello per questa chat",
       "presentationFormat": {
@@ -2591,7 +2594,7 @@
         "unpin": "Sblocca chat"
       },
       "slashPanel": {
-        "hint": "Scegli un'azione",
+        "hint": "Cerca azioni e flussi di lavoro…",
         "useTemplate": "Usa il modello {{title}}"
       },
       "temporarilySwitchTo": "Passa temporaneamente a",
@@ -2829,6 +2832,7 @@
             "amount": "+{{amount}} crediti",
             "confirm": "Torna al lavoro",
             "description": "I crediti pagano il lavoro vero e proprio: ogni esecuzione, ogni artefatto, ogni workflow che parte da solo.",
+            "pendingDescription": "Il tuo check-in è stato registrato. I crediti a cui hai diritto arrivano solitamente entro 10 minuti.",
             "title": "Per oggi è fatta"
           },
           "connector": {
@@ -3239,6 +3243,7 @@
         "default": "Sto pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "Visualizza i registri di esecuzione",
       "waitingIn": "In attesa",
       "workedFor": "Ha lavorato per {{duration}}",
       "workingFor": "In lavorazione da {{duration}}"

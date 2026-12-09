@@ -107,8 +107,8 @@ focus outline offset 2dp outwards. The switcher uses the shared workspace
 list-row presentation (40dp circular avatars, 56dp minimum height, shared
 [ListItem padding](../shared/components.md#list-rows), 12dp spacing, `bodyLarge` wrapping
 names, and a 24dp trailing selection mark or centered 20dp switching
-progress slot) in the shared `ModalBottomSheet` on phone or centered panel
-on wide windows. It opens on release with the default ripple clipped to the
+progress slot) in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+It opens on release with the default ripple clipped to the
 circle. Use the same panel from Settings. Current workspace uses the shared
 selected-row treatment.
 

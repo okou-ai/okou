@@ -652,6 +652,7 @@ private fun ChatRowFailureFeedback(
 
 @Composable
 internal fun WorkspaceFeedbackTimeout(state: SnackbarHostState) {
+    if (!LocalWorkspacePaneInteractive.current) return
     val accessibility = LocalAccessibilityManager.current
     val current = state.currentSnackbarData
     val undoTime = (current?.visuals as? ChatFeedbackSnackbar)?.undoTime

@@ -4,11 +4,13 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
@@ -26,7 +28,6 @@ import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -71,12 +72,14 @@ internal fun ChatArtifactLinkPreview(
         model.state.value.preview(id)?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    LifecycleStartEffect(model, link) {
-        model.select(link)
-        model.setActive(true, showCatalog = false)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalWorkspacePaneInteractive.current) {
+        LifecycleStartEffect(model, link) {
+            model.select(link)
+            model.setActive(true, showCatalog = false)
+            onStopOrDispose { model.setActive(false) }
+        }
     }
-    BackHandler(onBack = onClose)
+    WorkspacePaneBackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
@@ -134,8 +137,9 @@ internal fun ChatArtifactResources(
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
-    LaunchedEffect(unavailable) {
-        if (unavailable != null) {
+    val interactive = LocalWorkspacePaneInteractive.current
+    LaunchedEffect(unavailable, interactive) {
+        if (unavailable != null && interactive) {
             page.selectedId = null
             page.openingRow = null
             page.catalogOpening = null
@@ -145,16 +149,20 @@ internal fun ChatArtifactResources(
     }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
-    LifecycleStartEffect(model, threadId) {
-        model.setActive(true, query)
-        onStopOrDispose { model.setActive(false) }
+    if (interactive) {
+        LifecycleStartEffect(model, threadId) {
+            model.setActive(true, query)
+            onStopOrDispose { model.setActive(false) }
+        }
+        LaunchedEffect(model, selected, gallery) {
+            if (gallery == null) model.select(selected)
+        }
+        LaunchedEffect(model, threadId, workflowIds) {
+            model.relatedWorkflowIds(threadId, workflowIds)
+        }
     }
-    LaunchedEffect(model, selected, gallery) {
-        if (gallery == null) model.select(selected)
-    }
-    LaunchedEffect(model, threadId, workflowIds) { model.relatedWorkflowIds(threadId, workflowIds) }
-    LaunchedEffect(focusReturn, resourceFocusKey, selected) {
-        if (selected == null && resourceFocusKey != null) {
+    LaunchedEffect(focusReturn, resourceFocusKey, selected, interactive) {
+        if (interactive && selected == null && resourceFocusKey != null) {
             focusReturn.returningFrom(
                 resourceFocusKey,
                 inputMode.inputMode,
@@ -192,7 +200,7 @@ internal fun ChatArtifactResources(
         }
     }
 
-    BackHandler(onBack = ::back)
+    WorkspacePaneBackHandler(onBack = ::back)
     val toolbarPadding = if (wide) 28.dp else 12.dp
     if (unavailable != null) {
         Column(

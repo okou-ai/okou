@@ -141,6 +141,7 @@ type ComposerSuggestionSignals = Pick<
   | "closeSuggestionMenu$"
   | "setSlashHintMenuRef$"
   | "setMentionHintMenuRef$"
+  | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
   | "insertChatThread$"
 > & {
@@ -504,6 +505,7 @@ function composerSuggestionSignals(
     closeSuggestionMenu$: composer.closeSuggestionMenu$,
     setSlashHintMenuRef$: composer.setSlashHintMenuRef$,
     setMentionHintMenuRef$: composer.setMentionHintMenuRef$,
+    setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
     insertChatThread$: composer.insertChatThread$,
   };

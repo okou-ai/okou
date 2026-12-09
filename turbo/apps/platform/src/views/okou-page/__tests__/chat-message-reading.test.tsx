@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import {
   findComposer,
@@ -208,19 +209,68 @@ test.each([false, true])(
   },
 );
 
-test("An empty new chat has no fallback placeholder", async () => {
+test("Tab accepts a follow-up that Enter can immediately send", async () => {
+  const sent = context.mocks.deferred<string>();
+  mockAttachmentChat(context, {
+    chatEvents: answered("The outline is ready"),
+    onSendRequest: (body) => {
+      return sent.resolve(body.prompt);
+    },
+  });
+  mockThreadFollowups(context, {
+    [launchRequest]: { kind: "talk", prompt: PRESENTATION_PROMPT },
+  });
+  await setupPage({ context, path: `/chats/${ATTACHMENT_THREAD_ID}` });
+  const user = userEvent.setup({ delay: null });
+  const editor = await findComposer();
+  await findFastControl("button", "Use this suggestion");
+  await user.click(editor);
+  await user.keyboard("{Tab}");
+  expect(editor).toHaveTextContent(PRESENTATION_PROMPT);
+  expect(editor).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await expect(sent.promise).resolves.toBe(PRESENTATION_PROMPT);
+});
+
+test("An empty new chat shows a default placeholder without taking Tab", async () => {
   mockAttachmentChat(context);
   await setupPage({
     context,
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: true },
     path: "/",
   });
   const editor = await findComposer();
   await waitFor(() => {
-    expect(editor).toHaveAttribute("placeholder", "");
+    expect(editor).toHaveAttribute(
+      "aria-placeholder",
+      "Give Okou a task. Use / for actions and @ for context.",
+    );
   });
   expect(editor).toHaveAccessibleName("Message");
+  expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
   expect(
-    screen.queryByText("Ask me to automate workflows, manage tasks..."),
+    screen.getByText("Give Okou a task. Use / for actions and @ for context."),
+  ).toBeInTheDocument();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.keyboard("{Tab}");
+  expect(editor).not.toHaveFocus();
+  expect(editor.textContent).toBe("");
+});
+
+test("An empty new chat stays blank with the placeholder switch off", async () => {
+  mockAttachmentChat(context);
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: false },
+  });
+  const editor = await findComposer();
+  expect(editor).toHaveAttribute("aria-placeholder", "");
+  expect(
+    screen.queryByText(
+      "Give Okou a task. Use / for actions and @ for context.",
+    ),
   ).toBeNull();
 });
 

@@ -1,0 +1,245 @@
+package ai.okou.android
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspacePageMotionTest {
+    private val scale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = scale.floatValue
+        }
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    private val page = mutableStateOf(false)
+    private val viewport = mutableStateOf(IntSize(400, 800))
+    private val homeFocus = FocusRequester()
+    private val backs = mutableListOf<Boolean>()
+    private var homeClicks = 0
+    @Volatile private var activeDetail = false
+
+    @Test
+    fun pushMovesSourceAndTargetInOrderAndOnlyTargetOwnsInput() {
+        render()
+        val settled = checkNotNull(marker(detail = false))
+        assertTrue(compose.runOnIdle { homeFocus.requestFocus() })
+        compose.mainClock.autoAdvance = false
+        try {
+            navigate(toDetail = true)
+            val exiting = markerInMotion(detail = false, settled.center)
+            assertTrue(
+                "Expected the source to exit left of $settled, saw $exiting",
+                exiting.center < settled.center,
+            )
+            assertNull(marker(detail = true))
+            compose.onNodeWithTag("home").assertDoesNotExist()
+            assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
+            compose.onNodeWithTag("motion viewport").performTouchInput {
+                click(Offset(1f, height / 2f))
+            }
+            compose.runOnIdle {
+                compose.activity.onBackPressedDispatcher.onBackPressed()
+                assertEquals(listOf(true), backs)
+                assertEquals(0, homeClicks)
+            }
+
+            val entering = markerInMotion(detail = true, settled.center)
+            assertNull(marker(detail = false))
+            assertTrue(
+                "Expected the target to enter right of $settled, saw $entering",
+                entering.center > settled.center,
+            )
+            compose.onNodeWithTag("detail").assertExists()
+            compose.mainClock.advanceTimeBy(250)
+            val open = checkNotNull(marker(detail = true))
+            assertEquals(settled.center, open.center)
+            assertEquals(1f, open.strength, 0.02f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun rtlMirrorsThePathAndReversalKeepsTheCurrentFrame() {
+        render(LayoutDirection.Rtl)
+        val settled = checkNotNull(marker(detail = false))
+        compose.mainClock.autoAdvance = false
+        try {
+            navigate(toDetail = true)
+            val exiting = markerInMotion(detail = false, settled.center)
+            assertTrue(
+                "Expected the RTL source to exit right of $settled, saw $exiting",
+                exiting.center > settled.center,
+            )
+
+            navigate(toDetail = false)
+            val reversing = checkNotNull(marker(detail = false))
+            assertTrue(reversing.center > settled.center)
+            assertTrue(reversing.strength < 1f)
+            compose.mainClock.advanceTimeBy(48)
+            val returning = checkNotNull(marker(detail = false))
+            assertTrue(
+                "Expected the source to return toward $settled from $reversing, saw $returning",
+                returning.center < reversing.center && returning.strength > reversing.strength,
+            )
+            compose.mainClock.advanceTimeBy(250)
+            assertEquals(settled, marker(detail = false))
+            assertNull(marker(detail = true))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun resizeAndZeroScaleSettleWithoutRetainingThePreviousPage() {
+        render()
+        val center = checkNotNull(marker(detail = false)).center
+        compose.mainClock.autoAdvance = false
+        try {
+            navigate(toDetail = true)
+            compose.mainClock.advanceTimeBy(32)
+            checkNotNull(marker(detail = false))
+            compose.runOnIdle { viewport.value = IntSize(800, 400) }
+            compose.mainClock.advanceTimeByFrame()
+            assertNull(marker(detail = false))
+            assertEquals(Marker(center, 1f), marker(detail = true))
+
+            compose.runOnIdle { scale.floatValue = 0f }
+            navigate(toDetail = false)
+            compose.mainClock.advanceTimeByFrame()
+            assertNull(marker(detail = true))
+            assertEquals(Marker(center, 1f), marker(detail = false))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) {
+        compose.setContent {
+            val detail = page.value
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                Column {
+                    WorkspacePageHost(
+                        target = detail,
+                        viewport = viewport.value,
+                        modifier =
+                            Modifier.size(320.dp, 240.dp)
+                                .background(Color.White)
+                                .testTag("motion viewport"),
+                        direction = { _, to ->
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                        },
+                        content =
+                            captureWorkspacePageContent<@Composable () -> Unit> {
+                                { Page(detail) }
+                            },
+                    )
+                    Box(
+                        Modifier.size(48.dp).testTag("change page").clickable {
+                            page.value = !detail
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Page(detail: Boolean) {
+        WorkspacePaneBackHandler { backs += detail }
+        if (LocalWorkspacePaneInteractive.current) {
+            SideEffect { activeDetail = detail }
+        }
+        val input =
+            if (detail) Modifier
+            else Modifier.focusRequester(homeFocus).focusable().clickable { homeClicks++ }
+        Box(
+            Modifier.fillMaxSize().then(input).testTag(if (detail) "detail" else "home"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(12.dp).background(if (detail) Color.Blue else Color.Red))
+        }
+    }
+
+    private fun navigate(toDetail: Boolean) {
+        compose.onNodeWithTag("change page").performClick()
+        repeat(6) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (activeDetail == toDetail) return
+        }
+        error("Expected detail=$toDetail, requested=${page.value}, active=$activeDetail")
+    }
+
+    private data class Marker(val center: Float, val strength: Float)
+
+    private fun markerInMotion(detail: Boolean, settledCenter: Float): Marker {
+        var last: Marker? = null
+        repeat(16) {
+            val sample = marker(detail)
+            if (sample != null && sample.center != settledCenter && sample.strength < 0.99f) {
+                return sample
+            }
+            last = sample
+            compose.mainClock.advanceTimeByFrame()
+        }
+        error("No intermediate frame for detail=$detail, settled center=$settledCenter, last=$last")
+    }
+
+    private fun marker(detail: Boolean): Marker? {
+        val frame = compose.onNodeWithTag("motion viewport").captureToImage().toPixelMap()
+        val samples =
+            (0 until frame.width).mapNotNull { x ->
+                val pixel = frame[x, frame.height / 2]
+                val strength = (if (detail) pixel.blue else pixel.red) - pixel.green
+                (x to strength).takeIf { strength > 0.05f }
+            }
+        return if (samples.isEmpty()) null
+        else Marker(samples.map { it.first }.average().toFloat(), samples.maxOf { it.second })
+    }
+}

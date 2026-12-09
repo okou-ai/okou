@@ -263,7 +263,11 @@ function TailscaleFormFields({
             }
           />
           {standard && dialog.config && (
-            <RemoteNetworkConnections config={dialog.config} standard />
+            <RemoteNetworkConnections
+              config={dialog.config}
+              standard
+              showInUseNote
+            />
           )}
         </fieldset>
       ) : (

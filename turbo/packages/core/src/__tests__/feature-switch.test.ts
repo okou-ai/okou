@@ -99,6 +99,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ArtifactLibrary,
     FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
+    FeatureSwitchKey.ComposerPlaceholder,
     FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.ComposerReport,
     FeatureSwitchKey.ExpandedImageModels,

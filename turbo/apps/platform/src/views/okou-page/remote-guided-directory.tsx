@@ -538,9 +538,9 @@ function PrivateNetworkRows({
           <section
             key={scope}
             aria-label={groupTitle(scope)}
-            className="grid gap-3"
+            className="grid gap-2"
           >
-            <h2 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               {groupTitle(scope)}
               <span className="text-xs font-normal tabular-nums text-muted-foreground/70">
                 {count}

@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
@@ -37,6 +38,7 @@ import ai.okou.android.settings.SettingsDetailStatus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
+import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.settings.settingsWebClick
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
@@ -72,8 +74,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -146,6 +148,12 @@ internal fun SessionRoot(
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
+                    val settingsReturn =
+                        WorkspaceSettingsReturn(
+                            rememberSettingsReturnFocus(),
+                            rememberSettingsFlag(),
+                            rememberSettingsFlag(),
+                        )
                     var feedbackInOverlay by remember { mutableStateOf(false) }
                     var avatarDismissToken by remember { mutableIntStateOf(0) }
                     LaunchedEffect(avatarDismissToken) {
@@ -212,7 +220,21 @@ internal fun SessionRoot(
                                 pushDiagnostics,
                                 snackbar,
                                 { feedbackInOverlay = it },
+                                settingsReturn,
                             )
+                        },
+                        settingsVisibility = { destination ->
+                            WorkspaceSettingsVisibility(
+                                ready?.settings ?: entries?.settings,
+                                destination,
+                            )
+                            LaunchedEffect(destination) {
+                                if (destination == null) {
+                                    settingsReturn.page = null
+                                    settingsReturn.email = false
+                                    settingsReturn.featureSwitches = false
+                                }
+                            }
                         },
                         settingsProgress = { destination ->
                             (ready?.settings ?: entries?.settings)?.let {
@@ -379,6 +401,16 @@ private fun NativeAuthentication() {
     }
 }
 
+private class WorkspaceSettingsReturn(
+    pageState: MutableState<SettingsDestination?>,
+    emailState: MutableState<Boolean>,
+    featureSwitchesState: MutableState<Boolean>,
+) {
+    var page by pageState
+    var email by emailState
+    var featureSwitches by featureSwitchesState
+}
+
 @Composable
 private fun WorkspaceSettingsContent(
     destination: SettingsDestination,
@@ -396,6 +428,7 @@ private fun WorkspaceSettingsContent(
     pushDiagnostics: @Composable (() -> Unit)?,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
+    returnFocus: WorkspaceSettingsReturn,
 ) {
     val ready = state.ready
     val entries = state.ready?.entries ?: state.opening.entryModels()
@@ -416,52 +449,55 @@ private fun WorkspaceSettingsContent(
         state.stage == SessionStage.Unavailable &&
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
-    if (settings != null) {
-        DisposableEffect(tools, proactive) {
-            onDispose {
-                tools?.leaveSettings()
-                proactive?.leaveSettings()
-            }
-        }
+    val interactive = LocalWorkspacePaneInteractive.current
+    if (settings != null && interactive) {
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
     val emailFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<SettingsDestination?>(null) }
-    var restore by rememberSettingsReturnFocus()
-    var restoreEmail by rememberSettingsFlag()
-    var restoreFeatureSwitches by rememberSettingsFlag()
     fun focusFor(page: SettingsDestination) =
         Modifier.focusRequester(rowFocus.getValue(page)).onFocusChanged {
             if (it.isFocused) focused = page else if (focused == page) focused = null
         }
     fun openPage(page: SettingsDestination) {
-        restoreEmail = false
+        returnFocus.email = false
         if (page == SettingsDestination.FeatureSwitches) {
-            restoreFeatureSwitches = page == focused
-        } else restore = page.takeIf { it == focused }
+            returnFocus.featureSwitches = page == focused
+        } else returnFocus.page = page.takeIf { it == focused }
         open(page)
     }
-    LaunchedEffect(destination, settings, waitingForSettings, developerOptionsUnavailable) {
+    LaunchedEffect(
+        destination,
+        interactive,
+        settings,
+        waitingForSettings,
+        developerOptionsUnavailable,
+    ) {
         if (
-            destination in
-                setOf(SettingsDestination.DeveloperOptions, SettingsDestination.FeatureSwitches) &&
+            interactive &&
+                destination in
+                    setOf(
+                        SettingsDestination.DeveloperOptions,
+                        SettingsDestination.FeatureSwitches,
+                    ) &&
                 (developerOptionsUnavailable || (settings == null && !waitingForSettings))
         ) {
-            restoreFeatureSwitches = false
-            restore = SettingsDestination.Account
+            returnFocus.featureSwitches = false
+            returnFocus.page = SettingsDestination.Account
             open(SettingsDestination.Overview)
         }
     }
-    LaunchedEffect(destination) {
-        if (destination == SettingsDestination.DeveloperOptions && restoreFeatureSwitches) {
+    LaunchedEffect(destination, interactive) {
+        if (!interactive) return@LaunchedEffect
+        if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
-            restoreFeatureSwitches = false
+            returnFocus.featureSwitches = false
         }
         if (destination == SettingsDestination.Overview) {
-            if (restoreEmail) emailFocus.requestFocus()
+            if (returnFocus.email) emailFocus.requestFocus()
             else
-                restore?.let { page ->
+                returnFocus.page?.let { page ->
                     val rowAvailable =
                         when (page) {
                             SettingsDestination.BuiltInTools -> showBuiltInTools
@@ -472,8 +508,8 @@ private fun WorkspaceSettingsContent(
                         rowFocus.getValue(page).requestFocus()
                     }
                 }
-            restoreEmail = false
-            restore = null
+            returnFocus.email = false
+            returnFocus.page = null
         }
     }
     val hasPageContent =
@@ -633,8 +669,8 @@ private fun WorkspaceSettingsContent(
                                 actionsEnabled = actionsEnabled,
                                 startupReadFailed = startupReadFailed,
                             ) { restoreEmailFocus ->
-                                restore = null
-                                restoreEmail = restoreEmailFocus
+                                returnFocus.page = null
+                                returnFocus.email = restoreEmailFocus
                                 open(SettingsDestination.Account)
                             }
                         }
@@ -652,7 +688,7 @@ private fun WorkspaceSettingsContent(
                         }
                     } else null,
             )
-            if (instructionsOpen) {
+            if (instructionsOpen && interactive) {
                 PersonalInstructionsSettings(
                     entries?.instructions,
                     close,

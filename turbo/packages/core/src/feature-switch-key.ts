@@ -9,6 +9,7 @@ export enum FeatureSwitchKey {
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
+  ComposerPlaceholder = "composerPlaceholder",
   ComposerImageModelPicker = "composerImageModelPicker",
   ComposerReport = "composerReport",
   ExpandedImageModels = "expandedImageModels",

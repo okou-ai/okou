@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.929.0](https://github.com/okou-ai/okou/compare/core-v8.928.1...core-v8.929.0) (2026-12-09)
+
+
+### Features
+
+* **app:** add contextual composer placeholders ([#55250](https://github.com/okou-ai/okou/issues/55250)) ([21996d8](https://github.com/okou-ai/okou/commit/21996d8bbbba6ce59f533db5dfdc081b1e77327a))
+
 ## [8.928.1](https://github.com/okou-ai/okou/compare/core-v8.928.0...core-v8.928.1) (2026-12-09)
 
 

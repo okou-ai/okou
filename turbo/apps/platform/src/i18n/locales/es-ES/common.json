@@ -2550,10 +2550,13 @@
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} diapositivas"
       },
+      "emptyPrompt": "Dale una tarea a Okou. Usa / para acciones y @ para añadir contexto.",
+      "emptyPromptCompact": "¿En qué puedo ayudarte?",
       "followupAcceptLabel": "Aceptar",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
-      "mentionHint": "Busca chats o proyectos…",
+      "mentionArtifactHint": "Buscar chats, proyectos y artefactos…",
+      "mentionHint": "Buscar chats y proyectos…",
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
       "presentationFormat": {
@@ -2591,7 +2594,7 @@
         "unpin": "Desfijar chat"
       },
       "slashPanel": {
-        "hint": "Elige una acción",
+        "hint": "Buscar acciones y flujos…",
         "useTemplate": "Usar la plantilla {{title}}"
       },
       "temporarilySwitchTo": "Cambiar temporalmente a",
@@ -2829,6 +2832,7 @@
             "amount": "+{{amount}} créditos",
             "confirm": "Volver al trabajo",
             "description": "Los créditos pagan el trabajo en sí: cada ejecución, cada artefacto, cada flujo que corre con un horario.",
+            "pendingDescription": "Tu registro diario se ha guardado. Los créditos que te correspondan suelen llegar en un plazo de 10 minutos.",
             "title": "Lo de hoy está hecho"
           },
           "connector": {
@@ -3239,6 +3243,7 @@
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "Ver registros de ejecución",
       "waitingIn": "Esperando",
       "workedFor": "Trabajo realizado durante {{duration}}",
       "workingFor": "Trabajando durante {{duration}}"

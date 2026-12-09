@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.111.1](https://github.com/okou-ai/okou/compare/android-v0.111.0...android-v0.111.1) (2026-12-09)
+
+
+### Refactoring
+
+* **android:** unify short-window full-screen adaptive panels ([#55255](https://github.com/okou-ai/okou/issues/55255)) ([9000abd](https://github.com/okou-ai/okou/commit/9000abd580c0240b830fc4ade0a457c60aacdd03))
+
+## [0.111.0](https://github.com/okou-ai/okou/compare/android-v0.110.1...android-v0.111.0) (2026-12-09)
+
+
+### Features
+
+* **android:** animate primary workspace navigation ([#55236](https://github.com/okou-ai/okou/issues/55236)) ([a4938f9](https://github.com/okou-ai/okou/commit/a4938f94f2a98cb43dfbefad6b43865c8fb43155))
+* **app:** add contextual composer placeholders ([#55250](https://github.com/okou-ai/okou/issues/55250)) ([21996d8](https://github.com/okou-ai/okou/commit/21996d8bbbba6ce59f533db5dfdc081b1e77327a))
+
+
+### Bug Fixes
+
+* **android:** reconcile link wallet consent follow-ups across reauthorization ([#55254](https://github.com/okou-ai/okou/issues/55254)) ([5421414](https://github.com/okou-ai/okou/commit/5421414756985dd4be26a66f66aa7c3522db3afe))
+
 ## [0.110.1](https://github.com/okou-ai/okou/compare/android-v0.110.0...android-v0.110.1) (2026-12-09)
 
 

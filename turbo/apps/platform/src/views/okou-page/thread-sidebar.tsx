@@ -591,7 +591,13 @@ export function ThreadSidebarSlot({
       );
     }
     case "email-batch": {
-      return <ThreadMailBatchPanel thread={thread} signals={target.signals} />;
+      return (
+        <ThreadMailBatchPanel
+          key={target.signals.batchId}
+          thread={thread}
+          signals={target.signals}
+        />
+      );
     }
     case "browser": {
       return <ThreadBrowserSessionPanel thread={thread} />;

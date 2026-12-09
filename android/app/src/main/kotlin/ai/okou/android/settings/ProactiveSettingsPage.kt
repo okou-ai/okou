@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -94,17 +95,19 @@ internal fun ProactiveSettingsPage(
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
 ) {
-    LifecycleResumeEffect(model) {
-        model?.show()
-        onPauseOrDispose { model?.hidePage() }
-    }
-    LaunchedEffect(preferences, model) {
-        val preferences = preferences ?: return@LaunchedEffect
-        preferences.uiState
-            .map { it.timezoneConfirmation }
-            .distinctUntilChanged()
-            .drop(1)
-            .collect { model?.refresh() }
+    if (LocalWorkspacePaneInteractive.current) {
+        LifecycleResumeEffect(model) {
+            model?.show()
+            onPauseOrDispose { model?.hidePage() }
+        }
+        LaunchedEffect(preferences, model) {
+            val preferences = preferences ?: return@LaunchedEffect
+            preferences.uiState
+                .map { it.timezoneConfirmation }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { model?.refresh() }
+        }
     }
 
     val pending = remember { ProactiveSettingState() }

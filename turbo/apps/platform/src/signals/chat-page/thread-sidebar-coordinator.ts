@@ -17,7 +17,7 @@ import type {
   ThreadSidebarTarget,
 } from "./thread-sidebar.ts";
 import { pageSignal$ } from "../page-signal.ts";
-import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
+import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
   refreshWorkspaceLayout$,
@@ -395,16 +395,26 @@ export const openThreadMailList$ = command(
   },
 );
 
+const resetBatchOpen$ = resetSignal();
+
 /** A batch card opens its exact URL-backed subset, never the whole thread list. */
 export const openThreadMailBatch$ = command(
   async (
     { get, set },
     link: MailDraftBatchLinkSignals,
-    signal: AbortSignal,
+    pageSignal: AbortSignal,
   ): Promise<void> => {
+    const signal = set(resetBatchOpen$, pageSignal);
+    const previousSidebar = get(activeThreadSidebar$)?.target;
+    const previousMail = get(threadMailLocation$);
     const signals = await get(link.batch$);
     signal.throwIfAborted();
-    if (!signals) {
+    // A delayed card click must not replace a newer sidebar destination.
+    if (
+      !signals ||
+      previousSidebar !== get(activeThreadSidebar$)?.target ||
+      previousMail !== get(threadMailLocation$)
+    ) {
       return;
     }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(

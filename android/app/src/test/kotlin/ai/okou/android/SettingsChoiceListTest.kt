@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.ModelPickerSheet
 import androidx.activity.ComponentActivity
@@ -23,6 +24,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -30,13 +33,17 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
@@ -157,6 +164,7 @@ class SettingsChoiceListTest {
         val submissions = mutableListOf<Int>()
         show(mutableIntStateOf(17)) { submissions.add(it) }
         open()
+        compose.onNodeWithTag("compact-panel-top-app-bar").assertDoesNotExist()
         option(17).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
         option(18).assertIsFocused()
 
@@ -166,12 +174,63 @@ class SettingsChoiceListTest {
         option(18).performKeyInput { pressKey(Key.DirectionDown) }
         option(19).assertIsFocused()
 
-        compose.runOnIdle { windowWidth.intValue = 360 }
+        compose.runOnIdle { windowHeight.intValue = 479 }
+        val bar = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
+        val divider =
+            compose
+                .onNodeWithTag("compact-panel-divider")
+                .assertIsDisplayed()
+                .assertHeightIsEqualTo(1.dp)
+        val barBounds = bar.getUnclippedBoundsInRoot()
+        val dividerBounds = divider.getUnclippedBoundsInRoot()
+        assertEquals(barBounds.left, dividerBounds.left)
+        assertEquals(barBounds.right, dividerBounds.right)
+        option(19).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
+        compose.runOnIdle {
+            windowWidth.intValue = 360
+            windowHeight.intValue = 480
+        }
 
         option(19).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
+        bar.assertDoesNotExist()
         option(19).performKeyInput { pressKey(Key.Enter) }
         compose.onNodeWithText("Settings entry").assertIsFocused()
         compose.runOnIdle { assertEquals(listOf(19), submissions) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h320dp")
+    fun shortTimeZonePanelRevealsTheSavedZoneAndRestoresFocusOnBack() = keyboard {
+        windowWidth.intValue = 320
+        windowHeight.intValue = 320
+        val zone = "Asia/Shanghai"
+        val selections = mutableListOf<String>()
+        setAdaptiveContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                TimezonePicker(zone, { selections.add(it) })
+            }
+        }
+        val trigger = compose.onNode(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
+        trigger.performSemanticsAction(SemanticsActions.RequestFocus).performKeyInput {
+            pressKey(Key.Enter)
+        }
+        val bar = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
+        val saved = compose.onNode(hasText("Shanghai (UTC+8)") and isSelectable())
+        saved.assertIsDisplayed().assertIsSelected().assertIsFocused()
+        val divider = compose.onNodeWithTag("compact-panel-divider").getUnclippedBoundsInRoot()
+        assertEquals(8.dp, saved.getUnclippedBoundsInRoot().top - divider.bottom)
+        val barBounds = bar.getUnclippedBoundsInRoot()
+        val list = compose.onNode(hasScrollToIndexAction())
+        val scroll = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val initial = scroll.value()
+        list.performScrollToIndex(0)
+        compose.waitUntil(5_000) { scroll.value() < initial }
+        assertEquals(barBounds, bar.getUnclippedBoundsInRoot())
+        compose.onNodeWithContentDescription("Back").performClick()
+        bar.assertDoesNotExist()
+        trigger.assertIsFocused()
+        compose.runOnIdle { assertTrue(selections.isEmpty()) }
     }
 
     @Test

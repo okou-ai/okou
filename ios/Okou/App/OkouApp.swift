@@ -696,6 +696,7 @@ private struct WorkspaceNewChatComposer: View {
       connectorSelection: store.newModelSelection.connectors,
       mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
       workflowSource: store.composerWorkflows,
+      placeholder: String(localized: "What can I help with?"),
       project: shell.newChatProjectID.flatMap { id in
         (projects ?? store.projects.projects).first { $0.id == id }
       },

@@ -46,6 +46,9 @@ Web management row uses the same external-link marker. The title identifies each
 Palette swatches are 24dp with 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
+Full-page settings move with their own toolbar. Overview and Developer Options
+retain their own scroll positions after visiting a child. Personal Instructions
+opens as a sheet over Overview and shares the underlying Overview scroll position.
 
 Open Proactive services from My Okou. Lead with the current workspace scope
 and show one Settings group with the rows below in order. Include Suggestions
@@ -339,9 +342,9 @@ keeps its saved ID, using canonical localization. Missing translation
 or unresolvable zone displays the original ID, and unknown offset goes
 last.
 
-Use the shared text-only single-choice panel, opening at current
-zone and focusing it in keyboard mode. Move focus with arrows. Tap
-or confirm to select. Retain complete city and offset
+Use the [shared text-only single-choice panel](../shared/components.md#switches-and-single-choices),
+opening at the current zone and focusing it in keyboard mode. Move focus
+with arrows. Tap or confirm to select. Retain complete city and offset
 for TalkBack. On preference-save failure restore the confirmed zone
 and show Settings feedback. Returning to Morning Brief after success
 enables its switch for the user's next action. Schedule selection
@@ -594,6 +597,9 @@ account changes or cross-device immediate propagation.
   replacement confirms. With a retired model, including one briefly
   restored from local cache, verify it never appears in the list and
   resolves to GPT Image 2 once the server confirms it as unset.
+- Open Time zone below 480dp at 200% text in light and dark. Verify the full-screen
+  header, the initially visible saved zone, independent list scrolling, and focus
+  return on Back or selection.
 - Check valid zero, missing data, and one or two quota windows,
   unauthorized workspace balance, and a timezone with a fractional
   offset. Verify tool failures in their original slots, undeliverable

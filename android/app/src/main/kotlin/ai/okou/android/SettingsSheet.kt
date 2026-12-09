@@ -53,7 +53,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -64,9 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -116,9 +113,9 @@ internal fun SettingsSheet(
     animateSize: Boolean = false,
     centerCompactContent: Boolean = false,
     dismissible: Boolean = true,
-    fullScreenInShortWindow: Boolean = false,
-    showDragHandle: Boolean = true,
+    fullScreenInShortWindow: Boolean = true,
     keyboardReadingBody: Boolean = false,
+    compactActionHeight: ((width: Dp) -> Dp)? = null,
     showBack: Boolean = false,
     onBack: (() -> Unit)? = null,
     backFocus: FocusRequester? = null,
@@ -152,13 +149,13 @@ internal fun SettingsSheet(
     val panelPadding =
         if (fullScreen) PaddingValues(bottom = 12.dp)
         else settingsPanelContentPadding(compactHeight)
-    val bodySidePadding = if (fullScreen) Modifier.padding(horizontal = 16.dp) else Modifier
+    val sidePadding = 16.dp
+    val bodySidePadding = if (fullScreen) Modifier.padding(horizontal = sidePadding) else Modifier
     val titleStyle = MaterialTheme.typography.titleLarge
     SettingsModal(
         onDismiss,
         dismissible = dismissible,
         fullScreen = fullScreen,
-        showDragHandle = showDragHandle,
         confirmDismiss = confirmDismiss,
         snackbar =
             modalFeedback?.let {
@@ -168,7 +165,7 @@ internal fun SettingsSheet(
             },
         onBack = onBack,
     ) { centered ->
-        val header: @Composable () -> Unit = {
+        val header: @Composable (compactBottomPadding: Dp) -> Unit = { compactBottomPadding ->
             Box(Modifier.fillMaxWidth()) {
                 val titleFocusModifier =
                     if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
@@ -176,7 +173,7 @@ internal fun SettingsSheet(
                 val backFocusModifier =
                     if (backFocus != null) Modifier.focusRequester(backFocus) else Modifier
                 if (fullScreen) {
-                    Box(Modifier.padding(bottom = if (separateBody) 8.dp else 0.dp)) {
+                    Box(Modifier.padding(bottom = compactBottomPadding)) {
                         CompactPanelTopAppBar(
                             title,
                             back = headerBackAction,
@@ -231,91 +228,15 @@ internal fun SettingsSheet(
                     alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
                 )
             } else Modifier
-        val topPadding =
-            when {
-                fullScreen -> 0.dp
-                centered -> 16.dp
-                !showDragHandle -> 12.dp
-                else -> 0.dp
-            }
+        val topPadding = if (centered && !fullScreen) 16.dp else 0.dp
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
-        if (keyboardReadingBody && pinActions && actions != null && sheetScroll != null) {
-            val measurer = rememberTextMeasurer(cacheSize = 1)
-            val bodyStyle = MaterialTheme.typography.bodyMedium
-            val bodyLineHeight = bodyStyle.lineHeight
-            val pageKeys = if (centered) Modifier else Modifier.settingsSheetPageKeys(sheetScroll)
-            SubcomposeLayout(
-                modifier
-                    .then(frame)
-                    .then(sizeAnimation)
-                    .padding(panelPadding)
-                    .padding(top = topPadding),
-            ) { constraints ->
-                val loose = constraints.copy(minHeight = 0)
-                val actionsPlaceables =
-                    subcompose("actions") { Box(bodySidePadding) { actions() } }
-                        .map { it.measure(loose) }
-                val actionsHeight = actionsPlaceables.maxOfOrNull { it.height } ?: 0
-                val actionGapPx = actionSpacing.roundToPx()
-                val titleHeightPx =
-                    measurer
-                        .measure(
-                            title,
-                            titleStyle,
-                            maxLines = titleMaxLines,
-                            constraints = Constraints(maxWidth = constraints.maxWidth),
-                        )
-                        .size
-                        .height + 8.dp.roundToPx()
-                val bodyLineHeightPx =
-                    if (bodyLineHeight.isSp) bodyLineHeight.roundToPx()
-                    else measurer.measure("Ag", bodyStyle).size.height
-                val scrollHeading =
-                    constraints.hasBoundedHeight &&
-                        constraints.maxHeight <
-                            actionsHeight + actionGapPx + titleHeightPx + bodyLineHeightPx
-                val headerPlaceables =
-                    if (scrollHeading) emptyList()
-                    else subcompose("header") { header() }.map { it.measure(loose) }
-                val headerHeight = headerPlaceables.maxOfOrNull { it.height } ?: 0
-                val maxBodyHeight =
-                    if (constraints.hasBoundedHeight) {
-                        (constraints.maxHeight - headerHeight - actionsHeight - actionGapPx)
-                            .coerceAtLeast(0)
-                    } else {
-                        Constraints.Infinity
-                    }
-                val bodyPlaceables =
-                    subcompose("body") {
-                            SettingsSheetBodyViewport(
-                                modifier = Modifier.fillMaxWidth().then(bodySidePadding),
-                                contentKey = contentKey,
-                                feedback = panelFeedback,
-                                outsideAnchor = snackbarBodyBottom,
-                                scrollModifier = pageKeys.keyboardReadingScroll(sheetScroll),
-                                fullScreen = fullScreen,
-                                centerCompactContent = centerCompactContent,
-                                heading = header.takeIf { scrollHeading },
-                                content = content,
-                            )
-                        }
-                        .map {
-                            it.measure(constraints.copy(minHeight = 0, maxHeight = maxBodyHeight))
-                        }
-                val bodyHeight = bodyPlaceables.maxOfOrNull { it.height } ?: 0
-                val totalHeight =
-                    (headerHeight + bodyHeight + actionGapPx + actionsHeight).coerceIn(
-                        constraints.minHeight,
-                        constraints.maxHeight,
-                    )
-                val actionsY = (totalHeight - actionsHeight).coerceAtLeast(0)
-                layout(constraints.maxWidth, totalHeight) {
-                    headerPlaceables.forEach { it.placeRelative(0, 0) }
-                    bodyPlaceables.forEach { it.placeRelative(0, headerHeight) }
-                    actionsPlaceables.forEach { it.placeRelative(0, actionsY) }
-                }
-            }
-        } else if (separateBody) {
+        if (separateBody) {
+            val bodyScroll =
+                if (keyboardReadingBody && sheetScroll != null) {
+                    val pageKeys =
+                        if (centered) Modifier else Modifier.settingsSheetPageKeys(sheetScroll)
+                    pageKeys.keyboardReadingScroll(sheetScroll)
+                } else scrollModifier
             BoxWithConstraints(
                 modifier
                     .then(frame)
@@ -324,41 +245,56 @@ internal fun SettingsSheet(
                     .padding(top = topPadding),
             ) {
                 val actionLineHeight = MaterialTheme.typography.labelLarge.lineHeight
+                val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                val compactBarHeight =
+                    TopAppBarDefaults.TopAppBarExpandedHeight + CompactPanelDividerThickness
+                val headerGap = 8.dp
+                val preferredActionGap = actionSpacing.coerceAtLeast(8.dp)
+                val preferredGaps = headerGap + preferredActionGap
+                val compactPinnedHeight =
+                    if (fullScreen && compactActionHeight != null) {
+                        val actionWidth = (maxWidth - sidePadding * 2).coerceAtLeast(0.dp)
+                        compactBarHeight +
+                            with(LocalDensity.current) { bodyLineHeight.toDp() } +
+                            compactActionHeight(actionWidth)
+                    } else null
                 val minimumControlsHeight =
-                    with(LocalDensity.current) {
-                        titleStyle.lineHeight.toDp() * 2 +
-                            maxOf(48.dp, actionLineHeight.toDp() + 16.dp) * 2 +
-                            16.dp
-                    }
+                    compactPinnedHeight
+                        ?: with(LocalDensity.current) {
+                            titleStyle.lineHeight.toDp() * 2 +
+                                maxOf(48.dp, actionLineHeight.toDp() + 16.dp) * 2 +
+                                16.dp
+                        }
                 val scrollActions =
                     actions != null &&
                         scroll != SettingsSheetScroll.None &&
                         maxHeight < minimumControlsHeight
+                val gapBudget =
+                    if (compactPinnedHeight != null && !scrollActions) {
+                        (maxHeight - compactPinnedHeight).coerceIn(0.dp, preferredGaps)
+                    } else preferredGaps
+                val bodyTopGap = headerGap.coerceAtMost(gapBudget)
+                val actionGap = gapBudget - bodyTopGap
                 // Keep compact Back fixed while there is room for a touch target below the bar.
                 val scrollHeader =
                     scrollActions &&
-                        (!fullScreen ||
-                            maxHeight <
-                                TopAppBarDefaults.TopAppBarExpandedHeight +
-                                    CompactPanelDividerThickness +
-                                    8.dp +
-                                    48.dp)
+                        (!fullScreen || maxHeight < compactBarHeight + headerGap + 48.dp)
                 Column(
                     when {
-                        scrollHeader -> Modifier.fillMaxWidth().then(scrollModifier)
+                        scrollHeader -> Modifier.fillMaxWidth().then(bodyScroll)
                         fullScreen -> Modifier.fillMaxSize()
                         else -> Modifier.fillMaxWidth()
                     },
                 ) {
-                    header()
+                    header(bodyTopGap)
                     val controls =
                         if (scrollHeader) Modifier.fillMaxWidth()
                         else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
                     Column(
                         controls
                             .then(bodySidePadding)
-                            .then(if (scrollActions && !scrollHeader) scrollModifier else Modifier),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .then(if (scrollActions && !scrollHeader) bodyScroll else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(actionGap),
                     ) {
                         val body =
                             if (scrollActions) Modifier.fillMaxWidth()
@@ -368,18 +304,13 @@ internal fun SettingsSheet(
                             contentKey = contentKey,
                             feedback = panelFeedback,
                             outsideAnchor = snackbarBodyBottom,
-                            scrollModifier = if (scrollActions) Modifier else scrollModifier,
+                            scrollModifier = if (scrollActions) Modifier else bodyScroll,
                             fullScreen = fullScreen,
                             centerCompactContent = centerCompactContent,
                             scrollTogether = scrollActions,
                             content = content,
                         )
-                        if (actions != null) {
-                            val extraSpacing = (actionSpacing - 8.dp).coerceAtLeast(0.dp)
-                            if (extraSpacing > 0.dp)
-                                Box(Modifier.padding(top = extraSpacing)) { actions() }
-                            else actions()
-                        }
+                        actions?.invoke()
                     }
                 }
             }
@@ -418,7 +349,7 @@ internal fun SettingsSheet(
                         .padding(top = topPadding)
                         .then(if (scrollWholePanel) scrollModifier else Modifier),
                 ) {
-                    Box(Modifier.onSizeChanged { headerHeight = it.height }) { header() }
+                    Box(Modifier.onSizeChanged { headerHeight = it.height }) { header(0.dp) }
                     val lockedBodyHeight =
                         if (
                             !fullScreen &&
@@ -516,7 +447,6 @@ private fun SettingsSheetBodyViewport(
     fullScreen: Boolean,
     centerCompactContent: Boolean,
     scrollTogether: Boolean = false,
-    heading: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(
@@ -532,7 +462,6 @@ private fun SettingsSheetBodyViewport(
             fullScreen = fullScreen,
             centerCompactContent = centerCompactContent,
             scrollTogether = scrollTogether,
-            heading = heading,
             content = content,
         )
     }
@@ -548,7 +477,6 @@ private fun SettingsSheetFeedbackBody(
     fullScreen: Boolean,
     centerCompactContent: Boolean,
     scrollTogether: Boolean,
-    heading: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val snackbar = feedback?.state
@@ -618,7 +546,6 @@ private fun SettingsSheetFeedbackBody(
                     .then(modifier)
                     .onPlaced { settledClearancePx[0] = currentAppliedClearancePx.value },
             ) {
-                heading?.invoke()
                 CompositionLocalProvider(
                     LocalBringIntoViewSpec provides defaultBringIntoViewSpec,
                     LocalSettingsSheetBodyHeight provides

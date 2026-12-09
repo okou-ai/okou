@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentEmpty
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
@@ -99,13 +100,15 @@ internal fun FeatureSwitchPage(
 ) {
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    DisposableEffect(model) {
-        model.show(foreground = active)
-        onDispose { model.hide() }
-    }
-    DisposableEffect(model, active) {
-        model.setForeground(active)
-        onDispose { model.setForeground(false) }
+    if (LocalWorkspacePaneInteractive.current) {
+        DisposableEffect(model) {
+            model.show(foreground = active)
+            onDispose { model.hide() }
+        }
+        DisposableEffect(model, active) {
+            model.setForeground(active)
+            onDispose { model.setForeground(false) }
+        }
     }
     val state by model.state.collectAsStateWithLifecycle()
     FeatureSwitchContent(state, actionsEnabled, viewportHeight, model::toggle)

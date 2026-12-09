@@ -553,6 +553,7 @@ class ModelAccountResetUiTest {
                     OkouTheme(dark = false) {
                         Box {
                             SnackbarHost(snackbar)
+                            WorkspaceSettingsVisibility(model, SettingsDestination.ModelAccounts)
                             WorkspaceSettingsFeedback(
                                 model = model,
                                 preferences = null,

@@ -43,7 +43,7 @@ import {
   type ThreadMailFilter,
 } from "./thread-mail.ts";
 
-export const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
+const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 
 export interface MailDraftBatchCardPreview {
   readonly title: string;
@@ -135,16 +135,19 @@ export interface MailDraftBatchSignals
   readonly drafts: readonly MailDraftSignals[];
   /** Display data from the batch read and this tab's own writes. */
   readonly cardSummary$: Computed<Promise<MailDraftBatchCardPreview | null>>;
+  readonly knownMembers$: Computed<readonly MailDraftBatchMember[]>;
+  readonly rowById: ReadonlyMap<
+    string,
+    Computed<Promise<MailDraftBatchRow | null>>
+  >;
   readonly rows$: Computed<Promise<readonly MailDraftBatchRow[]>>;
   readonly filtered$: Computed<Promise<readonly MailDraftBatchRow[]>>;
-  readonly visible$: Computed<
-    Promise<{
-      readonly rows: readonly MailDraftBatchRow[];
-      readonly hasMore: boolean;
-    }>
-  >;
+  readonly visibleLimit$: Computed<number>;
   readonly scrollEndRef$: ReturnType<typeof createBatchScrollEndRef>;
-  readonly rowsRef$: ReturnType<typeof createBatchRowsRef>;
+  readonly rowsRefs: Record<
+    ThreadMailFilter,
+    ReturnType<typeof createBatchRowsRef>
+  >;
   readonly selected$: Computed<ReadonlySet<string>>;
   readonly filter$: Computed<ThreadMailFilter>;
   readonly setFilter$: Command<void, [ThreadMailFilter]>;
@@ -183,62 +186,47 @@ type ReadStoredBatch = (
 interface BatchRegistration extends MailDraftBatchDescriptor {
   readonly drafts: readonly MailDraftSignals[];
   readonly readRemote$: State<ReadStoredBatch | null>;
+  readonly storedBatch$: State<StoredMailDraftBatch | null | undefined>;
 }
 
-function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
-  const snapshots = new Map<string, MailDraft>();
-  return computed(async (get): Promise<readonly MailDraftBatchRow[]> => {
+function createMailDraftBatchRow(signals: MailDraftSignals) {
+  let snapshot: MailDraft | null = null;
+  return computed(async (get): Promise<MailDraftBatchRow | null> => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
-      return [];
+      return null;
     }
-    const reads = drafts.map((signals) => {
-      // Subscribe to the shared per-ID attempt as well as its resource. An
-      // unresolved write remains blocked even if readback still says draft.
-      const attempt = get(signals.attempt$);
-      return {
-        signals,
-        attempt,
-        draft: get(signals.draft$),
-        ready: get(signals.ready$),
-      };
-    });
-    return await Promise.all(
-      reads.map(async ({ signals, attempt, draft, ready }) => {
-        const [draftResult, readyResult] = await Promise.allSettled([
-          draft,
-          ready,
-        ] as const);
-        const value =
-          draftResult.status === "fulfilled" ? draftResult.value : null;
-        if (value) {
-          snapshots.set(signals.mailDraftId, value);
-        }
-        return {
-          mailDraftId: signals.mailDraftId,
-          signals,
-          draft: value,
-          snapshot: value ?? snapshots.get(signals.mailDraftId) ?? null,
-          status: value?.status ?? null,
-          ready: readyResult.status === "fulfilled" && readyResult.value,
-          discardable:
-            value?.status === "draft" &&
-            value.detailAvailable &&
-            value.accessStatus !== "reconnect" &&
-            attempt === "idle",
-          readFailed: draftResult.status === "rejected",
-          ...(draftResult.status === "rejected"
-            ? { readError: draftResult.reason as unknown }
-            : {}),
-        };
-      }),
-    );
+    const attempt = get(signals.attempt$);
+    const [draftResult, readyResult] = await Promise.allSettled([
+      get(signals.draft$),
+      get(signals.ready$),
+    ] as const);
+    const draft = draftResult.status === "fulfilled" ? draftResult.value : null;
+    if (draft) {
+      snapshot = draft;
+    }
+    return {
+      mailDraftId: signals.mailDraftId,
+      signals,
+      draft,
+      snapshot,
+      status: draft?.status ?? null,
+      ready: readyResult.status === "fulfilled" && readyResult.value,
+      discardable:
+        draft?.status === "draft" &&
+        draft.detailAvailable &&
+        draft.accessStatus !== "reconnect" &&
+        attempt === "idle",
+      readFailed: draftResult.status === "rejected",
+      ...(draftResult.status === "rejected"
+        ? { readError: draftResult.reason as unknown }
+        : {}),
+    };
   });
 }
 
 /**
- * Starts from the statuses read with the batch. A member's write in this tab
- * shows at once; any reload of a member (realtime change, connector change or
- * opening the review) re-reads the batch in one request.
+ * Starts from stored membership. Provider reads and writes in this tab update
+ * the corresponding member without waiting for other messages.
  */
 function createMailDraftBatchCardSummary(
   descriptor: BatchRegistration,
@@ -249,47 +237,61 @@ function createMailDraftBatchCardSummary(
       return total + get(signals.reloadVersion$);
     }, 0);
   });
-  const stored$ = computed(
-    async (get): Promise<readonly MailDraftBatchMember[] | null> => {
-      if (get(reloads$) === 0) {
-        return descriptor.members;
+  const refreshMembers$ = computed(async (get) => {
+    if (get(reloads$) === 0) {
+      return;
+    }
+    const read = get(descriptor.readRemote$);
+    const refreshedRows = get(refreshedRows$);
+    if (!read) {
+      throw new Error("Mail batch read owner is not initialized");
+    }
+    const client = get(apiClient$);
+    // Provider reads can change the stored status before the card refreshes.
+    await refreshedRows;
+    await read(client);
+  });
+  const members = descriptor.drafts.map((signals, index) => {
+    return computed((get): MailDraftBatchMember => {
+      const member = get(descriptor.storedBatch$)?.drafts[index];
+      const known = get(signals.knownSummary$);
+      if (
+        member &&
+        (!known ||
+          (known.provider === member.provider &&
+            known.status === member.status))
+      ) {
+        return member;
       }
-      const read = get(descriptor.readRemote$);
-      const refreshedRows = get(refreshedRows$);
-      if (!read) {
-        throw new Error("Mail batch read owner is not initialized");
-      }
-      const client = get(apiClient$);
-      // A review's provider reads can change the stored status. Wait for
-      // those already-started reads before taking the new card snapshot.
-      if (refreshedRows) {
-        await refreshedRows;
-      }
-      const batch = await read(client);
-      return batch?.drafts ?? null;
-    },
-  );
-  return computed(async (get) => {
+      return {
+        mailDraftId: signals.mailDraftId,
+        provider: known?.provider ?? member?.provider ?? null,
+        status: known === undefined ? (member?.status ?? null) : known.status,
+      };
+    });
+  });
+  const knownMembers$ = computed((get) => {
+    return members.map((member$) => {
+      return get(member$);
+    });
+  });
+  const cardSummary$ = computed(async (get) => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
       return null;
     }
-    const written = descriptor.drafts.map((signals) => {
-      return get(signals.writtenDraft$);
-    });
-    const current = await get(stored$);
-    if (!current) {
+    await get(refreshMembers$);
+    // The batch snapshot follows detail reads. Only confirmed local writes
+    // take precedence over the refreshed server statuses on the card.
+    const batch = get(descriptor.storedBatch$);
+    if (!batch) {
       return null;
     }
-    const stored = new Map(
-      current.map((member) => {
-        return [member.mailDraftId, member] as const;
-      }),
-    );
-    const members = descriptor.drafts.map((signals, index) => {
-      return memberStatus(stored.get(signals.mailDraftId), written[index]);
+    const statuses = descriptor.drafts.map((signals, index) => {
+      return memberStatus(batch.drafts[index], get(signals.writtenDraft$));
     });
-    return mailDraftBatchCardPreview(descriptor.title, members);
+    return mailDraftBatchCardPreview(batch.title, statuses);
   });
+  return { knownMembers$, cardSummary$ };
 }
 
 function createMailDraftBatchExpansion(
@@ -361,31 +363,27 @@ function createBatchScrollEndRef(
         signal,
       });
       window.addEventListener("resize", loadNearEnd, { signal });
-      // A tall viewport may fit the entire first group without producing a scroll event.
-      loadNearEnd();
+      // The viewport ref restores this filter's offset after the marker mounts.
+      // A tall viewport can then append its next group without a scroll event.
+      queueMicrotask(() => {
+        if (!signal.aborted) {
+          loadNearEnd();
+        }
+      });
     }),
   );
 }
 
-/**
- * Each filter returns to where it was left; a first visit starts at the top.
- * The list element mounts only once rows render, so the restored offset is
- * applied against real content rather than a loading placeholder.
- */
-function createBatchRowsRef(filter$: State<ThreadMailFilter>) {
-  const scrollPositions = new Map<ThreadMailFilter, number>();
+/** Restore this filter's scroll offset while keeping matching email rows mounted. */
+function createBatchRowsRef() {
+  let scrollTop = 0;
   return onRef(
-    command(({ get }, list: HTMLDivElement, signal: AbortSignal) => {
-      const viewport = list.parentElement;
-      if (!viewport) {
-        return;
-      }
-      const filter = get(filter$);
-      viewport.scrollTop = scrollPositions.get(filter) ?? 0;
+    command((_, viewport: HTMLDivElement, signal: AbortSignal) => {
+      viewport.scrollTop = scrollTop;
       viewport.addEventListener(
         "scroll",
         () => {
-          scrollPositions.set(filter, viewport.scrollTop);
+          scrollTop = viewport.scrollTop;
         },
         { passive: true, signal },
       );
@@ -396,22 +394,20 @@ function createBatchRowsRef(filter$: State<ThreadMailFilter>) {
 function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
   const filter$ = state<ThreadMailFilter>("all");
   const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
-  const pages = Array.from(
-    { length: Math.ceil(drafts.length / MAIL_DRAFT_BATCH_PAGE_SIZE) },
-    (_, index) => {
-      const start = index * MAIL_DRAFT_BATCH_PAGE_SIZE;
-      return createMailDraftBatchRows(
-        drafts.slice(start, start + MAIL_DRAFT_BATCH_PAGE_SIZE),
-      );
-    },
+  const rowById = new Map(
+    drafts.map((signals) => {
+      return [signals.mailDraftId, createMailDraftBatchRow(signals)] as const;
+    }),
   );
   const rows$ = computed(async (get) => {
-    const groups = await Promise.all(
-      pages.map((page) => {
-        return get(page);
+    const rows = await Promise.all(
+      Array.from(rowById.values(), (row$) => {
+        return get(row$);
       }),
     );
-    return groups.flat();
+    return rows.filter((row) => {
+      return row !== null;
+    });
   });
   const filtered$ = computed(async (get) => {
     const filter = get(filter$);
@@ -422,36 +418,24 @@ function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
           return row.status === filter;
         });
   });
-  const visible$ = computed(async (get) => {
-    const limit = get(visibleLimit$);
-    if (get(filter$) === "all") {
-      // Known membership lets the first group render while later drafts are still loading.
-      const visiblePages = pages.slice(
-        0,
-        Math.ceil(limit / MAIL_DRAFT_BATCH_PAGE_SIZE),
-      );
-      const groups = await Promise.all(
-        visiblePages.map((page) => {
-          return get(page);
-        }),
-      );
-      return { rows: groups.flat(), hasMore: limit < drafts.length };
-    }
-    const filtered = await get(filtered$);
-    return { rows: filtered.slice(0, limit), hasMore: limit < filtered.length };
-  });
   return {
+    rowById,
     rows$,
     filtered$,
-    visible$,
+    visibleLimit$: computed((get) => {
+      return get(visibleLimit$);
+    }),
     scrollEndRef$: createBatchScrollEndRef(visibleLimit$, drafts.length),
-    rowsRef$: createBatchRowsRef(filter$),
+    rowsRefs: {
+      all: createBatchRowsRef(),
+      draft: createBatchRowsRef(),
+      sent: createBatchRowsRef(),
+    },
     filter$: computed((get) => {
       return get(filter$);
     }),
     setFilter$: command(({ set }, filter: ThreadMailFilter) => {
       set(filter$, filter);
-      set(visibleLimit$, MAIL_DRAFT_BATCH_PAGE_SIZE);
     }),
   };
 }
@@ -537,7 +521,7 @@ function createMailDraftBatchSignals(
     href: descriptor.href,
     threadId,
     drafts,
-    cardSummary$: createMailDraftBatchCardSummary(descriptor, refreshedRows$),
+    ...createMailDraftBatchCardSummary(descriptor, refreshedRows$),
     ...list,
     ...selection,
     selected$: computed((get) => {
@@ -563,66 +547,46 @@ function createMailDraftBatchSignals(
   };
 }
 
-function createMailDraftBatchReader(
+function createRecentBatchPreviewSignals(
   batchId: string,
   batches$: Computed<readonly MailDraftBatchSignals[]>,
+  storedBatch$: State<StoredMailDraftBatch | null | undefined>,
 ) {
   const cachedPreview$ = computed((get) => {
     return get(get(recentBatchPreviews$)).find((entry) => {
       return entry.id === batchId;
     })?.preview;
   });
-  const bindRead$ = command(
-    ({ get, set }, signal: AbortSignal): ReadStoredBatch => {
-      const previews$ = get(recentBatchPreviews$);
-      let lastRead: StoredMailDraftBatch | null | undefined;
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (lastRead === undefined) {
-            return;
-          }
-          const entries = get(previews$).filter((entry) => {
-            return entry.id !== batchId;
-          });
-          if (lastRead) {
-            const active = get(batches$).find((entry) => {
-              return entry.batchId === batchId;
-            });
-            // Both lists follow the stored batch's immutable member order.
-            const members = lastRead.drafts.map((member, index) => {
-              const draft = active?.drafts[index];
-              return memberStatus(member, draft && get(draft.writtenDraft$));
-            });
-            const preview = mailDraftBatchCardPreview(lastRead.title, members);
-            entries.push({ id: batchId, preview });
-          }
-          set(previews$, entries.slice(-MAX_RECENT_BATCH_PREVIEWS));
-        },
-        { once: true },
-      );
-      let latestRequest = 0;
-      return async (client) => {
-        const request = ++latestRequest;
-        signal.throwIfAborted();
-        const response = await accept(
-          client(mailContract).getBatch({
-            params: { batchId },
-            fetchOptions: { signal },
-          }),
-          [200, 404],
-          signal,
-        );
-        signal.throwIfAborted();
-        const batch = response.status === 200 ? response.body : null;
-        if (request === latestRequest) {
-          lastRead = batch;
+  const rememberOnExit$ = command(({ get, set }, signal: AbortSignal) => {
+    const previews$ = get(recentBatchPreviews$);
+    signal.addEventListener(
+      "abort",
+      () => {
+        const lastRead = get(storedBatch$);
+        if (lastRead === undefined) {
+          return;
         }
-        return batch;
-      };
-    },
-  );
-  return { cachedPreview$, bindRead$ };
+        const entries = get(previews$).filter((entry) => {
+          return entry.id !== batchId;
+        });
+        if (lastRead) {
+          const active = get(batches$).find((entry) => {
+            return entry.batchId === batchId;
+          });
+          // Both lists follow the stored batch's immutable member order.
+          const members = lastRead.drafts.map((member, index) => {
+            const draft = active?.drafts[index];
+            return memberStatus(member, draft && get(draft.writtenDraft$));
+          });
+          const preview = mailDraftBatchCardPreview(lastRead.title, members);
+          entries.push({ id: batchId, preview });
+        }
+        set(previews$, entries.slice(-MAX_RECENT_BATCH_PREVIEWS));
+      },
+      { once: true },
+    );
+  });
+  return { cachedPreview$, rememberOnExit$ };
 }
 
 export function createMailDraftBatchCardSignalsRegistry(
@@ -643,13 +607,14 @@ export function createMailDraftBatchCardSignalsRegistry(
     },
     (batchId) => {
       const readRemote$ = state<ReadStoredBatch | null>(null);
+      const storedBatch$ = state<StoredMailDraftBatch | null | undefined>(
+        undefined,
+      );
       const pending$ = state<Promise<MailDraftBatchSignals | null> | undefined>(
         undefined,
       );
-      const { cachedPreview$, bindRead$ } = createMailDraftBatchReader(
-        batchId,
-        batches.values$,
-      );
+      const { cachedPreview$, rememberOnExit$ } =
+        createRecentBatchPreviewSignals(batchId, batches.values$, storedBatch$);
       const load$ = command(
         async ({ get, set }, read: ReadStoredBatch, signal: AbortSignal) => {
           const existing = get(batches.values$).find((batch) => {
@@ -682,6 +647,7 @@ export function createMailDraftBatchCardSignalsRegistry(
             ...descriptor,
             drafts,
             readRemote$,
+            storedBatch$,
           });
           set(registry.subscribe$, signal);
           return signals;
@@ -694,7 +660,26 @@ export function createMailDraftBatchCardSignalsRegistry(
           return get(pending$);
         }),
         subscribe$: command(({ set }, signal: AbortSignal) => {
-          const read = set(bindRead$, signal);
+          set(rememberOnExit$, signal);
+          let latestRead = 0;
+          const read: ReadStoredBatch = async (client) => {
+            const version = ++latestRead;
+            signal.throwIfAborted();
+            const response = await accept(
+              client(mailContract).getBatch({
+                params: { batchId },
+                fetchOptions: { signal },
+              }),
+              [200, 404],
+              signal,
+            );
+            signal.throwIfAborted();
+            const batch = response.status === 200 ? response.body : null;
+            if (version === latestRead) {
+              set(storedBatch$, batch);
+            }
+            return batch;
+          };
           set(readRemote$, () => {
             return read;
           });

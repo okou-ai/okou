@@ -134,6 +134,25 @@ internal fun WorkspaceSettingsProgress(
 }
 
 @Composable
+internal fun WorkspaceSettingsVisibility(
+    model: WorkspaceSettingsModel?,
+    destination: SettingsDestination?,
+) {
+    if (model == null || destination == null) return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    SideEffect {
+        model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
+    }
+    DisposableEffect(model) {
+        onDispose {
+            model.visible(null)
+            model.builtInTools?.leaveSettings()
+            model.proactive?.leaveSettings()
+        }
+    }
+}
+
+@Composable
 internal fun WorkspaceSettingsFeedback(
     model: WorkspaceSettingsModel,
     preferences: MemberPreferencesModel?,
@@ -141,12 +160,7 @@ internal fun WorkspaceSettingsFeedback(
     destination: SettingsDestination,
 ) {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    SideEffect { model.visible(destination.takeIf { active }) }
-    DisposableEffect(model) {
-        onDispose { model.visible(null) }
-    }
-    if (!active) return
+    if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
 
     val state by model.uiState.collectAsStateWithLifecycle()
     val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()

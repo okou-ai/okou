@@ -118,6 +118,7 @@ class AdaptivePanelAndIconBaselineTest {
 
         val sheet =
             compose.onNodeWithTag("update-sheet").assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("compact-panel-top-app-bar").assertDoesNotExist()
         val heading = compose.onNodeWithText("App updates").assertIsDisplayed()
         val headingBounds = heading.getUnclippedBoundsInRoot()
         val closeBounds =
@@ -138,7 +139,7 @@ class AdaptivePanelAndIconBaselineTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h440dp")
-    fun updateSheetShortWindowUsesSharedTwelveDpBottomPaddingAndCompactMetadata() {
+    fun updateSheetShortWindowUsesFullWidthChromeAndCompactMetadata() {
         val state =
             UpdateUiState(
                 installedVersion = "0.12.0",
@@ -162,8 +163,36 @@ class AdaptivePanelAndIconBaselineTest {
 
         val sheet =
             compose.onNodeWithTag("update-sheet").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val bar =
+            compose
+                .onNodeWithTag("compact-panel-top-app-bar")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val divider =
+            compose
+                .onNodeWithTag("compact-panel-divider")
+                .assertIsDisplayed()
+                .assertHeightIsEqualTo(1.dp)
+                .getUnclippedBoundsInRoot()
+        assertEquals(sheet.left, bar.left)
+        assertEquals(sheet.right, bar.right)
+        assertEquals(sheet.top, bar.top)
+        assertEquals(bar.bottom, divider.top)
+        assertEquals(bar.left, divider.left)
+        assertEquals(bar.right, divider.right)
+        compose.onNodeWithText("App updates").assertIsDisplayed()
+        val installed =
+            compose
+                .onNodeWithText("Current version: 0.12.0")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
         val closeBounds =
             compose.onNodeWithText("Close").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val primaryBounds =
+            compose.onNodeWithText("Download update").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertDpEquals(16f, (installed.left - sheet.left).value)
+        assertDpEquals(16f, (closeBounds.left - sheet.left).value)
+        assertDpEquals(16f, (sheet.right - primaryBounds.right).value)
         assertDpEquals(12f, (sheet.bottom - closeBounds.bottom).value)
         compose.onNode(hasContentDescription("Package: ", substring = true)).assertIsDisplayed()
     }
