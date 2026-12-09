@@ -111,6 +111,8 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [HTMLDivElement | null]
   >;
   readonly reloadDraft$: Command<void, []>;
+  /** A confirmed local write, null after discard and undefined before a write. */
+  readonly writtenDraft$: Computed<MailDraft | null | undefined>;
   /** The latest provider read or local write, available without fetching. */
   readonly knownSummary$: Computed<MailDraftSummary | undefined>;
   /** Advances each time this draft is marked for a fresh read. */
@@ -648,6 +650,9 @@ export function createMailDraftSignals(
     sidebarDraft$: resources.sidebarDraft$,
     ...attachmentPreviews,
     reloadDraft$: resources.reloadDraft$,
+    writtenDraft$: computed((get) => {
+      return get(resources.draftOverride$);
+    }),
     knownSummary$: resources.knownSummary$,
     reloadVersion$: resources.reloadVersion$,
     subscribeChanges$: resources.subscribeChanges$,

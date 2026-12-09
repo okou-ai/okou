@@ -239,6 +239,47 @@ test("A batch card counts sent and unsent members from the batch read before any
   expect(mailbox.sends).toStrictEqual([]);
 });
 
+test("The chat card uses a fresher batch status when a message was sent after its detail read", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
+    const id = params.mailDraftId;
+    const draft = mailbox.drafts.get(id)!;
+    if (id === second) {
+      // Another client sends this message after the detail snapshot was taken.
+      mailbox.drafts.set(
+        second,
+        batchGmailDraft(2, {
+          status: "sent",
+          sentAt: MAIL_BATCH_TIMESTAMP,
+        }),
+      );
+    }
+    return respond(200, mailResponse(id, draft));
+  });
+  installCapabilityChat({
+    events: completedConversation(batchMailUrl(context, [first, second])),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const card = await screen.findByTestId("mail-draft-batch-card-shell");
+  await within(card).findByText("Draft");
+  const panel = await openBatch(card);
+  await within(panel).findByText("Proposal 2");
+  await within(card).findByText("2 emails · 1 sent");
+  expect(mailbox.batchReads).toHaveLength(2);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("The review shows stored counts and resolved rows in batch order while the first draft is pending", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);

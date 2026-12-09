@@ -222,7 +222,20 @@ function createMailDraftBatchCardSummary(
       return [];
     }
     await get(refreshMembers$);
-    return get(knownMembers$);
+    // The batch snapshot follows the detail reads. Only this tab's confirmed
+    // writes take precedence over the refreshed server statuses on the card.
+    const stored = get(descriptor.storedMembers$);
+    return descriptor.drafts.map((signals, index) => {
+      const member = stored[index];
+      const written = get(signals.writtenDraft$);
+      return {
+        provider: written?.provider ?? member?.provider ?? null,
+        status:
+          written === null
+            ? "deleted"
+            : (written?.status ?? member?.status ?? null),
+      };
+    });
   });
   return { knownMembers$, cardSummary$ };
 }
