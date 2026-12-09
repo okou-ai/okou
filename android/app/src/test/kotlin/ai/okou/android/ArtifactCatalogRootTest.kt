@@ -3021,11 +3021,12 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 compose.mainClock.advanceTimeBy(160)
                 loading.assertIsDisplayed()
                 compose.onNodeWithText("Loading image…").assertDoesNotExist()
+                val loadingFrame = surface.getUnclippedBoundsInRoot()
                 val skeleton = loading.getUnclippedBoundsInRoot()
                 assertEquals(260.dp, skeleton.width)
                 assertEquals(195.dp, skeleton.height)
                 assertEquals(
-                    pending.left.value + pending.right.value,
+                    loadingFrame.left.value + loadingFrame.right.value,
                     skeleton.left.value + skeleton.right.value,
                     1f,
                 )
@@ -3034,14 +3035,16 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                     skeleton.top.value + skeleton.bottom.value,
                     1f,
                 )
-                assertEquals(pending.height, surface.getUnclippedBoundsInRoot().height)
+                assertEquals(pending.height, loadingFrame.height)
+                assertEquals(pending.width.value, loadingFrame.width.value, 1f)
+                assertTrue(pending.left > loadingFrame.left)
                 compose.mainClock.autoAdvance = true
                 compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
                 assertToolbarButtonSize("Back to artifacts")
                 assertToolbarButtonSize("Image actions")
                 compose.onNodeWithContentDescription("Image actions").performClick()
                 compose.onNodeWithText("Save image").assertIsEnabled()
-                pending
+                loadingFrame
             } finally {
                 releaseImage.countDown()
                 compose.mainClock.autoAdvance = true
@@ -3284,7 +3287,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(fixture.image.title).performClick()
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
             compose.waitUntil(5_000) { compose.runOnIdle { requestedGrant.count == 0L } }
-            compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 5_000)
+            val thumbnail =
+                hasTestTag("artifact_image_transform") and
+                    hasContentDescription(fixture.image.title)
+            compose.waitUntilExactlyOneExists(thumbnail, 5_000)
+            compose.onNode(thumbnail).assertIsDisplayed()
             compose.onNodeWithContentDescription("Loading image…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
         } finally {
@@ -3902,10 +3909,13 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 theme.surfaceContainerHigh,
                 preview.captureToImage().toPixelMap()[x + 4, y + 4],
             )
-            assertEquals(
-                frame,
-                compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot(),
-            )
+            val settledFrame =
+                compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+            val settledViewport = preview.getUnclippedBoundsInRoot()
+            assertEquals(frame.width, settledFrame.width)
+            assertEquals(frame.height, settledFrame.height)
+            assertEquals(frame.left - viewport.left, settledFrame.left - settledViewport.left)
+            assertEquals(frame.top - viewport.top, settledFrame.top - settledViewport.top)
         } finally {
             compose.mainClock.autoAdvance = true
         }

@@ -58,29 +58,32 @@ internal class WorkspacePageFrame<T : Any>(
     val segment: WorkspacePageSegment<T>? = null,
 ) {
     val outgoing: T? = segment?.let { if (target == it.to) it.from else it.to }
+}
 
-    @Composable
-    fun layer(page: T): Modifier {
-        val segment = segment ?: return Modifier
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        return Modifier.graphicsLayer {
-            val progress = segment.progress.value
-            val offset = 30.dp.toPx() * segment.direction.sign * if (rtl) -1 else 1
-            val translation = OkouMotion.Standard.transform(progress)
-            if (page == segment.from) {
-                translationX = -offset * translation
-                alpha =
-                    1f -
-                        OkouMotion.Exit.transform(
-                            (progress / ExitFraction).coerceAtMost(1f),
-                        )
-            } else {
-                translationX = offset * (1f - translation)
-                alpha =
-                    OkouMotion.Enter.transform(
-                        ((progress - ExitFraction) / (1f - ExitFraction)).coerceAtLeast(0f),
+@Composable
+internal fun <T : Any> Modifier.workspacePageLayer(
+    frame: WorkspacePageFrame<T>,
+    page: T,
+): Modifier {
+    val segment = frame.segment ?: return this
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return graphicsLayer {
+        val progress = segment.progress.value
+        val offset = 30.dp.toPx() * segment.direction.sign * if (rtl) -1 else 1
+        val translation = OkouMotion.Standard.transform(progress)
+        if (page == segment.from) {
+            translationX = -offset * translation
+            alpha =
+                1f -
+                    OkouMotion.Exit.transform(
+                        (progress / ExitFraction).coerceAtMost(1f),
                     )
-            }
+        } else {
+            translationX = offset * (1f - translation)
+            alpha =
+                OkouMotion.Enter.transform(
+                    ((progress - ExitFraction) / (1f - ExitFraction)).coerceAtLeast(0f),
+                )
         }
     }
 }
@@ -150,7 +153,11 @@ internal fun <T : Any> WorkspacePageHost(
             key(contentKey(page)) {
                 val active = page == target
                 val render = retainWorkspacePageValue(active, content)
-                WorkspacePaneLayer(active, Modifier.fillMaxSize().then(frame.layer(page)), render)
+                WorkspacePaneLayer(
+                    active,
+                    Modifier.fillMaxSize().workspacePageLayer(frame, page),
+                    render,
+                )
             }
         }
     }

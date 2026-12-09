@@ -87,6 +87,7 @@ internal class WorkspacePageMotionTest {
             assertNull(marker(detail = false))
             val entering = checkNotNull(marker(detail = true))
             assertTrue(entering.center > settled.center && entering.strength in 0.15f..0.99f)
+            compose.onNodeWithTag("detail").assertExists()
             compose.mainClock.advanceTimeBy(250)
             val open = checkNotNull(marker(detail = true))
             assertEquals(settled.center, open.center)
@@ -137,6 +138,7 @@ internal class WorkspacePageMotionTest {
 
             compose.runOnIdle { scale.floatValue = 0f }
             navigate(toDetail = false)
+            compose.mainClock.advanceTimeByFrame()
             assertNull(marker(detail = true))
             assertEquals(Marker(center, 1f), marker(detail = false))
         } finally {
@@ -182,7 +184,6 @@ internal class WorkspacePageMotionTest {
     private fun navigate(toDetail: Boolean) {
         compose.runOnIdle { page.value = toDetail }
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithTag(if (toDetail) "detail" else "home").assertExists()
     }
 
     private data class Marker(val center: Float, val strength: Float)

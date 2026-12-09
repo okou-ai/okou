@@ -219,7 +219,7 @@ internal fun WorkspaceTwoPaneLayout(
                 showList,
                 pane
                     .zIndex(if (showList && outgoing != null) 1f else 0f)
-                    .then(frame.layer(if (showList) target else checkNotNull(outgoing))),
+                    .workspacePageLayer(frame, if (showList) target else checkNotNull(outgoing)),
             ) {
                 render(Modifier.fillMaxSize())
             }
@@ -237,7 +237,7 @@ internal fun WorkspaceTwoPaneLayout(
                 Modifier.fillMaxSize()
                     .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp)
                     .zIndex(if (showDetail && outgoing != null) 1f else 0f)
-                    .then(frame.layer(if (showDetail) target else checkNotNull(outgoing))),
+                    .workspacePageLayer(frame, if (showDetail) target else checkNotNull(outgoing)),
             ) {
                 render(Modifier.fillMaxSize())
             }

@@ -3583,6 +3583,7 @@ internal fun OkouApp(
                                 detailModifier,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) detailPane@{
+                                val interactive = LocalWorkspacePaneInteractive.current
                                 if (searchActive && activeHubDetailKind != null) {
                                     when (activeHubDetailKind) {
                                         HubDetailKind.Workflow -> {
@@ -3969,7 +3970,7 @@ internal fun OkouApp(
                                                     target.id,
                                                     listState.value,
                                                     Modifier.weight(1f),
-                                                    visible = LocalWorkspacePaneInteractive.current,
+                                                    visible = interactive,
                                                     composer = composer,
                                                     historyAvailable = !awaitingCreatedChat,
                                                     controls = runActions,
@@ -4072,8 +4073,9 @@ internal fun OkouApp(
                                                             failure = failure,
                                                             restoreOpenModelAccountsFocus =
                                                                 if (
-                                                                    restoreModelAccountsFailureId ==
-                                                                        failure.id
+                                                                    interactive &&
+                                                                        restoreModelAccountsFailureId ==
+                                                                            failure.id
                                                                 ) {
                                                                     {
                                                                         restoreModelAccountsFailureId =
@@ -4131,9 +4133,7 @@ internal fun OkouApp(
                                                             provisionalId,
                                                             listState.value,
                                                             Modifier.fillMaxSize(),
-                                                            visible =
-                                                                LocalWorkspacePaneInteractive
-                                                                    .current,
+                                                            visible = interactive,
                                                             composer = composer,
                                                             historyAvailable =
                                                                 provisionalChat != null,
