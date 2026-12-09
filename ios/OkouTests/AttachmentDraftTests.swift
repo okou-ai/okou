@@ -343,6 +343,10 @@ final class NewChatAttachmentTests: XCTestCase {
     }
     await conversation.send()
     XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 2)
+    let history = try await ChatSync(client: fixture.http.client).eventHistory(
+      threadID: AttachmentFlowFixture.threadID)
+    XCTAssertEqual(
+      history.messages.map { $0.attachments.map(\.id) }, [[attachment.id], [attachment.id]])
     conversation.attachmentViewer.open(attachment)
     let nextURL = try await previewURL(in: conversation.attachmentViewer)
     XCTAssertEqual(try Data(contentsOf: nextURL), bytes)
