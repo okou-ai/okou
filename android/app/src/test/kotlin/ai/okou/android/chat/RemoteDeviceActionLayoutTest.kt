@@ -7,18 +7,27 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -26,6 +35,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
@@ -35,11 +45,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class RemoteDeviceActionLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val animationScale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = animationScale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val deviceId = "11111111-1111-4111-8111-111111111111"
@@ -48,6 +65,7 @@ class RemoteDeviceActionLayoutTest {
         "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Check+the+desktop"
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun sameChatApprovalWrapsAndKeepsBothControlsReachableAtLargeFontScale() {
         val deviceName = "Desktop in the North Conference Room"
         val granted = mutableListOf<Pair<String, String>>()
@@ -83,7 +101,7 @@ class RemoteDeviceActionLayoutTest {
                 LocalDensity provides Density(1f, 2f),
             ) {
                 OkouTheme(dark = true) {
-                    Box(Modifier.width(320.dp)) {
+                    Box(Modifier.width(272.dp)) {
                         HistoryMarkdown(
                             source = "Before. $approval After.",
                             style = MaterialTheme.typography.bodyLarge,
@@ -106,11 +124,69 @@ class RemoteDeviceActionLayoutTest {
         val cancelBounds = cancel.getUnclippedBoundsInRoot()
         assertTrue(allowBounds.bottom - allowBounds.top >= 48.dp)
         assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp)
-        assertTrue(allowBounds.right <= 320.dp && cancelBounds.right <= 320.dp)
+        assertTrue(allowBounds.right <= 272.dp && cancelBounds.right <= 272.dp)
+        assertTrue(
+            "Expected wrapped controls to leave an 8dp vertical gap: $allowBounds to $cancelBounds",
+            cancelBounds.top - allowBounds.bottom in 7.dp..9.dp,
+        )
         allow.performClick()
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(listOf(threadId to deviceId), granted)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun firstReadShowsAnAccessibleStaticSkeletonWithAndWithoutMotion() {
+        val reading = CompletableDeferred<RemoteDeviceDirectory>()
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() = reading.await()
+
+                override suspend fun approveRemoteDevice(threadId: String, deviceId: String) =
+                    error("The grant must stay disabled while reading")
+            }
+        val skeleton = compose.onNodeWithTag("remote_device_name_skeleton")
+        val fill =
+            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerHigh
+        fun sampleFill() =
+            skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                val model = viewModel {
+                    RemoteDeviceActionModel(service, TestChatComposerService(), emptyFlow(), {}, {})
+                }
+                CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                    OkouTheme(dark = false) {
+                        RemoteDeviceApprovalCard(
+                            RemoteDeviceRequest(
+                                threadId,
+                                deviceId,
+                                actionId,
+                                "Check the desktop",
+                                null,
+                            ),
+                        )
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(224)
+            skeleton.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(64)
+            skeleton.assertContentDescriptionEquals("Checking request…")
+            assertEquals(fill, sampleFill())
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(fill, sampleFill())
+
+            compose.runOnIdle { animationScale.floatValue = 0f }
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(fill, sampleFill())
+        } finally {
+            reading.cancel()
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

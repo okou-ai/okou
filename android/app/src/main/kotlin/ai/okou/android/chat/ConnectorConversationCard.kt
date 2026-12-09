@@ -1,22 +1,21 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,15 +48,17 @@ internal fun ConnectorConversationCard(
     if (request.action == ConnectorConversationAction.Browser) {
         val target = conversationLink(block.originalUrl) as? ConversationLink.Web
         FailureFeedbackCard(R.string.connector_connect, modifier) {
-            Text(
+            ConversationActionText(
                 stringResource(
                     R.string.chat_remote_browser_handoff,
                     stringResource(R.string.chat_connector_service),
                 ),
             )
             if (target != null && links != null) {
-                OutlinedButton(onClick = { links.open(target, focusKey) }) {
-                    Text(stringResource(R.string.chat_continue_authorization))
+                ConversationActionButtons {
+                    Button(onClick = { links.open(target, focusKey) }) {
+                        Text(stringResource(R.string.chat_continue_authorization))
+                    }
                 }
             }
         }
@@ -98,35 +99,41 @@ internal fun ConnectorConversationCard(
         when (action) {
             is Authorize -> {
                 Row(
+                    Modifier.padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ConnectorMark(entry?.icon, 24.dp)
-                    Text(entry?.label ?: action.slug)
+                    Text(
+                        entry?.label ?: action.slug,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
-                account?.label?.let { CardText(it) }
+                account?.label?.let { ConversationActionText(it) }
                 if (reuseAccount && phase == Phase.Ready) {
-                    CardText(stringResource(R.string.connector_connected))
+                    ConversationActionText(stringResource(R.string.connector_connected))
                 }
             }
             is MemberApproval -> {
-                entry?.member?.let { CardText(it.label) }
-                CardText(stringResource(R.string.chat_connector_member_scope))
+                entry?.member?.let { ConversationActionText(it.label) }
+                ConversationActionText(stringResource(R.string.chat_connector_member_scope))
             }
             is Permissions -> {
                 if (action.batch) {
-                    CardText(
+                    ConversationActionText(
                         stringResource(R.string.chat_connector_permission_count, action.items.size),
                     )
                 } else {
                     val item = action.items.single()
-                    CardText(entry?.permissions?.singleOrNull()?.connectorLabel ?: item.slug)
-                    CardText(permissionName(item.name))
+                    ConversationActionText(
+                        entry?.permissions?.singleOrNull()?.connectorLabel ?: item.slug,
+                    )
+                    ConversationActionText(permissionName(item.name))
                     listOfNotNull(action.method, action.path)
                         .joinToString(" ")
                         .takeIf { it.isNotEmpty() }
-                        ?.let { CardText(it) }
-                    action.reason?.let { CardText(it) }
+                        ?.let { ConversationActionText(it) }
+                    action.reason?.let { ConversationActionText(it) }
                 }
             }
             ConnectorConversationAction.Browser -> Unit
@@ -147,7 +154,16 @@ internal fun ConnectorConversationCard(
                 Phase.Sent -> R.string.chat_remote_followup_sent
                 else -> null
             }
-        status?.let { CardText(stringResource(it)) }
+        status?.let {
+            RecoveryNote(
+                stringResource(it),
+                error =
+                    phase == Phase.ReadFailed ||
+                        phase == Phase.ApplyFailed ||
+                        phase == Phase.RetryFollowup,
+                announced = true,
+            )
+        }
         if (phase == Phase.Initial || phase == Phase.Reading) {
             ConversationActionSkeleton(id, "connector-conversation-skeleton")
         }
@@ -168,20 +184,21 @@ internal fun ConnectorConversationCard(
                 else -> null
             }
         if (button != null) {
-            Button(
-                onClick = {
-                    when {
-                        phase == Phase.ReadFailed -> model.prepare(id, request)
-                        phase == Phase.RetryFollowup -> model.retryFollowup(id)
-                        action is Authorize -> model.openAuthorization(id, account)
-                        action is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
-                        action is Permissions -> review = true
-                    }
-                },
-                modifier = Modifier.padding(top = 8.dp),
-                enabled = action !is Authorize || snapshot.authorizing == null,
-            ) {
-                Text(stringResource(button))
+            ConversationActionButtons {
+                Button(
+                    onClick = {
+                        when {
+                            phase == Phase.ReadFailed -> model.prepare(id, request)
+                            phase == Phase.RetryFollowup -> model.retryFollowup(id)
+                            action is Authorize -> model.openAuthorization(id, account)
+                            action is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
+                            action is Permissions -> review = true
+                        }
+                    },
+                    enabled = action !is Authorize || snapshot.authorizing == null,
+                ) {
+                    Text(stringResource(button))
+                }
             }
         }
     }
@@ -240,7 +257,7 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
                     state.accounts.failure != null ||
                     panel.connectionId != null && state.accounts.data != null
             if (failed) {
-                CardText(stringResource(R.string.chat_remote_check_failed))
+                RecoveryNote(stringResource(R.string.chat_remote_check_failed), error = true)
                 if (state.accounts.failure != null || state.detail.failure != null) {
                     Button(onClick = authorization::resume) { Text(stringResource(R.string.retry)) }
                 }
@@ -270,10 +287,15 @@ private fun PermissionReviewSheet(
     onDismiss: () -> Unit,
     onConfirm: (PermissionDuration?) -> Unit,
 ) {
-    var duration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
-    var expanded by remember { mutableStateOf(false) }
+    var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
+    val duration = entry.selectedDuration ?: chosenDuration
     val busy = entry.phase == Phase.CheckingPolicy || entry.phase == Phase.Applying
     val needed = entry.needsPolicyChange
+    val continueLabel = stringResource(R.string.chat_connector_continue)
+    val changeLabel =
+        stringResource(
+            if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
+        )
     SettingsSheet(
         title = stringResource(R.string.chat_connector_review_permissions),
         onDismiss = onDismiss,
@@ -281,25 +303,15 @@ private fun PermissionReviewSheet(
         dismissible = !busy,
         pinActions = true,
         actions = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDismiss, enabled = !busy) {
-                    Text(stringResource(R.string.settings_cancel))
-                }
-                Button(
-                    onClick = { onConfirm(duration.takeIf { needed && action.allow }) },
-                    enabled = !busy,
-                ) {
-                    Text(
-                        stringResource(
-                            when {
-                                !needed -> R.string.chat_connector_continue
-                                action.allow -> R.string.chat_connector_allow
-                                else -> R.string.chat_connector_deny
-                            },
-                        ),
-                    )
-                }
-            }
+            OkouFormActions(
+                cancelLabel = stringResource(R.string.settings_cancel),
+                confirmLabel = if (needed) changeLabel else continueLabel,
+                cancel = onDismiss,
+                confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
+                confirmEnabled = !busy,
+                cancelEnabled = !busy,
+                confirmLayoutLabels = listOf(continueLabel, changeLabel),
+            )
         },
     ) {
         for (rows in entry.permissions.groupBy { it.permission.slug }.values) {
@@ -314,9 +326,9 @@ private fun PermissionReviewSheet(
             }
             for (row in rows) {
                 Text(permissionName(row.permission.name))
-                row.description?.let { CardText(it) }
+                row.description?.let { ConversationActionText(it) }
                 row.allowed?.let {
-                    CardText(
+                    ConversationActionText(
                         stringResource(
                             if (it) R.string.chat_connector_currently_allowed
                             else R.string.chat_connector_currently_denied,
@@ -325,33 +337,36 @@ private fun PermissionReviewSheet(
                 }
             }
         }
-        action.reason?.let { CardText(it) }
+        action.reason?.let { ConversationActionText(it) }
         listOfNotNull(action.method, action.path)
             .joinToString(" ")
             .takeIf { it.isNotEmpty() }
-            ?.let { CardText(it) }
+            ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
-            OutlinedButton(
-                onClick = { expanded = true },
+            ConnectorPolicyMenuRow(
                 enabled = !busy && entry.selectedDuration == null,
+                supportingContent = { Text(stringResource(duration.label())) },
+                items = { close ->
+                    PermissionDuration.entries.map { option ->
+                        WorkspaceMenuItem(
+                            stringResource(option.label()),
+                            selected = option == duration,
+                            key = option,
+                        ) {
+                            close()
+                            chosenDuration = option
+                        }
+                    }
+                },
             ) {
-                Text(stringResource(duration.label()))
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                for (option in PermissionDuration.entries) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(option.label())) },
-                        onClick = {
-                            duration = option
-                            expanded = false
-                        },
-                    )
-                }
+                Text(stringResource(R.string.chat_connector_access_duration))
             }
         }
         when (entry.phase) {
-            Phase.CheckingPolicy -> CardText(stringResource(R.string.chat_remote_checking))
-            Phase.ApplyFailed -> CardText(stringResource(R.string.chat_connector_apply_failed))
+            Phase.CheckingPolicy ->
+                RecoveryNote(stringResource(R.string.chat_remote_checking), announced = true)
+            Phase.ApplyFailed ->
+                RecoveryNote(stringResource(R.string.chat_connector_apply_failed), error = true)
             else -> Unit
         }
     }
@@ -368,13 +383,3 @@ private fun PermissionDuration.label(): Int =
 @Composable
 private fun permissionName(name: String): String =
     if (name == "__unknown__") stringResource(R.string.chat_connector_other_endpoints) else name
-
-@Composable
-private fun CardText(text: String) {
-    Text(
-        text,
-        Modifier.padding(top = 4.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}

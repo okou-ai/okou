@@ -21,4 +21,5 @@
     <string name="chat_connector_saving">リクエストを保存中…</string>
     <string name="chat_connector_sending">フォローアップを送信中…</string>
     <string name="chat_connector_followup_failed">フォローアップの送信を確認できませんでした。</string>
+    <string name="chat_connector_access_duration">アクセス期間</string>
 </resources>

@@ -1507,6 +1507,10 @@ internal fun OkouApp(
         conversationNavigationErrors.add(ConversationNavigationError(threadId, message))
     }
 
+    fun reportBrowserUnavailable(threadId: String) {
+        showConversationNavigationError(threadId, browserUnavailable)
+    }
+
     fun returnFromUnavailableLink(source: ConversationLinkReturn, confirmed: Boolean = false) {
         if (linkReturns.lastOrNull() !== source) return
         val destination = linkPosition?.destination
@@ -1566,7 +1570,7 @@ internal fun OkouApp(
                     openChatArtifact(artifactLink, "link/${source.key}")
                 } else if (!openWebLink(context, link.url)) {
                     (target as? WorkspaceTarget.Chat)?.let {
-                        showConversationNavigationError(it.id, browserUnavailable)
+                        reportBrowserUnavailable(it.id)
                     }
                 }
             }
@@ -3797,6 +3801,8 @@ internal fun OkouApp(
                                                     findTarget = findVisit?.target,
                                                     linkPosition = linkPosition,
                                                     onLink = ::openMessageLink,
+                                                    onBrowserUnavailable =
+                                                        ::reportBrowserUnavailable,
                                                     canOpenTriggerLink = ::canOpenTriggerLink,
                                                     linkFocusKey = linkFocusKey,
                                                     onLinkFocusRestored = { linkFocusKey = null },
@@ -3900,6 +3906,8 @@ internal fun OkouApp(
                                                                     ?.options,
                                                             actionOrgId = actionOrgId,
                                                             actionUserId = actionUserId,
+                                                            onBrowserUnavailable =
+                                                                ::reportBrowserUnavailable,
                                                             stopPlacement = stopPlacement,
                                                             feedback =
                                                                 conversationSnackbar.takeIf {

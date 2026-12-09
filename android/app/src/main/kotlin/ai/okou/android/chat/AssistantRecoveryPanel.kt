@@ -196,11 +196,7 @@ fun AssistantRecoveryPanel(
                     !input.hasRejectedContinuation(attempt) &&
                     attempt?.submitted != true
             )
-                FlowRow(
-                    Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                ConversationActionButtons {
                     Button(
                         onClick = { composer.recover(target, data.selection.failureId) },
                         enabled = !busy && !unknownReset && !unresolvedOther,

@@ -70,24 +70,61 @@ internal fun ConnectorAccountPolicyRow(
         if (policy == null || policy.expiresAt != null) null
         else if (policy.allowed) ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS
         else ConnectorAccountPolicyRequestPolicy.DENY
+    ConnectorPolicyMenuRow(
+        enabled = canChange,
+        modifier = modifier,
+        showExpandIcon = policy != null,
+        separatorBefore = policyChoices.lastIndex,
+        supportingContent = {
+            Column {
+                if (identity != null) {
+                    Text(
+                        identity,
+                        color = if (policy == null) colors.onSurfaceVariant else Color.Unspecified,
+                    )
+                }
+                if (summary != null) Text(summary)
+                else {
+                    // Retain a text baseline so M3 computes the same line count while reading.
+                    Text("\u00A0", Modifier.clearAndSetSemantics {})
+                }
+            }
+        },
+        items = { close ->
+            policyChoices.map { (choice, label) ->
+                WorkspaceMenuItem(
+                    stringResource(label),
+                    selected = selected?.let { it == choice },
+                    key = choice,
+                ) {
+                    close()
+                    update(choice)
+                }
+            }
+        },
+    ) {
+        Text(title, color = if (policy == null) colors.onSurface else Color.Unspecified)
+    }
+}
+
+@Composable
+internal fun ConnectorPolicyMenuRow(
+    enabled: Boolean,
+    supportingContent: @Composable () -> Unit,
+    items: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
+    modifier: Modifier = Modifier,
+    showExpandIcon: Boolean = true,
+    separatorBefore: Int? = null,
+    title: @Composable () -> Unit,
+) {
     Box {
         SettingsTrigger(
-            enabled = canChange,
+            enabled = enabled,
             content = { close ->
                 WorkspaceMenu(
-                    items =
-                        policyChoices.map { (choice, label) ->
-                            WorkspaceMenuItem(
-                                stringResource(label),
-                                selected = selected?.let { it == choice },
-                                key = choice,
-                            ) {
-                                close()
-                                update(choice)
-                            }
-                        },
+                    items = items(close),
                     close = close,
-                    separatorBefore = policyChoices.lastIndex,
+                    separatorBefore = separatorBefore,
                     showSelectedOnOpen = true,
                 )
             },
@@ -95,32 +132,14 @@ internal fun ConnectorAccountPolicyRow(
             ConnectorNavigationRow(
                 onClick = open,
                 modifier = modifier.then(trigger),
-                enabled = canChange,
-                supportingContent = {
-                    Column {
-                        if (identity != null) {
-                            Text(
-                                identity,
-                                color =
-                                    if (policy == null) colors.onSurfaceVariant
-                                    else Color.Unspecified,
-                            )
-                        }
-                        if (summary != null) Text(summary)
-                        else {
-                            // Retain a text baseline so M3 computes the same line count while
-                            // reading.
-                            Text("\u00A0", Modifier.clearAndSetSemantics {})
-                        }
-                    }
-                },
+                enabled = enabled,
+                supportingContent = supportingContent,
                 trailingContent = {
-                    if (policy == null) Spacer(Modifier.size(24.dp))
-                    else Icon(painterResource(R.drawable.ic_expand_more), null)
+                    if (showExpandIcon) Icon(painterResource(R.drawable.ic_expand_more), null)
+                    else Spacer(Modifier.size(24.dp))
                 },
-            ) {
-                Text(title, color = if (policy == null) colors.onSurface else Color.Unspecified)
-            }
+                content = title,
+            )
         }
     }
 }

@@ -727,11 +727,43 @@ earlier occurrence in the same reply. Use a type icon with missing art. Play
 media on user action. Recovery cards use their own controls and 8dp spacing.
 Keep cached details available within access scope.
 
+### Conversation action cards
+
+Use the [failure feedback card](#failed-replies-and-recovery) container
+(`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
+`OutlineVariant` border, 12dp corners, and 16dp horizontal and 12dp vertical
+padding. Use `titleMedium` for the title and wrapping `bodyMedium`
+`OnSurfaceVariant` for descriptions and status. Use `Error` for unsuccessful
+reads, operations or confirmation. Announce changes to request status politely.
+
+Leave 8dp before the inline action row and 8dp between controls on both axes.
+Place the filled Material 3 `Button` first and the secondary `OutlinedButton`
+(for example, `Cancel`) after it in reading order. A sole primary action,
+including `Continue authorization`, is filled. Retain the native 48dp minimum
+touch targets and allow labels and controls to wrap.
+
+Use the shared adaptive [panel and form
+actions](../shared/components.md#menus-panels-and-confirmation-dialogs) for a
+standalone review such as connector permission approval. End-align the footer
+with `Cancel` first and the primary confirmation last, using 8dp horizontal
+and vertical gaps even when the controls wrap onto separate rows.
+
+For a first read without usable data, reserve the content slot and apply the
+[shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
+and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
+`ChatSkeletonBlock` with its checking accessibility label. The block stays
+static at every animation scale. Keep usable details visible while refreshing.
+
+When Android cannot open an external action URL, use the originating
+conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
+with `Couldn’t open a browser.`. Keep the card's status visible.
+
 ### Remote device access
 
-Show a trusted remote-device approval request for this chat in the shared
-conversation card. Use the device name from the current workspace directory and
-the request reason as wrapping text. Show `Allow for 1 hour` and `Cancel` in
+Show a trusted remote-device approval request for this chat in a
+[conversation action card](#conversation-action-cards). Use the device name
+from the current workspace directory and the request reason as wrapping text.
+Show `Allow for 1 hour` and `Cancel` in
 that order. Let actions wrap onto separate rows at narrow widths and large
 font scales. Keep a known device name visible during refresh. During the first
 read, use the shared skeleton delay. Offer `Try again` if the read fails.
@@ -757,8 +789,9 @@ its status feedback.
 
 ### Connector and permission requests
 
-Show native connect and reconnect cards for builtin connectors. A connect
-card can continue with the healthy default account shown on the card.
+Show native connect and reconnect [conversation action
+cards](#conversation-action-cards) for builtin connectors. A connect card can
+continue with the healthy default account shown on the card.
 Refresh the card when that default or its connection status changes before
 activation. When a default account needs attention, authorize that account in
 the existing connector panel. Use its verified receipt and check that the same
@@ -777,9 +810,16 @@ Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
 Show existing explicit decisions. Let the user choose one hour, 24 hours,
 seven days or always for an allow request. Deny requests have no duration
-selector. Use the server's active permission snapshot and save only the
-reviewed rules. Use one review and confirmation for the batch and retain
-confirmed groups during retry.
+selector. Use the same [policy menu row](connectors.md#access-policy-row) as
+connector settings. Use a transparent Material 3 `ListItem` with
+`Access duration` as the title, the current duration as supporting text,
+and a 24dp trailing `expand_more`. The whole row opens the anchored 244dp
+`WorkspaceMenu`, which marks the selected duration with a check. Selection
+and dismissal return keyboard focus to the row. Keep the row at least 48dp
+high and allow both row and menu labels to wrap at 320dp and 200% font scale.
+Use the server's active permission snapshot and save only the reviewed rules.
+Use one review and confirmation for the batch and retain confirmed groups
+during retry.
 
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
@@ -792,8 +832,9 @@ Keep ordinary links inside Markdown tables.
 
 ### Cloud Browser authorization and usage resets
 
-Show Cloud Browser authorization in the source chat. Check the request
-against that chat before enabling Allow. Cancel keeps the request inert in
+Use [conversation action cards](#conversation-action-cards) for Cloud Browser
+authorization and Codex usage resets. Check the browser request against the
+source chat before enabling Allow. Cancel keeps the request inert in
 the current workspace session. After authorization, use the request ID to
 send or reconcile the optional follow-up. Read back an uncertain
 authorization before offering another action.
@@ -812,9 +853,11 @@ outcome when the request was already redeemed.
 
 ### Billing and Link Wallet handoffs
 
-Show a workspace plan card for trusted billing plan links. Presentation-paywall
-links retain their own destination. Read the current plan and open plan comparison
-in a Custom Tab when upgrades are available.
+Use [conversation action cards](#conversation-action-cards) for workspace plan
+and Link Wallet handoffs. Show the workspace plan card for trusted billing
+plan links. Presentation-paywall links retain their own destination. Read
+the current plan and open plan comparison in a Custom Tab when upgrades are
+available.
 
 Use native status cards for Link consent, Link spend approval and hosted
 verification links. Link consent requires a state that supports status readback.
@@ -827,6 +870,24 @@ that spend status is unavailable. Pending approval and approved spend have
 distinct statuses. Completion comes from the verified status. After verified
 consent, offer an explicit follow-up in the source chat using the returned
 authorization ID as its stable input ID.
+
+### Action card acceptance
+
+- In light and dark themes, compare all four groups. The containers, body
+  text, and primary and secondary action styles match. A failed confirmation
+  uses the error role and is announced. A browser launch failure shows the
+  Snackbar without replacing the card's status or changing its height.
+- At 320dp and 200% font scale, long descriptions and labels wrap, every
+  action remains reachable, and wrapped controls keep 8dp gaps. Inline
+  primary actions precede secondary actions. The review footer ends with
+  confirmation, even when it spans two rows.
+- Open the duration menu using a keyboard. Check the current option and move
+  through the alternatives. After selection, the row reflects the new
+  duration and regains focus. Dismissal also returns focus and keeps the
+  current duration. Confirm the review to submit the selected value.
+- Hold a first read. The placeholder stays hidden for the first 250ms and
+  then shows one static, accessibly labeled bar in the reserved slot. Repeat
+  with reduced motion enabled. A refresh with usable data retains the data.
 
 ## Inline images and video
 
