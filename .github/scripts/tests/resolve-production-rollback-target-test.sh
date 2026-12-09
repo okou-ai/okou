@@ -35,6 +35,7 @@ invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invita
 run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 chat_event_v9_release_1_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-1-api")
 ios_live_activities_floor=$(<"${repo_root}/.github/rollback-floors/ios-live-activities-independent-api")
+chat_thread_remote_toggles_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-remote-toggles-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
@@ -298,6 +299,13 @@ case "${1:-}" in
           [ "${MOCK_IOS_LIVE_ACTIVITIES_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_IOS_LIVE_ACTIVITIES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CHAT_THREAD_REMOTE_TOGGLES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CHAT_THREAD_REMOTE_TOGGLES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CHAT_THREAD_REMOTE_TOGGLES_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
@@ -999,6 +1007,10 @@ case "${1:-}" in
         [ "${MOCK_IOS_LIVE_ACTIVITIES_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_IOS_LIVE_ACTIVITIES_COMMIT-$MOCK_IOS_LIVE_ACTIVITIES_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/chat-thread-remote-toggles-independent-api")
+        [ "${MOCK_CHAT_THREAD_REMOTE_TOGGLES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CHAT_THREAD_REMOTE_TOGGLES_COMMIT-$MOCK_CHAT_THREAD_REMOTE_TOGGLES_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/connector-resource-split")
         [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
@@ -1104,6 +1116,7 @@ run_resolver() {
     MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_CHAT_EVENT_V9_RELEASE_1_FLOOR="$chat_event_v9_release_1_floor" \
     MOCK_IOS_LIVE_ACTIVITIES_FLOOR="$ios_live_activities_floor" \
+    MOCK_CHAT_THREAD_REMOTE_TOGGLES_FLOOR="$chat_thread_remote_toggles_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
@@ -1388,6 +1401,14 @@ queue_rejection "Cannot read the iOS Live Activities rollback floor from main" '
   MOCK_IOS_LIVE_ACTIVITIES_AVAILABLE=0
 queue_rejection "Missing or invalid iOS Live Activities rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_IOS_LIVE_ACTIVITIES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the chat-thread remote toggles retirement" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_REMOTE_TOGGLES_TARGET_VALID=0
+queue_rejection "Chat-thread remote toggles rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_REMOTE_TOGGLES_ON_MAIN=0
+queue_rejection "Cannot read the chat-thread remote toggles rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_REMOTE_TOGGLES_AVAILABLE=0
+queue_rejection "Missing or invalid chat-thread remote toggles rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_REMOTE_TOGGLES_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the Connector resource split" '^(curl|ssh) ' '' '' \
   MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0
 

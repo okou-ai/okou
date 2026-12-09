@@ -58,16 +58,10 @@ function featureSwitchResponseBody(params: {
         userId: params.userId,
         overrides: switches,
       }),
-      // Installed CLI builds require this field before calling the domain API.
-      // Remove after those Runner builds drain and leave the rollback window.
-      hostedSiteCustomDomains: true,
       // Older iOS builds require this response field to review and apply batches.
       batchConnectorPermissions: true,
       // Older clients use this field to choose the member policy controls (#50170).
       memberConnectorAccountAccess: true,
-      // Older App builds use this field to show the format preference. Remove
-      // once the App floor excludes builds that still read it (#53169).
-      presentationOutputFormat: true,
     },
   };
 }

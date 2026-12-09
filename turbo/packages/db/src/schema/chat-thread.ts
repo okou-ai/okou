@@ -1,5 +1,15 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, pgTable, unique } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { computerUseHosts } from "./computer-use-host";
 import { projects } from "./project";
 import { chatThreadColumns } from "../columns/chat-thread";
 
@@ -10,7 +20,20 @@ import { chatThreadColumns } from "../columns/chat-thread";
  */
 export const chatThreads = pgTable(
   "chat_threads",
-  chatThreadColumns(),
+  {
+    ...chatThreadColumns(),
+    /** Retired columns omitted from runtime/chat-thread.ts; drop after API drain. */
+    cloudBrowserEnabled: boolean("cloud_browser_enabled")
+      .default(false)
+      .notNull(),
+    workspaceConnectionId: uuid("workspace_connection_id").references(
+      () => {
+        return computerUseHosts.id;
+      },
+      { onDelete: "set null" },
+    ),
+    workspacePath: text("workspace_path"),
+  },
   (table) => {
     return [
       unique("uq_chat_threads_id_user").on(table.id, table.userId),
