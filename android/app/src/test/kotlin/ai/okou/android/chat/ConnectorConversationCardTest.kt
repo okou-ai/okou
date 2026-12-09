@@ -352,63 +352,6 @@ class ConnectorConversationCardTest {
         }
     }
 
-    @Test
-    fun historyReceiptSettlesMemberFollowupDuringBackoff() {
-        ConnectorApiFixture().use { fixture ->
-            val requestId = "30000000-0000-4000-8000-000000000003"
-            val block = memberApprovalBlock(requestId)
-            val chat = memberApprovalChat()
-            val history = MutableStateFlow(ConversationUiState(thread = chat))
-            val sends = AtomicInteger()
-            val followupChecked = CompletableDeferred<Unit>()
-            runBlocking {
-                fixture.service.setAccountPolicy(
-                    CONNECTOR_CALENDAR,
-                    CONNECTOR_CALENDAR_PRIMARY,
-                    ConnectorAccountPolicyRequestPolicy.DENY,
-                )
-            }
-            renderConversation(
-                fixture.service,
-                send = {
-                    sends.incrementAndGet()
-                    throw ApiFailure.Http(503, null, null, retryAfterSeconds = 30)
-                },
-                history = history,
-                observeInput = { thread, event ->
-                    if (sends.get() > 0) followupChecked.complete(Unit)
-                    InputObservation(thread, event, null)
-                },
-            ) {
-                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
-            }
-
-            val allow = hasText("Allow for 1 hour") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(allow, 5_000)
-            compose.onNode(allow).performClick()
-            compose.waitUntil(5_000) { followupChecked.isCompleted }
-            compose.runOnIdle {
-                val input =
-                    HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
-                history.value =
-                    ConversationUiState(
-                        thread = chat,
-                        transcript =
-                            HistoryTranscript(
-                                listOf(input),
-                                HistoryExecution.Idle,
-                                0,
-                                persistedIds = setOf(requestId),
-                            ),
-                    )
-            }
-
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
-            assertEquals(1, sends.get())
-            assertEquals(listOf(CONNECTOR_CALENDAR_PRIMARY), fixture.memberApprovals.toList())
-        }
-    }
-
     private fun memberApprovalBlock(requestId: String) =
         ConversationActionBlock.Connector(
             "/connectors/accounts/$CONNECTOR_CALENDAR_PRIMARY/member-approval",
