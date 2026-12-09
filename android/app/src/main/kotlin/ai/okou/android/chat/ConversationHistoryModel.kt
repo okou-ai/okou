@@ -177,9 +177,13 @@ class ConversationHistoryModel(
 
     private data class HistoryInvalidation(
         val generation: Long,
+        val epoch: Long,
         val liveVisit: ConversationReadSession?,
     )
 
+    private data class DetailInvalidation(val generation: Long, val epoch: Long)
+
+    private var invalidationEpoch = 0L
     private var pendingHistory: HistoryInvalidation? = null
     private var resyncRevision = 0L
     private val invalidations = Channel<Unit>(Channel.CONFLATED)
@@ -190,12 +194,12 @@ class ConversationHistoryModel(
             catchUp(request)
         }
     }
-    private val detailInvalidations = Channel<Long>(Channel.CONFLATED)
+    private val detailInvalidations = Channel<DetailInvalidation>(Channel.CONFLATED)
     private val detailInvalidationJob = scope.launch {
-        for (ticket in detailInvalidations) {
-            if (!current(ticket)) continue
+        for (request in detailInvalidations) {
+            if (!current(request.generation) || request.epoch != invalidationEpoch) continue
             detailJob?.join()
-            if (current(ticket)) {
+            if (current(request.generation) && request.epoch == invalidationEpoch) {
                 refreshDetail()
                 detailJob?.join()
             }
@@ -568,6 +572,8 @@ class ConversationHistoryModel(
     }
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
+        invalidationEpoch++
+        pendingHistory = null
         job?.cancel()
         detailJob?.cancel()
         readQueues[threadId]?.stop()
@@ -634,25 +640,32 @@ class ConversationHistoryModel(
         // A pending ordinary catch-up owns the next read even if a notification arrives behind it.
         val pendingOrdinary =
             pendingHistory?.let {
-                it.generation == generation && it.liveVisit == null
+                it.generation == generation && it.epoch == invalidationEpoch && it.liveVisit == null
             } == true
-        pendingHistory = HistoryInvalidation(generation, visit.takeIf { live && !pendingOrdinary })
+        pendingHistory =
+            HistoryInvalidation(
+                generation,
+                invalidationEpoch,
+                visit.takeIf { live && !pendingOrdinary },
+            )
         invalidations.trySend(Unit)
     }
 
     fun invalidateDetail(threadId: String? = null) {
         val selected = mutable.value.thread ?: return
         if (!retired && authorized() && (threadId == null || threadId == selected.id))
-            detailInvalidations.trySend(generation)
+            detailInvalidations.trySend(DetailInvalidation(generation, invalidationEpoch))
     }
 
     private suspend fun catchUp(request: HistoryInvalidation) {
-        if (!current(request.generation)) return
+        if (!current(request.generation) || request.epoch != invalidationEpoch) return
         job?.join()
-        if (current(request.generation)) {
+        if (current(request.generation) && request.epoch == invalidationEpoch) {
             val ordinaryQueued =
                 pendingHistory?.let {
-                    it.generation == request.generation && it.liveVisit == null
+                    it.generation == request.generation &&
+                        it.epoch == invalidationEpoch &&
+                        it.liveVisit == null
                 } == true
             refreshHistory(request.liveVisit.takeUnless { ordinaryQueued })
             job?.join()

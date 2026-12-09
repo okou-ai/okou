@@ -1200,6 +1200,89 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     }
 
     @Test
+    fun deniedUsageDropsQueuedHistoryAndDetailInvalidations() = runTest {
+        val firstDetailStarted = CompletableDeferred<Unit>()
+        val releaseDetail = CompletableDeferred<Unit>()
+        val secondHistoryStarted = CompletableDeferred<Unit>()
+        val releaseHistory = CompletableDeferred<Unit>()
+        val usageEvent =
+            row(
+                id = "usage-event",
+                seq = 38,
+                type = "usage.recorded",
+                payload =
+                    """{"usage":{"version":1,"totalCredits":9,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
+            )
+        var detailCalls = 0
+        var historyCalls = 0
+        var blockHistoryRefresh = false
+        val service =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    detailCalls++
+                    if (detailCalls == 1) {
+                        firstDetailStarted.complete(Unit)
+                        releaseDetail.await()
+                    }
+                    return ThreadDetail(CHAT_DATE)
+                }
+            }
+        service.rowsRead = { _, cursor ->
+            historyCalls++
+            if (blockHistoryRefresh) {
+                secondHistoryStarted.complete(Unit)
+                releaseHistory.await()
+                HistoryPage(emptyList(), cursor, false)
+            } else if (cursor.seqId == 0L) {
+                HistoryPage(listOf(row(), usageEvent), HistoryCursor(usageEvent.id, 38), false)
+            } else {
+                HistoryPage(emptyList(), cursor, false)
+            }
+        }
+        val lease = cache().open(identity) { true }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+                runUsageService = { _, _ -> throw ApiFailure.Http(404, null, null, null) },
+            )
+        try {
+            model.open(thread())
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+            firstDetailStarted.await()
+            val historyCallsBeforeRefresh = historyCalls
+            blockHistoryRefresh = true
+            model.refresh()
+            secondHistoryStarted.await()
+            // Queue both invalidations while reads are in flight, before usage confirms 404.
+            model.invalidate(CHAT_PERSONAL)
+            model.invalidateDetail(CHAT_PERSONAL)
+            runCurrent()
+            model.invalidate(CHAT_PERSONAL)
+            runCurrent()
+
+            checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
+            model.uiState.first { it.phase == HistoryPhase.Missing }
+            runCurrent()
+
+            assertEquals(HistoryPhase.Missing, model.uiState.value.phase)
+            assertEquals(ChatReadPhase.Failed, model.uiState.value.detailPhase)
+            assertEquals(historyCallsBeforeRefresh + 1, historyCalls)
+            assertEquals(1, detailCalls)
+        } finally {
+            releaseDetail.complete(Unit)
+            releaseHistory.complete(Unit)
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun cachedRunSubscribesBeforeNetworkAndOldVisitCleanupCannotRetireItsReplacement() = runTest {
         val held = CompletableDeferred<Unit>()
         val service = Service()

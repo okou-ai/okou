@@ -315,8 +315,9 @@ expression for stopped. At reduced motion use the matching static state.
 
 When a run fails or stops before the first reply, keep that same
 identity row and use the terminal avatar. Place the card or
-`Task stopped` 8dp below. Body, summary and reply menu appear only for
-usable replies. Historical terminal turns keep their matching expression.
+`Task stopped` 8dp below. Body, summary, Copy reply, and Share reply appear
+only for usable replies; Credit usage can still appear when that run has
+settled usage. Historical terminal turns keep their matching expression.
 
 ### Activity and Stop
 
@@ -412,7 +413,7 @@ while a second reply turns a static row into an expandable one.
 
 ### Completion and follow-ups
 
-Keep the reply header and its overflow menu.
+Keep the reply header.
 
 Center the finish row after the final reply and results. At default text
 size, target 24dp from the last line's visible text or the last frame's

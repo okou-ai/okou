@@ -4167,6 +4167,7 @@ internal fun OkouApp(
                                                                     ?.options,
                                                             actionOrgId = actionOrgId,
                                                             actionUserId = actionUserId,
+                                                            usageAuthorized = workspaceReady,
                                                             onBrowserUnavailable =
                                                                 ::reportBrowserUnavailable,
                                                             stopPlacement = stopPlacement,
