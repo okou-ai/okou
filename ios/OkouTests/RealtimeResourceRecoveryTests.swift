@@ -507,6 +507,7 @@ final class WorkspaceModelRecoveryTests: XCTestCase {
     // Foreground activation reconnects at once; loopback refuses it until the reader waits.
     let refused = expectation(description: "The foreground reconnection was refused")
     try fixture.realtime.expectRetryTimer(refused)
+    let switchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
     fixture.workspace.setPhase(.active)
     let refresh = try XCTUnwrap(fixture.workspace.resumePendingRefresh())
     await fulfillment(of: [waiting, refused], timeout: 3)
@@ -515,6 +516,7 @@ final class WorkspaceModelRecoveryTests: XCTestCase {
 
     XCTAssertEqual(fixture.workspace.newModelSelection.selection.model, "claude-model")
     XCTAssertTrue(fixture.workspace.newModelSelection.canSend)
+    await fulfillment(of: [switchRequested], timeout: 3)
     XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 2))
   }
 
@@ -545,20 +547,24 @@ final class WorkspaceModelRecoveryTests: XCTestCase {
     recovering.withLock { $0 = true }
     let refused = expectation(description: "The foreground reconnection was refused")
     try fixture.realtime.expectRetryTimer(refused)
+    let fallbackSwitchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
     fixture.workspace.setPhase(.active)
     let refresh = try XCTUnwrap(fixture.workspace.resumePendingRefresh())
     await fulfillment(of: [waiting, refused], timeout: 3)
     recoveryDeadline.open()
     await refresh.value
     XCTAssertEqual(fixture.workspace.newModelSelection.selection.model, "codex-model")
+    await fulfillment(of: [fallbackSwitchRequested], timeout: 3)
     XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 2))
 
     fixture.http.setRemoteModel("claude-model")
+    let catchUpSwitchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
     try fixture.realtime.reconnectTransport()
     try await waitForBusinessResult(watching: fixture.workspace.newModelSelection) {
       fixture.workspace.newModelSelection.selection.model == "claude-model"
     }
 
+    await fulfillment(of: [catchUpSwitchRequested], timeout: 3)
     XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 3))
   }
 
@@ -574,11 +580,13 @@ final class WorkspaceModelRecoveryTests: XCTestCase {
     fixture.workspace.setPhase(.background)
     fixture.http.setRemoteModel("claude-model")
 
+    let switchRequested = fixture.http.expectFeatureSwitchRequest(in: self)
     fixture.workspace.setPhase(.active)
     await fixture.workspace.resumePendingRefresh()?.value
 
     XCTAssertEqual(fixture.workspace.newModelSelection.selection.model, "claude-model")
     XCTAssertTrue(fixture.workspace.newModelSelection.canSend)
+    await fulfillment(of: [switchRequested], timeout: 3)
     XCTAssertEqual(fixture.http.modelRequests, fixture.http.expectedModelRequests(rounds: 2))
     XCTAssertEqual(
       fixture.http.history.requests.values.withLock {
