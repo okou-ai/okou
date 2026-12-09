@@ -1,8 +1,8 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.R
 import ai.okou.android.RenameFieldError
@@ -616,14 +616,12 @@ private fun ConnectorInput(
         if (supportingText != null)
             okouFormSupportingTextHeight() + OkouFormLayout.SupportingTextGap
         else 0.dp
-    val labelStyle = MaterialTheme.typography.bodySmall
-    val fieldLabel: @Composable TextFieldLabelScope.() -> Unit = { Text(label, style = labelStyle) }
+    val fieldLabel: @Composable TextFieldLabelScope.() -> Unit = { OkouFormLabel(label) }
     val placeholderContent: (@Composable () -> Unit)? = placeholder?.let {
         { Text(it, style = connectorBodyType()) }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val labelHeight =
-            okouFormLabelHeight(label, constraints.maxWidth, labelStyle, NativeAboveLabelPadding)
+        val labelHeight = okouFormLabelHeight(label, constraints.maxWidth)
         val field =
             modifier
                 .fillMaxWidth()

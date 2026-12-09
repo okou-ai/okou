@@ -28,7 +28,6 @@ import ai.okou.android.chat.rowActions
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.connectorPolicyFailureError
 import ai.okou.android.connectors.rememberShownPolicyFailures
-import ai.okou.android.updates.updateFocusOutline
 import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.focusGroup
@@ -725,7 +724,10 @@ internal fun WorkspaceFeedbackHost(
         ) {
             FeedbackLayout(
                 modifier =
-                    Modifier.animateContentSize(alignment = Alignment.BottomCenter)
+                    Modifier.animateContentSize(
+                            OkouMotion.ContentSize,
+                            alignment = Alignment.BottomCenter,
+                        )
                         .padding(
                             start = feedbackStartPadding,
                             end = if (dismissible) 0.dp else feedbackEndPadding,

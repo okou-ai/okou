@@ -14,8 +14,6 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.rememberContentPresentationSkeleton
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,7 +151,6 @@ private fun EmailSubscriptionSheet(
                 }
             }
         }
-        val colors = MaterialTheme.colorScheme
         if (confirmed != null) {
             if (!confirmed.canReceive) {
                 SettingsDetailStatus(stringResource(R.string.settings_email_unavailable))
@@ -163,7 +160,6 @@ private fun EmailSubscriptionSheet(
                         close()
                         openAccount(restoreEmailFocus)
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
                 ) {
                     Text(stringResource(R.string.settings_email_check_address))
                 }

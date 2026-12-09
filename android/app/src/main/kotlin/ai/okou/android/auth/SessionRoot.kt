@@ -5,6 +5,7 @@ import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
 import ai.okou.android.OkouApp
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
@@ -43,8 +44,8 @@ import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.state.rememberSettingsReturnFocus
 import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.state.rememberWorkspaceSwitchTarget
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.updates.updateFocusOutline
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +63,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -678,8 +677,6 @@ private fun WorkspaceStartupRecovery(
     signOut: () -> Unit,
     signOutFailed: Boolean,
 ) {
-    val textButtonColors =
-        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
     Column {
         Text(
             stringResource(R.string.auth_unavailable),
@@ -688,7 +685,7 @@ private fun WorkspaceStartupRecovery(
         SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
             modifier,
             open ->
-            TextButton(onClick = open, modifier = modifier, colors = textButtonColors) {
+            TextButton(onClick = open, modifier = modifier) {
                 Text(stringResource(R.string.auth_sign_out))
             }
         }
@@ -855,7 +852,11 @@ private fun WorkspaceAvatar(
                 Modifier.focusRequester(destinationFocus)
                     .then(modifier)
                     .size(size)
-                    .updateFocusOutline(CircleShape, MaterialTheme.colorScheme.onSurface)
+                    .updateFocusOutline(
+                        CircleShape,
+                        MaterialTheme.colorScheme.onSurface,
+                        outlineInset = (-2).dp,
+                    )
                     .semantics {
                         contentDescription = workspace?.name?.let { "$label, $it" } ?: label
                     },
@@ -924,7 +925,7 @@ internal fun WorkspaceChooser(
                         selectionIndicator =
                             if (switching) {
                                 { foreground ->
-                                    CircularProgressIndicator(
+                                    OkouCircularProgressIndicator(
                                         Modifier.size(20.dp).semantics {
                                             contentDescription = pendingDescription
                                             liveRegion = LiveRegionMode.Polite

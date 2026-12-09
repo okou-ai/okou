@@ -23,7 +23,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.activity.compose.BackHandler

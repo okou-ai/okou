@@ -100,13 +100,13 @@
     <string name="settings_proactive_services">Proactive services</string>
     <string name="settings_proactive_scope">These settings apply in “%1$s”.</string>
     <string name="settings_proactive_loading">Loading proactive services</string>
-    <string name="settings_proactive_needs_timezone">Choose a timezone to schedule delivery.</string>
+    <string name="settings_proactive_needs_timezone">Choose a time zone to schedule delivery.</string>
     <string name="settings_proactive_read_failed">Couldn’t load this setting.</string>
     <string name="settings_proactive_refresh_failed">Couldn’t refresh. Showing the last loaded setting.</string>
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
     <string name="settings_morning_brief">Morning Brief</string>
-    <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected timezone</string>
+    <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected time zone</string>
     <string name="settings_morning_brief_save_failed">Couldn’t save Morning Brief. Restored the previous setting.</string>
     <string name="settings_suggestions">Suggestions</string>
     <string name="settings_suggestions_detail">Check connected content, update your profile, and offer suggestions</string>

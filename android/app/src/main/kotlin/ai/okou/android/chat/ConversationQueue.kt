@@ -22,6 +22,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -237,6 +239,11 @@ private fun QueueRow(
     val action = stringResource(R.string.conversation_skip_automation)
     ListItem(
         modifier = modifier.fillMaxWidth().testTag("message_${message.id}"),
+        colors =
+            ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+            ),
         leadingContent = {
             Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(24.dp))
         },

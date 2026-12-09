@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">ウェブでワークスペースを設定</string>
     <string name="auth_access_removed">このワークスペースにはアクセスできなくなりました</string>
     <string name="auth_access_removed_detail">このアカウントでアクセスできるワークスペースを確認してください。</string>
-    <string name="auth_update_required">続行するには Okou を更新してください。</string>
+    <string name="auth_update_required">続行するには Okou を更新してください</string>
     <string name="auth_unavailable">ログイン状態またはワークスペースを読み込めませんでした</string>
     <string name="auth_check_workspace">ワークスペースを確認</string>
     <string name="auth_check_access">アクセス権を確認</string>

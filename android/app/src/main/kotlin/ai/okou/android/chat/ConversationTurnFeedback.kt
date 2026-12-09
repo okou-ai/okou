@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.settingsRowRipple
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes

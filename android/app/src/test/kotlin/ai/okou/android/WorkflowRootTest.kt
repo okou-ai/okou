@@ -2035,7 +2035,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val save = compose.onNodeWithTag("workflow_save")
         val calendar = compose.onNodeWithContentDescription("Calendar ID")
         val updated = "Calendar event updated"
-        val cancelled = "Calendar event cancelled"
+        val cancelled = "Calendar event canceled"
         compose.onNodeWithText("Google Calendar · Event created").performClick()
         compose.onNodeWithText(cancelled).assertIsDisplayed()
         compose.onNodeWithText(updated).performClick()

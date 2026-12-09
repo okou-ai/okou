@@ -16,6 +16,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.keyboardReadingScroll
 import ai.okou.android.measureEntryBrandHeight
 import ai.okou.android.state.rememberUpdateWorkspaceState
+import ai.okou.android.updateFocusOutline
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -59,15 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -883,33 +878,4 @@ private fun measureUpdateActions(width: Dp, required: Boolean): UpdateActionSize
             (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
         )
     }
-}
-
-@Composable
-internal fun Modifier.updateFocusOutline(
-    shape: Shape,
-    color: Color,
-    keyboardOnly: Boolean = false,
-    outlineInset: Dp = 2.dp,
-    includeDescendantFocus: Boolean = false,
-): Modifier {
-    val focused = remember { mutableStateOf(false) }
-    val showOutline = !keyboardOnly || LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    return onFocusChanged {
-        // The scroll container has a non-focusable target above its keyboard stop.
-        focused.value = if (includeDescendantFocus) it.hasFocus else it.isFocused
-    }
-        .drawWithContent {
-            drawContent()
-            if (focused.value && showOutline) {
-                val width = 2.dp.toPx()
-                inset(outlineInset.toPx()) {
-                    drawOutline(
-                        shape.createOutline(size, layoutDirection, this),
-                        color,
-                        style = Stroke(width),
-                    )
-                }
-            }
-        }
 }

@@ -46,6 +46,7 @@
     <string name="connector_loading_permissions">Memuat izin…</string>
     <string name="connector_loading_impact">Memeriksa penggunaan akun…</string>
     <string name="connector_load_failed">Konektor tidak dapat dimuat.</string>
+    <string name="connector_load_failed_title">Konektor tidak dapat dimuat</string>
     <string name="connector_refresh_failed">Konektor tidak dapat diperbarui.</string>
     <string name="connector_accounts_failed">Akun tidak dapat dimuat.</string>
     <string name="connector_permissions_failed">Izin tidak dapat dimuat.</string>

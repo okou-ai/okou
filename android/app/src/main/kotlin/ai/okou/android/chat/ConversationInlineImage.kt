@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
@@ -9,7 +10,6 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.isExternalVideoSource
 import ai.okou.android.artifacts.parseMessageArtifact
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -133,7 +133,7 @@ internal fun ConversationInlineImage(
                 if (bitmap != null) 1f else 0f,
                 animationSpec =
                     if (state?.visible == true && state.result?.newlyLoaded == true)
-                        tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+                        tween(OkouMotion.Short3, easing = OkouMotion.Enter)
                     else snap(),
                 label = "Inline image opacity",
             )

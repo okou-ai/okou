@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">前往 Web 设置工作区</string>
     <string name="auth_access_removed">此工作区已无法访问</string>
     <string name="auth_access_removed_detail">检查后可选择此账号仍能访问的工作区。</string>
-    <string name="auth_update_required">请更新 Okou 后继续。</string>
+    <string name="auth_update_required">请更新 Okou 后继续</string>
     <string name="auth_unavailable">暂时无法加载工作区</string>
     <string name="auth_check_workspace">检查工作区</string>
     <string name="auth_check_access">检查访问权限</string>

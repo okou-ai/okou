@@ -145,7 +145,11 @@ fun OkouTheme(
         colorScheme = colors,
         typography = OkouTypography,
         content = {
-            CompositionLocalProvider(LocalOkouDarkMode provides dark, content = content)
+            CompositionLocalProvider(
+                LocalOkouDarkMode provides dark,
+                LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
+                content = content,
+            )
         },
     )
 }

@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
@@ -8,12 +10,11 @@ import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -32,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -299,9 +299,7 @@ internal fun ConversationCodeCard(
             Column(
                 if (source.isMermaid)
                     Modifier.animateContentSize(
-                        animationSpec =
-                            if (animateSource) tween(250, easing = ChatListMotionEasing)
-                            else snap(),
+                        animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
                     )
                 else Modifier,
             ) {
@@ -537,7 +535,7 @@ private fun FullCodePage(
                         )
                     }
                 } else {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
+                    OkouCircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
                 }
                 WorkspaceFeedbackHost(
                     feedback,

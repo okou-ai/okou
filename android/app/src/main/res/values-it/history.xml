@@ -4,7 +4,7 @@
     <string name="history_loading">Caricamento conversazione…</string>
     <string name="history_failed">Impossibile caricare questa conversazione.</string>
     <string name="history_missing">Questa conversazione è stata eliminata o non è disponibile.</string>
-    <string name="history_empty">Nessun messaggio.</string>
+    <string name="history_empty">Nessun messaggio</string>
     <string name="history_rejected">Non inviato</string>
     <string name="history_unsupported">Questo contenuto non può essere visualizzato su Android.</string>
     <string name="history_reference">Riferimento</string>

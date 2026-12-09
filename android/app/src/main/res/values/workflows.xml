@@ -25,7 +25,7 @@
     <string name="workflow_empty_scope">No workflows in this scope</string>
     <string name="workflow_enable">Enable</string>
     <string name="workflow_enabled">Enabled</string>
-    <string name="workflow_event_cancelled">Calendar event cancelled</string>
+    <string name="workflow_event_cancelled">Calendar event canceled</string>
     <string name="workflow_event_created">Calendar event created</string>
     <string name="workflow_event_updated">Calendar event updated</string>
     <string name="workflow_form_submitted">Form response submitted</string>

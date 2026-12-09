@@ -21,7 +21,7 @@
     <string name="auth_workspace_setup">웹에서 워크스페이스 설정</string>
     <string name="auth_access_removed">이 워크스페이스에 더 이상 접근할 수 없습니다</string>
     <string name="auth_access_removed_detail">이 계정으로 계속 접근할 수 있는 워크스페이스를 확인하세요.</string>
-    <string name="auth_update_required">계속하려면 Okou를 업데이트하세요.</string>
+    <string name="auth_update_required">계속하려면 Okou를 업데이트하세요</string>
     <string name="auth_unavailable">로그인 상태 또는 워크스페이스를 불러오지 못했습니다</string>
     <string name="auth_check_workspace">워크스페이스 확인</string>
     <string name="auth_check_access">접근 권한 확인</string>

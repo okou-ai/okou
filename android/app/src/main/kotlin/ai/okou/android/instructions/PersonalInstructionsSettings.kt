@@ -6,6 +6,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMotion
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -348,7 +349,8 @@ internal fun PersonalInstructionsSettings(
                         OkouFormFieldSupport(
                             message,
                             if (hasError) colors.error else colors.onSurfaceVariant,
-                            Modifier.animateContentSize().heightIn(min = supportLineHeight),
+                            Modifier.animateContentSize(OkouMotion.ContentSize)
+                                .heightIn(min = supportLineHeight),
                         )
                     },
                     isError = hasError,

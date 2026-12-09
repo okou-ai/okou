@@ -117,12 +117,13 @@ internal fun ConnectorReadFailureContent(
     @StringRes unavailable: Int,
     modifier: Modifier,
     failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Viewport,
+    @StringRes failureTitle: Int = R.string.chat_list_first_load_failed,
 ) {
     if (failure == ConnectorReadFailure.Unavailable) {
         ConnectorReadError(unavailable, modifier)
     } else {
         ContentReadFailure(
-            R.string.chat_list_first_load_failed,
+            failureTitle,
             modifier.fillMaxWidth(),
             failureLayout = failureLayout,
         )

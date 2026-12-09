@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,17 +22,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -245,6 +256,60 @@ class SettingsModalLayoutTest {
             "Progress $progressBounds overlaps title $titleBounds or body $firstRowBounds",
             progressBounds.top >= titleBounds.bottom && progressBounds.bottom <= firstRowBounds.top,
         )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h550dp")
+    fun addingFeedbackKeepsTheKeyboardReaderAndPinnedActionInPlace() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            val showFeedback = mutableStateOf(false)
+            val snackbar = SnackbarHostState()
+            lateinit var scope: CoroutineScope
+            compose.setContent {
+                scope = rememberCoroutineScope()
+                OkouTheme(false) {
+                    SettingsSheet(
+                        title = "Release notes",
+                        onDismiss = {},
+                        actions = { TextButton(onClick = {}) { Text("Done reading") } },
+                        pinActions = true,
+                        keyboardReadingBody = true,
+                        feedback =
+                            if (showFeedback.value)
+                                SettingsSheetFeedback(snackbar, manageTimeout = false)
+                            else null,
+                    ) {
+                        repeat(24) { Text("Change ${it + 1}", Modifier.height(40.dp)) }
+                    }
+                }
+            }
+            val reader = compose.onNode(hasScrollAction())
+            reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val scroll =
+                reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            reader.performKeyInput { pressKey(Key.PageDown) }
+            compose.waitUntil(5_000) { scroll.value() > 0f }
+            val offset = scroll.value()
+            val footer = compose.onNodeWithText("Done reading")
+            val footerBounds = footer.assertIsDisplayed().getUnclippedBoundsInRoot()
+            compose.runOnIdle {
+                showFeedback.value = true
+                scope.launch {
+                    snackbar.showSnackbar(
+                        "Couldn’t refresh.",
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                }
+            }
+            compose.onNodeWithText("Couldn’t refresh.").assertIsDisplayed()
+            reader.assertIsFocused()
+            assertEquals(offset, scroll.value())
+            assertEquals(footerBounds, footer.assertIsDisplayed().getUnclippedBoundsInRoot())
+        } finally {
+            input.resetInTouchMode()
+        }
     }
 
     @Test

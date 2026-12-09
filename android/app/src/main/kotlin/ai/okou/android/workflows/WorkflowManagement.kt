@@ -6,7 +6,9 @@ import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMotion
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsTrigger
@@ -32,7 +34,7 @@ import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.restoreFormSelection
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
@@ -801,7 +803,7 @@ private fun WorkflowScheduleFields(
         ) { chosen ->
             edit { it.copy(frequency = frequencies[chosen]) }
         }
-        Box(Modifier.animateContentSize()) {
+        Box(Modifier.animateContentSize(OkouMotion.ContentSize)) {
             when (fields.frequency) {
                 RuleFrequency.Weekly ->
                     WorkflowWeekdayField(
@@ -1034,13 +1036,7 @@ private fun WorkflowField(
         val requester = remember { FocusRequester() }
         var focused by remember { mutableStateOf(false) }
         val supportStyle = okouFormSupportingTextStyle()
-        val labelHeight =
-            okouFormLabelHeight(
-                title,
-                constraints.maxWidth,
-                MaterialTheme.typography.bodySmall,
-                NativeAboveLabelPadding,
-            )
+        val labelHeight = okouFormLabelHeight(title, constraints.maxWidth)
         val supportHeight =
             workflowSupportingHeight(validation, errorMessage, supportStyle, constraints.maxWidth)
         OutlinedTextField(
@@ -1068,7 +1064,7 @@ private fun WorkflowField(
                     },
             enabled = enabled,
             labelPosition = TextFieldLabelPosition.Above(),
-            label = { Text(title) },
+            label = { OkouFormLabel(title) },
             isError = errorMessage != null,
             lineLimits =
                 if (singleLine) TextFieldLineLimits.SingleLine

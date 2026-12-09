@@ -4,6 +4,7 @@ import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -104,6 +104,7 @@ internal fun ConnectorDetails(
                         R.string.connector_load_failed,
                         if (detailUnavailable) pane
                         else pane.fillMaxHeight().padding(horizontal = inset),
+                        failureTitle = R.string.connector_load_failed_title,
                     )
                 startupRecovery != null && !wide -> Box(body) { startupRecovery() }
                 showSkeleton ->
@@ -912,11 +913,7 @@ internal fun ConnectorProgress(label: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            Modifier.size(16.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        OkouCircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         Text(
             stringResource(label),
             style = connectorFeedbackType(),

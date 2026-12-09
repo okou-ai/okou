@@ -258,7 +258,7 @@ class ChatConnectorOptionsTest {
         openNewChat()
         app.connectors.failChatOverview = true
         openOverview(waitForRows = false)
-        waitText("Couldn’t load")
+        waitText("Couldn’t load connectors")
         compose
             .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
             .assertIsDisplayed()

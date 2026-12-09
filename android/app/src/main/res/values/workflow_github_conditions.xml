@@ -29,7 +29,7 @@
     <string name="workflow_github_filter_workflows">GitHub workflows</string>
     <string name="workflow_github_value_action_required">Action required</string>
     <string name="workflow_github_value_approved">Approved</string>
-    <string name="workflow_github_value_cancelled">Cancelled</string>
+    <string name="workflow_github_value_cancelled">Canceled</string>
     <string name="workflow_github_value_changes_requested">Changes requested</string>
     <string name="workflow_github_value_commented">Commented</string>
     <string name="workflow_github_value_error">Error</string>

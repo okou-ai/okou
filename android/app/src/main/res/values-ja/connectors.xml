@@ -46,6 +46,7 @@
     <string name="connector_loading_permissions">権限を読み込み中…</string>
     <string name="connector_loading_impact">アカウントの利用状況を確認中…</string>
     <string name="connector_load_failed">コネクターを読み込めませんでした。</string>
+    <string name="connector_load_failed_title">コネクターを読み込めませんでした</string>
     <string name="connector_refresh_failed">コネクターを更新できませんでした。</string>
     <string name="connector_accounts_failed">アカウントを読み込めませんでした。</string>
     <string name="connector_permissions_failed">権限を読み込めませんでした。</string>

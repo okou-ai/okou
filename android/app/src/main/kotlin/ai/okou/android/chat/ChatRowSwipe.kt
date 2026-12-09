@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
@@ -69,9 +69,9 @@ private val swipeActionInset = 12.dp
 private val swipeIconSize = 18.dp
 private val swipeActionGap = 6.dp
 private const val SwipeHorizontalRatio = 1.5f
-private val swipeReturn = tween<Float>(200, easing = ChatListMotionEasing)
-private val swipeFeedback = tween<Float>(150, easing = ChatListMotionEasing)
-private val swipeExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val swipeReturn = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Standard)
+private val swipeFeedback = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Standard)
+private val swipeExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
 
 internal class ChatArchiveSwipe(
     val thread: ConfirmedChat,

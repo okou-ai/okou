@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -54,7 +53,6 @@ import kotlinx.coroutines.flow.filterNotNull
 
 /** Content spacing shared by Okou's compact editing forms. */
 internal object OkouFormLayout {
-    val LabelGap = 8.dp
     val FieldPadding = PaddingValues(12.dp)
     val SupportingTextGap = 4.dp
     val GroupGap = 16.dp
@@ -117,7 +115,7 @@ internal fun OkouOutlinedSelectionField(
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(NativeAboveLabelPadding)) {
-        Text(
+        OkouFormLabel(
             label,
             Modifier.padding(horizontal = NativeAboveLabelPadding),
             color =
@@ -126,7 +124,6 @@ internal fun OkouOutlinedSelectionField(
                     focused -> colors.primary
                     else -> colors.onSurfaceVariant
                 },
-            style = MaterialTheme.typography.bodySmall,
         )
         OutlinedButton(
             onClick,
@@ -158,29 +155,25 @@ internal fun OkouOutlinedSelectionField(
 }
 
 @Composable
-internal fun OkouFormLabel(label: String) {
-    Text(
-        label,
-        Modifier.padding(bottom = OkouFormLayout.LabelGap - NativeAboveLabelPadding),
-        style = MaterialTheme.typography.bodyMedium,
-    )
+internal fun OkouFormLabel(
+    label: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+) {
+    Text(label, modifier, color = color, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-internal fun okouFormLabelHeight(
-    label: String,
-    fieldWidth: Int,
-    style: TextStyle = MaterialTheme.typography.bodyMedium,
-    gap: Dp = OkouFormLayout.LabelGap,
-): Dp {
+internal fun okouFormLabelHeight(label: String, fieldWidth: Int): Dp {
     val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodySmall
     return with(LocalDensity.current) {
         val textWidth = (fieldWidth - NativeAboveLabelPadding.roundToPx() * 2).coerceAtLeast(1)
         measurer
             .measure(label, style, constraints = Constraints(maxWidth = textWidth))
             .size
             .height
-            .toDp() + gap
+            .toDp() + NativeAboveLabelPadding
     }
 }
 
@@ -236,10 +229,21 @@ internal fun OkouActionButton(
     treatment: OkouActionTreatment = OkouActionTreatment.Primary,
     layoutLabels: List<String> = emptyList(),
     retainDisabledFocus: Boolean = false,
+    contentPadding: PaddingValues =
+        if (treatment == OkouActionTreatment.Text) {
+            ButtonDefaults.TextButtonContentPadding
+        } else ButtonDefaults.ContentPadding,
+    destructive: Boolean = false,
 ) {
-    val padding =
-        if (treatment == OkouActionTreatment.Text) ButtonDefaults.TextButtonContentPadding
-        else ButtonDefaults.ContentPadding
+    val pending = !enabled && retainDisabledFocus
+    val availability =
+        if (pending)
+            modifier.semantics {
+                disabled()
+                liveRegion = LiveRegionMode.Polite
+            }
+        else modifier
+    val activate = { if (enabled) onClick() }
     val style = MaterialTheme.typography.labelLarge
     val text: @Composable () -> Unit = {
         if (layoutLabels.isEmpty()) Text(label, style = style, textAlign = TextAlign.Center)
@@ -257,42 +261,44 @@ internal fun OkouActionButton(
             }
     }
     when (treatment) {
-        OkouActionTreatment.Text ->
+        OkouActionTreatment.Text -> {
+            val colors =
+                if (destructive) {
+                    ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                } else ButtonDefaults.textButtonColors()
             TextButton(
-                onClick,
-                modifier,
-                enabled,
-                contentPadding = padding,
+                activate,
+                availability,
+                enabled = enabled || pending,
+                colors =
+                    if (pending) colors.copy(contentColor = colors.disabledContentColor)
+                    else colors,
+                contentPadding = contentPadding,
                 content = { text() },
             )
+        }
         OkouActionTreatment.Outline ->
             OutlinedButton(
                 onClick,
                 modifier,
                 enabled,
-                contentPadding = padding,
+                contentPadding = contentPadding,
                 content = { text() },
             )
         OkouActionTreatment.Primary -> {
             val defaults = ButtonDefaults.buttonColors()
             Button(
-                onClick = { if (enabled) onClick() },
-                modifier =
-                    if (retainDisabledFocus)
-                        modifier.semantics {
-                            disabled()
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                    else modifier,
-                enabled = enabled || retainDisabledFocus,
+                onClick = activate,
+                modifier = availability,
+                enabled = enabled || pending,
                 colors =
-                    if (retainDisabledFocus)
+                    if (pending)
                         defaults.copy(
                             containerColor = defaults.disabledContainerColor,
                             contentColor = defaults.disabledContentColor,
                         )
                     else defaults,
-                contentPadding = padding,
+                contentPadding = contentPadding,
                 content = { text() },
             )
         }

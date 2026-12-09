@@ -3,7 +3,7 @@ package ai.okou.android.workflows
 import ai.okou.android.R
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.state.WorkflowTab
-import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

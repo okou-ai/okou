@@ -76,7 +76,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
         compose.onNodeWithText("Personal chat").performClick()
-        val emptyTranscript = "No messages yet."
+        val emptyTranscript = "No messages yet"
         compose.waitUntilExactlyOneExists(hasText(emptyTranscript), 8_000)
         val input = readyInput()
         input.performClick().performTextInput("/rel")

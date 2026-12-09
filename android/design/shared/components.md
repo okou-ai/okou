@@ -49,6 +49,12 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings                                                                             |
 | `labelSmall`     | 11/16sp, 500                                                          | Numeric `Badge` counts (For You unread and queue count)                                                                                                                                     |
 
+Use 600 for the Okou name above replies, artifact card titles, conversation
+links and Markdown table headers to distinguish them from nearby body copy.
+Use 600 for integration and automation names in their detail sections, the
+account being disconnected, and the plain preview failure title. These use
+their existing type role and line height.
+
 Three deliberate text-size exceptions apply beyond the 15 default roles: the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
 keep dynamic chat titles compact beside the optional Project subtitle while
@@ -142,7 +148,9 @@ Use the native Material 3 indication on buttons, rows, menu items, tabs, cards,
 standalone image links, and selection controls. Clip press and hover to the
 visible shape. The touch target can extend beyond this shape. Use one ripple
 for a row-owned choice. Disabled controls use their ordinary disabled surface
-and semantics. Inline text links use the native text link interaction.
+and semantics. Disabled Settings row titles, supporting copy, values and
+icons use 38% `OnSurface`. Read-only information retains its normal content
+colors. Inline text links use the native text link interaction.
 
 Use the component's ripple timing, radius, and theme color. The audited state
 layers use a 10% press starting opacity and 8% hover. Reference foregrounds are
@@ -150,6 +158,10 @@ layers use a 10% press starting opacity and 8% hover. Reference foregrounds are
 `OutlinedButton`, the icon or item foreground for standard icon buttons and
 menu items, and `InversePrimary` / `InverseOnSurface` for Snackbar Undo and
 Dismiss. Keep keyboard focus distinct from selection and hover.
+
+A pending confirmation keeps its focused action in place with disabled
+styling and semantics. Announce the pending label and suppress repeat
+activation until the operation settles.
 
 ## List rows
 
@@ -435,7 +447,9 @@ Animate an affected region's size when a user's action changes the layout.
 Use Compose size transitions for supporting-text height and panel substeps,
 anchoring the sheet bottom or centered panel as applicable. At zero animation
 scale, update directly and keep reading anchor, focus, tracking and static
-status. Waiting thresholds count elapsed time from the operation independent
+status. Indeterminate circular progress becomes a static three-quarter arc
+with the same bounds and accessibility status. Its default color is
+`Primary`. Waiting thresholds count elapsed time from the operation independent
 of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
 

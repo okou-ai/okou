@@ -1,9 +1,12 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberReducedMotion
+import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -24,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -97,7 +99,7 @@ internal fun ArtifactVideoViewer(
     var expanded by rememberImageViewerExpanded()
     val opened = rememberArtifactMediaOpened()
     val position = rememberArtifactMediaPosition()
-    val animationScale = rememberImageViewerAnimationScale()
+    val animationScale = rememberSystemAnimationScale()
     ImageViewerSurface(
         wide,
         expanded,
@@ -163,7 +165,7 @@ internal fun VideoViewerPage(
     active: Boolean,
     paging: Boolean,
     autoPlay: Boolean,
-    animationScale: Float = rememberImageViewerAnimationScale(),
+    animationScale: Float = rememberSystemAnimationScale(),
     localFile: File? = null,
     thumbnail: Bitmap? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
@@ -339,8 +341,9 @@ internal fun VideoViewerPage(
                     iconSize = 28.dp,
                 )
             } else if (preparingSpinner) {
-                CircularProgressIndicator(
+                OkouCircularProgressIndicator(
                     modifier = Modifier.testTag("artifact_video_buffering"),
+                    reducedMotion = animationScale == 0f || rememberReducedMotion(),
                 )
             }
         }
@@ -449,7 +452,7 @@ internal fun VideoViewerPage(
 
 @Composable
 internal fun ArtifactVideoStartupPlaceholder(loading: Boolean, modifier: Modifier) {
-    val animationScale = rememberImageViewerAnimationScale()
+    val animationScale = rememberSystemAnimationScale()
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth().clipToBounds(),
