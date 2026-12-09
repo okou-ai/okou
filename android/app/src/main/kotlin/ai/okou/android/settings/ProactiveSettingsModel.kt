@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.ForYouSources
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -11,7 +12,9 @@ import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,9 +46,12 @@ private val ProactiveSetting.failureNotice: SettingsNotice
         when (this) {
             ProactiveSetting.MorningBrief -> SettingsNotice.MorningBriefSaveFailed
             ProactiveSetting.Suggestions -> SettingsNotice.SuggestionsSaveFailed
+            ProactiveSetting.WhatsNew -> SettingsNotice.WhatsNewSaveFailed
+            ProactiveSetting.Offers -> SettingsNotice.OffersSaveFailed
+            ProactiveSetting.SystemUpdates -> SettingsNotice.SystemUpdatesSaveFailed
         }
 
-/** Two independently readable settings, owned by the authorized workspace. */
+/** Independently writable preferences, owned by the authorized workspace. */
 internal class ProactiveSettingsModel(
     scope: CoroutineScope,
     service: ProactivePreferencesService,
@@ -55,18 +61,31 @@ internal class ProactiveSettingsModel(
     onSessionFailure: (Exception) -> Unit,
     notice: (SettingsNotice) -> Unit,
     nowMillis: () -> Long = System::currentTimeMillis,
+    onFeedSourcesChanged: () -> Unit = {},
 ) {
+    private val feedSources =
+        ProactiveFeedSourcesRead(scope) {
+            readWithBoundedRetry(authorized, service::readFeedSources)
+        }
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
                 setting,
                 scope,
-                service,
+                readPreference = { service.read(setting, authorized, feedSources::read) },
+                writePreference = { enabled ->
+                    try {
+                        service.update(setting, enabled)
+                    } finally {
+                        if (setting.writesFeedSources) feedSources.invalidate()
+                    }
+                },
                 identity,
                 cache,
                 authorized,
                 onSessionFailure,
                 nowMillis,
+                onConfirmedWrite = onFeedSourcesChanged,
             ) {
                 notice(setting.failureNotice)
             }
@@ -74,35 +93,86 @@ internal class ProactiveSettingsModel(
     val morningBrief = settings.getValue(ProactiveSetting.MorningBrief)
     val suggestions = settings.getValue(ProactiveSetting.Suggestions)
 
+    operator fun get(setting: ProactiveSetting) = settings.getValue(setting)
+
     fun show() {
         settings.values.forEach { it.show() }
     }
 
     fun hidePage() {
         settings.values.forEach { it.hidePage() }
+        feedSources.invalidate()
     }
 
     fun leaveSettings() {
         settings.values.forEach { it.leaveSettings() }
+        feedSources.invalidate()
     }
 
-    fun refresh() = settings.values.forEach { it.refresh() }
+    fun refresh() {
+        feedSources.invalidate()
+        settings.values.forEach { it.refresh() }
+    }
 
     fun synchronizeAfterSessionFailure() {
         settings.values.forEach { it.synchronizeAfterSessionFailure() }
     }
 }
 
-/** Serializes one preference without holding the other setting while it reads or writes. */
+/** Shares one bounded snapshot across readers in the same settings refresh. */
+private class ProactiveFeedSourcesRead(
+    private val scope: CoroutineScope,
+    private val load: suspend () -> ForYouSources,
+) {
+    private class Read(val result: Deferred<Result<ForYouSources>>, var readers: Int = 0)
+
+    private var current: Read? = null
+
+    suspend fun read(): ForYouSources {
+        val read =
+            current
+                ?: Read(
+                        scope.async(start = CoroutineStart.LAZY) {
+                            try {
+                                Result.success(load())
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                Result.failure(error)
+                            }
+                        },
+                    )
+                    .also { current = it }
+        read.readers++
+        try {
+            return read.result.await().getOrThrow()
+        } finally {
+            read.readers--
+            if (read.readers == 0 && !read.result.isCompleted) {
+                if (current === read) invalidate()
+                read.result.cancel()
+            }
+        }
+    }
+
+    // A later refresh must start after the write settles. Existing waiters still own their read.
+    fun invalidate() {
+        current = null
+    }
+}
+
+/** Serializes one preference while siblings continue to read and write. */
 internal class ProactiveSettingOwner(
     private val setting: ProactiveSetting,
     private val scope: CoroutineScope,
-    private val service: ProactivePreferencesService,
+    private val readPreference: suspend () -> ProactivePreference?,
+    private val writePreference: suspend (Boolean) -> ProactivePreference,
     private val identity: WorkspaceIdentity,
     private val cache: WorkspaceSettingsCache?,
     private val authorized: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val onConfirmedWrite: () -> Unit,
     private val reportSaveFailure: () -> Unit,
 ) {
     private enum class WriteOutcome {
@@ -158,7 +228,10 @@ internal class ProactiveSettingOwner(
                                 initialReadStartedAt = startedAt,
                             )
                     }
-                    publish(readWithBoundedRetry(authorized, ::readOnce))
+                    requireCurrent()
+                    val value = readPreference()
+                    requireCurrent()
+                    publish(value)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -216,11 +289,6 @@ internal class ProactiveSettingOwner(
         mutable.value = mutable.value.copy(confirmed = saved?.value)
     }
 
-    private suspend fun readOnce(): ProactivePreference? {
-        requireCurrent()
-        return service.read(setting).also { requireCurrent() }
-    }
-
     private fun submitChanges() {
         if (writing?.isActive == true) return
         val job =
@@ -266,7 +334,7 @@ internal class ProactiveSettingOwner(
                     it.definitivelyRejectedWrite() || isMorningConflict(it)
                 },
             ) {
-                service.update(setting, sent.enabled)
+                writePreference(sent.enabled)
             }
         if (attempt == null || !authorized()) {
             clearPendingChoice()
@@ -276,12 +344,19 @@ internal class ProactiveSettingOwner(
             is CoalescedWriteAttempt.Confirmed -> {
                 publish(attempt.value)
                 resolve(sent, attempt.value)
+                if (setting.writesFeedSources) onConfirmedWrite()
                 WriteOutcome.Observed
             }
             CoalescedWriteAttempt.Superseded -> WriteOutcome.NotApplied
             is CoalescedWriteAttempt.Rejected -> {
                 val http = attempt.error as? ApiFailure.Http
-                if (http?.status == 403) discardConfirmation()
+                if (
+                    http?.status == 403 &&
+                        (setting == ProactiveSetting.MorningBrief ||
+                            setting == ProactiveSetting.Suggestions)
+                ) {
+                    discardConfirmation()
+                }
                 resolve(sent, mutable.value.confirmed, rejected = true)
                 if (http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
                     readRequested = true

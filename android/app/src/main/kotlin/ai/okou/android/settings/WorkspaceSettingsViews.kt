@@ -234,6 +234,9 @@ private val SettingsNotice.message: Int
             SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
             SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
             SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
+            SettingsNotice.WhatsNewSaveFailed -> R.string.settings_whats_new_save_failed
+            SettingsNotice.OffersSaveFailed -> R.string.settings_offers_save_failed
+            SettingsNotice.SystemUpdatesSaveFailed -> R.string.settings_system_updates_save_failed
         }
 
 internal fun settingsRefreshError(

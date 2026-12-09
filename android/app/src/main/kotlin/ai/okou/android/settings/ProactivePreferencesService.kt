@@ -2,17 +2,24 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ForYouSources
 import ai.okou.android.api.generated.MorningBriefPreference
 import ai.okou.android.api.generated.MorningBriefPreferenceStatus
 import ai.okou.android.api.generated.ProactiveSuggestionsPreference
 import ai.okou.android.api.generated.ProactiveSuggestionsPreferenceStatus
+import ai.okou.android.api.generated.UpdateForYouSources
+import ai.okou.android.api.readWithBoundedRetry
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 
-internal enum class ProactiveSetting(val cacheKey: String) {
-    MorningBrief("morning-brief"),
-    Suggestions("suggestions-with-feed"),
+internal enum class ProactiveSetting(val cacheKey: String, val writesFeedSources: Boolean) {
+    MorningBrief("morning-brief", false),
+    Suggestions("suggestions-with-feed", true),
+    WhatsNew("for-you-whats-new", true),
+    Offers("for-you-offers", true),
+    SystemUpdates("for-you-system-updates", true),
 }
 
 @Serializable
@@ -37,17 +44,32 @@ internal data class ProactivePreference(
 }
 
 class ProactivePreferencesService internal constructor(private val api: ApiClient) {
-    internal suspend fun read(setting: ProactiveSetting): ProactivePreference? =
+    internal suspend fun readFeedSources() = api.forYouSources()
+
+    internal suspend fun read(
+        setting: ProactiveSetting,
+        authorized: () -> Boolean,
+        sources: suspend () -> ForYouSources,
+    ): ProactivePreference? =
         when (setting) {
-            ProactiveSetting.MorningBrief -> api.morningBriefPreference().toPreference()
-            ProactiveSetting.Suggestions -> readSuggestions()
+            ProactiveSetting.MorningBrief ->
+                readWithBoundedRetry(authorized) { api.morningBriefPreference() }.toPreference()
+            ProactiveSetting.Suggestions -> readSuggestions(authorized, sources)
+            ProactiveSetting.WhatsNew -> sources().whatsNew.toSourcePreference()
+            ProactiveSetting.Offers -> sources().offers.toSourcePreference()
+            ProactiveSetting.SystemUpdates -> sources().systemUpdates.toSourcePreference()
         }
 
-    private suspend fun readSuggestions(): ProactivePreference? {
+    private suspend fun readSuggestions(
+        authorized: () -> Boolean,
+        readSources: suspend () -> ForYouSources,
+    ): ProactivePreference? {
         return try {
             coroutineScope {
-                val sources = async { api.suggestionFeedSources() }
-                api.proactiveSuggestionsPreference().toPreference(sources.await().suggestions)
+                val sources = async(start = CoroutineStart.UNDISPATCHED) { readSources() }
+                val schedule =
+                    readWithBoundedRetry(authorized) { api.proactiveSuggestionsPreference() }
+                schedule.toPreference(sources.await().suggestions)
             }
         } catch (error: ApiFailure.Http) {
             if (error.status == 403) null else throw error
@@ -63,8 +85,27 @@ class ProactivePreferencesService internal constructor(private val api: ApiClien
                 // card delivery to the requested value, even if schedule preparation failed.
                 saved.toPreference(enabled)
             }
+            ProactiveSetting.WhatsNew ->
+                api.updateForYouSources(UpdateForYouSources(whatsNew = enabled))
+                    .whatsNew
+                    .toSourcePreference()
+            ProactiveSetting.Offers ->
+                api.updateForYouSources(UpdateForYouSources(offers = enabled))
+                    .offers
+                    .toSourcePreference()
+            ProactiveSetting.SystemUpdates ->
+                api.updateForYouSources(UpdateForYouSources(systemUpdates = enabled))
+                    .systemUpdates
+                    .toSourcePreference()
         }
 }
+
+private fun Boolean.toSourcePreference() =
+    ProactivePreference(
+        enabled = this,
+        status = if (this) ProactiveStatus.Enabled else ProactiveStatus.Paused,
+        needsTimezone = false,
+    )
 
 private fun MorningBriefPreference.toPreference() =
     ProactivePreference(

@@ -585,9 +585,15 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: proactiveSuggestionsContract.updateWithFeed,
   },
   {
-    name: "suggestionFeedSources",
-    response: "SuggestionFeedSources",
+    name: "forYouSources",
+    response: "ForYouSources",
     route: feedContract.sources,
+  },
+  {
+    name: "updateForYouSources",
+    request: "UpdateForYouSources",
+    response: "ForYouSources",
+    route: feedContract.updateSources,
   },
   {
     name: "forYouSummary",
@@ -1359,10 +1365,14 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "SuggestionFeedSources",
+    name: "ForYouSources",
     schema: feedContract.sources.responses[200],
-    readSchema: feedContract.sources.responses[200].pick({ suggestions: true }),
     direction: "output",
+  },
+  {
+    name: "UpdateForYouSources",
+    schema: feedContract.updateSources.body,
+    direction: "input",
   },
   {
     name: "ForYouSummary",

@@ -112,6 +112,16 @@
     <string name="settings_suggestions_enable_both">둘 다 켜기</string>
     <string name="settings_suggestions_disable_both">둘 다 끄기</string>
     <string name="settings_suggestions_save_failed">제안 설정을 저장하지 못했습니다. 이전 설정을 복원했습니다.</string>
+    <string name="settings_whats_new">새 소식</string>
+    <string name="settings_whats_new_detail">추천에서 Okou의 새 기능 소식을 받습니다.</string>
+    <string name="settings_whats_new_save_failed">‘새 소식’ 설정을 저장하지 못했습니다. 이전 설정을 복원했습니다.</string>
+    <string name="settings_offers">혜택</string>
+    <string name="settings_offers_detail">추천에서 혜택 카드를 받습니다.</string>
+    <string name="settings_offers_save_failed">‘혜택’ 설정을 저장하지 못했습니다. 이전 설정을 복원했습니다.</string>
+    <string name="settings_system_updates">시스템 업데이트</string>
+    <string name="settings_system_updates_detail">추천에서 시스템 공지를 받습니다.</string>
+    <string name="settings_system_updates_save_failed">‘시스템 업데이트’ 설정을 저장하지 못했습니다. 이전 설정을 복원했습니다.</string>
+    <string name="settings_for_you_sources_hint">카드 출처를 끄면 해당 출처의 새 카드와 읽지 않은 카드 알림을 받지 않습니다. 기존 카드는 추천에 남습니다.</string>
     <string name="settings_timezone_save_rejected">시간대를 저장하지 못했습니다. 이전 시간대로 복원했습니다.</string>
     <string name="settings_timezone_schedule_update_failed">시간대를 저장했습니다. 아침 브리핑 시간을 업데이트하지 못했습니다.</string>
     <string name="settings_model_catalog_refresh_failed">사용 가능한 모델을 새로 고칠 수 없습니다. 마지막으로 불러온 목록을 표시합니다.</string>

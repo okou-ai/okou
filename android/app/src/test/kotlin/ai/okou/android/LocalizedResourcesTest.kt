@@ -54,6 +54,48 @@ class LocalizedResourcesTest {
     }
 
     @Test
+    fun proactiveSourceCopyResolvesInEveryAndroidLocale() {
+        val strings =
+            listOf(
+                R.string.settings_whats_new,
+                R.string.settings_whats_new_detail,
+                R.string.settings_whats_new_save_failed,
+                R.string.settings_offers,
+                R.string.settings_offers_detail,
+                R.string.settings_offers_save_failed,
+                R.string.settings_system_updates,
+                R.string.settings_system_updates_detail,
+                R.string.settings_system_updates_save_failed,
+                R.string.settings_for_you_sources_hint,
+            )
+        val english = resourcesFor("en-US")
+        val locales =
+            listOf(
+                "de-DE",
+                "es-ES",
+                "fr-FR",
+                "hi-IN",
+                "id-ID",
+                "it-IT",
+                "ja-JP",
+                "ko-KR",
+                "pt-BR",
+                "zh-Hans",
+                "zh-Hant",
+            )
+        for (tag in locales) {
+            val localized = resourcesFor(tag)
+            for (id in strings) {
+                val text = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}",
+                    text.isNotBlank() && text != english.getString(id),
+                )
+            }
+        }
+    }
+
+    @Test
     fun replyDurationUsesEachLanguagePatternForBothCompoundUnits() {
         val cases =
             listOf(
