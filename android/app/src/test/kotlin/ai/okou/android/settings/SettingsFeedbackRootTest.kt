@@ -82,6 +82,27 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
+    fun failedCreditRefreshShowsTheLastLoadedBalance() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+        val creditEntry = compose.onNodeWithText("Credit balance")
+        creditEntry.performScrollTo().performClick()
+        val balance = hasText("860")
+        compose.waitUntilExactlyOneExists(balance, 10_000)
+        compose.onNode(balance).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        app.settings.usagePackStatus = 400
+        creditEntry.performScrollTo().performClick()
+
+        val failure = hasText("Couldn’t refresh the balance. Showing the last loaded balance.")
+        compose.waitUntilExactlyOneExists(failure, 10_000)
+        compose.onNode(failure).assertIsDisplayed()
+        compose.onNode(balance).assertIsDisplayed()
+    }
+
+    @Test
     fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
         val app = compose.activity.application as SettingsFeedbackApplication
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)

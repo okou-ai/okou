@@ -1423,7 +1423,7 @@ private fun ConversationJump(
                     } else Modifier.clearAndSetSemantics { hideFromAccessibility() },
                 ),
         shape = CircleShape,
-        color = colors.surface,
+        color = colors.surfaceContainerLow,
         contentColor = colors.onSurface,
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
         shadowElevation = 2.dp,

@@ -14,8 +14,10 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
 import android.content.ClipboardManager
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.ViewGroup
@@ -28,13 +30,16 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -933,13 +938,26 @@ class ConversationRouteTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @Config(qualifiers = "en-rUS-w400dp-h320dp-notnight")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstReplyPreservesAnOlderAnchorAndDefersReadUntilJumpingToLatest() {
         val received = AtomicInteger(12)
         val feedback = SnackbarHostState()
         val model = openScrollHistory(received, feedback = feedback)
         val readCount = fixture.readRequests.get()
         compose.onNodeWithTag("conversation").performScrollToIndex(7)
+        val jump = compose.onNodeWithTag("conversation_jump")
+        val surface =
+            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerLow
+        val latestPixels =
+            jump
+                .assertContentDescriptionEquals(
+                    compose.activity.getString(R.string.conversation_jump_latest),
+                )
+                .assertIsDisplayed()
+                .captureToImage()
+                .toPixelMap()
+        assertEquals(surface, latestPixels[latestPixels.width / 2, latestPixels.height / 6])
         val anchor = compose.onNodeWithTag("message_${scrollEventId(6)}").assertIsDisplayed()
         val bounds = anchor.getUnclippedBoundsInRoot()
         compose.runOnIdle {
@@ -953,6 +971,8 @@ class ConversationRouteTest {
         compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         receiveFirstReply(model, received)
+        val newReplyPixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
+        assertEquals(surface, newReplyPixels[newReplyPixels.width / 2, newReplyPixels.height / 6])
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         assertEquals(readCount, fixture.readRequests.get())
         val fadeWhileScrolled =
@@ -961,16 +981,16 @@ class ConversationRouteTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertEquals(24f, (fadeWhileScrolled.bottom - fadeWhileScrolled.top).value, 1f)
-        val jumpBounds = compose.onNodeWithTag("conversation_jump").getUnclippedBoundsInRoot()
+        val jumpBounds = jump.getUnclippedBoundsInRoot()
         val feedbackBounds =
             compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
         assertEquals(8f, (feedbackBounds.top - jumpBounds.bottom).value, 1f)
-        compose.onNodeWithTag("conversation_jump").performClick()
+        jump.performClick()
         compose.onNodeWithText("The first reply").assertIsDisplayed()
         compose.onNodeWithTag("conversation").assertIsFocused()
         compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
-        compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
+        jump.assertDoesNotExist()
     }
 
     @Test
