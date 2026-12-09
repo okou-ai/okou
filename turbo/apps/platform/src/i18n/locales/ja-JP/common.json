@@ -2572,12 +2572,9 @@
     "computerUse": {
       "authorization": "コンピュータの使用許可",
       "checkingCompatibility": "互換性の確認",
-      "cloudBrowser": "クラウドブラウザ",
       "connectMyComputer": "コンピューターを接続する",
       "downloadMacos": "macOS をダウンロード",
-      "hosts": "コンピュータ使用ホスト",
       "macosRequirement": "macOS 14 以降を搭載した Apple Silicon Mac が必要です。 Intel Mac はサポートされていません。",
-      "noOnlineComputers": "オンラインコンピュータはありません",
       "offline": "オフライン",
       "setupSteps": {
         "chatDescription": "チャット入力欄の「コネクタ」を開き、「あなたのコンピュータ」でデバイスをオンにします。",
@@ -6636,10 +6633,6 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "新しいチャットでクラウドブラウザを既定でオンにします。各チャットで変更できます。",
-          "title": "クラウドブラウザ"
-        },
         "defaultModel": {
           "description": "チャットまたは実行で別のモデルを選択しない限り使用されます。",
           "title": "デフォルトモデル"

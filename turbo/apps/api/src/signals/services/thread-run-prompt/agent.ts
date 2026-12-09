@@ -24,18 +24,15 @@ function buildExecutionTimeLimitPrompt(): string {
 
 export function createAgentPrompt(
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
-  cloudBrowserEnabled$: Computed<Promise<boolean>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
   plan$: Computed<Promise<ExecutionOrgPlan | null>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const [featureSwitchContext, cloudBrowserEnabled, disabledPaidTools, plan] =
-      await Promise.all([
-        get(featureSwitches$),
-        get(cloudBrowserEnabled$),
-        get(disabledPaidTools$),
-        get(plan$),
-      ]);
+    const [featureSwitchContext, disabledPaidTools, plan] = await Promise.all([
+      get(featureSwitches$),
+      get(disabledPaidTools$),
+      get(plan$),
+    ]);
     const presentationLimitApplies = plan?.planKey === "limited-free-1";
     return {
       systemPromptVariables: {
@@ -45,7 +42,6 @@ export function createAgentPrompt(
           buildAgentToolsPrompt(
             buildAgentToolsPromptInputs({
               featureSwitchContext,
-              cloudBrowserEnabled,
               disabledPaidTools,
             }),
           ),

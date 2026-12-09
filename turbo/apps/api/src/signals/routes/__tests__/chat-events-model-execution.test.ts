@@ -662,7 +662,7 @@ describe("new chat event member defaults", () => {
 
       expect(nextMetadata).toMatchObject({
         modelSettings: { "claude-fable-5-1": { effort: "low" } },
-        cloudBrowserEnabled: false,
+        cloudBrowserEnabled: true,
       });
     },
   );

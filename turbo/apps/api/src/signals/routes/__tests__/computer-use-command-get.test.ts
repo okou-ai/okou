@@ -382,7 +382,7 @@ describe("GET /api/computer-use/commands/:commandId", () => {
       await updateFeatureSwitchesForUser(
         context,
         { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: false },
+        { [FeatureSwitchKey.RemoteDevices]: true },
       );
       const noOrg = bdd.user({ orgId: null });
       const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
@@ -391,19 +391,18 @@ describe("GET /api/computer-use/commands/:commandId", () => {
       const firstHost = await api.startComputerUseHost(member, {
         hostName: "Primary Desktop",
       });
-      const secondHost = await api.startComputerUseHost(member, {
-        hostName: "Secondary Desktop",
-      });
 
       const launcher = await createRunLauncher(context, member);
-      const secondHostRun = await launcher.launch(secondHost.hostId);
-      const unboundRun = await launcher.launch();
-      const boundRun = await launcher.launch(firstHost.hostId);
+      const run = await launcher.launch();
+
+      const device = await findDesktopDevice(context, member, firstHost.hostId);
+      expect(device).toMatchObject({ accessAllowed: false });
+      await setDeviceAccess(context, member, device.id, { mode: "always" });
 
       mockClerkMembership(context, member, "org:member");
       const created = await api.createComputerUseWriteCommand(
-        { bearer: boundRun.token },
-        { kind: "app.open", app: "Safari" },
+        { bearer: run.token },
+        { kind: "app.open", hostId: firstHost.hostId, app: "Safari" },
       );
       const pat = await authOrg.createCliToken(member);
 
@@ -432,7 +431,7 @@ describe("GET /api/computer-use/commands/:commandId", () => {
         created.commandId,
       );
       const boundRead = await api.readComputerUseCommand(
-        { bearer: boundRun.token },
+        { bearer: run.token },
         created.commandId,
       );
       expect(patRead).toStrictEqual(sessionRead);
@@ -444,19 +443,6 @@ describe("GET /api/computer-use/commands/:commandId", () => {
           code: "NOT_FOUND",
         },
       };
-      const wrongHostRead = await api.requestReadComputerUseCommand(
-        { bearer: secondHostRun.token },
-        created.commandId,
-        [404],
-      );
-      expect(wrongHostRead.body).toStrictEqual(expectedNotFound);
-
-      const unboundRead = await api.requestReadComputerUseCommand(
-        { bearer: unboundRun.token },
-        created.commandId,
-        [403],
-      );
-      expectApiError(unboundRead.body);
 
       const peerRead = await api.requestReadComputerUseCommand(
         peer,
@@ -472,27 +458,21 @@ describe("GET /api/computer-use/commands/:commandId", () => {
       );
       expect(outsiderRead.body).toStrictEqual(expectedNotFound);
 
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
+      await setDeviceAccess(context, member, device.id, { mode: "denied" });
 
       mockClerkMembership(context, member, "org:member");
       const deniedByDevicePolicy = await api.requestReadComputerUseCommand(
-        { bearer: boundRun.token },
+        { bearer: run.token },
         created.commandId,
         [404],
       );
       expect(deniedByDevicePolicy.body).toStrictEqual(expectedNotFound);
 
-      const device = await findDesktopDevice(context, member, firstHost.hostId);
-      expect(device).toMatchObject({ accessAllowed: false });
       await setDeviceAccess(context, member, device.id, { mode: "always" });
 
       mockClerkMembership(context, member, "org:member");
       const admittedRead = await api.readComputerUseCommand(
-        { bearer: boundRun.token },
+        { bearer: run.token },
         created.commandId,
       );
       expect(admittedRead).toStrictEqual(sessionRead);
@@ -514,7 +494,7 @@ describe("Computer Use screenshot download URLs", () => {
       await updateFeatureSwitchesForUser(
         context,
         { userId: owner.userId, orgId: ownerOrgId, orgRole: owner.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: false },
+        { [FeatureSwitchKey.RemoteDevices]: true },
       );
       const noOrg = bdd.user({ orgId: null });
       const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
@@ -523,22 +503,21 @@ describe("Computer Use screenshot download URLs", () => {
       const host = await api.startComputerUseHost(owner, {
         hostName: "Screenshot Owner Desktop",
       });
-      const otherHost = await api.startComputerUseHost(owner, {
-        hostName: "Screenshot Other Desktop",
-      });
 
       const launcher = await createRunLauncher(context, owner);
-      const wrongHostRun = await launcher.launch(otherHost.hostId);
-      const unboundRun = await launcher.launch();
-      const boundRun = await launcher.launch(host.hostId);
+      const run = await launcher.launch();
+
+      const device = await findDesktopDevice(context, owner, host.hostId);
+      expect(device).toMatchObject({ accessAllowed: false });
+      await setDeviceAccess(context, owner, device.id, { mode: "always" });
 
       const storage = api.installComputerUseS3Fake();
       const pat = await authOrg.createCliToken(owner);
 
       mockClerkMembership(context, owner, "org:admin");
       const { commandId } = await api.createComputerUseReadCommand(
-        { bearer: boundRun.token },
-        { kind: "app.state", app: "Safari" },
+        { bearer: run.token },
+        { kind: "app.state", hostId: host.hostId, app: "Safari" },
       );
       await api.claimNextComputerUseCommand(host.connection);
       const png = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(48, 5)]);
@@ -563,7 +542,7 @@ describe("Computer Use screenshot download URLs", () => {
         commandId,
       );
       const boundMeta = await api.resolveComputerUseScreenshot(
-        { bearer: boundRun.token },
+        { bearer: run.token },
         commandId,
       );
 
@@ -612,42 +591,21 @@ describe("Computer Use screenshot download URLs", () => {
       );
       expect(outsiderResponse.body).toStrictEqual(expectedNotFound);
 
-      mockClerkMembership(context, owner, "org:admin");
-      const wrongHostResponse = await api.requestComputerUseScreenshot(
-        { bearer: wrongHostRun.token },
-        commandId,
-        [404],
-      );
-      expect(wrongHostResponse.body).toStrictEqual(expectedNotFound);
-
-      const unboundResponse = await api.requestComputerUseScreenshot(
-        { bearer: unboundRun.token },
-        commandId,
-        [403],
-      );
-      expectApiError(unboundResponse.body);
-
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: owner.userId, orgId: ownerOrgId, orgRole: owner.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
+      await setDeviceAccess(context, owner, device.id, { mode: "denied" });
 
       mockClerkMembership(context, owner, "org:admin");
       const deniedByDevicePolicy = await api.requestComputerUseScreenshot(
-        { bearer: boundRun.token },
+        { bearer: run.token },
         commandId,
         [404],
       );
       expect(deniedByDevicePolicy.body).toStrictEqual(expectedNotFound);
 
-      const device = await findDesktopDevice(context, owner, host.hostId);
-      expect(device).toMatchObject({ accessAllowed: false });
       await setDeviceAccess(context, owner, device.id, { mode: "always" });
 
       mockClerkMembership(context, owner, "org:admin");
       const admittedMeta = await api.resolveComputerUseScreenshot(
-        { bearer: boundRun.token },
+        { bearer: run.token },
         commandId,
       );
       expect(admittedMeta).toStrictEqual(ownerMeta);

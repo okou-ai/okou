@@ -46,7 +46,6 @@ const preferencesSchema = object({
   selectedModel: string().nullable(),
   serviceTier: string().nullable(),
   modelSettings: modelSettingsSchema,
-  cloudBrowserEnabledByDefault: boolean(),
   presentationFormat: presentationOutputFormatSchema.nullable(),
 });
 const switchSchema = array(
@@ -83,7 +82,6 @@ export function executionMemberQuery(
             sql`jsonb_build_object('timezone', ${orgMembersMetadata.timezone},
           'selectedImageModel', ${orgMembersMetadata.selectedImageModel}, 'selectedModel', ${orgMembersMetadata.selectedModel},
           'serviceTier', ${orgMembersMetadata.serviceTier}, 'modelSettings', ${orgMembersMetadata.modelSettings},
-          'cloudBrowserEnabledByDefault', ${orgMembersMetadata.cloudBrowserEnabledByDefault},
           'presentationFormat', ${orgMembersMetadata.presentationFormat})`
               .mapWith(rawDecoder)
               .as("payload"),

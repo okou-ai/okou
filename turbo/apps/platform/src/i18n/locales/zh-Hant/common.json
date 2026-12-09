@@ -2572,12 +2572,9 @@
     "computerUse": {
       "authorization": "Computer Use 授權",
       "checkingCompatibility": "正在檢查相容性",
-      "cloudBrowser": "雲端瀏覽器",
       "connectMyComputer": "連線我的電腦",
       "downloadMacos": "下載 macOS 版",
-      "hosts": "Computer Use 主機",
       "macosRequirement": "需要搭載 Apple 晶片、執行 macOS 14 或更高版本的 Mac，不支援 Intel Mac。",
-      "noOnlineComputers": "沒有線上的電腦",
       "offline": "離線",
       "setupSteps": {
         "chatDescription": "開啟聊天輸入框的「連接器」，開啟「你的電腦」中的裝置開關。",
@@ -6636,10 +6633,6 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "在新聊天中預設啟用雲端瀏覽器。你隨時可以在任意聊天裡更改。",
-          "title": "雲端瀏覽器"
-        },
         "defaultModel": {
           "description": "除非聊天或執行另外指定模型，否則使用它。",
           "title": "預設模型"

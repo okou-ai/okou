@@ -4460,6 +4460,13 @@
       "when": 1796771715896,
       "tag": "1715_add_gateway_credential_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 1716,
+      "version": "7",
+      "when": 1796777243902,
+      "tag": "1716_add_chat_thread_workspace_jsonb",
+      "breakpoints": true
     }
   ]
 }

@@ -21,6 +21,7 @@ import {
   MODEL_FIRST_SELECTION_PROVIDER_ID,
   type ChatRunOptionsRequest,
   type ChatThreadServiceTier,
+  type ChatThreadWorkspace,
   type CodexServiceTier,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -110,6 +111,7 @@ interface ThreadListItem {
   selectedModel?: string | null;
   serviceTier?: "priority" | "ultrafast" | null;
   modelSettings?: ModelSettings;
+  workspace?: ChatThreadWorkspace | null;
   computerUseHostId?: string | null;
   cloudBrowserEnabled?: boolean;
 }
@@ -132,6 +134,7 @@ export function threadListSnapshot(threads: readonly ThreadListItem[]) {
       selectedModel: thread.selectedModel ?? null,
       serviceTier: thread.serviceTier ?? null,
       modelSettings: thread.modelSettings ?? {},
+      workspace: thread.workspace ?? null,
       computerUseHostId: thread.computerUseHostId ?? null,
       cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
     };
@@ -347,6 +350,7 @@ export function mockChatLifecycle(
     codexServiceTier?: CodexServiceTier | null;
     modelSettings?: ModelSettings;
     reasoningEffort?: ReasoningEffort | null;
+    workspace?: ChatThreadWorkspace | null;
     computerUseHostId?: string | null;
     cloudBrowserEnabled?: boolean;
     activeRunIds?: string[];
@@ -462,6 +466,7 @@ export function mockChatLifecycle(
   let threadTitle: string | null = options?.threadTitle ?? null;
   let { selectedModel, codexServiceTier, modelSettings } =
     initialMockThreadModelSelection(options);
+  const workspace: ChatThreadWorkspace | null = options?.workspace ?? null;
   let computerUseHostId: string | null = options?.computerUseHostId ?? null;
   let cloudBrowserEnabled = options?.cloudBrowserEnabled ?? false;
   let latestThreadEventId: string | null = null;
@@ -624,6 +629,7 @@ export function mockChatLifecycle(
         selectedModel,
         modelSettings,
         serviceTier: codexServiceTier === "fast" ? ("priority" as const) : null,
+        workspace,
         computerUseHostId,
         cloudBrowserEnabled,
       },

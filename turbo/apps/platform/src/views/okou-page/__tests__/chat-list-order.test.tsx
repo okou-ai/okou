@@ -1,5 +1,7 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -16,11 +18,9 @@ import {
   installChatListStream,
   installActiveChatBoundaries,
   installChatListRunModels,
-  onlineComputerUseHost,
   sidebarThreadTitles,
   sidebarThreadLinks,
 } from "./chat-list-test-helpers.ts";
-import { findNamedButton } from "./chat-attachment-test-helpers.ts";
 import {
   queryComposerModelTrigger,
   composerModelTrigger,
@@ -47,29 +47,20 @@ import {
 
 const context = testContext();
 
-const workstation = onlineComputerUseHost(
-  "58000000-0000-4000-8000-000000000028",
-);
-async function openHostSettings() {
-  click(await findNamedButton("Connectors"));
-  const menu = await screen.findByRole("dialog", { name: "Connectors" });
-  return await within(menu).findByRole("switch", { name: "Studio Mac" });
-}
+const WORKSPACE_CONNECTION_ID = "58000000-0000-4000-8000-000000000028";
 
-test.each(["Studio Mac", "Workshop Mac"] as const)(
-  "A member can replay early configuration selecting %s after leaving the retired agent URL",
-  async (selected) => {
-    const alternate = onlineComputerUseHost(
-      "a421cc28-3b86-499a-8797-ad379bc497e3",
-      "Workshop Mac",
-    );
+test.each([
+  { path: "/Users/demo/okou-alpha", label: "okou-alpha" },
+  { path: "/Users/demo/okou-beta", label: "okou-beta" },
+] as const)(
+  "A member can replay early configuration selecting workspace $label after leaving the retired agent URL",
+  async ({ path, label }) => {
     const record = chatListThread(8, "Prepared workspace", {
       selectedModel: "deepseek-v4-flash",
     });
     installChatListRunModels(context);
     installActiveChatBoundaries(context, {
       metadata: record,
-      hosts: [alternate, workstation],
     });
     installChatListStream(context, {
       caseId: 286,
@@ -81,9 +72,8 @@ test.each(["Studio Mac", "Workshop Mac"] as const)(
         chatListEvent(286, 3, "service_tier_updated", record.id, {
           serviceTier: "priority",
         }),
-        chatListEvent(286, 4, "computer_use_host_updated", record.id, {
-          computerUseHostId:
-            selected === "Studio Mac" ? workstation.id : alternate.id,
+        chatListEvent(286, 4, "sort_touched", record.id, {
+          workspace: { connectionId: WORKSPACE_CONNECTION_ID, path },
         }),
         chatListEvent(286, 5, "created", record.id, {
           title: record.title,
@@ -95,7 +85,6 @@ test.each(["Studio Mac", "Workshop Mac"] as const)(
     await setupPage({
       context,
       path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
-      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     const browse = await findFastControl("link", "Browse workflows");
     expect(browse).toHaveAttribute("href", "/workflows");
@@ -110,19 +99,14 @@ test.each(["Studio Mac", "Workshop Mac"] as const)(
       expect(
         queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
       ).toBeInTheDocument();
+      expect(
+        queryFastControl("button", `Workspace: ${label}`),
+      ).toBeInTheDocument();
     });
-    await openHostSettings();
-    const hosts = within(screen.getByRole("dialog", { name: "Connectors" }));
-    expect(hosts.getByRole("switch", { name: selected })).toBeChecked();
-    expect(
-      hosts.getByRole("switch", {
-        name: selected === "Studio Mac" ? "Workshop Mac" : "Studio Mac",
-      }),
-    ).not.toBeChecked();
   },
 );
 
-test("chat-list-configuration-003 applies tier and host changes without moving the configured chat", async () => {
+test("chat-list-configuration-003 applies tier and workspace changes without moving the configured chat", async () => {
   const configured = chatListThread(5, "Configured conversation", {
     selectedModel: "gpt-5.6-sol",
   });
@@ -132,7 +116,6 @@ test("chat-list-configuration-003 applies tier and host changes without moving t
   installChatListRunModels(context);
   installActiveChatBoundaries(context, {
     metadata: configured,
-    hosts: [workstation],
   });
   const priority = chatListEvent(
     287,
@@ -141,13 +124,12 @@ test("chat-list-configuration-003 applies tier and host changes without moving t
     configured.id,
     { serviceTier: "priority" },
   );
-  const connect = chatListEvent(
-    287,
-    3,
-    "computer_use_host_updated",
-    configured.id,
-    { computerUseHostId: workstation.id },
-  );
+  const workspaceUpdate = chatListEvent(287, 3, "sort_touched", configured.id, {
+    workspace: {
+      connectionId: WORKSPACE_CONNECTION_ID,
+      path: "/Users/demo/okou-alpha",
+    },
+  });
   const stream = installChatListStream(context, {
     caseId: 287,
     snapshot: records,
@@ -158,7 +140,6 @@ test("chat-list-configuration-003 applies tier and host changes without moving t
     context,
     path: `/chats/${configured.id}`,
     cachedChatThreadEvents: cachedChatListEvents(287, records),
-    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   await page.content;
   await waitFor(() => {
@@ -171,19 +152,24 @@ test("chat-list-configuration-003 applies tier and host changes without moving t
   expect(
     queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
   ).not.toBeInTheDocument();
-  const host = await openHostSettings();
-  expect(host).not.toBeChecked();
+  expect(
+    queryFastControl("button", "Workspace: okou-alpha"),
+  ).not.toBeInTheDocument();
   remote.resolve();
   await waitFor(() => {
     expect(
       queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
     ).toBeInTheDocument();
   });
-  expect(host).not.toBeChecked();
-  stream.setEvents([priority, connect]);
+  expect(
+    queryFastControl("button", "Workspace: okou-alpha"),
+  ).not.toBeInTheDocument();
+  stream.setEvents([priority, workspaceUpdate]);
   context.mocks.ably.trigger("threadListChanged");
   await waitFor(() => {
-    expect(host).toBeChecked();
+    expect(
+      queryFastControl("button", "Workspace: okou-alpha"),
+    ).toBeInTheDocument();
   });
   expect(
     queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),

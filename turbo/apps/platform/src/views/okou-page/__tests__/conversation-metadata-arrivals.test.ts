@@ -72,6 +72,7 @@ async function details(
         pinnedAt: null,
         archived: false,
         muted: false,
+        workspace: null,
         computerUseHostId: null,
         cloudBrowserEnabled: false,
       });
@@ -311,6 +312,7 @@ async function sideBySide(failPrimary = false) {
         pinnedAt: null,
         archived: false,
         muted: false,
+        workspace: null,
         computerUseHostId: null,
         cloudBrowserEnabled: false,
       });
@@ -434,6 +436,7 @@ test("A hidden conversation opened by its link stays open and current after the 
       archived: false,
       hidden: true,
       muted: false,
+      workspace: null,
       computerUseHostId: null,
       cloudBrowserEnabled: false,
     });
@@ -530,6 +533,7 @@ async function replaceSnapshotUnderHiddenConversation(
       archived: false,
       hidden: true,
       muted: false,
+      workspace: null,
       computerUseHostId: null,
       cloudBrowserEnabled: false,
     });

@@ -14,11 +14,7 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { remoteDevicesRoutes } from "../remote-devices";
-import {
-  createBddApi,
-  expectApiError,
-  type ApiTestUser,
-} from "./helpers/api-bdd";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { mockClerkMembership } from "./helpers/api-bdd-clerk";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -258,7 +254,7 @@ describe("Computer Use CLI result subscriptions", () => {
       await updateFeatureSwitchesForUser(
         context,
         { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: false },
+        { [FeatureSwitchKey.RemoteDevices]: true },
       );
 
       const host = await api.startComputerUseHost(member, {
@@ -324,49 +320,17 @@ describe("Computer Use CLI result subscriptions", () => {
         return { token, runId: dispatch.executionContext.runId };
       }
 
-      const unboundRun = await launchRun();
-      const boundRun = await launchRun(host.hostId);
+      const run = await launchRun();
 
       signTokenRequests();
       const tokenRequestsBefore =
         context.mocks.ably.createTokenRequest.mock.calls.length;
 
       mockClerkMembership(context, member, "org:member");
-      const unboundDenied = await api.requestCreateComputerUseReadCommand(
-        { bearer: unboundRun.token },
-        { kind: "apps.list", realtime: true },
-        [403],
-      );
-      expectApiError(unboundDenied.body);
-
-      const boundCreated = await api.createComputerUseReadCommand(
-        { bearer: boundRun.token },
-        { kind: "apps.list", realtime: true },
-      );
-      const expectedChannel = resultChannel(member, boundCreated.commandId);
-      expect(boundCreated.realtime).toStrictEqual({
-        channelName: expectedChannel,
-        eventName: "resultChanged",
-        tokenRequest: expect.objectContaining({
-          capability: JSON.stringify({ [expectedChannel]: ["subscribe"] }),
-        }),
-      });
-      expect(
-        context.mocks.ably.createTokenRequest.mock.calls.length -
-          tokenRequestsBefore,
-      ).toBe(1);
-
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
-
-      mockClerkMembership(context, member, "org:member");
       const deniedByDevicePolicy =
         await api.requestCreateComputerUseReadCommand(
-          { bearer: boundRun.token },
-          { kind: "apps.list", realtime: true },
+          { bearer: run.token },
+          { kind: "apps.list", hostId: host.hostId, realtime: true },
           [404],
         );
       expect(deniedByDevicePolicy.body).toStrictEqual({
@@ -378,7 +342,7 @@ describe("Computer Use CLI result subscriptions", () => {
       expect(
         context.mocks.ably.createTokenRequest.mock.calls.length -
           tokenRequestsBefore,
-      ).toBe(1);
+      ).toBe(0);
 
       const remoteDevices = setupApp({
         context,
@@ -415,8 +379,8 @@ describe("Computer Use CLI result subscriptions", () => {
 
       mockClerkMembership(context, member, "org:member");
       const admittedCreated = await api.createComputerUseReadCommand(
-        { bearer: boundRun.token },
-        { kind: "apps.list", realtime: true },
+        { bearer: run.token },
+        { kind: "apps.list", hostId: host.hostId, realtime: true },
       );
       const admittedChannel = resultChannel(member, admittedCreated.commandId);
       expect(admittedCreated.realtime).toStrictEqual({
@@ -429,7 +393,7 @@ describe("Computer Use CLI result subscriptions", () => {
       expect(
         context.mocks.ably.createTokenRequest.mock.calls.length -
           tokenRequestsBefore,
-      ).toBe(2);
+      ).toBe(1);
     },
   );
 });

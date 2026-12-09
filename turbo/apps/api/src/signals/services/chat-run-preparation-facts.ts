@@ -9,7 +9,7 @@ export interface ProjectReferenceRow {
 
 export const pickedThreadColumns = Object.freeze({
   // Drizzle uses the first column to detect an absent left-joined Chat.
-  cloudBrowserEnabled: chatThreads.cloudBrowserEnabled,
+  id: chatThreads.id,
   projectId: chatThreads.projectId,
   framework: chatThreads.framework,
   frameworkSessionId: chatThreads.frameworkSessionId,
@@ -38,10 +38,6 @@ export interface ChatRunPreparationFacts {
   readonly isPlatformTaskThread: boolean;
   readonly promptHistory: "completed_predecessor" | "no_run_events" | "read";
   readonly captureNetworkBodies: boolean;
-  readonly computerUseHostGrant: {
-    readonly hostId: string;
-    readonly displayName: string;
-  } | null;
   readonly threadWorkspace: ThreadWorkspaceFacts | null;
   readonly phoneUseGrant: {
     readonly deviceId: string;

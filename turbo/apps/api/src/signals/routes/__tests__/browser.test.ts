@@ -5,7 +5,6 @@ import {
 } from "@okouai/api-contracts/contracts/browser";
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -25,7 +24,6 @@ import { browserUserActionRoutes } from "../browser-user-actions";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createBrowserFixtures,
   MINUTE,
@@ -33,14 +31,11 @@ import {
   START,
 } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
-import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const bddApi = createBddApi(context);
-const runsApi = createRunsApi(context);
 const chatApi = createChatFilesBddApi(context);
 const browserFixtures = createBrowserFixtures(context);
 const sessionHeaders = Object.freeze({
@@ -96,17 +91,6 @@ function signIn(actor: ApiTestUser) {
     actor.orgRole,
   );
   return sessionHeaders;
-}
-
-async function disableRemoteDevices(actor: ApiTestUser): Promise<void> {
-  if (!actor.orgId) {
-    throw new Error("Expected an organization member");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-    { [FeatureSwitchKey.RemoteDevices]: false },
-  );
 }
 
 function bearerHeaders(token: string) {
@@ -787,14 +771,14 @@ async function assertForeignAuthorizationIsolation(
     chatThreadId: launched.threadId,
     expiresAt: created.expiresAt,
     completedAt: null,
-    cloudBrowserEnabled: false,
+    cloudBrowserEnabled: true,
   });
 
   const metadata = await chatApi.readThreadMetadata(
     owned.actor,
     launched.threadId,
   );
-  expect(metadata.cloudBrowserEnabled).toBeFalsy();
+  expect(metadata.cloudBrowserEnabled).toBeTruthy();
 
   const events = await listThreadEvents(owned.actor);
   return events.filter((event) => {
@@ -1465,277 +1449,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
   );
 
   it(
-    "browser-067 applies the saved cloud browser preference (false) to a new chat and its run permissions",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const owned = await setupSavedCloudBrowserPreference(false);
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Open a new chat with browser preference off",
-        });
-        const execution = await owned.executionInput(sent.runId);
-        return { ...sent, execution };
-      });
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeFalsy();
-
-      const browserRead = await accept(
-        browserClient().get({
-          headers: bearerHeaders(okouTokenFromExecution(launched.execution)),
-          params: { threadId: launched.threadId },
-        }),
-        [403],
-      );
-      expect(browserRead.body.error.code).toBe("FORBIDDEN");
-    },
-  );
-
-  it(
-    "browser-068 honors an explicit cloud browser selection over saved Chat preferences",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const owned = await setupSavedCloudBrowserPreference(false);
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Explicitly enable cloud browser",
-          cloudBrowserEnabled: true,
-        });
-        await owned.executionInput(sent.runId);
-        return sent;
-      });
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeTruthy();
-      expect(metadata.computerUseHostId).toBeNull();
-
-      const cancelled = await runsApi.requestCancelRun(
-        owned.actor,
-        launched.runId,
-        [200],
-      );
-      expect(cancelled.status).toBe(200);
-    },
-  );
-
-  it(
-    "browser-069 honors an explicit disabled selection over saved Chat preferences",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const owned = await setupSavedCloudBrowserPreference(true);
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Explicitly disable cloud browser",
-          cloudBrowserEnabled: false,
-        });
-        await owned.executionInput(sent.runId);
-        return sent;
-      });
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeFalsy();
-      expect(metadata.computerUseHostId).toBeNull();
-
-      const cancelled = await runsApi.requestCancelRun(
-        owned.actor,
-        launched.runId,
-        [200],
-      );
-      expect(cancelled.status).toBe(200);
-    },
-  );
-
-  it(
-    "browser-070 honors an explicit no computer selection over saved Chat preferences",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const owned = await setupSavedCloudBrowserPreference(true);
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Explicitly select no computer",
-          computerUseHostId: null,
-        });
-        await owned.executionInput(sent.runId);
-        return sent;
-      });
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeFalsy();
-      expect(metadata.computerUseHostId).toBeNull();
-
-      const cancelled = await runsApi.requestCancelRun(
-        owned.actor,
-        launched.runId,
-        [200],
-      );
-      expect(cancelled.status).toBe(200);
-    },
-  );
-
-  it(
-    "browser-071 honors an explicit computer use selection over saved Chat preferences",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockNow(START);
-      onTestFinished(() => {
-        clearMockNow();
-      });
-
-      const hosts = createPublicComputerUseHosts(context);
-      const owned = await publicChatActor(context, {
-        clockTime: START,
-        beforeWorkspaceCleanup: async () => {
-          await hosts.cleanup();
-        },
-      });
-      await disableRemoteDevices(owned.actor);
-      await accept(
-        userPreferencesClient().update({
-          headers: signIn(owned.actor),
-          body: { cloudBrowserEnabledByDefault: true },
-        }),
-        [200],
-      );
-      const host = await hosts.start(owned.actor, owned.run, {
-        appVersion: "0.54.0",
-      });
-
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Explicitly select desktop computer use host",
-          computerUseHostId: host.hostId,
-        });
-        await owned.executionInput(sent.runId);
-        return sent;
-      });
-
-      const metadata = await chatApi.readThreadMetadata(
-        owned.actor,
-        launched.threadId,
-      );
-      expect(metadata.cloudBrowserEnabled).toBeFalsy();
-      expect(metadata.computerUseHostId).toBe(host.hostId);
-
-      const cancelled = await runsApi.requestCancelRun(
-        owned.actor,
-        launched.runId,
-        [200],
-      );
-      expect(cancelled.status).toBe(200);
-    },
-  );
-
-  it(
-    "browser-072 keeps managed browser access off when the user explicitly disables it",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockNow(START);
-      onTestFinished(() => {
-        clearMockNow();
-      });
-
-      const owned = await publicChatActor(context, { clockTime: START });
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Do not use managed browser",
-          cloudBrowserEnabled: false,
-        });
-        const execution = await owned.executionInput(sent.runId);
-        return { ...sent, execution };
-      });
-
-      const prompt = launched.execution.appendSystemPrompt ?? "";
-      expect(prompt).toContain(
-        "Okou Browser is currently off for this chat thread",
-      );
-      expect(prompt).not.toContain("Browser user input priority");
-      expect(prompt).not.toContain("okou browser input-request");
-      expect(prompt).not.toContain("Browser tab continuity");
-      expect(prompt).not.toContain("Browser shared profile");
-
-      const deniedUse = await accept(
-        browserClient().use({
-          headers: bearerHeaders(okouTokenFromExecution(launched.execution)),
-          body: {},
-        }),
-        [403],
-      );
-      expect(deniedUse.body.error.code).toBe("FORBIDDEN");
-    },
-  );
-
-  it(
-    "browser-075 disables cloud browser when a computer host is selected",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockNow(START);
-      onTestFinished(() => {
-        clearMockNow();
-      });
-
-      const hosts = createPublicComputerUseHosts(context);
-      const owned = await publicChatActor(context, {
-        clockTime: START,
-        optionalEnvironmentNames: ["OKOU_BROWSER_USE_API_KEY"],
-        beforeWorkspaceCleanup: async () => {
-          await hosts.cleanup();
-        },
-      });
-      await disableRemoteDevices(owned.actor);
-      const host = await hosts.start(owned.actor, owned.run, {
-        appVersion: "0.54.0",
-      });
-      const launched = await owned.run(async () => {
-        const sent = await chatApi.sendAndLaunch(owned.actor, {
-          model: owned.model,
-          prompt: "Start with cloud browser then switch to desktop host",
-          cloudBrowserEnabled: true,
-        });
-        const execution = await owned.executionInput(sent.runId);
-        return { ...sent, execution };
-      });
-
-      const updatedHost = await chatApi.requestUpdateThreadComputerUseHost(
-        owned.actor,
-        launched.threadId,
-        host.hostId,
-        [204],
-      );
-      expect(updatedHost.status).toBe(204);
-
-      const deniedUse = await accept(
-        browserClient().use({
-          headers: bearerHeaders(okouTokenFromExecution(launched.execution)),
-          body: {},
-        }),
-        [403],
-      );
-      expect(deniedUse.body.error.code).toBe("BROWSER_AUTHORIZATION_REQUIRED");
-      expect(deniedUse.body.error.message).toBe(
-        "Cloud browser is not enabled for this chat thread",
-      );
-    },
-  );
-
-  it(
     "browser-076 uses the configured app URL for browser authorization from run tokens",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -1797,7 +1510,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       expect(beforeApply.body).toMatchObject({
         chatThreadId: launched.threadId,
         completedAt: null,
-        cloudBrowserEnabled: false,
+        cloudBrowserEnabled: true,
       });
 
       const applied = await accept(
@@ -1827,16 +1540,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         completedAt: isoAt(START),
         cloudBrowserEnabled: true,
       });
-
-      const events = await listThreadEvents(owned.actor);
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          kind: "computer_use_host_updated",
-          chatThreadId: launched.threadId,
-          computerUseHostId: null,
-          cloudBrowserEnabled: true,
-        }),
-      );
     },
   );
 
@@ -1882,7 +1585,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       expect(beforeBoundary.body).toMatchObject({
         chatThreadId: launched.threadId,
         completedAt: null,
-        cloudBrowserEnabled: false,
+        cloudBrowserEnabled: true,
       });
 
       mockNow(START + HOUR);
@@ -1910,7 +1613,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         owned.actor,
         launched.threadId,
       );
-      expect(metadata.cloudBrowserEnabled).toBeFalsy();
+      expect(metadata.cloudBrowserEnabled).toBeTruthy();
 
       const events = await listThreadEvents(owned.actor);
       const updates = events.filter((event) => {
@@ -1984,28 +1687,6 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       expect(metadata.computerUseHostId).toBeNull();
       expect(metadata.cloudBrowserEnabled).toBeTruthy();
 
-      const beforeExpiryEvents = await listThreadEvents(owned.actor);
-      const updatesBeforeExpiry = beforeExpiryEvents.filter((event) => {
-        return (
-          event.kind === "computer_use_host_updated" &&
-          event.chatThreadId === launched.threadId
-        );
-      });
-      expect(updatesBeforeExpiry).toHaveLength(2);
-      expect(updatesBeforeExpiry[0]?.seqId).toBeLessThan(
-        updatesBeforeExpiry[1]?.seqId ?? -1,
-      );
-      expect(updatesBeforeExpiry[0]).toMatchObject({
-        computerUseHostId: null,
-        cloudBrowserEnabled: true,
-        createdAt: isoAt(START + MINUTE),
-      });
-      expect(updatesBeforeExpiry[1]).toMatchObject({
-        computerUseHostId: null,
-        cloudBrowserEnabled: true,
-        createdAt: isoAt(START + 2 * MINUTE),
-      });
-
       mockNow(START + HOUR);
       const [expiredRead, expiredApply] = await Promise.all([
         accept(
@@ -2034,7 +1715,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
           event.chatThreadId === launched.threadId
         );
       });
-      expect(updatesAfterExpiry).toStrictEqual(updatesBeforeExpiry);
+      expect(updatesAfterExpiry).toStrictEqual([]);
     },
   );
 });

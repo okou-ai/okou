@@ -192,11 +192,6 @@ test("chat-composer-chat-connector-access-003 the same composer opens its enable
   await findFastControl("button", "Work access, Allow, Always", panel);
   await userEvent.keyboard("{Escape}");
   const menu = await screen.findByRole("dialog", { name: "Connectors" });
-  await expect(within(menu).findByText("Your computer")).resolves.toBeVisible();
-  await findFastControl("button", "Connect my computer", menu);
-  await expect(
-    within(menu).findByRole("switch", { name: /cloud browser/i }),
-  ).resolves.toBeChecked();
   click(await findFastControl("button", /^Remote access/, menu));
   const remote = await screen.findByRole("dialog", { name: "Remote access" });
   await expect(

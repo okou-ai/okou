@@ -880,7 +880,7 @@ describe("chat-events-pi-lifecycle", () => {
           );
           expect(
             updatedPreferences.body.cloudBrowserEnabledByDefault,
-          ).toBeFalsy();
+          ).toBeTruthy();
           await setPaidToolDisabled(context, owner, "data-search", true);
           await setPaidToolDisabled(context, owner, "social", true);
         });
@@ -932,16 +932,16 @@ describe("chat-events-pi-lifecycle", () => {
           memberRun.threadId,
         );
 
-        expect(ownerThread.cloudBrowserEnabled).toBeFalsy();
+        expect(ownerThread.cloudBrowserEnabled).toBeTruthy();
         expect(ownerThread.modelSettings).toStrictEqual({});
         expect(memberThread.cloudBrowserEnabled).toBeTruthy();
         expect(memberThread.modelSettings).toStrictEqual({});
 
         expect(ownerExec.execution.appendSystemPrompt).toContain(
-          BROWSER_DISABLED_PROMPT_SNIPPET,
+          BROWSER_ENABLED_PROMPT_SNIPPET,
         );
         expect(ownerExec.execution.appendSystemPrompt).not.toContain(
-          BROWSER_ENABLED_PROMPT_SNIPPET,
+          BROWSER_DISABLED_PROMPT_SNIPPET,
         );
         expect(
           JSON.parse(

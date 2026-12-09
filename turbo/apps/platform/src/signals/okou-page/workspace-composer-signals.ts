@@ -32,14 +32,6 @@ import {
   resetChatPageModelSelection$,
   setChatPageModelSelection$,
 } from "./chat-page.ts";
-import {
-  newThreadComputerAccess$,
-  newThreadCloudBrowserEnabled$,
-  newThreadComputerUseHostId$,
-  resetNewThreadComputerAccess$,
-  setNewThreadCloudBrowserEnabled$,
-  setNewThreadComputerUseHostId$,
-} from "./chat-composer.ts";
 
 const chatEvents$ = computed((): ChatEvent[] => {
   return [];
@@ -53,25 +45,6 @@ const setModelSelection$ = command(
   ): Promise<void> => {
     signal.throwIfAborted();
     set(setChatPageModelSelection$, selection);
-    return Promise.resolve();
-  },
-);
-
-const computerUseHostId$ = computed((get): string | null => {
-  return get(newThreadComputerUseHostId$);
-});
-const cloudBrowserEnabled$ = newThreadCloudBrowserEnabled$;
-const setComputerUseHostId$ = command(
-  ({ set }, hostId: string | null, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    set(setNewThreadComputerUseHostId$, hostId);
-    return Promise.resolve();
-  },
-);
-const setCloudBrowserEnabled$ = command(
-  ({ set }, enabled: boolean, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    set(setNewThreadCloudBrowserEnabled$, enabled);
     return Promise.resolve();
   },
 );
@@ -123,13 +96,10 @@ function createSubmitMessage(
       }
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
-      const access = get(newThreadComputerAccess$);
       const initialPhoneUse = features[FeatureSwitchKey.PhoneUse]
         ? get(connector.phoneAccess.pending$)
         : null;
-      const initialWorkspace = workspace
-        ? await get(workspace.workspace$)
-        : null;
+      const initialWorkspace = workspace ? get(workspace.workspace$) : null;
 
       signal.throwIfAborted();
       const send = options.inPlace
@@ -146,15 +116,6 @@ function createSubmitMessage(
           generationTemplate: submission.generationTemplate,
           editorDocument: submission.editorDocument,
           ...(options.inPlace ? { preserveWorkspaceDraft: true } : {}),
-          // Omit untouched draft preferences so the server applies the current
-          // member default. Explicit "none" must also override a true default.
-          ...(access === null
-            ? {}
-            : {
-                computerUseHostId:
-                  access.kind === "computerUse" ? access.hostId : null,
-                cloudBrowserEnabled: access.kind === "cloudBrowser",
-              }),
           ...(options.forward ? { forward: options.forward } : {}),
           onOptimisticSend: options.onOptimisticSend
             ? (threadId) => {
@@ -170,7 +131,6 @@ function createSubmitMessage(
         signal,
       );
       if (sent) {
-        set(resetNewThreadComputerAccess$);
         set(resetChatPageModelSelection$);
         set(connector.phoneAccess.resetPending$);
         set(pendingRemoteAccess.reset$);
@@ -223,10 +183,6 @@ function createComposerSignalsWithDraft(
     selectedModelOauthAvailable$: chatPageSelectedModelOauthAvailable$,
     setModelSelection$,
     configureSelectedModel$: configureChatPageSelectedModel$,
-    computerUseHostId$,
-    cloudBrowserEnabled$,
-    setComputerUseHostId$,
-    setCloudBrowserEnabled$,
     submitMessage$,
     cancelRun$: noOpAction$,
     removeQueuedMessage$: noOpEventAction$,

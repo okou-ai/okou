@@ -17,62 +17,6 @@ import {
   openCustomTemplate$,
 } from "./custom-template-library.ts";
 
-// A thread reaches at most one computer, so the composer holds a single
-// selection rather than two flags that have to clear each other.
-type NewThreadComputerAccess =
-  | { readonly kind: "none" }
-  | { readonly kind: "cloudBrowser" }
-  | { readonly kind: "computerUse"; readonly hostId: string };
-
-// Like the composer's model selection: `null` means the user has not picked
-// anything for the current draft and the default applies, while a value is the
-// user's own choice — including an explicit "no computer at all".
-const internalNewThreadComputerAccess$ = state<NewThreadComputerAccess | null>(
-  null,
-);
-
-export const newThreadCloudBrowserEnabled$ = computed(
-  (get): boolean | undefined => {
-    const selection = get(internalNewThreadComputerAccess$);
-    return selection === null ? undefined : selection.kind === "cloudBrowser";
-  },
-);
-
-export const newThreadComputerUseHostId$ = computed((get): string | null => {
-  const selection = get(internalNewThreadComputerAccess$);
-  return selection?.kind === "computerUse" ? selection.hostId : null;
-});
-
-export const newThreadComputerAccess$ = computed(
-  (get): NewThreadComputerAccess | null => {
-    return get(internalNewThreadComputerAccess$);
-  },
-);
-
-export const setNewThreadComputerUseHostId$ = command(
-  ({ set }, hostId: string | null) => {
-    set(
-      internalNewThreadComputerAccess$,
-      hostId === null ? { kind: "none" } : { kind: "computerUse", hostId },
-    );
-  },
-);
-
-export const setNewThreadCloudBrowserEnabled$ = command(
-  ({ set }, enabled: boolean) => {
-    set(
-      internalNewThreadComputerAccess$,
-      enabled ? { kind: "cloudBrowser" } : { kind: "none" },
-    );
-  },
-);
-
-// Sending starts the next draft from scratch, so the selection goes back to the
-// default instead of pinning the sent thread's choice.
-export const resetNewThreadComputerAccess$ = command(({ set }) => {
-  set(internalNewThreadComputerAccess$, null);
-});
-
 function createBasicComposerUiSignals() {
   const internalModelPickerOpen$ = state(false);
   const modelPickerOpen$ = computed((get) => {

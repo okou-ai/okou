@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
-import {
-  chatThreadComputerUseHostContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
-import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
@@ -15,13 +11,11 @@ import { createStore } from "ccstate";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
-import { chatThreadComputerUseHostRoutes } from "../chat-threads-computer-use-host";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { remotesRoutes } from "../remotes";
 import { sshConnectionsRoutes } from "../ssh-connections";
-import { userPreferencesRoutes } from "../user-preferences";
 import { vncConnectionsRoutes } from "../vnc-connections";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
@@ -100,18 +94,6 @@ async function addHostDisabledInChat(
       [200],
     ),
   ]);
-}
-
-function selectChatHost(
-  threadId: string,
-  body: { computerUseHostId: string | null; cloudBrowserEnabled?: boolean },
-) {
-  return accept(
-    setupApp({ context, routes: chatThreadComputerUseHostRoutes })(
-      chatThreadComputerUseHostContract,
-    ).update({ headers, params: { id: threadId }, body }),
-    [204],
-  );
 }
 
 describe("GET /api/remotes/overview", () => {
@@ -226,65 +208,5 @@ describe("GET /api/remotes/overview", () => {
     }
     expect(afterLeaving.vncHosts).toStrictEqual([]);
     expect(afterLeaving.sshHosts).toStrictEqual(sshHosts);
-  });
-
-  it("remotes-003 keeps browser defaults apart from a chat's selections", async () => {
-    const owner = member();
-    await createBddApi(context).bootstrapLimitedFreeOnboarding(owner);
-    await updateFeatureSwitchesForUser(
-      context,
-      {
-        userId: owner.userId,
-        orgId: owner.orgId ?? "",
-        orgRole: owner.orgRole,
-      },
-      { [FeatureSwitchKey.RemoteDevices]: false },
-    );
-    signIn(owner);
-    const [desktop, threadId] = await Promise.all([
-      createComputerUseBddApi(context).startComputerUseHost(owner, {
-        hostName: "Selected Desktop",
-      }),
-      createChat(),
-    ]);
-    await selectChatHost(threadId, { computerUseHostId: desktop.hostId });
-
-    const before = await readOverview(owner);
-    await Promise.all([
-      accept(
-        setupApp({ context, routes: userPreferencesRoutes })(
-          userPreferencesContract,
-        ).update({ headers, body: { cloudBrowserEnabledByDefault: false } }),
-        [200],
-      ),
-      selectChatHost(threadId, {
-        computerUseHostId: null,
-        cloudBrowserEnabled: true,
-      }),
-    ]);
-    const after = await readOverview(owner);
-
-    const desktops = [
-      expect.objectContaining({
-        id: desktop.hostId,
-        hostName: "Selected Desktop",
-        displayName: "Selected Desktop",
-        status: "online",
-      }),
-    ];
-    expect({
-      available: before.cloudBrowserAvailable,
-      enabledByDefault: before.cloudBrowserEnabledByDefault,
-      desktops: before.computerUseHosts,
-    }).toStrictEqual({ available: true, enabledByDefault: true, desktops });
-    expect({
-      available: after.cloudBrowserAvailable,
-      enabledByDefault: after.cloudBrowserEnabledByDefault,
-      desktops: after.computerUseHosts,
-    }).toStrictEqual({
-      available: true,
-      enabledByDefault: false,
-      desktops: before.computerUseHosts,
-    });
   });
 });

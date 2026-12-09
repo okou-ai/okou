@@ -54,8 +54,6 @@ const existingSendThreadColumns = Object.freeze({
   selectedModel: chatThreads.selectedModel,
   modelSettings: chatThreads.modelSettings,
   codexServiceTier: chatThreads.codexServiceTier,
-  computerUseHostId: chatThreads.computerUseHostId,
-  cloudBrowserEnabled: chatThreads.cloudBrowserEnabled,
   frameworkSessionRunId: chatThreads.frameworkSessionRunId,
 });
 export type ExistingSendThreadRow = Pick<

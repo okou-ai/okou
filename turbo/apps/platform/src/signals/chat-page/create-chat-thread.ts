@@ -203,7 +203,6 @@ import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
   createRemoteChatThreadDraft,
-  patchChatThreadComputerUseHost$,
   patchChatThreadDraft$,
   patchChatThreadModelSelection$,
   subscribeChatThreadRealtime$,
@@ -519,132 +518,6 @@ function createModelSelectionForSend({
       };
     },
   );
-}
-
-// ---------------------------------------------------------------------------
-// Sub-factory: composer Computer Use host selection
-// ---------------------------------------------------------------------------
-
-function createComputerUseHostSelection(
-  threadId: string,
-  threadMeta$: Computed<ThreadMeta | null>,
-) {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-  const internalUserOverride$ = state<
-    | { kind: "unset" }
-    | {
-        kind: "set";
-        computerUseHostId: string | null;
-        cloudBrowserEnabled: boolean;
-      }
-  >({ kind: "unset" });
-
-  const computerUseHostId$ = computed((get): string | null => {
-    const user = get(internalUserOverride$);
-    if (user.kind === "set") {
-      return user.computerUseHostId;
-    }
-    return get(threadMeta$)?.computerUseHostId ?? null;
-  });
-
-  const cloudBrowserEnabled$ = computed((get): boolean => {
-    const user = get(internalUserOverride$);
-    if (user.kind === "set") {
-      return user.cloudBrowserEnabled;
-    }
-    return get(threadMeta$)?.cloudBrowserEnabled ?? false;
-  });
-
-  const computerUseHostIdExplicit$ = computed((get): boolean => {
-    const user = get(internalUserOverride$);
-    return user.kind === "set";
-  });
-
-  const setComputerAccess$ = command(
-    async (
-      { get, set },
-      selection: {
-        readonly computerUseHostId: string | null;
-        readonly cloudBrowserEnabled: boolean;
-      },
-      signal: AbortSignal,
-    ) => {
-      signal.throwIfAborted();
-      const draft = {
-        kind: "set" as const,
-        ...selection,
-      };
-      set(internalUserOverride$, draft);
-      if (get(optimisticCreateUnsettled$)) {
-        L.debug(
-          "setComputerUseHostId$ optimistic thread create unsettled, skip",
-          { threadId },
-        );
-        return;
-      }
-
-      await set(
-        patchChatThreadComputerUseHost$,
-        { threadId, ...selection },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (get(internalUserOverride$) === draft) {
-        set(internalUserOverride$, { kind: "unset" });
-      }
-    },
-  );
-
-  const setComputerUseHostId$ = command(
-    async (
-      { get, set },
-      computerUseHostId: string | null,
-      signal: AbortSignal,
-    ) => {
-      await set(
-        setComputerAccess$,
-        {
-          computerUseHostId,
-          cloudBrowserEnabled: computerUseHostId
-            ? false
-            : get(cloudBrowserEnabled$),
-        },
-        signal,
-      );
-    },
-  );
-
-  const setCloudBrowserEnabled$ = command(
-    async ({ get, set }, cloudBrowserEnabled: boolean, signal: AbortSignal) => {
-      await set(
-        setComputerAccess$,
-        {
-          computerUseHostId: cloudBrowserEnabled
-            ? null
-            : get(computerUseHostId$),
-          cloudBrowserEnabled,
-        },
-        signal,
-      );
-    },
-  );
-
-  const clearComputerUseHostIdOverride$ = command(({ get, set }) => {
-    const user = get(internalUserOverride$);
-    if (user.kind === "set") {
-      set(internalUserOverride$, { kind: "unset" });
-    }
-  });
-
-  return {
-    computerUseHostId$,
-    cloudBrowserEnabled$,
-    computerUseHostIdExplicit$,
-    setComputerUseHostId$,
-    setCloudBrowserEnabled$,
-    clearComputerUseHostIdOverride$,
-  };
 }
 
 function createThreadOwnedSignals(
@@ -3368,12 +3241,6 @@ function sendInputForRequest(args: {
     selectedModel: request.modelSelection.selection.selectedModel,
     ...(args.runOptions === undefined ? {} : { runOptions: args.runOptions }),
     ...(args.realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
-    ...(request.options && "computerUseHostId" in request.options
-      ? { computerUseHostId: request.options.computerUseHostId ?? null }
-      : {}),
-    ...(request.options && "cloudBrowserEnabled" in request.options
-      ? { cloudBrowserEnabled: request.options.cloudBrowserEnabled ?? false }
-      : {}),
     ...(request.options?.revokesEventId === undefined
       ? {}
       : { revokesEventId: request.options.revokesEventId }),
@@ -3553,12 +3420,6 @@ function createQueueMessage(deps: SendMessageDeps) {
             selectedModel: modelSelection.selection.selectedModel,
             ...(runOptions === undefined ? {} : { runOptions }),
             ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
-            ...(options.computerUseHostId === undefined
-              ? {}
-              : { computerUseHostId: options.computerUseHostId }),
-            ...(options.cloudBrowserEnabled === undefined
-              ? {}
-              : { cloudBrowserEnabled: options.cloudBrowserEnabled }),
             ...(options.forward ? { source: options.forward } : {}),
             ...(options.onOptimisticSend
               ? { onOptimisticSend: options.onOptimisticSend }
@@ -3761,9 +3622,6 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly loadDraft$: Command<Promise<void>, [AbortSignal]>;
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly modelSelection: ReturnType<typeof createModelSelection>;
-  readonly computerUseHostSelection: ReturnType<
-    typeof createComputerUseHostSelection
-  >;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
   readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
@@ -3784,58 +3642,42 @@ interface ChatThreadComposerContext {
 function createThreadSubmitMessageSignal(
   options: CreateChatThreadComposerSignalsOptions,
 ) {
-  const { computerUseHostSelection, messageActions } = options;
+  const { messageActions } = options;
   return command(
     async (
-      { get, set },
+      { set },
       action: "send" | "queue",
       submission: ComposerSubmission,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const explicit = get(computerUseHostSelection.computerUseHostIdExplicit$);
-      const computerUseHostId = get(
-        computerUseHostSelection.computerUseHostId$,
-      );
-      const cloudBrowserEnabled = get(
-        computerUseHostSelection.cloudBrowserEnabled$,
-      );
       const onOptimisticSend = options.onOptimisticSend
         ? () => {
             options.onOptimisticSend?.(submission);
           }
         : undefined;
-      const submitted =
-        action === "queue"
-          ? await set(
-              messageActions.queueMessage$,
-              submission.prompt,
-              {
-                computerUseHostId: explicit ? computerUseHostId : undefined,
-                cloudBrowserEnabled: explicit ? cloudBrowserEnabled : undefined,
-                generationTemplate: submission.generationTemplate,
-                editorDocument: submission.editorDocument,
-                ...(options.forward ? { forward: options.forward } : {}),
-                onOptimisticSend,
-              },
-              signal,
-            )
-          : await set(
-              messageActions.sendMessage$,
-              submission.prompt,
-              {
-                ...(explicit ? { computerUseHostId } : {}),
-                ...(explicit ? { cloudBrowserEnabled } : {}),
-                generationTemplate: submission.generationTemplate,
-                editorDocument: submission.editorDocument,
-                ...(options.forward ? { forward: options.forward } : {}),
-                onOptimisticSend,
-              },
-              signal,
-            );
-      if (submitted) {
-        set(computerUseHostSelection.clearComputerUseHostIdOverride$);
-      }
-      return submitted;
+      return action === "queue"
+        ? await set(
+            messageActions.queueMessage$,
+            submission.prompt,
+            {
+              generationTemplate: submission.generationTemplate,
+              editorDocument: submission.editorDocument,
+              ...(options.forward ? { forward: options.forward } : {}),
+              onOptimisticSend,
+            },
+            signal,
+          )
+        : await set(
+            messageActions.sendMessage$,
+            submission.prompt,
+            {
+              generationTemplate: submission.generationTemplate,
+              editorDocument: submission.editorDocument,
+              ...(options.forward ? { forward: options.forward } : {}),
+              onOptimisticSend,
+            },
+            signal,
+          );
     },
   );
 }
@@ -3863,7 +3705,7 @@ function createThreadPendingActionSignals(
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
-  const { modelSelection, computerUseHostSelection, messageActions } = options;
+  const { modelSelection, messageActions } = options;
   const composerModelSelection$ = computed(
     async (get): Promise<ModelProviderSelection> => {
       const selectedModel = await get(modelSelection.effectiveSelectedModel$);
@@ -3899,10 +3741,6 @@ function createChatThreadComposerSignals(
     selectedModelOauthAvailable$: modelSelection.selectedModelOauthAvailable$,
     setModelSelection$: modelSelection.setModelSelection$,
     configureSelectedModel$: modelSelection.configureSelectedModel$,
-    computerUseHostId$: computerUseHostSelection.computerUseHostId$,
-    cloudBrowserEnabled$: computerUseHostSelection.cloudBrowserEnabled$,
-    setComputerUseHostId$: computerUseHostSelection.setComputerUseHostId$,
-    setCloudBrowserEnabled$: computerUseHostSelection.setCloudBrowserEnabled$,
     submitMessage$: createThreadSubmitMessageSignal(options),
     cancelRun$: messageActions.cancelRun$,
     ...createThreadPendingActionSignals(options),
@@ -3936,10 +3774,6 @@ function createThreadComposerSignalsWithContext(
   const connector = createComposerConnectorSignals(threadId);
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
-  const computerUseHostSelection = createComputerUseHostSelection(
-    threadId,
-    context.threadMeta$,
-  );
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
     context.inPlace
       ? {
@@ -3968,7 +3802,6 @@ function createThreadComposerSignalsWithContext(
     loadDraft$,
     queueDraftSync$,
     modelSelection,
-    computerUseHostSelection,
     messageActions,
     connector,
     // A dialog composer opens with its own prepared draft, so it does not

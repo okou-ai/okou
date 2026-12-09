@@ -223,7 +223,6 @@ export function workflowCopyThreadPlan(args: WorkflowCopyPublicationArgs) {
     userId: args.userId,
     title: args.threadPreparation.title,
     modelSettings: args.threadPreparation.modelSettings,
-    cloudBrowserEnabled: args.threadPreparation.cloudBrowserEnabled,
     selectedModel: pin.selectedModel,
     codexServiceTier: pin.serviceTier === "priority" ? "fast" : null,
     lastMessageAt: args.currentTime,

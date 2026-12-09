@@ -260,56 +260,6 @@ describe("chat enqueue preparation receipts", () => {
     );
   });
 
-  it("applies changed computer access settings and preserves unchanged settings on follow-up sends", async () => {
-    const { actor } = await entitledNativeChatActor();
-    const thread = await chat.createThread(actor, {
-      model: "claude-fable-5-1",
-    });
-    const initial = await chat.readThreadMetadata(actor, thread.id);
-    const toggledCloudBrowser = !initial.cloudBrowserEnabled;
-
-    const changed = await chat.sendAndLaunch(actor, {
-      threadId: thread.id,
-      model: "claude-fable-5-1",
-      prompt: "toggle cloud browser on this send",
-      cloudBrowserEnabled: toggledCloudBrowser,
-    });
-    const changedExecution = await runExecution(changed.runId);
-    await expect(
-      chat.readThreadMetadata(actor, thread.id),
-    ).resolves.toMatchObject({
-      cloudBrowserEnabled: toggledCloudBrowser,
-    });
-
-    await completeRunWithReply(
-      changed.runId,
-      changedExecution.sandboxHeaders,
-      "toggled browser reply",
-    );
-
-    const unchanged = await chat.sendAndLaunch(actor, {
-      threadId: thread.id,
-      model: "claude-fable-5-1",
-      prompt: "keep the updated cloud browser setting",
-      cloudBrowserEnabled: toggledCloudBrowser,
-    });
-    const unchangedExecution = await runExecution(unchanged.runId);
-    expect(unchangedExecution.execution.prompt).toContain(
-      "keep the updated cloud browser setting",
-    );
-    await expect(
-      chat.readThreadMetadata(actor, thread.id),
-    ).resolves.toMatchObject({
-      cloudBrowserEnabled: toggledCloudBrowser,
-    });
-
-    await cancelChatRun(
-      actor,
-      unchanged.runId,
-      unchangedExecution.sandboxHeaders,
-    );
-  });
-
   it("launches a queued follow-up in FIFO order after an active run completes", async () => {
     const { actor } = await entitledNativeChatActor();
     const thread = await chat.createThread(actor, {

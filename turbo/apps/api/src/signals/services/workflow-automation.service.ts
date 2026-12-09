@@ -1813,7 +1813,6 @@ function workflowThreadCreatedEventValues(
     selectedModel: values.selectedModel,
     hidden: values.hidden,
     modelSettings: values.modelSettings,
-    cloudBrowserEnabled: values.cloudBrowserEnabled,
     serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
     createdAt: values.createdAt,
   };
@@ -2151,7 +2150,6 @@ function automationThreadInsertPlan(args: {
     title: args.threadPreparation.title,
     hidden: args.threadPreparation.hidden,
     modelSettings: args.threadPreparation.modelSettings,
-    cloudBrowserEnabled: args.threadPreparation.cloudBrowserEnabled,
     selectedModel: pin.selectedModel,
     codexServiceTier: pin.serviceTier === "priority" ? "fast" : null,
     lastMessageAt: args.currentTime,
@@ -2291,7 +2289,7 @@ function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
     selectedModel: automationThreadInsertPlan(args).values.selectedModel,
   };
   // The prepared preferences are ordinary inputs. Validate before any write.
-  createdChatThreadFromRow({ ...thread, computerUseHostId: null });
+  createdChatThreadFromRow(thread);
   return thread;
 }
 

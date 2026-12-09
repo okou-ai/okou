@@ -7,7 +7,6 @@ import {
 import { teamsBotContract } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test, onTestFinished } from "vitest";
 import {
@@ -34,7 +33,6 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -45,7 +43,6 @@ import {
   okouTokenFromExecution,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   captureIntegrationInputUploads,
   expectIntegrationInputPreview,
@@ -1480,111 +1477,6 @@ test(
       }),
     );
     expect(titleInputs).toContainEqual(expect.stringContaining(task));
-  },
-);
-
-test(
-  "computer-use.bdd-012 preserves the Teams Chat Desktop binding after the online host stops",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const inbox = teamsInbox();
-    const fixture = await inbox.entitled(false);
-    const actor = inbox.actor;
-    if (!actor.orgId) {
-      throw new Error("Expected an organization member");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-      { [FeatureSwitchKey.RemoteDevices]: false },
-    );
-    const desktop = createComputerUseBddApi(context);
-    const chat = createChatFilesBddApi(context);
-    const host = await desktop.startComputerUseHost(actor, {
-      hostName: "Canonical Teams Desktop",
-    });
-    const prior = await chat.requestThreadEvents(actor, {}, [200]);
-    if (prior.status !== 200) {
-      throw new Error("Expected the existing Teams Chat lifecycle");
-    }
-    const cursor = prior.body.events.at(-1)?.seqId;
-    const execution = await fixture.receive(
-      teamsMessageActivityForTest(inbox.installation, {
-        replyToId: null,
-        text: "<at>Nova</at> Review the Desktop handoff",
-      }),
-    );
-    const threadId = threadOf(execution);
-    expect(execution.prompt).toContain("Review the Desktop handoff");
-    const request = await desktop.createComputerUseAuthorizationRequest({
-      bearer: okouTokenFromExecution(execution),
-    });
-    expect(request.source).toBe("chat");
-    const path = new URL(request.authorizationUrl).pathname;
-    expect(path).toMatch(/^\/computer-use\/authorize\/[^/]+$/u);
-    const requestToken = decodeURIComponent(
-      path.slice("/computer-use/authorize/".length),
-    );
-    await expect(
-      desktop.applyComputerUseAuthorizationRequest(
-        actor,
-        requestToken,
-        host.hostId,
-      ),
-    ).resolves.toStrictEqual({
-      ok: true,
-      source: "chat",
-      computerUseHostId: host.hostId,
-    });
-    const completed = await desktop.readComputerUseAuthorizationRequest(
-      actor,
-      requestToken,
-    );
-    expect(completed).toMatchObject({
-      source: "chat",
-      completedAt: expect.any(String),
-      chatThreadId: threadId,
-      computerUseHostId: host.hostId,
-    });
-
-    const [lifecycle, projected] = await Promise.all([
-      chat.requestThreadEvents(
-        actor,
-        cursor === undefined ? {} : { sinceSeqId: cursor },
-        [200],
-      ),
-      canonical(execution, actor),
-    ]);
-    if (lifecycle.status !== 200) {
-      throw new Error("Expected the new Teams Chat in the lifecycle");
-    }
-    expect(
-      lifecycle.body.events.filter(({ kind }) => {
-        return kind === "created";
-      }),
-    ).toMatchObject([{ chatThreadId: threadId }]);
-    const obsolete = revokedChatEventIds(projected);
-    const prompts = projected.filter(({ eventType, id }) => {
-      return eventType === "input.prompt" && !obsolete.has(id);
-    });
-    expect(prompts).toMatchObject([
-      {
-        runId: execution.runId,
-        userMessage: {
-          parts: expect.arrayContaining([
-            expect.objectContaining({ type: "source", kind: "teams" }),
-          ]),
-        },
-      },
-    ]);
-
-    await desktop.stopComputerUseHost(host.connection);
-    await expect(
-      chat.readThreadMetadata(actor, threadId),
-    ).resolves.toMatchObject({
-      computerUseHostId: host.hostId,
-    });
-    await complete(execution);
   },
 );
 

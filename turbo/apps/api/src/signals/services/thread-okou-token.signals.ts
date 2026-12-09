@@ -31,8 +31,7 @@ export function createOkouTokenInputSignals(
     if (!event) {
       throw new Error("The Okou run token requires a picked event");
     }
-    const { computerUseHostGrant: hostGrant, phoneUseGrant: phoneGrant } =
-      event.preparation;
+    const { phoneUseGrant: phoneGrant } = event.preparation;
     if ("status" in snapshot) {
       throw new Error("The Okou run token requires a connector snapshot");
     }
@@ -64,8 +63,6 @@ export function createOkouTokenInputSignals(
               phoneUseGrantId: phoneGrant.grantId,
             }
           : {}),
-        ...(hostGrant ? { computerUseHostId: hostGrant.hostId } : {}),
-        cloudBrowserEnabled: event.thread.cloudBrowserEnabled,
         ...(Object.keys(customConnectorSourceIds).length === 0
           ? {}
           : { customConnectorSourceIds }),

@@ -10,7 +10,6 @@ import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
-import { publishUserPreferenceChangedForUserSafely } from "../external/realtime";
 import { syncSuggestionSchedules$ } from "../services/proactive-dispatch-state.service";
 import { reconcileExistingMorningBrief$ } from "../services/morning-brief-preference.service";
 
@@ -85,11 +84,6 @@ const updateUserPreferencesInner$ = command(
     );
     if (!result.ok) {
       return badRequestMessage(result.message);
-    }
-    if (body.data.cloudBrowserEnabledByDefault !== undefined) {
-      await publishUserPreferenceChangedForUserSafely(auth.userId, [
-        "cloudBrowserEnabledByDefault",
-      ]);
     }
     if (body.data.timezone !== undefined) {
       await set(

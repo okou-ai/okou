@@ -67,8 +67,6 @@ interface OkouTokenOptions {
   readonly personalExecution?: boolean;
   readonly phoneUseDeviceId?: string;
   readonly phoneUseGrantId?: string;
-  readonly computerUseHostId?: string;
-  readonly cloudBrowserEnabled?: boolean;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
 }
@@ -229,10 +227,7 @@ function isCapabilityAvailableToAgent(
     capability === "computer-use:write" ||
     capability === "computer-use:shell:write"
   ) {
-    return (
-      options?.computerUseHostId !== undefined ||
-      featureEnabled(FeatureSwitchKey.RemoteDevices)
-    );
+    return featureEnabled(FeatureSwitchKey.RemoteDevices);
   }
   if (capability === "phone-use:write") {
     return (
@@ -241,7 +236,7 @@ function isCapabilityAvailableToAgent(
     );
   }
   if (capability === "browser:read" || capability === "browser:write") {
-    return options?.cloudBrowserEnabled === true;
+    return true;
   }
   return true;
 }
@@ -466,12 +461,7 @@ function buildOkouTokenClaims(
     orgId,
     capabilities,
     ...phoneUseTokenClaims(capabilities, options),
-    ...(capabilities.includes("computer-use:write") &&
-    options?.computerUseHostId
-      ? { computerUseHostId: options.computerUseHostId }
-      : {}),
-    ...(capabilities.includes("browser:write") &&
-    options?.cloudBrowserEnabled === true
+    ...(capabilities.includes("browser:write")
       ? { cloudBrowserEnabled: true as const }
       : {}),
     ...(options?.customConnectorSourceIds

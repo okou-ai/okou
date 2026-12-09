@@ -1,15 +1,12 @@
 import type { SendMode } from "@okouai/api-contracts/contracts/user-preferences";
 import { ToggleButton } from "@okouai/ui";
-import { Switch } from "@okouai/ui/components/ui/switch";
 import { useGet, useLastResolved, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Cpu, Globe, Keyboard } from "lucide-react";
+import { Cpu, Keyboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { cloudBrowserEnabledByDefault$ } from "../../../../../signals/cloud-browser-preference.ts";
 import { userModels$ } from "../../../../../signals/external/user-models.ts";
 import { resolveModelFirstStoredUserSelection } from "../../../../../signals/okou-page/model-default-selection.ts";
-import { updateCloudBrowserEnabledByDefault$ } from "../../../../../signals/okou-page/settings/cloud-browser-preference.ts";
 import { updateDefaultModelPreference$ } from "../../../../../signals/okou-page/settings/default-model-preference.ts";
 import { updateSendMode$ } from "../../../../../signals/okou-page/settings/send-mode-preference.ts";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
@@ -49,43 +46,6 @@ function DefaultModelPreference() {
         onChange={handleChange}
         triggerClassName="h-9 w-full sm:w-[260px]"
         disabled={models === undefined || mutating}
-      />
-    </PreferenceCardRow>
-  );
-}
-
-function CloudBrowserDefaultPreference() {
-  const { t } = useTranslation();
-  const preferenceLoadable = useLastLoadable(cloudBrowserEnabledByDefault$);
-  const current =
-    preferenceLoadable.state === "hasData" ? preferenceLoadable.data : true;
-  const [updateLoadable, updatePreference] = useLoadableSet(
-    updateCloudBrowserEnabledByDefault$,
-  );
-  const pageSignal = useGet(pageSignal$);
-  const mutating = updateLoadable.state === "loading";
-
-  const handleToggle = (checked: boolean) => {
-    detach(updatePreference(checked, pageSignal), Reason.DomCallback);
-  };
-
-  return (
-    <PreferenceCardRow
-      icon={Globe}
-      title={t(($) => {
-        return $.settings.preferences.chat.cloudBrowser.title;
-      })}
-      description={t(($) => {
-        return $.settings.preferences.chat.cloudBrowser.description;
-      })}
-    >
-      <Switch
-        aria-label={t(($) => {
-          return $.settings.preferences.chat.cloudBrowser.title;
-        })}
-        checked={current}
-        onCheckedChange={handleToggle}
-        disabled={preferenceLoadable.state !== "hasData" || mutating}
       />
     </PreferenceCardRow>
   );
@@ -154,7 +114,6 @@ export function ChatSection() {
   return (
     <section className="flex flex-col gap-3">
       <DefaultModelPreference />
-      <CloudBrowserDefaultPreference />
       <SendModePreference />
     </section>
   );

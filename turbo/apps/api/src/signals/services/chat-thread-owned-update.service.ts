@@ -40,7 +40,6 @@ export const updateOwnedChatThreadWithEvent$ = command(
       )
       .returning({
         id: chatThreads.id,
-        cloudBrowserEnabled: chatThreads.cloudBrowserEnabled,
         lastMessageAt: chatThreads.lastMessageAt,
       });
     signal.throwIfAborted();
@@ -50,14 +49,12 @@ export const updateOwnedChatThreadWithEvent$ = command(
     await database.execute(
       chatThreadEventInsertSql({
         ...args.event,
-        // Old readers understand sort_touched but ignore its mute payload.
-        // Preserve activity time so they do not move a muted thread to the top.
-        ...(args.event.muted === undefined
+        // Old readers understand sort_touched but ignore additive metadata payloads.
+        // Preserve activity time so mute and workspace updates do not reorder threads.
+        ...(args.event.muted === undefined &&
+        args.event.kind !== "workspace_updated"
           ? {}
           : { createdAt: thread.lastMessageAt }),
-        ...(args.event.kind === "computer_use_host_updated"
-          ? { cloudBrowserEnabled: thread.cloudBrowserEnabled }
-          : {}),
         userId: args.userId,
         orgId: args.orgId,
         chatThreadId: thread.id,

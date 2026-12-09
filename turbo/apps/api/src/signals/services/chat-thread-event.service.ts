@@ -8,9 +8,11 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { and, asc, eq, gt, notExists, sql, type SQL } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
+import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import type {
   ChatThreadEvent,
   ChatThreadServiceTier,
+  ChatThreadWorkspace,
   CodexServiceTier,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -45,8 +47,7 @@ interface ChatThreadEventAppend {
   readonly modelSettings?: ModelSettings;
   readonly modelSettingsPatch?: ModelSettingsPatch;
   readonly serviceTier?: ChatThreadServiceTier | null;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
+  readonly workspace?: ChatThreadWorkspace | null;
   readonly createdAt?: Date;
 }
 
@@ -121,7 +122,7 @@ export function chatThreadEventInsertPlan(
       id, user_id, org_id, seq_id, chat_thread_id, kind, project_id,
       title,
       pin_order, muted, hidden, selected_model, model_settings, model_settings_patch,
-      service_tier, computer_use_host_id, cloud_browser_enabled, created_at
+      service_tier, workspace, created_at
     ) SELECT
       ${event.id},
       ${args.userId}, ${orgId}, ${event.sequence},
@@ -131,8 +132,8 @@ export function chatThreadEventInsertPlan(
       ${args.selectedModel ?? null},
       ${args.modelSettings === undefined ? null : JSON.stringify(args.modelSettings)}::jsonb,
       ${args.modelSettingsPatch === undefined ? null : JSON.stringify(args.modelSettingsPatch)}::jsonb,
-      ${args.serviceTier ?? null}, ${args.computerUseHostId ?? null}::uuid,
-      ${args.cloudBrowserEnabled ?? false},
+      ${args.serviceTier ?? null},
+      ${args.workspace === undefined || args.workspace === null ? null : JSON.stringify(args.workspace)}::jsonb,
       COALESCE(${args.createdAt ? args.createdAt.toISOString() : null}::timestamp, timezone('UTC', now()))
     FROM ${reservationSource} ${event.source}
     ON CONFLICT (id) DO NOTHING
@@ -235,8 +236,7 @@ type ChatThreadEventRow = {
   readonly modelSettings: ModelSettings | null;
   readonly modelSettingsPatch: ModelSettingsPatch | null;
   readonly serviceTier: ChatThreadServiceTier | "ultrafast" | null;
-  readonly computerUseHostId: string | null;
-  readonly cloudBrowserEnabled: boolean;
+  readonly workspace: ChatThreadWorkspace | null;
   readonly createdAt: Date;
 };
 
@@ -254,8 +254,7 @@ const chatThreadEventSelection = Object.freeze({
   modelSettings: chatThreadEvents.modelSettings,
   modelSettingsPatch: chatThreadEvents.modelSettingsPatch,
   serviceTier: chatThreadEvents.serviceTier,
-  computerUseHostId: chatThreadEvents.computerUseHostId,
-  cloudBrowserEnabled: chatThreadEvents.cloudBrowserEnabled,
+  workspace: chatThreadEvents.workspace,
   createdAt: chatThreadEvents.createdAt,
 });
 
@@ -273,8 +272,7 @@ const pageChatThreadEventSelection = Object.freeze({
   modelSettings: pageChatThreadEvent.modelSettings,
   modelSettingsPatch: pageChatThreadEvent.modelSettingsPatch,
   serviceTier: pageChatThreadEvent.serviceTier,
-  computerUseHostId: pageChatThreadEvent.computerUseHostId,
-  cloudBrowserEnabled: pageChatThreadEvent.cloudBrowserEnabled,
+  workspace: pageChatThreadEvent.workspace,
   createdAt: pageChatThreadEvent.createdAt,
 });
 
@@ -305,12 +303,27 @@ function toApiChatThreadEvent(row: ChatThreadEventRow): ChatThreadEvent {
           ),
         }),
     serviceTier: row.serviceTier,
-    computerUseHostId: row.computerUseHostId,
-    cloudBrowserEnabled: row.cloudBrowserEnabled,
+    computerUseHostId: null,
+    cloudBrowserEnabled: true,
     createdAt: row.createdAt.toISOString(),
   };
-  if (row.kind === "project_updated" || row.kind === "created") {
-    return { ...event, kind: row.kind, projectId: row.projectId };
+  if (row.kind === "created") {
+    return {
+      ...event,
+      kind: "created",
+      projectId: row.projectId,
+      workspace: chatThreadWorkspaceSchema.nullable().parse(row.workspace),
+    };
+  }
+  if (row.kind === "project_updated") {
+    return { ...event, kind: "project_updated", projectId: row.projectId };
+  }
+  if (row.kind === "workspace_updated") {
+    return {
+      ...event,
+      kind: "sort_touched",
+      workspace: chatThreadWorkspaceSchema.nullable().parse(row.workspace),
+    };
   }
   return {
     ...event,

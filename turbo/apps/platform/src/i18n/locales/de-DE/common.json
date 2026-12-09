@@ -2578,12 +2578,9 @@
     "computerUse": {
       "authorization": "Berechtigung zur Computernutzung",
       "checkingCompatibility": "Kompatibilität prüfen",
-      "cloudBrowser": "Cloud-Browser",
       "connectMyComputer": "Meinen Computer verbinden",
       "downloadMacos": "Für macOS herunterladen",
-      "hosts": "Hosts für die Computernutzung",
       "macosRequirement": "Erfordert einen Apple Silicon Mac mit macOS 14 oder neuer. Intel-Macs werden nicht unterstützt.",
-      "noOnlineComputers": "Keine Online-Computer",
       "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Öffnen Sie Konnektoren im Chat-Eingabefeld und aktivieren Sie Ihr Gerät unter Ihr Computer.",
@@ -6666,10 +6663,6 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "Cloud-Browser in neuen Chats standardmäßig aktivieren. Du kannst das in jedem Chat ändern.",
-          "title": "Cloud-Browser"
-        },
         "defaultModel": {
           "description": "Wird verwendet, sofern ein Chat oder Lauf kein anderes Modell auswählt.",
           "title": "Standardmodell"

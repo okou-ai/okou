@@ -4,6 +4,7 @@ import {
   chatThreadWorkspaceContract,
   type ChatThreadWorkspace,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -13,15 +14,16 @@ import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
-import { db$, writeDb$ } from "../external/db";
-import { publishChatThreadDetailChangedSafely } from "../external/realtime";
+import { db$ } from "../external/db";
+import {
+  publishChatThreadDetailChangedSafely,
+  publishThreadListChanged,
+} from "../external/realtime";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
-import {
-  chatThreadOrganizationCondition,
-  chatThreadOrganizationPredicate,
-} from "../services/chat-thread-organization.service";
+import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
+import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
 import {
   createComputerUseCommand$,
   getComputerUseCommand$,
@@ -78,19 +80,9 @@ const getWorkspaceInner$ = computed(async (get) => {
   const [row] = await get(db$)
     .select({
       threadId: chatThreads.id,
-      workspacePath: chatThreads.workspacePath,
-      activeConnectionId: computerUseHosts.id,
+      workspace: chatThreads.workspace,
     })
     .from(chatThreads)
-    .leftJoin(
-      computerUseHosts,
-      and(
-        eq(computerUseHosts.id, chatThreads.workspaceConnectionId),
-        eq(computerUseHosts.orgId, chatThreads.orgId),
-        eq(computerUseHosts.userId, chatThreads.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
     .where(
       and(
         eq(chatThreads.id, params.id),
@@ -104,17 +96,11 @@ const getWorkspaceInner$ = computed(async (get) => {
     return notFound("Chat thread not found");
   }
 
-  const workspace: ChatThreadWorkspace | null =
-    row.activeConnectionId !== null && row.workspacePath !== null
-      ? {
-          connectionId: row.activeConnectionId,
-          path: row.workspacePath,
-        }
-      : null;
-
   return {
     status: 200 as const,
-    body: { workspace },
+    body: {
+      workspace: chatThreadWorkspaceSchema.nullable().parse(row.workspace),
+    },
   };
 });
 
@@ -146,27 +132,34 @@ const updateWorkspaceInner$ = command(
       }
     }
 
-    const [updated] = await set(writeDb$)
-      .update(chatThreads)
-      .set({
-        workspaceConnectionId: nextWorkspace?.connectionId ?? null,
-        workspacePath: nextWorkspace?.path ?? null,
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          eq(chatThreads.id, params.id),
-          eq(chatThreads.userId, auth.userId),
-          chatThreadOrganizationCondition(auth.orgId),
-        ),
-      )
-      .returning({ id: chatThreads.id });
+    const updatedAt = nowDate();
+    const updated = await set(
+      updateOwnedChatThreadWithEvent$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        threadId: params.id,
+        set: {
+          workspace: nextWorkspace,
+          updatedAt,
+        },
+        event: {
+          kind: "workspace_updated",
+          eventId: body.data.eventId,
+          workspace: nextWorkspace,
+          createdAt: updatedAt,
+        },
+      },
+      signal,
+    );
     signal.throwIfAborted();
 
     if (!updated) {
       return notFound("Chat thread not found");
     }
 
+    await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
+    signal.throwIfAborted();
     await publishChatThreadDetailChangedSafely(auth.userId, params.id);
     signal.throwIfAborted();
 
@@ -181,14 +174,16 @@ const listRecentWorkspacesInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const rows = await get(db$)
     .select({
-      connectionId: computerUseHosts.id,
-      path: chatThreads.workspacePath,
+      workspace: chatThreads.workspace,
     })
     .from(chatThreads)
     .innerJoin(
       computerUseHosts,
       and(
-        eq(computerUseHosts.id, chatThreads.workspaceConnectionId),
+        eq(
+          computerUseHosts.id,
+          sql`(${chatThreads.workspace} ->> 'connectionId')::uuid`,
+        ),
         eq(computerUseHosts.orgId, chatThreads.orgId),
         eq(computerUseHosts.userId, chatThreads.userId),
         isNull(computerUseHosts.revokedAt),
@@ -198,8 +193,7 @@ const listRecentWorkspacesInner$ = computed(async (get) => {
       and(
         eq(chatThreads.userId, auth.userId),
         chatThreadOrganizationPredicate(auth.orgId),
-        isNotNull(chatThreads.workspaceConnectionId),
-        isNotNull(chatThreads.workspacePath),
+        isNotNull(chatThreads.workspace),
       ),
     )
     .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
@@ -208,18 +202,16 @@ const listRecentWorkspacesInner$ = computed(async (get) => {
   const seen = new Set<string>();
   const workspaces: ChatThreadWorkspace[] = [];
   for (const row of rows) {
-    if (row.path === null) {
+    const workspace = chatThreadWorkspaceSchema.nullable().parse(row.workspace);
+    if (workspace === null) {
       continue;
     }
-    const key = `${row.connectionId}\0${row.path}`;
+    const key = `${workspace.connectionId}\0${workspace.path}`;
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
-    workspaces.push({
-      connectionId: row.connectionId,
-      path: row.path,
-    });
+    workspaces.push(workspace);
     if (workspaces.length >= RECENT_WORKSPACES_LIMIT) {
       break;
     }

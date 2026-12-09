@@ -2572,12 +2572,9 @@
     "computerUse": {
       "authorization": "Otorisasi Computer Use",
       "checkingCompatibility": "Memeriksa kompatibilitas",
-      "cloudBrowser": "Browser cloud",
       "connectMyComputer": "Hubungkan komputer saya",
       "downloadMacos": "Unduh untuk macOS",
-      "hosts": "Host Computer Use",
       "macosRequirement": "Memerlukan Mac Apple silicon dengan macOS 14 atau lebih baru. Mac Intel tidak didukung.",
-      "noOnlineComputers": "Tidak ada komputer online",
       "offline": "Offline",
       "setupSteps": {
         "chatDescription": "Buka Konektor di kotak pesan chat dan aktifkan perangkat Anda di Komputer Anda.",
@@ -6636,10 +6633,6 @@
         }
       },
       "chat": {
-        "cloudBrowser": {
-          "description": "Aktifkan browser cloud secara default di chat baru. Anda tetap bisa mengubahnya di chat mana pun.",
-          "title": "Browser cloud"
-        },
         "defaultModel": {
           "description": "Digunakan kecuali chat atau proses memilih model lain.",
           "title": "Model default"

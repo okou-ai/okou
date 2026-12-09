@@ -163,7 +163,7 @@ describe("standalone Computer Use host directory", () => {
   });
 
   it(
-    "computer-use-host-directory-003 keeps actual claimed Agent discovery bound to its selected host after that host stops and enforces device policy",
+    "computer-use-host-directory-003 enforces Remote Devices policy for claimed Agent host discovery after a host stops",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
@@ -178,7 +178,7 @@ describe("standalone Computer Use host directory", () => {
       await updateFeatureSwitchesForUser(
         context,
         { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: false },
+        { [FeatureSwitchKey.RemoteDevices]: true },
       );
 
       await api.startComputerUseHost(member, {
@@ -200,10 +200,9 @@ describe("standalone Computer Use host directory", () => {
       const sent = await chat.requestSendEvent(
         member,
         {
-          prompt: "Discover my selected desktop",
+          prompt: "Discover my authorized desktop",
           model: null,
           clientEventId: randomUUID(),
-          computerUseHostId: boundHost.hostId,
         },
         [201],
       );
@@ -230,23 +229,6 @@ describe("standalone Computer Use host directory", () => {
       });
 
       await api.stopComputerUseHost(boundHost.connection);
-
-      mockClerkMembership(context, member, "org:member");
-      const directory = await api.listComputerUseHosts({ bearer: agentToken });
-      expect(directory.hosts).toStrictEqual([
-        expect.objectContaining({
-          id: boundHost.hostId,
-          displayName: "Bound Offline Desktop",
-          status: "offline",
-        }),
-      ]);
-      expect(JSON.stringify(directory)).not.toContain("Other Online Desktop");
-
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
 
       mockClerkMembership(context, member, "org:member");
       await expect(

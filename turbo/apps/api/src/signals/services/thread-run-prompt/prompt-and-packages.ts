@@ -297,7 +297,6 @@ export function createPromptAndPackageSignals(
     plan$,
     framework$,
   } = shared;
-  const cloudBrowserEnabled$ = createCloudBrowserEnabled(pickedEvent$);
   const actor = { orgId: bootstrap.orgId, userId: bootstrap.userId };
   const integrationPrompts = createIntegrationPrompts(
     pickedEvent$,
@@ -308,7 +307,6 @@ export function createPromptAndPackageSignals(
   );
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
-    cloudBrowserEnabled$,
     disabledPaidTools$,
     plan$,
   );
@@ -415,18 +413,6 @@ function createDeviceUsePrompt(
       get(phoneUsePrompt$),
     ]);
     return mergeRunPrompt(parts);
-  });
-}
-
-function createCloudBrowserEnabled(
-  pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-) {
-  return computed(async (get) => {
-    const thread = (await get(pickedEvent$))?.thread;
-    if (!thread) {
-      throw new Error("Agent prompt requires a chat thread");
-    }
-    return thread.cloudBrowserEnabled;
   });
 }
 

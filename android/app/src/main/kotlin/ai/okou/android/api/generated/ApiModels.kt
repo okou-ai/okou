@@ -17165,6 +17165,12 @@ enum class ChatEventsEventsItemVariant1ServiceTier {
 }
 
 @Serializable
+data class ChatEventsEventsItemVariant1Workspace(
+    val `connectionId`: String,
+    val `path`: String,
+)
+
+@Serializable
 data class ChatEventsEventsItemVariant1(
     val `id`: String,
     val `seqId`: Long,
@@ -17180,6 +17186,7 @@ data class ChatEventsEventsItemVariant1(
     val `modelSettingsPatch`: ChatEventsEventsItemVariant1ModelSettingsPatch? = null,
     val `reasoningEffort`: ChatEventsEventsItemVariant1ReasoningEffort? = null,
     val `serviceTier`: ChatEventsEventsItemVariant1ServiceTier?,
+    val `workspace`: ChatEventsEventsItemVariant1Workspace? = null,
     val `computerUseHostId`: String?,
     val `cloudBrowserEnabled`: Boolean? = null,
     val `createdAt`: String,
@@ -17244,6 +17251,12 @@ enum class ChatEventsEventsItemVariant2ServiceTier {
 }
 
 @Serializable
+data class ChatEventsEventsItemVariant2Workspace(
+    val `connectionId`: String,
+    val `path`: String,
+)
+
+@Serializable
 data class ChatEventsEventsItemVariant2(
     val `id`: String,
     val `seqId`: Long,
@@ -17259,6 +17272,7 @@ data class ChatEventsEventsItemVariant2(
     val `modelSettingsPatch`: ChatEventsEventsItemVariant2ModelSettingsPatch? = null,
     val `reasoningEffort`: ChatEventsEventsItemVariant2ReasoningEffort? = null,
     val `serviceTier`: ChatEventsEventsItemVariant2ServiceTier?,
+    val `workspace`: ChatEventsEventsItemVariant2Workspace? = null,
     val `computerUseHostId`: String?,
     val `cloudBrowserEnabled`: Boolean? = null,
     val `createdAt`: String,
@@ -17717,6 +17731,12 @@ enum class ChatArchiveChatThreadsItemServiceTier {
 }
 
 @Serializable
+data class ChatArchiveChatThreadsItemWorkspace(
+    val `connectionId`: String,
+    val `path`: String,
+)
+
+@Serializable
 data class ChatArchiveChatThreadsItem(
     val `id`: String,
     val `projectId`: String? = null,
@@ -17734,6 +17754,7 @@ data class ChatArchiveChatThreadsItem(
     val `modelSettings`: Map<String, ChatArchiveChatThreadsItemModelSettingsValue>? = null,
     val `reasoningEffort`: ChatArchiveChatThreadsItemReasoningEffort? = null,
     val `serviceTier`: ChatArchiveChatThreadsItemServiceTier? = null,
+    val `workspace`: ChatArchiveChatThreadsItemWorkspace? = null,
     val `computerUseHostId`: String? = null,
     val `cloudBrowserEnabled`: Boolean? = null,
 )

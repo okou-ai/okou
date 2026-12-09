@@ -106,7 +106,6 @@ function createReviewControls() {
               }
             : null,
           generationTemplate: undefined,
-          computerUseHostId: null,
           routeSearchParams: new URLSearchParams(),
         },
         sendSignal,

@@ -88,8 +88,6 @@ interface SendNewThreadMessageRequest {
   generationTemplate: GenerationTemplateRequest | undefined;
   generationTemplateTitleSnapshot?: string;
   editorDocument?: EditorDocumentSnapshot;
-  computerUseHostId?: string | null;
-  cloudBrowserEnabled?: boolean;
   routeSearchParams?: URLSearchParams;
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
@@ -168,8 +166,6 @@ function newThreadSendBody({
   modelSelection,
   realAgentInPreviewEnabled,
   userMessage,
-  computerUseHostId,
-  cloudBrowserEnabled,
   sourceRunId,
 }: {
   threadId: string;
@@ -178,8 +174,6 @@ function newThreadSendBody({
   modelSelection: ModelProviderSelection;
   realAgentInPreviewEnabled: boolean;
   userMessage: UserMessageDocument;
-  computerUseHostId?: string | null;
-  cloudBrowserEnabled?: boolean;
   sourceRunId?: string;
 }) {
   const runOptions = runOptionsFromModelProviderSelection(modelSelection);
@@ -191,8 +185,6 @@ function newThreadSendBody({
     ...(runOptions ? { runOptions } : {}),
     ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
     userMessage,
-    ...(computerUseHostId === undefined ? {} : { computerUseHostId }),
-    ...(cloudBrowserEnabled === undefined ? {} : { cloudBrowserEnabled }),
     ...(sourceRunId === undefined ? {} : { sourceRunId }),
   };
 }
@@ -312,8 +304,7 @@ const mintOptimisticThreadWithEvent$ = command(
       readonly selectedModel: string | null;
       readonly serviceTier: "priority" | "ultrafast" | null;
       readonly modelSettings: ModelSettings;
-      readonly computerUseHostId: string | null;
-      readonly cloudBrowserEnabled: boolean;
+      readonly workspace: ChatThreadWorkspace | null;
     },
     signal: AbortSignal,
   ): void => {
@@ -330,8 +321,7 @@ const mintOptimisticThreadWithEvent$ = command(
       selectedModel: args.selectedModel,
       modelSettings: args.modelSettings,
       serviceTier: args.serviceTier,
-      computerUseHostId: args.computerUseHostId,
-      cloudBrowserEnabled: args.cloudBrowserEnabled,
+      workspace: args.workspace,
     });
   },
 );
@@ -430,8 +420,7 @@ export const startNewChatThreadCreate$ = command(
         selectedModel: modelSelection.selectedModel,
         modelSettings: modelSelection.modelSettings ?? {},
         serviceTier: apiServiceTierFromSelection(modelSelection),
-        computerUseHostId: null,
-        cloudBrowserEnabled: false,
+        workspace: null,
       },
       signal,
     );
@@ -496,7 +485,7 @@ const mintNewThreadSubmission$ = command(
     { set },
     request: Pick<
       SendNewThreadMessageRequest,
-      "projectId" | "title" | "computerUseHostId" | "cloudBrowserEnabled"
+      "projectId" | "title" | "workspace"
     >,
     identity: Omit<PendingThreadIdentity, "intent">,
     submission: {
@@ -527,8 +516,7 @@ const mintNewThreadSubmission$ = command(
         selectedModel: modelSelection.selectedModel,
         modelSettings: modelSelection.modelSettings ?? {},
         serviceTier: apiServiceTierFromSelection(modelSelection),
-        computerUseHostId: request.computerUseHostId ?? null,
-        cloudBrowserEnabled: request.cloudBrowserEnabled ?? false,
+        workspace: request.workspace ?? null,
       },
       signal,
     );
@@ -595,8 +583,6 @@ const reserveNewThreadSubmissionIdentity$ = command(
             title: request.title,
             userMessage,
             modelSelection,
-            computerUseHostId: request.computerUseHostId,
-            cloudBrowserEnabled: request.cloudBrowserEnabled,
             initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
             initialPhoneUse: request.initialPhoneUse,
             workspace: request.workspace,
@@ -682,7 +668,6 @@ const sendNewThreadMessage$ = command(
     readonly sendResult: Promise<void>;
   } | null> => {
     const { prompt } = request;
-    const { computerUseHostId, cloudBrowserEnabled } = request;
     const draft = request.draft ?? get(talkDraft$);
     const direction = get(draft.suggestionDirection$);
     const submittedInput = get(draft.input$);
@@ -750,8 +735,6 @@ const sendNewThreadMessage$ = command(
       realAgentInPreviewEnabled:
         features[FeatureSwitchKey.RealAgentInPreview] ?? false,
       userMessage: annotatedUserMessage,
-      computerUseHostId,
-      cloudBrowserEnabled,
       sourceRunId: request.forward?.runId,
     });
     // Custom follow-ups keep the complete composer and card until the input is

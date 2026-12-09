@@ -1070,7 +1070,6 @@ function browserUserActionCreationPlan(args: {
         inArray(agentRuns.status, ["pending", "running"]),
         eq(chatThreads.userId, args.userId),
         eq(chatThreads.orgId, args.orgId),
-        eq(chatThreads.cloudBrowserEnabled, true),
       ),
     )
     .limit(1);

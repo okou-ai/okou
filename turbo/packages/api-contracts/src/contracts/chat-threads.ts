@@ -60,6 +60,8 @@ import {
   chatThreadServiceTierSchema,
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
+  chatThreadWorkspacePathSchema,
+  chatThreadWorkspaceSchema,
   presentationGenerationTemplateRequestSchema,
   avatarGenerationOptionsSchema,
   videoGenerationTemplateRequestSchema,
@@ -402,25 +404,15 @@ const chatThreadMetadataSchema = object({
   archived: boolean(),
   hidden: boolean().optional(),
   muted: boolean(),
+  workspace: chatThreadWorkspaceSchema.nullable(),
+  /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable(),
+  /** Wire-compat only for installed mobile clients; always true from current API. */
   cloudBrowserEnabled: boolean(),
 });
 export type ComposerDraft = zInfer<typeof composerDraftSchema>;
 
-const chatThreadWorkspacePathSchema = string()
-  .trim()
-  .min(1)
-  .max(1024)
-  .refine((value) => {
-    return (
-      !value.includes("\0") && !value.includes("\r") && !value.includes("\n")
-    );
-  }, "Workspace path must not contain control characters");
-
-export const chatThreadWorkspaceSchema = object({
-  connectionId: uuid(),
-  path: chatThreadWorkspacePathSchema,
-}).strict();
+export { chatThreadWorkspaceSchema };
 
 export const workspaceDirectoryListingResponseSchema = discriminatedUnion(
   "status",
@@ -1146,6 +1138,7 @@ export const chatThreadWorkspaceContract = c.router({
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
       workspace: chatThreadWorkspaceSchema.nullable(),
+      eventId: chatThreadEventIdSchema.optional(),
     }).strict(),
     responses: {
       200: object({

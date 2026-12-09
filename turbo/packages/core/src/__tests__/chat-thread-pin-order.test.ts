@@ -183,7 +183,8 @@ it("replays rank events without touching activity, pin time, or an unpinned thre
     computerUseHostId: null,
   };
   const [ranked] = replayChatThreadEvents([snapshot], [event]);
-  expect(ranked).toMatchObject({ ...snapshot, pinOrder: "a0" });
+  const { computerUseHostId: _ignored, ...expectedSnapshot } = snapshot;
+  expect(ranked).toMatchObject({ ...expectedSnapshot, pinOrder: "a0" });
   const [unpinned] = replayChatThreadEvents(
     [snapshot],
     [{ ...event, kind: "unpinned" }, event],

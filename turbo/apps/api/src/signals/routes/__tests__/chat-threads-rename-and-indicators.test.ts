@@ -967,6 +967,7 @@ describe("chat-threads-rename", () => {
         archived: false,
         hidden: false,
         muted: false,
+        workspace: null,
         computerUseHostId: null,
         cloudBrowserEnabled: true,
       });

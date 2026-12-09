@@ -257,7 +257,6 @@ export const setupPromptPage$ = command(
         generationTemplate: resolvedGenerationTemplate?.template,
         generationTemplateTitleSnapshot:
           resolvedGenerationTemplate?.titleSnapshot,
-        computerUseHostId: null,
         routeSearchParams: cleaned,
       },
       rootSignal,

@@ -4,6 +4,7 @@ import { chatThreadOrganizationPredicate } from "../services/chat-thread-organiz
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { modelSettingsSchema } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
@@ -30,8 +31,7 @@ const getInner$ = command(async ({ get }, signal: AbortSignal) => {
       archived: chatThreads.archived,
       hidden: chatThreads.hidden,
       muted: chatThreads.muted,
-      computerUseHostId: chatThreads.computerUseHostId,
-      cloudBrowserEnabled: chatThreads.cloudBrowserEnabled,
+      workspace: chatThreads.workspace,
     })
     .from(chatThreads)
     .where(
@@ -60,8 +60,9 @@ const getInner$ = command(async ({ get }, signal: AbortSignal) => {
       archived: thread.archived,
       hidden: thread.hidden,
       muted: thread.muted,
-      computerUseHostId: thread.computerUseHostId,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled,
+      workspace: chatThreadWorkspaceSchema.nullable().parse(thread.workspace),
+      computerUseHostId: null,
+      cloudBrowserEnabled: true,
     },
   };
 });

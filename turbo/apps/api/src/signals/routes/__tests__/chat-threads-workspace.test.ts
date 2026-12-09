@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  chatThreadMetadataContract,
   chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -12,8 +13,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { settleIncludingAbort } from "../../utils";
-import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { chatThreadWorkspaceRoutes } from "../chat-threads-workspace";
+import { chatThreadRoutes } from "../chat-threads";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -44,13 +44,10 @@ function signIn(actor: ApiTestUser) {
 
 const app = setupApp({
   context,
-  routes: [
-    ...chatThreadCreateRoutes,
-    ...chatThreadWorkspaceRoutes,
-    ...remoteDevicesRoutes,
-  ],
+  routes: [...chatThreadRoutes, ...remoteDevicesRoutes],
 });
 const threadsApi = app(chatThreadsContract);
+const metadataApi = app(chatThreadMetadataContract);
 const workspaceApi = app(chatThreadWorkspaceContract);
 const remoteDevicesApi = app(remoteDevicesContract);
 
@@ -86,6 +83,15 @@ describe("chat thread workspace routes and prompt injection", () => {
       path: "~/Downloads/V60_Smooth90_ClearOpening",
     });
 
+    const initialMeta = await accept(
+      metadataApi.get({ headers, params: { id: first.body.id } }),
+      [200],
+    );
+    expect(initialMeta.body.workspace).toStrictEqual({
+      connectionId: host.hostId,
+      path: "~/Downloads/V60_Smooth90_ClearOpening",
+    });
+
     const second = await accept(
       threadsApi.create({ headers, body: { model: null } }),
       [201],
@@ -104,6 +110,15 @@ describe("chat thread workspace routes and prompt injection", () => {
       [200],
     );
     expect(updated.body.workspace).toStrictEqual({
+      connectionId: host.hostId,
+      path: "~/code/okou",
+    });
+
+    const secondMeta = await accept(
+      metadataApi.get({ headers, params: { id: second.body.id } }),
+      [200],
+    );
+    expect(secondMeta.body.workspace).toStrictEqual({
       connectionId: host.hostId,
       path: "~/code/okou",
     });
@@ -132,6 +147,32 @@ describe("chat thread workspace routes and prompt injection", () => {
       [200],
     );
     expect(afterClear.body.workspace).toBeNull();
+
+    const clearedMeta = await accept(
+      metadataApi.get({ headers, params: { id: second.body.id } }),
+      [200],
+    );
+    expect(clearedMeta.body.workspace).toBeNull();
+
+    const events = await accept(
+      threadsApi.events({ headers, query: {} }),
+      [200],
+    );
+    const secondEvents = events.body.events.filter((event) => {
+      return event.chatThreadId === second.body.id;
+    });
+    expect(
+      secondEvents.map((event) => {
+        return { kind: event.kind, workspace: event.workspace };
+      }),
+    ).toStrictEqual([
+      { kind: "created", workspace: null },
+      {
+        kind: "sort_touched",
+        workspace: { connectionId: host.hostId, path: "~/code/okou" },
+      },
+      { kind: "sort_touched", workspace: null },
+    ]);
   });
 
   it("rejects Desktop connections owned by another member on create and update", async () => {

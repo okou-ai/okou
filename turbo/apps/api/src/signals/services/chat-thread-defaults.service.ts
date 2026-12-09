@@ -10,7 +10,6 @@ import { writeDb$ } from "../external/db";
 
 interface NewChatThreadDefaults {
   readonly modelSettings: ModelSettings;
-  readonly cloudBrowserEnabled: boolean;
 }
 
 export const loadNewChatThreadDefaults$ = command(
@@ -23,7 +22,6 @@ export const loadNewChatThreadDefaults$ = command(
     const [member] = await db
       .select({
         modelSettings: orgMembersMetadata.modelSettings,
-        cloudBrowserEnabled: orgMembersMetadata.cloudBrowserEnabledByDefault,
       })
       .from(orgMembersMetadata)
       .where(
@@ -36,7 +34,6 @@ export const loadNewChatThreadDefaults$ = command(
     signal?.throwIfAborted();
     return {
       modelSettings: modelSettingsSchema.parse(member?.modelSettings ?? {}),
-      cloudBrowserEnabled: member?.cloudBrowserEnabled ?? true,
     };
   },
 );

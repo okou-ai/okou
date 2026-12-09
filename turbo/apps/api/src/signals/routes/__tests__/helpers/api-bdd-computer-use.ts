@@ -72,6 +72,7 @@ interface ComputerUseReadCommandBody {
 }
 
 interface ComputerUseWriteCommandBody {
+  readonly hostId?: string;
   readonly kind: ComputerUseWriteCommandKind;
   readonly app: string;
   readonly timeoutMs?: number;

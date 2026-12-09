@@ -525,7 +525,6 @@ function browserContext(input$: BrowserInputNode) {
     const [row] = await get(db$)
       .select({
         chatThreadId: chatThreads.id,
-        enabled: chatThreads.cloudBrowserEnabled,
       })
       .from(chatThreads)
       .where(
@@ -538,14 +537,6 @@ function browserContext(input$: BrowserInputNode) {
       .limit(1);
     if (!row) {
       return missing();
-    }
-    if (!row.enabled) {
-      return {
-        kind: "error",
-        status: 403,
-        code: "BROWSER_AUTHORIZATION_REQUIRED",
-        message: "Cloud browser is not enabled for this chat thread",
-      } as const;
     }
     if (run && !["pending", "running"].includes(run.status)) {
       return {

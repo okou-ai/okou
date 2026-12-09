@@ -10,7 +10,6 @@ import {
   Settings2,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -282,11 +281,9 @@ function ComposerDeviceHeader({
 
 export function ComposerRemoteDevicesMenu({
   signals,
-  cloudBrowser,
   onOpenAddDialog,
 }: {
   readonly signals: ComposerSignals;
-  readonly cloudBrowser: ReactNode;
   readonly onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
@@ -336,7 +333,6 @@ export function ComposerRemoteDevicesMenu({
           onOpenAddDialog={onOpenAddDialog}
           footer={
             <div className="shrink-0 border-t border-divider p-1">
-              {cloudBrowser}
               <button
                 ref={ui.popoverPane === "returned" ? focusControl : undefined}
                 type="button"
