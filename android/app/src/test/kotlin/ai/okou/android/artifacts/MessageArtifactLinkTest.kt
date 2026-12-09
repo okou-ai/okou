@@ -9,6 +9,118 @@ import org.junit.Test
 
 class MessageArtifactLinkTest {
     @Test
+    fun canonicalReferencesKeepIdentityAcrossTrustedPlatformOrigins() {
+        for ((web, api) in
+            listOf(
+                "https://app.okou.ai" to "https://api.okou.ai",
+                "https://staging-app.example.test" to "https://staging-api.example.test",
+            )) {
+            val origins =
+                listOf(
+                    "",
+                    web,
+                    api,
+                    web.replace("app.", "www."),
+                    web.replace("app.", "platform."),
+                    "https://app.okou.ai",
+                    "https://pr-42-app.vm7.ai",
+                    "https://pr-42-platform.vm6.ai",
+                )
+            for (hash in listOf("j0cekeay38", "01937f5e1a2b7c3d8e4f5a6b7c8d9e0f")) {
+                for (extension in listOf("", ".png")) {
+                    val reference = hash + extension
+                    val expected =
+                        MessageArtifact.Reference(
+                            reference,
+                            "page=2",
+                            "/artifacts/$reference",
+                            "/artifacts/$hash",
+                            if (extension.isEmpty()) ArtifactKind.File else ArtifactKind.Image,
+                            reference,
+                        )
+                    for (origin in origins) {
+                        val url = "$origin/artifacts/$reference#page=2"
+                        val actual = parseMessageArtifact(url, web, api)
+                        assertEquals(url, expected, actual)
+                        assertEquals("/artifacts/$reference#page=2", actual?.previewLink)
+                        if (web == BuildConfig.WEB_ORIGIN) {
+                            assertEquals("/artifacts/$reference", inlineImageSource(url))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun canonicalAndUploadRoutesRejectUntrustedOrAmbiguousInputs() {
+        val web = "https://app.okou.ai"
+        val api = "https://api.okou.ai"
+        for (path in listOf("/artifacts/j0cekeay38.png", "/api/web/file-url?file_id=file-1")) {
+            for (prefix in
+                listOf(
+                    "https://evil.example",
+                    "http://pr-42-app.vm7.ai",
+                    "https://pr-42-app.vm7.ai:8443",
+                    "https://user@app.okou.ai",
+                    "https://@app.okou.ai",
+                    "//app.okou.ai",
+                    "https://app.okou.ai/parent/..",
+                    "https://app.okou.ai/parent/%2e%2E",
+                    "/parent/..",
+                    "/parent/.%2e",
+                    "https://app.okou.ai\\",
+                )) {
+                assertNull(prefix + path, parseMessageArtifact(prefix + path, web, api))
+            }
+        }
+        assertNull(
+            parseMessageArtifact("$web/artifacts/j0cekeay38.png?signature=example", web, api),
+        )
+        val upload = "/api/web/file-url?file_id=file-1&filename=photo.png"
+        for (origin in listOf("", web, api)) {
+            val parsed =
+                parseMessageArtifact(origin + upload, web, api)
+                    as? MessageArtifact.AuthenticatedFile
+            assertEquals(origin, "file-1", parsed?.fileId)
+        }
+        for (origin in
+            listOf("https://www.okou.ai", "https://platform.okou.ai", "https://pr-42-app.vm7.ai")) {
+            assertNull(origin, parseMessageArtifact(origin + upload, web, api))
+        }
+    }
+
+    @Test
+    fun publishedFilesAndSignedTransfersKeepTheirUrls() {
+        for (url in
+            listOf(
+                "https://cdn.okou.io/artifacts/j0cekeay38.png",
+                "https://cdn.vm7.io/artifacts/j0cekeay38.png",
+                "https://app.okou.ai/artifacts/j0cekeay38.v1.md",
+                "https://pr-42-app.vm7.ai/artifacts/j0cekeay38.v1.svg",
+                "https://a.okou.io/j0cekeay38.png",
+                "https://files.sites.vm7.io/j0cekeay38.png",
+            )) {
+            val artifact = parseMessageArtifact(url) as? MessageArtifact.PublishedFile
+            assertEquals(url, url, artifact?.canonicalLink)
+        }
+        val signed =
+            "https://files.example.org/user@example.org/photo.png?signature=a%2Bb&to=you@example.org#page=2"
+        assertEquals(signed, artifactHttpsUrl(signed)?.toString())
+        for (url in
+            listOf(
+                "https://@files.example.org/photo.png",
+                "https://user@files.example.org/photo.png",
+                "https://files.example.org/pho to.png",
+                "https://files.example.org\\photo.png",
+                "//files.example.org/photo.png",
+                "http://files.example.org/photo.png",
+            )) {
+            assertNull(url, artifactHttpsUrl(url))
+        }
+    }
+
+    @Test
     fun onlyCanonicalReferencesAndHostedSiteIdentitiesBecomeCards() {
         val path = "/artifacts/artifacts2.md"
         assertEquals(path, messageArtifactLink("$path#page=1"))

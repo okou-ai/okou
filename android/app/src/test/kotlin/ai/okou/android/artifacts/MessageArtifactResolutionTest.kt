@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,113 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class MessageArtifactResolutionTest {
+    @Test
+    fun trustedCanonicalUrlsUseReferenceGrantsForFilesThumbnailsAndInlineCovers() = runTest {
+        ChatListApiFixture().use { api ->
+            val reference = "j0cekeay38.png"
+            val cover = "coverfile1.png"
+            val originalUrl = api.server.url("/downloads/original.png").toString()
+            val coverUrl = api.server.url("/downloads/cover.png").toString()
+            val coverReference = "https://pr-42-platform.vm6.ai/artifacts/$cover"
+            val bitmap =
+                Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+            val bytes =
+                ByteArrayOutputStream()
+                    .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    .toByteArray()
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifact-references/$reference",
+                    "/api/artifact-references/$cover" -> {
+                        val isCover = request.requestUrl?.encodedPath?.endsWith(cover) == true
+                        val url = if (isCover) coverUrl else originalUrl
+                        val name = if (isCover) cover else reference
+                        val preview = if (isCover) "null" else "\"$coverReference\""
+                        MockResponse()
+                            .setHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","downloadAllowed":true,"filename":"$name","contentType":"image/png","previewImageUrl":$preview,"target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}""",
+                            )
+                    }
+                    "/downloads/original.png",
+                    "/downloads/cover.png" -> {
+                        assertNull(request.getHeader("Authorization"))
+                        MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(bytes))
+                    }
+                    else -> null
+                }
+            }
+            val service = api.service.artifacts
+            for (origin in
+                listOf(
+                    "",
+                    api.server.url("/").toString().removeSuffix("/"),
+                    "https://www.okou.ai",
+                    "https://pr-42-app.vm7.ai",
+                )) {
+                val link = "$origin/artifacts/$reference#page=2"
+                val info = service.info(link)
+                assertEquals(reference, info.item.title)
+                assertEquals(originalUrl, info.resolvedAccess?.url?.toString())
+                val file = (info.resource as ArtifactResource.File).copy(url = link)
+                assertEquals(originalUrl, service.fileAccess(file, info.item).url?.toString())
+                assertNotNull(service.thumbnail(link)?.image)
+                val sameImageInfo = info.copy(resource = file.copy(cover = "/artifacts/$reference"))
+                assertNull(service.independentThumbnailUrl(sameImageInfo, info.resolvedAccess?.url))
+                var authorizedName: String? = null
+                val inline =
+                    service.readInlineImage(
+                        link,
+                        120,
+                        onAuthorized = { authorizedName = it.filename },
+                        onCached = {},
+                    )
+                assertEquals(reference, authorizedName)
+                assertEquals(Color.RED, checkNotNull(inline).getPixel(0, 0))
+            }
+        }
+    }
+
+    @Test
+    fun signedCanonicalShapedAndExternalFilesKeepDirectTransferIdentity() = runTest {
+        ChatListApiFixture().use { api ->
+            val signed =
+                api.server
+                    .url("/artifacts/j0cekeay38.png?signature=a%2Bb&to=you@example.org")
+                    .toString() + "#page=2"
+            val invalidUuid =
+                api.server.url("/artifacts/01937f5e1a2b0c3d0e4f5a6b7c8d9e0f.png").toString()
+            val service = api.service.artifacts
+            for (link in
+                listOf(
+                    signed,
+                    invalidUuid,
+                    "https://files.example.org/artifacts/j0cekeay38.png?signature=example#page=2",
+                )) {
+                val access =
+                    service.fileAccess(
+                        ArtifactResource.File(link, "photo.png", "image/png", null),
+                        ArtifactItem(link, "Photo", ArtifactKind.Image, null),
+                    )
+                assertEquals(link, access.url?.toString())
+            }
+            with(service) {
+                val signedR2 =
+                    checkNotNull(
+                        artifactHttpsUrl(
+                            "https://bucket.r2.cloudflarestorage.com/photo.png?X-Amz-Signature=example",
+                        ),
+                    )
+                assertEquals(
+                    "https://a.okou.io/cdn-cgi/image/width=120,height=108,fit=scale-down,format=auto,quality=85,metadata=none/$signedR2",
+                    signedR2.inlineThumbnail(120, "image/png")?.toString(),
+                )
+            }
+        }
+    }
+
     @Test
     fun authenticatedWebFileResolvesAndSavesViaExistingFileUrlEndpoint() = runTest {
         ChatListApiFixture().use { api ->

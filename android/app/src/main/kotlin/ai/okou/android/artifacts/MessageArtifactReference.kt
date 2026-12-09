@@ -91,7 +91,6 @@ internal sealed interface MessageArtifact {
             }
 }
 
-private val explicitSchemePattern = Regex("^[a-zA-Z][a-zA-Z0-9+\\-.]*://")
 private val fileExtensionPattern = Regex("^[A-Za-z0-9]{1,16}$")
 
 internal fun String.hasFileExtension(): Boolean {
@@ -132,33 +131,13 @@ internal fun parseMessageArtifact(
     webOrigin: String = BuildConfig.WEB_ORIGIN,
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): MessageArtifact? {
-    if (
-        value.isBlank() || value.any { it.isWhitespace() || it == '\\' } || value.startsWith("//")
-    ) {
-        return null
-    }
-    val explicitOrigin = explicitSchemePattern.containsMatchIn(value)
     val webBase = webOrigin.toHttpUrlOrNull()
     val apiBase = apiOrigin.toHttpUrlOrNull()
-    val url =
-        if (explicitOrigin) {
-            if (
-                (!value.startsWith("https://", ignoreCase = true) &&
-                    !value.startsWith("http://", ignoreCase = true)) ||
-                    value.substringAfter("://").takeWhile { it !in "/?#" }.contains('@')
-            ) {
-                return null
-            }
-            value.toHttpUrlOrNull()
-        } else {
-            if (!value.startsWith("/")) return null
-            val rawPath = value.substringBefore('#').substringBefore('?')
-            if (rawPath.split('/').any { it == ".." }) return null
-            webBase?.resolve(value)
-        } ?: return null
-
-    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    val parsed = TrustedPlatformUrls.parseHttpUrl(value, webBase) ?: return null
+    val url = parsed.url
+    val explicitOrigin = !parsed.relative
     val path = url.encodedPath
+    val hasParentTraversal = parsed.hasParentTraversal
     val sameAppOrApi =
         !explicitOrigin ||
             (webBase != null &&
@@ -167,7 +146,12 @@ internal fun parseMessageArtifact(
                 TrustedPlatformUrls.originKey(url) == TrustedPlatformUrls.originKey(apiBase))
 
     // 1. Canonical artifact reference: /artifacts/<32-hex|10-alnum>[.<ext>]
-    if (sameAppOrApi && url.query == null) {
+    if (
+        !hasParentTraversal &&
+            url.query == null &&
+            (parsed.relative ||
+                TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin))
+    ) {
         canonicalArtifactReferencePath.matchEntire(path)?.let { match ->
             val hash = match.groupValues[1]
             if (isValidCanonicalArtifactHash(hash)) {
@@ -186,7 +170,7 @@ internal fun parseMessageArtifact(
     }
 
     // 2. Authenticated Web file upload: /api/web/file-url?file_id=<id>[&filename=<name>]
-    if (path == ApiHeaders.CHAT_UPLOADED_FILE_PATH && sameAppOrApi) {
+    if (path == ApiHeaders.CHAT_UPLOADED_FILE_PATH && sameAppOrApi && !hasParentTraversal) {
         val searchUrl = url.withFormQuerySpaces()
         val fileId = searchUrl.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
         val filename = searchUrl.queryParameter("filename")?.takeIf { it.isNotBlank() }
@@ -214,13 +198,14 @@ internal fun parseMessageArtifact(
         TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin) ||
             (url.isHttps && url.port == 443 && host in platformFileCdnHosts)
     if (
-        (isLegacyPath && (!explicitOrigin || (url.isHttps && isTrustedFileHost))) ||
-            (isShortArtifactPath &&
-                explicitOrigin &&
-                url.isHttps &&
-                url.query == null &&
-                isTrustedFileHost) ||
-            (isShortOrigin && isShortPublication)
+        !hasParentTraversal &&
+            ((isLegacyPath && (!explicitOrigin || (url.isHttps && isTrustedFileHost))) ||
+                (isShortArtifactPath &&
+                    explicitOrigin &&
+                    url.isHttps &&
+                    url.query == null &&
+                    isTrustedFileHost) ||
+                (isShortOrigin && isShortPublication))
     ) {
         val publishedUrl =
             if (isLegacyPath) normalizedLegacyArtifactUrl(url, webOrigin) ?: return null else url
