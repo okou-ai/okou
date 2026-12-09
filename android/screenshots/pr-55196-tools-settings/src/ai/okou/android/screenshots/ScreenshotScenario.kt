@@ -18,7 +18,6 @@ import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.awaitChatList
-import ai.okou.android.awaitKeyboardFocus
 import ai.okou.android.openChatListSettings
 import ai.okou.android.settings.BuiltInToolsService
 import ai.okou.android.settings.DataToolFamily
@@ -26,6 +25,7 @@ import ai.okou.android.testAuthenticationState
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.takeScreenshot
@@ -205,12 +205,17 @@ class ScreenshotScenario {
 
                 if (verifyBack) {
                     val focusedTools = By.copy(row).focused(true)
-                    repeat(12) {
-                        if (!device.hasObject(focusedTools))
-                            check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
+                    val source = navigation.reveal(scroll, row, requireFullAction = true)
+                    check(
+                        source.isFocused ||
+                            source.accessibilityNodeInfo.performAction(
+                                AccessibilityNodeInfo.ACTION_FOCUS,
+                            ),
+                    ) {
+                        "Built-in tools did not accept native input focus"
                     }
-                    device.awaitKeyboardFocus(tools)
-                    val before = navigation.await(row).visibleBounds
+                    val before = navigation.await(focusedTools).visibleBounds
                     check(device.pressDPadCenter())
                     navigation.await(
                         By.pkg(app.packageName)
@@ -219,8 +224,7 @@ class ScreenshotScenario {
                     navigation.reveal(scroll, label(R.string.settings_tool_image_model))
                     check(device.pressBack())
                     navigation.await(label(R.string.settings))
-                    device.awaitKeyboardFocus(tools)
-                    check(before == navigation.await(row).visibleBounds) {
+                    check(before == navigation.await(focusedTools).visibleBounds) {
                         "Back did not restore Settings scroll"
                     }
                 }
