@@ -51,6 +51,7 @@ final class ComposerVoiceOutputTests: XCTestCase {
     XCTAssertEqual(document.text, "Existing draft")
     XCTAssertTrue(document.parts.contains { $0["type"]?.string == "voice" })
     XCTAssertEqual(fixture.state.value.withLock { $0.polishRequests }, 0)
+    try await waitForComposerVoiceClip(in: window)
   }
 
   func testDictationOnlyEphemeralComposerTranscribesEvenWhenVoiceMessagesEnabled() async throws {
@@ -127,5 +128,6 @@ final class ComposerVoiceOutputTests: XCTestCase {
     XCTAssertEqual(composer.document.parts.map { $0["type"]?.string }, ["voice", "feedback"])
     let feedback = try XCTUnwrap(composer.document.parts.last)
     XCTAssertEqual(feedback["note"], .array([]))
+    try await waitForComposerVoiceClip(in: window)
   }
 }
