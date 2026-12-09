@@ -33,7 +33,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -121,8 +120,12 @@ internal class WorkspacePageMotionTest {
             navigate(toDetail = false)
             val reversing = checkNotNull(marker(detail = false))
             assertTrue(reversing.center > settled.center)
+            assertTrue(reversing.strength < 1f)
+            compose.mainClock.advanceTimeBy(48)
+            val returning = checkNotNull(marker(detail = false))
             assertTrue(
-                abs(reversing.center - exiting.center) <= with(compose.density) { 8.dp.toPx() },
+                "Expected the source to return toward $settled from $reversing, saw $returning",
+                returning.center < reversing.center && returning.strength > reversing.strength,
             )
             compose.mainClock.advanceTimeBy(250)
             assertEquals(settled, marker(detail = false))
