@@ -253,15 +253,8 @@ function CredentialUsedBySection({
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
                       <Icon size={16} aria-hidden />
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">
-                        {host.displayName}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t(($) => {
-                          return protocol === "ssh" ? $.ssh.label : $.vnc.label;
-                        })}
-                      </span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {host.displayName}
                     </span>
                     <ChevronRight
                       size={14}

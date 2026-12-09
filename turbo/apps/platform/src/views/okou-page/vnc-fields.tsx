@@ -390,7 +390,7 @@ function VncPortField({
 export function VncClientCertificateWarning() {
   const { t } = useTranslation();
   return (
-    <div
+    <p
       role="alert"
       className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
     >
@@ -399,19 +399,17 @@ export function VncClientCertificateWarning() {
         className="mt-0.5 shrink-0 text-brand-text"
         aria-hidden
       />
-      <span>
-        {t(($) => {
-          return $.vnc.security.clientCertificateHelp;
-        })}
-      </span>
-    </div>
+      {t(($) => {
+        return $.vnc.security.clientCertificateHelp;
+      })}
+    </p>
   );
 }
 
 export function VncX509NoneWarning() {
   const { t } = useTranslation();
   return (
-    <div
+    <p
       role="alert"
       className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
     >
@@ -420,12 +418,10 @@ export function VncX509NoneWarning() {
         className="mt-0.5 shrink-0 text-brand-text"
         aria-hidden
       />
-      <span>
-        {t(($) => {
-          return $.vnc.security.x509NoneHelp;
-        })}
-      </span>
-    </div>
+      {t(($) => {
+        return $.vnc.security.x509NoneHelp;
+      })}
+    </p>
   );
 }
 

@@ -1302,7 +1302,7 @@ function SshRebindNotice({
       {connection &&
         "transport" in connection &&
         "needsRebind" in connection.transport && (
-          <div
+          <p
             role="alert"
             className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
           >
@@ -1311,17 +1311,15 @@ function SshRebindNotice({
               className="mt-0.5 shrink-0 text-brand-text"
               aria-hidden
             />
-            <span>
-              {t(($) => {
-                return connection &&
-                  "transport" in connection &&
-                  (connection.transport.type === "tailscale" ||
-                    connection.transport.type === "tailscale_ssh")
-                  ? $.tailscale.rebindHelp
-                  : $.ssh.cloudflare.rebindHelp;
-              })}
-            </span>
-          </div>
+            {t(($) => {
+              return connection &&
+                "transport" in connection &&
+                (connection.transport.type === "tailscale" ||
+                  connection.transport.type === "tailscale_ssh")
+                ? $.tailscale.rebindHelp
+                : $.ssh.cloudflare.rebindHelp;
+            })}
+          </p>
         )}
     </>
   );
@@ -1862,7 +1860,7 @@ function SshHostOverview({
         }
       />
       {needsRebind ? (
-        <div
+        <p
           role="alert"
           className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
         >
@@ -1871,14 +1869,12 @@ function SshHostOverview({
             className="mt-0.5 shrink-0 text-brand-text"
             aria-hidden
           />
-          <span>
-            {t(($) => {
-              return tailscale
-                ? $.tailscale.rebindAvailable
-                : $.ssh.cloudflare.needsRebind;
-            })}
-          </span>
-        </div>
+          {t(($) => {
+            return tailscale
+              ? $.tailscale.rebindAvailable
+              : $.ssh.cloudflare.needsRebind;
+          })}
+        </p>
       ) : (
         <SshHostWarning
           connectionId={connection.id}

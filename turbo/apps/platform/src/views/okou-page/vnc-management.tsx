@@ -143,18 +143,16 @@ function VncRebindWarning({
   const signal = useGet(pageSignal$);
   return (
     <div className="grid gap-3">
-      <div
+      <p
         role="alert"
         className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
       >
-        <span>
-          {t(($) => {
-            return tailscale
-              ? $.tailscale.vncRebind
-              : $.vnc.transport.sshNeedsRebind;
-          })}
-        </span>
-      </div>
+        {t(($) => {
+          return tailscale
+            ? $.tailscale.vncRebind
+            : $.vnc.transport.sshNeedsRebind;
+        })}
+      </p>
       {sshConnection && (
         <Button
           type="button"
