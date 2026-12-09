@@ -11,7 +11,10 @@ internal const val SHARE_ANSWER = "The roadmap and release checklist are ready."
 internal const val SHARE_QUESTION_ID = "51385000-0000-4000-8000-000000000001"
 internal const val SHARE_ANSWER_ID = "51385000-0000-4000-8000-000000000002"
 
-internal class ConversationShareApiFixture(fixture: ChatListApiFixture) {
+internal class ConversationShareApiFixture(
+    fixture: ChatListApiFixture,
+    precedingPrompts: List<String> = emptyList(),
+) {
     private val json = Json { ignoreUnknownKeys = true }
     val creates = CopyOnWriteArrayList<CreateConversationShareRequest>()
     val visibilityReads = CopyOnWriteArrayList<String>()
@@ -20,23 +23,34 @@ internal class ConversationShareApiFixture(fixture: ChatListApiFixture) {
     @Volatile var createStatus = 201
 
     init {
+        val prompts = precedingPrompts + SHARE_QUESTION
         fixture.setHistoryEvents(
             CHAT_PERSONAL,
-            listOf(
+            prompts.mapIndexed { index, text ->
+                val id =
+                    if (index == prompts.lastIndex) SHARE_QUESTION_ID
+                    else "61385000-0000-4000-8000-${(index + 1).toString().padStart(12, '0')}"
                 historyEventWire(
-                    SHARE_QUESTION_ID,
-                    1,
+                    id,
+                    index.toLong() + 1,
                     type = "input.prompt",
                     payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(SHARE_QUESTION)}}]}}""",
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(text)}}]}}""",
+                )
+            } +
+                listOf(
+                    historyEventWire(
+                        SHARE_ANSWER_ID,
+                        prompts.size.toLong() + 1,
+                        payload = """{"content":${JsonPrimitive(SHARE_ANSWER)}}""",
+                    ),
+                    historyEventWire(
+                        HISTORY_LAST_EVENT,
+                        prompts.size.toLong() + 2,
+                        type = "run.completed",
+                        payload = "null",
+                    ),
                 ),
-                historyEventWire(
-                    SHARE_ANSWER_ID,
-                    2,
-                    payload = """{"content":${JsonPrimitive(SHARE_ANSWER)}}""",
-                ),
-                historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
-            ),
         )
         fixture.setThreadDraft(CHAT_PERSONAL, "Keep this draft")
         fixture.commandResponse = { request ->
