@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.932.0](https://github.com/okou-ai/okou/compare/core-v8.931.0...core-v8.932.0) (2026-12-09)
+
+
+### Features
+
+* **api:** add beta follow-up v2 extraction, negative cache, and single-flight ([#55324](https://github.com/okou-ai/okou/issues/55324)) ([2bdc9dc](https://github.com/okou-ai/okou/commit/2bdc9dc07b249cbec2cff936764eca422db9fd06))
+* **usage:** add gated subscription token usage chart ([#55326](https://github.com/okou-ai/okou/issues/55326)) ([111f836](https://github.com/okou-ai/okou/commit/111f83693b73c56735eb364efc14b432ab82212b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.7.0
+
 ## [8.931.0](https://github.com/okou-ai/okou/compare/core-v8.930.0...core-v8.931.0) (2026-12-09)
 
 

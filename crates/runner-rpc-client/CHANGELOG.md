@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.5.7](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.6...runner-rpc-client-v0.5.7) (2026-12-09)
+
 ## [0.5.6](https://github.com/okou-ai/okou/compare/runner-rpc-client-v0.5.5...runner-rpc-client-v0.5.6) (2026-12-06)
 
 

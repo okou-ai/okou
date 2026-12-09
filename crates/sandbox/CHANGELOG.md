@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/okou-ai/okou/compare/sandbox-v0.29.26...sandbox-v0.30.0) (2026-12-09)
+
+
+### Features
+
+* **sandbox:** add lazy vsock 52002 browser cdp listener ([#55323](https://github.com/okou-ai/okou/issues/55323)) ([208c543](https://github.com/okou-ai/okou/commit/208c5438e91ed088d941d44f77d9c297e8c3e983))
+
 ## [0.29.26](https://github.com/okou-ai/okou/compare/sandbox-v0.29.25...sandbox-v0.29.26) (2026-12-09)
 
 ## [0.29.25](https://github.com/okou-ai/okou/compare/sandbox-v0.29.24...sandbox-v0.29.25) (2026-12-09)

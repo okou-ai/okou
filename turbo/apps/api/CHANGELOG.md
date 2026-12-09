@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.8.0](https://github.com/okou-ai/okou/compare/api-v3.7.0...api-v3.8.0) (2026-12-09)
+
+
+### Features
+
+* **api:** add beta follow-up v2 extraction, negative cache, and single-flight ([#55324](https://github.com/okou-ai/okou/issues/55324)) ([2bdc9dc](https://github.com/okou-ai/okou/commit/2bdc9dc07b249cbec2cff936764eca422db9fd06))
+* **mail:** add server-side batch send and minute gmail send queue ([#55320](https://github.com/okou-ai/okou/issues/55320)) ([59692e1](https://github.com/okou-ai/okou/commit/59692e1a4a0eaea619e937766aab6cb56fdb1f50))
+* **usage:** add gated subscription token usage chart ([#55326](https://github.com/okou-ai/okou/issues/55326)) ([111f836](https://github.com/okou-ai/okou/commit/111f83693b73c56735eb364efc14b432ab82212b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.7.0
+    * @okouai/core bumped to 8.932.0
+    * @okouai/db bumped to 3.4.0
+    * @okouai/pi-agent-runtime bumped to 1.54.7
+
 ## [3.7.0](https://github.com/okou-ai/okou/compare/api-v3.6.0...api-v3.7.0) (2026-12-09)
 
 
