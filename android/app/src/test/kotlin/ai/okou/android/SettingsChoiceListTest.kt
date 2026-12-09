@@ -50,6 +50,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w360dp-h480dp")
@@ -61,6 +62,7 @@ class SettingsChoiceListTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun customRowsKeepBaselineHeightAndUseListItemPaddingWhenTextWraps() {
         val fontScale = mutableFloatStateOf(1f)
         val choice = "Follow the system appearance"
