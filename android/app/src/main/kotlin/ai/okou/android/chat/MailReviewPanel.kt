@@ -33,11 +33,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,8 +89,12 @@ private fun observeMailBatch(
         model.activateBatch(id, reviewing)
         onDispose { model.deactivateBatch(id) }
     }
-    val batch = remember(model, id) { model.batches.map { it[id] }.distinctUntilChanged() }
-    return batch.collectAsStateWithLifecycle(model.batches.value[id]).value
+    val batches = model.batches.collectAsStateWithLifecycle()
+    val batch by
+        remember(batches, id) {
+            derivedStateOf(structuralEqualityPolicy()) { batches.value[id] }
+        }
+    return batch
 }
 
 @Composable
