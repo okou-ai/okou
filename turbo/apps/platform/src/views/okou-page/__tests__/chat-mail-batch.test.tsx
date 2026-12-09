@@ -1229,63 +1229,75 @@ test.each(["batch", "detail"] as const)(
   },
 );
 
-test.each(["batch", "detail"] as const)(
-  "A reloaded chat restores its %s view from the batch ID in the URL",
-  async (view) => {
-    const first = batchMailId(1);
-    const second = batchMailId(2);
-    const url = batchMailUrl(context, [first, second], "Restored review");
-    const batchId = new URL(url).searchParams.get("batch")!;
-    const mailbox = installBatchMailApi(context, [
-      [first, batchGmailDraft(1)],
-      [second, batchGmailDraft(2)],
-    ]);
-    installCapabilityChat({
-      events: completedConversation(
-        `${url}\n\nRestored review response complete.`,
-      ),
-    });
-    const params = new URLSearchParams({
-      mailThread: RUN_THREAD_ID,
-      mailView: view,
-      mailBatch: batchId,
-      ...(view === "detail" ? { mailId: second, mailFrom: "batch" } : {}),
-    });
+async function openRestoredChat(view: "batch" | "detail") {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const url = batchMailUrl(context, [first, second], "Restored review");
+  const batchId = new URL(url).searchParams.get("batch")!;
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  installCapabilityChat({
+    events: completedConversation(
+      `${url}\n\nRestored review response complete.`,
+    ),
+  });
+  const params = new URLSearchParams({
+    mailThread: RUN_THREAD_ID,
+    mailView: view,
+    mailBatch: batchId,
+    ...(view === "detail" ? { mailId: second, mailFrom: "batch" } : {}),
+  });
+  await setupPage({
+    context,
+    path: `${RUN_PATH}?${params.toString()}`,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  return { first, second, batchId, mailbox };
+}
 
-    await setupPage({
-      context,
-      path: `${RUN_PATH}?${params.toString()}`,
-      host: "app.okou.ai",
-      ...batchMailPageFixture(),
-    });
+async function expectRestoredBatch({
+  first,
+  second,
+  batchId,
+  mailbox,
+}: Awaited<ReturnType<typeof openRestoredChat>>): Promise<void> {
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  expect(panel).toHaveAttribute("aria-label", "Restored review");
+  await findBatchSendButton(panel, "Send 2 emails");
+  expect(
+    within(panel)
+      .getAllByTestId("mail-draft-batch-row")
+      .map((row) => {
+        return row.dataset.mailDraftId;
+      }),
+  ).toStrictEqual([first, second]);
+  expect(new URLSearchParams(location.search).get("mailBatch")).toBe(batchId);
+  expect(mailbox.batchReads).toContain(batchId);
+  expect(mailbox.sends).toStrictEqual([]);
+}
 
-    if (view === "detail") {
-      const detail = await screen.findByTestId("mail-draft-sidebar");
-      await within(detail).findByText("Message contents 2");
-      const back = await waitFor(() => {
-        const link = queryAllByRoleFast("link").find((candidate) => {
-          return candidate.textContent?.trim() === "Back to emails";
-        });
-        expect(link).toBeDefined();
-        return link!;
-      });
-      click(back);
-    }
-    const panel = await screen.findByTestId("mail-draft-batch-panel");
-    expect(panel).toHaveAttribute("aria-label", "Restored review");
-    await findBatchSendButton(panel, "Send 2 emails");
-    expect(
-      within(panel)
-        .getAllByTestId("mail-draft-batch-row")
-        .map((row) => {
-          return row.dataset.mailDraftId;
-        }),
-    ).toStrictEqual([first, second]);
-    expect(new URLSearchParams(location.search).get("mailBatch")).toBe(batchId);
-    expect(mailbox.batchReads).toContain(batchId);
-    expect(mailbox.sends).toStrictEqual([]);
-  },
-);
+test("A reloaded chat restores its batch review from the batch ID in the URL", async () => {
+  await expectRestoredBatch(await openRestoredChat("batch"));
+  expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
+});
+
+test("A reloaded chat restores a draft opened from its batch and returns to that batch", async () => {
+  const restored = await openRestoredChat("detail");
+  const detail = await screen.findByTestId("mail-draft-sidebar");
+  await within(detail).findByText("Message contents 2");
+  const back = await waitFor(() => {
+    const link = queryAllByRoleFast("link").find((candidate) => {
+      return candidate.textContent?.trim() === "Back to emails";
+    });
+    expect(link).toBeDefined();
+    return link!;
+  });
+  click(back);
+  await expectRestoredBatch(restored);
+});
 
 async function streamingBatchChat() {
   const runId = "d0000000-0000-4000-a000-000000000861";

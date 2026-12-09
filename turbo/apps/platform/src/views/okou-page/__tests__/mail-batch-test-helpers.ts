@@ -61,9 +61,9 @@ function storedBatchId(batch: MailDraftBatch): string {
   const key = JSON.stringify([batch.mailDraftIds, batch.title]);
   let hex = "";
   for (let seed = 0; seed < 4; seed += 1) {
-    let hash = 0x811c9dc5 ^ seed;
+    let hash = 0x81_1c_9d_c5 ^ seed;
     for (let index = 0; index < key.length; index += 1) {
-      hash = Math.imul(hash ^ key.charCodeAt(index), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ key.charCodeAt(index), 0x01_00_01_93) >>> 0;
     }
     hex += hash.toString(16).padStart(8, "0");
   }
