@@ -22,6 +22,7 @@ import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import kotlin.math.roundToInt
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,6 +67,17 @@ class ScreenshotScenario {
         fun text(label: String) = By.pkg(app.packageName).text(label)
         fun contains(label: String) = By.pkg(app.packageName).textContains(label)
         fun action(label: String) = By.pkg(app.packageName).desc(label)
+        val minTargetPx = (48 * density).roundToInt()
+        fun fullAction(node: UiObject2): UiObject2? =
+            generateSequence(node) { it.parent }.firstOrNull { candidate ->
+                candidate.isEnabled && candidate.isClickable &&
+                    candidate.visibleBounds.width() >= minTargetPx &&
+                    candidate.visibleBounds.height() >= minTargetPx
+            }
+        fun tapAction(label: String) {
+            val node = nav.await(action(label)) { fullAction(it) != null }
+            checkNotNull(fullAction(node)).click()
+        }
         fun awaitDisplay() {
             check(device.wait(
                 object : Condition<UiDevice, Boolean> {
@@ -113,23 +125,20 @@ class ScreenshotScenario {
                 ActivityScenario.launch(MainActivity::class.java).use {
                     try {
                         nav.await(text("Personal chat")) { it.isEnabled }.click()
-                        nav.await(contains(if (dark) app.getString(R.string.history_run_failed) else USAGE_REPLY))
-                        val credit = nav.await(action("Credit usage")) { node ->
-                            node.isEnabled && node.isClickable &&
-                                node.visibleBounds.height() >= (48 * density).toInt()
-                        }
+                        nav.await(contains(if (dark) app.getString(R.string.run_failure_unknown_title) else USAGE_REPLY))
+                        nav.await(action("Credit usage")) { fullAction(it) != null }
                         check(usage.reads.size == 1)
                         if (name == "light-phone" || name == "dark-failed") {
                             if (!dark) nav.await(action("Copy reply"))
                             ScreenshotCapture.capture("$name-actions.png")
                         }
-                        credit.click()
+                        tapAction("Credit usage")
                         nav.await(contains("Total credits"))
                         nav.await(contains("Recorded model name"))
                         ScreenshotCapture.capture("$name-usage.png")
                         if (name == "light-phone") {
                             device.pressBack()
-                            nav.await(action("Share reply")) { it.isEnabled && it.isClickable }.click()
+                            tapAction("Share reply")
                             nav.await(contains("Only you can open this link."))
                             nav.await(contains(USAGE_REPLY))
                             ScreenshotCapture.capture("light-phone-share.png")
