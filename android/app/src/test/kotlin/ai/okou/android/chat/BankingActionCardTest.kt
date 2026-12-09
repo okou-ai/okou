@@ -4,8 +4,10 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +15,8 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import java.util.concurrent.CountDownLatch
@@ -31,6 +35,68 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class BankingActionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun liveAccountReorderingKeepsKeyboardFocusWithTheAccountIdentity() {
+        val instrumentation =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        BankingApiFixture().use { api ->
+            val initial = api.status.connection!!
+            api.status =
+                api.status.copy(
+                    connection =
+                        initial.copy(
+                            accounts =
+                                initial.accounts +
+                                    initial.accounts
+                                        .first()
+                                        .copy(id = BANK_REPAIR_ACCOUNT, name = "Second checking"),
+                        ),
+                )
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithText("Second checking").performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNodeWithText("Second checking").assertIsFocused()
+                api.status =
+                    api.status.copy(
+                        connection =
+                            api.status.connection!!.copy(
+                                accounts = api.status.connection!!.accounts.reversed(),
+                            ),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntil(5_000) {
+                    compose
+                        .onNodeWithText("Second checking")
+                        .fetchSemanticsNode()
+                        .boundsInRoot
+                        .top <
+                        compose
+                            .onNodeWithText("Business checking")
+                            .fetchSemanticsNode()
+                            .boundsInRoot
+                            .top
+                }
+                compose.onNodeWithText("Second checking").assertIsFocused()
+            } finally {
+                try {
+                    compose.runOnIdle { store.clear() }
+                } finally {
+                    instrumentation.resetInTouchMode()
+                }
+            }
+        }
+    }
 
     @Test
     fun openAccountReviewReturnsToSelectionWhenTheGrantExpiresElsewhere() {
@@ -110,6 +176,13 @@ class BankingActionCardTest {
                     shadowOf(compose.activity).nextStartedActivity.dataString,
                 )
                 assertNull(shadowOf(compose.activity).nextStartedActivity)
+                compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                api.readStatus = 400
+                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.waitUntilAtLeastOneExists(hasText("Couldn’t load banking access."), 5_000)
+                compose.onNodeWithText("Connect bank").assertIsEnabled()
+                assertNull(shadowOf(compose.activity).nextStartedActivity)
+                api.readStatus = 200
                 api.connectUrl = "https://credential@connect.finicity.com/fixture"
                 compose.onNodeWithText("Connect bank").performClick()
                 compose.waitUntilAtLeastOneExists(

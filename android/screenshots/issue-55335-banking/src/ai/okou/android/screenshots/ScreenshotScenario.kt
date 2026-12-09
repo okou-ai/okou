@@ -131,6 +131,7 @@ class ScreenshotScenario {
         val authentication = app.authentication as TestAuthentication
         val oldAuth = authentication.state.value
         val oldChats = app.chatService
+        val oldComposer = app.composerService
         val oldRealtime = app.realtimeService
         val oldInitial = app.initialPreferences
         val preferences = app.snapshotApiPreferences()
@@ -180,6 +181,7 @@ class ScreenshotScenario {
                 ),
             )
             app.chatService = fixture.composer.service
+            app.composerService = fixture.composer.service
             app.realtimeService = realtime
             app.initialPreferences =
                 testPreferences()
@@ -207,6 +209,7 @@ class ScreenshotScenario {
                     { fixture.close() },
                     {
                         app.chatService = oldChats
+                        app.composerService = oldComposer
                         app.realtimeService = oldRealtime
                         app.initialPreferences = oldInitial
                     },

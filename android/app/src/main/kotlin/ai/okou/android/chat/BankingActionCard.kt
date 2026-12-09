@@ -152,11 +152,11 @@ internal fun BankingStatusNote(state: BankingState, key: BankingCardKey) {
     if (grant != null) {
         RecoveryNote(stringResource(R.string.banking_active, grant.accountIds.size))
         grant.expiresAt?.let { expiry ->
-            val instant = java.time.Instant.parse(expiry)
+            val instant = kotlin.time.Instant.parse(expiry)
             val formatted =
                 android.text.format.DateUtils.formatDateTime(
                     LocalContext.current,
-                    instant.toEpochMilli(),
+                    instant.toEpochMilliseconds(),
                     android.text.format.DateUtils.FORMAT_SHOW_DATE or
                         android.text.format.DateUtils.FORMAT_SHOW_TIME,
                 )

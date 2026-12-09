@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -107,7 +108,9 @@ internal fun BankingAccessSheet(
             ConversationActionText(stringResource(R.string.banking_scope))
             BankingStatusNote(state, key)
         }
-        for (institution in state.status?.connection?.repairInstitutions.orEmpty()) {
+        for (institution in state.status?.connection?.repairInstitutions.orEmpty()) key(
+            institution.institutionLoginId,
+        ) {
             ListItem(
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
@@ -134,7 +137,7 @@ internal fun BankingAccessSheet(
                     }
                 }
             }
-            for (account in healthy) {
+            for (account in healthy) key(account.id) {
                 val checked = account.id in ids
                 ListItem(
                     modifier =
