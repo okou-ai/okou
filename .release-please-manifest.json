@@ -32,6 +32,7 @@
   "crates/guest-state-restore": "0.4.94",
   "crates/guest-write-file": "0.1.372",
   "crates/runner": "0.261.3",
+  "crates/runner-browser": "0.1.0",
   "crates/runner-executor": "0.30.3",
   "crates/runner-host": "0.12.69",
   "crates/runner-lifecycle": "0.19.35",
