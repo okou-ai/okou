@@ -6,13 +6,19 @@ import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.CanonicalMailDraftService
 import ai.okou.android.chat.MailDraftProvider
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
@@ -73,6 +79,7 @@ class ApiClientTest {
             server.enqueue(MockResponse().setChunkedBody("over limit", 2))
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setChunkedBody("download", 2))
             assertEquals(MailDraftProvider.OUTLOOK, service.get(id).provider)
             assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
@@ -93,9 +100,10 @@ class ApiClientTest {
             } finally {
                 file.delete()
             }
-            val requests = List(6) { server.takeRequest() }
+            assertEquals(1, tokens.renewals)
+            val requests = List(7) { server.takeRequest() }
             assertEquals(
-                listOf("GET", "GET", "GET", "POST", "DELETE", "GET"),
+                listOf("GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
                 requests.map { it.method },
             )
             assertEquals(route, requests[0].path)
@@ -105,7 +113,47 @@ class ApiClientTest {
             )
             assertEquals("$route/send", requests[3].path)
             assertEquals(route, requests[4].path)
-            assertTrue(requests.all { it.getHeader("Authorization") == "Bearer workspace-token" })
+            assertEquals(requests[1].path, requests.last().path)
+            assertTrue(
+                requests.dropLast(1).all {
+                    it.getHeader("Authorization") == "Bearer workspace-token"
+                },
+            )
+            assertEquals("Bearer replacement", requests.last().getHeader("Authorization"))
+        }
+    }
+
+    @Test
+    fun closingAMailPartReadWhileItsBodyIsIncompleteReleasesTheDownload() = runTest {
+        server.enqueue(MockResponse().setBody("partial").setHeader("Content-Length", "1024"))
+        val directory = Files.createTempDirectory("okou-mail-preview")
+        val target = Files.createFile(directory.resolve("draft.part"))
+        try {
+            target.fileSystem.newWatchService().use { writes ->
+                directory.register(writes, ENTRY_MODIFY)
+                client().use { api ->
+                    val download = async {
+                        api.copyMailDraftPart(
+                            "aa9b63e4-1b2c-41c3-8b45-3fc523c23111",
+                            "part",
+                            target.toFile(),
+                            1_024,
+                        )
+                    }
+                    withContext(Dispatchers.IO) {
+                        withTimeout(5.seconds) {
+                            while (Files.size(target) == 0L) {
+                                check(runInterruptible { writes.take() }.reset())
+                            }
+                        }
+                        withTimeout(4.seconds) { download.cancelAndJoin() }
+                    }
+                    assertTrue(download.isCancelled)
+                }
+            }
+        } finally {
+            Files.deleteIfExists(target)
+            Files.deleteIfExists(directory)
         }
     }
 

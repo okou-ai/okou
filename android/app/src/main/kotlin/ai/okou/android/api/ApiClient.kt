@@ -162,6 +162,7 @@ class ApiClient(
     private val required = MutableStateFlow<RequiredUpdate?>(null)
     val updateRequired = required.asStateFlow()
     private val http: okhttp3.OkHttpClient
+    private val readHttp: okhttp3.OkHttpClient
     private val writes: CanonicalApi
     private val reads: CanonicalApi
 
@@ -196,6 +197,7 @@ class ApiClient(
                     )
                 }
                 .build()
+        readHttp = http.forCanonicalReads()
         val retrofit =
             Retrofit.Builder()
                 .baseUrl(origin)
@@ -204,12 +206,7 @@ class ApiClient(
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
         writes = retrofit.create(CanonicalApi::class.java)
-        reads =
-            retrofit
-                .newBuilder()
-                .client(http.forCanonicalReads())
-                .build()
-                .create(CanonicalApi::class.java)
+        reads = retrofit.newBuilder().client(readHttp).build().create(CanonicalApi::class.java)
     }
 
     suspend fun organization(): Organization = read { organization(it) }
@@ -637,8 +634,10 @@ class ApiClient(
         readMailDraftPart(id, partId, limit) { it.bytes() }
 
     internal suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
-        readMailDraftPart(id, partId, limit) { body ->
-            file.outputStream().use { body.byteStream().copyTo(it) }
+        withContext(dispatcher) {
+            file.outputStream().use { output ->
+                readMailDraftPart(id, partId, limit) { body -> body.byteStream().copyTo(output) }
+            }
         }
     }
 
@@ -648,15 +647,19 @@ class ApiClient(
         limit: Long,
         consume: (ResponseBody) -> T,
     ): T = read { token ->
-        val response = mailDraftPart(token, id, partId)
-        val body = response.body() ?: throw ApiFailure.IncompatibleResponse()
-        val result =
-            try {
-                body.bounded(limit).use(consume)
-            } catch (_: ResponseLimitExceeded) {
-                throw ApiFailure.IncompatibleResponse()
-            }
-        Response.success(response.code(), result)
+        val request = mailDraftPart(token, id, partId).request()
+        // Keep cancellation active while the binary body is being consumed.
+        readHttp.newCall(request).awaitResponse { response ->
+            if (response.code != 200) throw ApiFailure.IncompatibleResponse()
+            val body = checkNotNull(response.body)
+            val result =
+                try {
+                    body.bounded(limit).use(consume)
+                } catch (_: ResponseLimitExceeded) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+            Response.success(result)
+        }
     }
 
     private suspend fun <T> write(

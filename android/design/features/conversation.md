@@ -846,6 +846,8 @@ Show the provider, From, recipients, subject, body and available attachments.
 Render safe text formatting natively and load CID images only from the
 authenticated draft part route. Keep remote images inert. Open attachments
 with the native preview and an explicit viewer handoff when applicable.
+Closing an attachment preview stops its download. Closing review stops its
+pending inline image loads.
 Reconnect the affected account when the server reports that access is
 missing. Refresh mounted drafts on foreground and matching realtime changes.
 

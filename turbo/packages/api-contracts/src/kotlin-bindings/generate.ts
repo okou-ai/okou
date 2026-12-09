@@ -174,7 +174,11 @@ export function renderKotlinFiles(
       retrofitHttpMethod(route.method, request),
       path.path,
     );
-    return `${binary ? "    @Streaming\n" : ""}    ${annotation}\n    suspend fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")}): Response<${typeName(response)}>`;
+    const signature = `fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")})`;
+    if (binary) {
+      return `    @Streaming\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
+    }
+    return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
   });
   const constants = {
     CLIENT_TYPE: CLIENT_TYPE_ANDROID,
@@ -189,6 +193,7 @@ export function renderKotlinFiles(
     imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
     if (response === "ResponseBody") {
       imports.add("okhttp3.ResponseBody");
+      imports.add("retrofit2.Call");
       imports.add("retrofit2.http.Streaming");
     }
     if (request) imports.add("retrofit2.http.Body");

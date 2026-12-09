@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import okhttp3.ResponseBody
+import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -42,11 +43,11 @@ internal interface CanonicalApi {
 
     @Streaming
     @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")
-    suspend fun `mailDraftPart`(
+    fun `mailDraftPart`(
         @Header("Authorization") token: String,
         @Path("mailDraftId") `pathMailDraftId`: String,
         @Path("partId") `pathPartId`: String,
-    ): Response<ResponseBody>
+    ): Call<ResponseBody>
 
     @GET("/api/browser/authorization-requests/{requestToken}")
     suspend fun `browserAuthorizationRequest`(
