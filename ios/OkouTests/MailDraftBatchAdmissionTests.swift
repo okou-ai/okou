@@ -78,7 +78,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     let action = try XCTUnwrap(
       ChatMailDraftBatchAction(
         value: MailDraftBatchHTTPFixture.link(), webURL: fixture.http.baseURL))
-    let batch = registry.mailDraftBatch(action)
+    let batch = try registry.mailDraftBatch(action, batch: MailDraftBatchHTTPFixture.batch())
     let operation = Task { await batch.discard(id: MailDraftBatchHTTPFixture.ids[0]) }
     addTeardownBlock { @MainActor in
       registry.close()
@@ -156,7 +156,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     registry.activate()
     let action = try XCTUnwrap(
       ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
-    let batch = registry.mailDraftBatch(action)
+    let batch = try registry.mailDraftBatch(action, batch: Fixture.batch())
     await batch.load()
     armed.withLock { $0 = true }
     let operation = Task { await batch.send(ids: Fixture.ids) }
@@ -242,8 +242,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     }
     registry.activate()
     let action = try XCTUnwrap(
-      ChatMailDraftBatchAction(value: Fixture.link(ids: allIDs), webURL: fixture.http.baseURL))
-    let batch = registry.mailDraftBatch(action)
+      ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
+    let batch = try registry.mailDraftBatch(action, batch: Fixture.batch(ids: allIDs))
     await batch.load()
     let reviewedCount = fixture.state.withLock { $0.requests.count }
     fixture.state.withLock { $0.drafts[allIDs[2]]?.status = "sent" }

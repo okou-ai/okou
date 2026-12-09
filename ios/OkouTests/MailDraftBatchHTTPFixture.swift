@@ -1,3 +1,4 @@
+import ChatData
 import ChatDataTestSupport
 import Foundation
 import Synchronization
@@ -12,6 +13,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
     "63010000-0000-4000-8000-0000000000f1", "63010000-0000-4000-8000-0000000000f2"
   ]
   static let outsideID = "63010000-0000-4000-8000-0000000000ee"
+  /// The stored batch whose review link most tests open; it holds `ids` by default.
+  static let batchID = "63010000-0000-4000-8000-0000000000b1"
+  static let otherBatchID = "63010000-0000-4000-8000-0000000000b2"
   /// More standalone drafts than one conversation may read at once.
   static let readBudgetIDs = (1...20).map {
     "63010000-0000-4000-8000-" + String(format: "%012x", 0x100 + $0)
@@ -32,11 +36,18 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var sendErrorCodeOnce: String?
   }
 
+  struct Batch: Sendable {
+    var title = "Batch email"
+    var ids: [String]
+    var readStatus = 200
+  }
+
   struct State: Sendable {
     var drafts = Dictionary(
       uniqueKeysWithValues: MailDraftBatchHTTPFixture.allIDs.enumerated().map { index, id in
         (id, Draft(subject: "Email \(index + 1)", provider: index == 3 ? "outlook" : "gmail"))
       })
+    var batches = [MailDraftBatchHTTPFixture.batchID: Batch(ids: MailDraftBatchHTTPFixture.ids)]
     var requests: [URLRequest] = []
   }
 
@@ -58,6 +69,11 @@ final class MailDraftBatchHTTPFixture: Sendable {
     http = ChatHTTPFixture { request in
       let response = try state.withLock { value in
         value.requests.append(request)
+        if request.httpMethod == "GET", let path = request.url?.path,
+          path.hasPrefix(Self.batchPath(""))
+        {
+          return Self.batchResponse(id: String(path.dropFirst(Self.batchPath("").count)), value)
+        }
         guard let path = request.url?.path,
           let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
@@ -101,14 +117,42 @@ final class MailDraftBatchHTTPFixture: Sendable {
     }
   }
 
+  func batchReadCount(_ id: String = MailDraftBatchHTTPFixture.batchID) -> Int {
+    state.withLock { value in
+      value.requests.filter { $0.url?.path == Self.batchPath(id) }.count
+    }
+  }
+
   static func path(_ id: String) -> String { "/api/mail/drafts/" + id }
 
-  static func link(ids: [String] = MailDraftBatchHTTPFixture.ids, title: String? = nil) -> String {
-    var components = URLComponents()
-    components.path = "/mail/drafts/batch"
-    components.queryItems = [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
-    if let title { components.queryItems?.append(URLQueryItem(name: "title", value: title)) }
-    return components.string!
+  static func batchPath(_ id: String) -> String { "/api/mail/batches/" + id }
+
+  static func link(batch: String = MailDraftBatchHTTPFixture.batchID) -> String {
+    "/mail/drafts/batch?batch=" + batch
+  }
+
+  /// A stored batch as the API returns it, for tests that begin after the card read it.
+  static func batch(
+    ids: [String] = MailDraftBatchHTTPFixture.ids, title: String = "Batch email"
+  ) throws -> ChatMailDraftBatch {
+    let drafts = ids.map { ["mailDraftId": $0, "provider": "gmail", "status": "draft"] }
+    let data = try JSONSerialization.data(withJSONObject: ["title": title, "drafts": drafts])
+    return try JSONDecoder().decode(ChatMailDraftBatch.self, from: data)
+  }
+
+  private static func batchResponse(id: String, _ state: State) -> ChatHTTPResponse {
+    guard let batch = state.batches[id] else { return failure(404) }
+    guard batch.readStatus == 200 else { return failure(batch.readStatus) }
+    let drafts = batch.ids.map { draftID in
+      [
+        "mailDraftId": draftID, "provider": state.drafts[draftID]?.provider ?? "gmail",
+        "status": state.drafts[draftID]?.status ?? "deleted"
+      ]
+    }
+    let data = try! JSONSerialization.data(withJSONObject: [
+      "title": batch.title, "drafts": drafts
+    ])
+    return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
   }
 
   private static func failure(_ status: Int, code: String? = nil) -> ChatHTTPResponse {

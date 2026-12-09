@@ -198,7 +198,7 @@ private struct MessageRenderUnitView: View {
         MailDraftBatchEntry(
           action: action, approvals: approvals, loadsState: message.loadsActions)
       } else {
-        Link(action.title, destination: action.url)
+        MailDraftBatchWebLink(action: action)
       }
     case .computerAuthorization(let action):
       if let approvals = message.approvals {

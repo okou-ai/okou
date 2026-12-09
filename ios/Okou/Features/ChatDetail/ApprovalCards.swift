@@ -97,9 +97,8 @@ final class ApprovalCardRegistry {
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
-  private var mailDraftBatches = RetainedCards<
-    ChatMailDraftBatchAction.Identity, MailDraftBatchStore
-  >()
+  private var mailDraftBatchLinks = RetainedCards<String, MailDraftBatchLinkStore>()
+  private var mailDraftBatches = RetainedCards<String, MailDraftBatchStore>()
   private var computers = RetainedCards<
     ChatComputerAuthorizationAction, ComputerAuthorizationStore
   >()
@@ -171,14 +170,27 @@ final class ApprovalCardRegistry {
       activate: { $0.activate() }, close: { $0.close() })
   }
 
-  func mailDraftBatch(_ action: ChatMailDraftBatchAction) -> MailDraftBatchStore {
-    let key = action.identity
-    let cards = action.ids.map(resolveMailDraft)
+  func mailDraftBatchLink(_ action: ChatMailDraftBatchAction) -> MailDraftBatchLinkStore {
+    mailDraftBatchLinks.resolve(
+      action.batchID, state: lifecycleState,
+      make: {
+        MailDraftBatchLinkStore(action: action, client: client, graph: graph, didFail: didFail)
+      },
+      activate: { $0.activate() }, close: { $0.close() })
+  }
+
+  /// A stored batch's members never change, so its first confirmed read builds the review.
+  func mailDraftBatch(
+    _ action: ChatMailDraftBatchAction, batch: ChatMailDraftBatch
+  ) -> MailDraftBatchStore {
+    let key = action.batchID
+    let cards = batch.drafts.map { resolveMailDraft($0.mailDraftId) }
     return mailDraftBatches.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftBatchStore(
-          action: action, cards: cards, graph: graph, enabled: mailBatchEnabled,
+          action: action, title: batch.title, cards: cards, graph: graph,
+          enabled: mailBatchEnabled,
           didBeginOperation: { [weak self] card in self?.mailDraftBatches.retain(card, for: key) },
           didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) })
       },
@@ -196,6 +208,7 @@ final class ApprovalCardRegistry {
   func refreshMailDrafts(ids: Set<String>? = nil) async {
     guard !closed else { return }
     let normalized = ids.map { Set($0.map { $0.lowercased() }) }
+    for link in mailDraftBatchLinks.liveCards() { link.invalidate(ids: normalized) }
     let cards = mailDrafts.liveCards().filter {
       $0.isActive && $0.hasDemand && (normalized == nil || normalized?.contains($0.id) == true)
     }
@@ -326,6 +339,7 @@ final class ApprovalCardRegistry {
     active = true
     deviceApprovals.forEachLive { $0.activate() }
     mailDrafts.forEachLive { $0.activate() }
+    mailDraftBatchLinks.forEachLive { $0.activate() }
     mailDraftBatches.forEachLive { $0.activate() }
     computers.forEachLive { $0.activate() }
     sshCards.forEachLive { $0.activate() }
@@ -341,6 +355,7 @@ final class ApprovalCardRegistry {
   func deactivate() {
     active = false
     deviceApprovals.forEachLive { $0.deactivate() }
+    mailDraftBatchLinks.forEachLive { $0.deactivate() }
     mailDraftBatches.forEachLive { $0.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
@@ -369,6 +384,7 @@ final class ApprovalCardRegistry {
     closed = true
     active = false
     deviceApprovals.closeAll { $0.deactivate() }
+    mailDraftBatchLinks.closeAll { $0.close() }
     mailDraftBatches.closeAll { $0.close() }
     mailDrafts.closeAll { $0.close() }
     computers.closeAll { $0.close() }

@@ -15,12 +15,21 @@ struct MailDraftBatchEntry: View {
   }
 }
 
+/// The review link itself, for a client that does not open the batch natively.
+struct MailDraftBatchWebLink: View {
+  let action: ChatMailDraftBatchAction
+
+  var body: some View {
+    Link(String(localized: "Batch email"), destination: action.url)
+  }
+}
+
 private struct MailDraftBatchGate: View {
   let action: ChatMailDraftBatchAction
   let approvals: ApprovalCardRegistry
   let loadsState: Bool
   @LoadableValue private var enabled: Loadable<Bool>
-  @State private var store: MailDraftBatchStore?
+  @State private var link: MailDraftBatchLinkStore?
 
   init(action: ChatMailDraftBatchAction, approvals: ApprovalCardRegistry, loadsState: Bool) {
     self.action = action
@@ -30,26 +39,98 @@ private struct MailDraftBatchGate: View {
   }
 
   var body: some View {
-    // Keep the loading task mounted while the enabled card has no store to display.
+    // Keep the resolving task mounted while the enabled card has no link store to display.
     VStack(alignment: .leading, spacing: 0) {
       if enabled.data == true {
-        if let store {
-          MailDraftBatchCard(store: store, loadsState: loadsState)
-            .id(action.identity)
+        if let link {
+          MailDraftBatchLinkPhase(link: link, approvals: approvals, loadsState: loadsState)
+            .id(action.batchID)
         }
       } else {
-        Link(action.title, destination: action.url)
+        MailDraftBatchWebLink(action: action)
       }
     }
-    .task(id: enabled.data == true ? action.identity : nil) {
-      if enabled.data == true {
-        store = approvals.mailDraftBatch(action)
-      } else {
-        store?.cancelSending()
-        store = nil
+    .task(id: enabled.data == true ? action.batchID : nil) {
+      link = enabled.data == true ? approvals.mailDraftBatchLink(action) : nil
+    }
+  }
+}
+
+/// A streaming or inactive transcript shows the card without reading the batch.
+private struct MailDraftBatchLinkPhase: View {
+  let link: MailDraftBatchLinkStore
+  let approvals: ApprovalCardRegistry
+  let loadsState: Bool
+  @LoadableValue private var presentation: Loadable<MailDraftBatchLinkStore.Presentation>
+
+  init(link: MailDraftBatchLinkStore, approvals: ApprovalCardRegistry, loadsState: Bool) {
+    self.link = link
+    self.approvals = approvals
+    self.loadsState = loadsState
+    _presentation = LoadableValue(link.presentation)
+  }
+
+  var body: some View {
+    if loadsState, presentation.data?.isActive == true {
+      MailDraftBatchLinkValue(link: link, approvals: approvals)
+    } else {
+      MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
+    }
+  }
+}
+
+private struct MailDraftBatchLinkValue: View {
+  let link: MailDraftBatchLinkStore
+  let approvals: ApprovalCardRegistry
+  @LoadableValue private var batch: Loadable<ChatMailDraftBatch?>
+  @State private var store: MailDraftBatchStore?
+
+  init(link: MailDraftBatchLinkStore, approvals: ApprovalCardRegistry) {
+    self.link = link
+    self.approvals = approvals
+    _batch = LoadableValue(task: link.batch, keepLast: true)
+  }
+
+  private var loaded: ChatMailDraftBatch? { batch.data ?? nil }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      switch batch {
+      case .hasData(let value?):
+        if let store {
+          MailDraftBatchCard(store: store, recorded: value.drafts)
+        } else {
+          MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
+        }
+      case .hasData(nil):
+        MailDraftBatchPendingCard(status: String(localized: "Email batch unavailable"))
+      case .loading:
+        MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
+      case .hasError:
+        Button {
+          link.refresh()
+        } label: {
+          ChatCardSummary(
+            title: String(localized: "Batch email"), icon: "mail", subtitle: nil,
+            status: String(localized: "Tap to try again"))
+        }
+        .buttonStyle(.plain)
       }
+    }
+    .task(id: loaded != nil) {
+      if let loaded { store = approvals.mailDraftBatch(link.action, batch: loaded) }
     }
     .onDisappear { store?.cancelSending() }
+  }
+}
+
+private struct MailDraftBatchPendingCard: View {
+  let status: String
+
+  var body: some View {
+    ChatCardSummary(
+      title: String(localized: "Batch email"), icon: "mail", subtitle: nil, status: status,
+      showsDisclosure: false)
   }
 }
 
@@ -63,7 +144,8 @@ private struct MailDraftBatchCard: View {
   private static let pageSize = 20
 
   let store: MailDraftBatchStore
-  let loadsState: Bool
+  /// Each member's status as Okou recorded it at the latest batch read.
+  let recorded: [ChatMailDraftBatch.Member]
   @LoadableValue private var values: Loadable<[MailDraftBatchStore.Item]>
   @LoadableValue private var working: Loadable<Bool>
   @LoadableValue private var activation: Loadable<[Int]>
@@ -76,9 +158,9 @@ private struct MailDraftBatchCard: View {
   @State private var expanded = Set<String>()
   @State private var confirmation: MailDraftBatchConfirmation?
 
-  init(store: MailDraftBatchStore, loadsState: Bool) {
+  init(store: MailDraftBatchStore, recorded: [ChatMailDraftBatch.Member]) {
     self.store = store
-    self.loadsState = loadsState
+    self.recorded = recorded
     _values = LoadableValue(store.items)
     _working = LoadableValue(store.workingValue)
     _activation = LoadableValue(store.activationValue)
@@ -89,8 +171,13 @@ private struct MailDraftBatchCard: View {
   private var readyIDs: [String] { items.filter(\.isReady).map(\.id) }
   private var selectedIDs: [String] { readyIDs.filter { selected.contains($0) } }
   private var summaryStatus: String {
-    let sent = items.filter { $0.draft?.status == .sent }.count
-    return String(localized: "\(sent) sent · \(readyIDs.count) ready")
+    let record = Dictionary(
+      recorded.map { ($0.mailDraftId, $0.status) }, uniquingKeysWith: { first, _ in first })
+    // A member read or written during this visit is newer than the batch's record.
+    let statuses = items.map { item in item.draft?.status ?? record[item.id].flatMap { $0 } }
+    let sent = statuses.filter { $0 == .sent }.count
+    let unsent = statuses.filter { $0 == .draft }.count
+    return String(localized: "\(sent) sent · \(unsent) not sent")
   }
   private var filtered: [MailDraftBatchStore.Item] {
     items.filter { item in
@@ -111,20 +198,15 @@ private struct MailDraftBatchCard: View {
       showsDetails = true
     } label: {
       ChatCardSummary(
-        title: store.action.title, icon: "mail",
+        title: store.title, icon: "mail",
         subtitle: String(localized: "\(store.cards.count) emails"), status: summaryStatus)
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("mail-draft-batch")
-    .task(id: loadsState ? activation.data ?? [] : []) {
-      if loadsState {
-        await store.load()
-      }
-    }
     .sheet(isPresented: $showsDetails) {
       let rows = filtered
       let visible = rows.prefix(visibleLimit)
-      OkouApprovalSheet(title: store.action.title, detents: [.large]) {
+      OkouApprovalSheet(title: store.title, detents: [.large]) {
         controls
         ForEach(visible) { item in
           if let card = store.cards.first(where: { $0.id == item.id }) {
@@ -151,7 +233,8 @@ private struct MailDraftBatchCard: View {
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
         .disabled(!reviewReady || isWorking || selectedIDs.isEmpty || confirmation != nil)
       }
-      .task {
+      // Only an open review reads its emails, again whenever the conversation reactivates them.
+      .task(id: activation.data ?? []) {
         await store.refresh()
         guard !Task.isCancelled else { return }
         initializeSelection()

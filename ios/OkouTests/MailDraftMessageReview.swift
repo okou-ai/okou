@@ -48,7 +48,8 @@ final class MailDraftMessageReview {
     fixture.http.session.invalidateAndCancel()
   }
 
-  /// Open each review offered by a durable message through the real card registry.
+  /// Open each review offered by a durable message through the real card registry: read the
+  /// stored batch a link names, then review its emails as the opened sheet does.
   func open(_ source: String) async throws -> Opened {
     let content = await markdown.content(for: source)
     let blocks = MessageActionBody.blocks(
@@ -58,7 +59,9 @@ final class MailDraftMessageReview {
     for block in blocks {
       switch block {
       case .mailDraftBatch(let action):
-        let batch = approvals.mailDraftBatch(action)
+        let link = approvals.mailDraftBatchLink(action)
+        let stored = try await approvals.stateStore.get(link.batch).value
+        let batch = try approvals.mailDraftBatch(action, batch: XCTUnwrap(stored))
         await batch.refresh()
         opened.batches.append(batch)
       case .mailDraft(let id):
