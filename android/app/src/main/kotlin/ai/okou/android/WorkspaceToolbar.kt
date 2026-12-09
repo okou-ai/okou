@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatListFilter
+import ai.okou.android.chat.ChatListMotionEasing
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chat.icon
@@ -10,6 +11,12 @@ import ai.okou.android.updates.UpdateToolbarButton
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -56,7 +63,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -128,10 +134,10 @@ private fun workspaceIntegratedSearchControlHeight(): Dp {
 internal fun WorkspaceSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
-    expansion: () -> Float,
+    expansion: () -> Float = { 1f },
     leading: @Composable () -> Unit,
     field: @Composable (Modifier) -> Unit,
-    actions: (@Composable () -> Unit)? = null,
+    actions: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val inset =
         when {
@@ -142,35 +148,22 @@ internal fun WorkspaceSearchToolbar(
         }
     val homeEndSpace = toolbarSearchGap + toolbarActionWidth + inset
     val endSpace = lerp(homeEndSpace, 16.dp, expansion())
-    Row(
-        Modifier.widthIn(max = 720.dp)
-            .fillMaxWidth()
-            .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
-            .padding(start = inset, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading()
-        Spacer(Modifier.width(toolbarSearchGap))
-        field(Modifier.weight(1f))
-        if (actions == null) {
+    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Row(
+            Modifier.fillMaxWidth()
+                .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
+                .padding(start = inset, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Spacer(Modifier.width(toolbarSearchGap))
+            field(Modifier.weight(1f))
             Spacer(Modifier.width(endSpace))
-        } else {
-            Box(
-                Modifier.width(endSpace)
-                    .then(if (endSpace < homeEndSpace) Modifier.clipToBounds() else Modifier),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Row(
-                    Modifier.wrapContentWidth(Alignment.End, unbounded = true)
-                        .width(homeEndSpace)
-                        .padding(start = toolbarSearchGap, end = inset),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    actions()
-                }
-            }
         }
+        // Anchor action bounds to the end of the frame as the field's reserve changes.
+        actions?.invoke(
+            Modifier.width(homeEndSpace).padding(start = toolbarSearchGap, end = inset),
+        )
     }
 }
 
@@ -230,67 +223,124 @@ internal fun WorkspaceSearchField(
 }
 
 @Composable
-internal fun WorkspaceListToolbar(
+internal fun WorkspaceListSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
-    searchExpansion: () -> Float,
+    transition: Transition<Boolean>,
     avatar: (@Composable () -> Unit)?,
-    searchFocus: FocusRequester,
-    onSearchFocusChanged: (Boolean) -> Unit,
-    openSearch: (() -> Unit)?,
+    searchBack: @Composable () -> Unit,
+    field: @Composable (Modifier, Boolean) -> Unit,
     actions: @Composable () -> Unit,
 ) {
-    val label = stringResource(R.string.chat_search_workspace)
+    val expansion =
+        transition.animateFloat(
+            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = ChatListMotionEasing) },
+            label = "Search field width",
+        ) { search ->
+            if (search) 1f else 0f
+        }
     WorkspaceSearchToolbar(
         widthDp = widthDp,
         listWidth = listWidth,
-        expansion = searchExpansion,
+        expansion = { expansion.value },
         leading = {
-            Box(Modifier.size(workspaceSearchControlHeight()).testTag("workspace_search_leading")) {
-                if (avatar == null) {
-                    Box(
-                        Modifier.matchParentSize()
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                CircleShape,
-                            ),
+            transition.AnimatedContent(
+                Modifier.size(workspaceSearchControlHeight()).testTag("workspace_search_leading"),
+                transitionSpec = {
+                    (workspaceSearchFadeIn(150, 60) togetherWith workspaceSearchFadeOut()).using(
+                        null,
                     )
-                } else avatar()
+                },
+                contentAlignment = Alignment.Center,
+            ) { search ->
+                WorkspacePaneLayer(search == transition.targetState, Modifier.fillMaxSize()) {
+                    if (search) searchBack()
+                    else if (avatar != null) avatar()
+                    else
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    CircleShape,
+                                ),
+                        )
+                }
             }
         },
         field = { modifier ->
-            BoxWithConstraints(modifier) {
-                val style = workspaceSearchTextStyle()
-                val em = with(LocalDensity.current) { style.fontSize.toDp() }
-                val textWidth = maxWidth - searchFieldEdge * 2 - searchIconSize - searchIconGap
-                val iconOnly = textWidth < em * 2
-                WorkspaceSearchField(
-                    Modifier.fillMaxWidth()
-                        .focusRequester(searchFocus)
-                        .focusProperties { canFocus = openSearch != null }
-                        .onFocusChanged { onSearchFocusChanged(it.isFocused) }
-                        .workspaceSearchFocusOutline(CircleShape)
-                        .testTag("workspace_search_entry")
-                        .semantics { if (openSearch != null) contentDescription = label },
-                    onClick = openSearch,
-                    iconOnly = iconOnly,
-                ) {
-                    if (!iconOnly) {
-                        Text(
-                            if (textWidth < em * 5) stringResource(R.string.chat_search_short)
-                            else label,
-                            Modifier.padding(vertical = 8.dp).clearAndSetSemantics {},
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = style,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            transition.AnimatedContent(
+                modifier
+                    .height(workspaceSearchControlHeight())
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                transitionSpec = {
+                    (workspaceSearchFadeIn(150, 60) togetherWith workspaceSearchFadeOut()).using(
+                        null,
+                    )
+                },
+                contentAlignment = Alignment.Center,
+            ) { search ->
+                WorkspacePaneLayer(search == transition.targetState, Modifier.fillMaxWidth()) {
+                    field(Modifier.fillMaxWidth(), search)
+                }
+            }
+        },
+        actions = { modifier ->
+            transition.AnimatedVisibility(
+                visible = { !it },
+                modifier = modifier,
+                enter = workspaceSearchFadeIn(150, 100),
+                exit = workspaceSearchFadeOut(),
+            ) {
+                WorkspacePaneLayer(interactive = !transition.targetState) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actions()
                     }
                 }
             }
         },
-        actions = actions,
     )
+}
+
+@Composable
+internal fun WorkspaceSearchEntry(
+    modifier: Modifier,
+    searchFocus: FocusRequester,
+    onSearchFocusChanged: (Boolean) -> Unit,
+    openSearch: () -> Unit,
+) {
+    val label = stringResource(R.string.chat_search_workspace)
+    BoxWithConstraints(modifier) {
+        val style = workspaceSearchTextStyle()
+        val em = with(LocalDensity.current) { style.fontSize.toDp() }
+        val textWidth = maxWidth - searchFieldEdge * 2 - searchIconSize - searchIconGap
+        val iconOnly = textWidth < em * 2
+        WorkspaceSearchField(
+            Modifier.fillMaxWidth()
+                .focusRequester(searchFocus)
+                .focusProperties { canFocus = true }
+                .onFocusChanged { onSearchFocusChanged(it.isFocused) }
+                .workspaceSearchFocusOutline(CircleShape)
+                .testTag("workspace_search_entry")
+                .semantics { contentDescription = label },
+            onClick = openSearch,
+            iconOnly = iconOnly,
+        ) {
+            if (!iconOnly) {
+                Text(
+                    if (textWidth < em * 5) stringResource(R.string.chat_search_short) else label,
+                    Modifier.padding(vertical = 8.dp).clearAndSetSemantics {},
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -306,6 +356,7 @@ internal fun WorkspaceToolbarActions(
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
+    val interactive = LocalWorkspacePaneInteractive.current
     val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
     var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
@@ -318,12 +369,15 @@ internal fun WorkspaceToolbarActions(
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
-    val activeMenu = menu?.takeIf {
-        when (it) {
-            WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
-            WorkspaceMenuPage.Overflow -> hasUpdate
-        }
-    }
+    val activeMenu =
+        menu
+            ?.takeIf { interactive }
+            ?.takeIf {
+                when (it) {
+                    WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
+                    WorkspaceMenuPage.Overflow -> hasUpdate
+                }
+            }
 
     fun closeMenu() {
         restoreMenuFocus =
@@ -331,8 +385,11 @@ internal fun WorkspaceToolbarActions(
             else filterFocus
         menu = null
     }
-    LaunchedEffect(menu, activeMenu, showFilter, hasUpdate) {
-        if (menu != null && activeMenu == null) {
+    LaunchedEffect(menu, activeMenu, interactive, showFilter, hasUpdate) {
+        if (!interactive) {
+            menu = null
+            restoreMenuFocus = null
+        } else if (menu != null && activeMenu == null) {
             if (menu == WorkspaceMenuPage.Overflow && restoreMenuAnchor)
                 restoreMenuFocus = settingsFocus
             menu = null
@@ -580,7 +637,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
-    if (items.isEmpty()) return
+    if (items.isEmpty() || !LocalWorkspacePaneInteractive.current) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =

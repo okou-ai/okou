@@ -2237,6 +2237,99 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun closingRetainsTheSearchVisitUntilItFadesAndAReopenStartsFresh() {
+        val app = compose.activity.application as ChatListApplication
+        app.responseGate.countDown()
+        awaitListAndNames()
+        val entry = compose.onNodeWithTag("workspace_search_entry")
+        val query = compose.onNodeWithTag("chat_search_query", useUnmergedTree = true)
+        val chats = compose.onNodeWithTag("search_type_Chats", useUnmergedTree = true)
+        entry.performClick()
+        chats.performClick()
+        query.performTextInput("project")
+        chats.assertIsSelected()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            query.assertTextContains("project")
+            chats.assertIsSelected()
+            compose.onNodeWithTag("chat_search").assertDoesNotExist()
+
+            compose.mainClock.advanceTimeBy(64)
+            // The outgoing pane can still be composed as the shared toolbar contracts.
+            entry.performClick()
+            compose.mainClock.advanceTimeBy(48)
+            query.assertIsFocused().performTextInput("new visit")
+            compose.mainClock.advanceTimeBy(400)
+            query.assertTextContains("new visit")
+            compose.onNodeWithTag("search_type_All").assertIsSelected()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun backDuringOpeningReversesTheFieldFromItsCurrentWidth() {
+        val app = compose.activity.application as ChatListApplication
+        app.responseGate.countDown()
+        awaitListAndNames()
+        val entry = compose.onNodeWithTag("workspace_search_entry")
+        val field = compose.onNodeWithTag("chat_search_bar")
+        val closed = entry.getUnclippedBoundsInRoot()
+        compose.mainClock.autoAdvance = false
+        try {
+            entry.performClick()
+            compose.mainClock.advanceTimeBy(96)
+            val midway = field.getUnclippedBoundsInRoot()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            val reversal = entry.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected a continuous reversal from $midway, saw $reversal",
+                reversal.right > closed.right &&
+                    reversal.right in (midway.right - 24.dp)..(midway.right + 24.dp),
+            )
+            compose.mainClock.advanceTimeBy(64)
+            assertTrue(entry.getUnclippedBoundsInRoot().right < reversal.right)
+            compose.mainClock.advanceTimeBy(400)
+            assertEquals(closed, entry.getUnclippedBoundsInRoot())
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+            compose.onNodeWithTag("chat_search_query").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun returningFromASearchResultStartsWithTheExpandedToolbar() {
+        val app = compose.activity.application as ChatListApplication
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        val field = compose.onNodeWithTag("chat_search_bar")
+        val expanded = field.getUnclippedBoundsInRoot()
+        compose
+            .onNode(
+                hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_search_results")),
+            )
+            .performClick()
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(32)
+            assertEquals(expanded, field.getUnclippedBoundsInRoot())
+            compose.onNodeWithTag("chat_list", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun verifyTransition(closeSearch: () -> Unit) {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
@@ -2276,9 +2369,13 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
             entry.performClick()
             compose.mainClock.advanceTimeBy(48)
             assertEquals(open, field.getUnclippedBoundsInRoot())
+            compose.onNodeWithTag("chat_search_query").assertIsFocused()
+            compose.onNodeWithTag("chat_list").assertDoesNotExist()
             closeSearch()
             compose.mainClock.advanceTimeBy(48)
             assertEquals(closed, entry.getUnclippedBoundsInRoot())
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+            field.assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }

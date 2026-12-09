@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
@@ -124,14 +125,93 @@ private data class SearchSources(
     val connectorReadStartedAt: TimeMark?,
 )
 
+internal class WorkspaceSearchInputFocus {
+    val requester = FocusRequester()
+    var isFocused by mutableStateOf(false)
+        private set
+
+    fun onFocusChanged(focused: Boolean) {
+        isFocused = focused
+    }
+}
+
+@Composable
+internal fun WorkspaceHubSearchField(
+    modifier: Modifier,
+    search: ChatSearchState,
+    inputFocus: WorkspaceSearchInputFocus,
+    enabled: Boolean,
+    focusOnEntry: Boolean,
+    onFocused: () -> Unit,
+    onInputFocusGained: () -> Unit,
+) {
+    val interactive = LocalWorkspacePaneInteractive.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusOnEntry, interactive) {
+        if (focusOnEntry && interactive) {
+            inputFocus.requester.requestFocus()
+            keyboard?.show()
+            onFocused()
+        }
+    }
+    Box(modifier.testTag("chat_search_bar")) {
+        WorkspaceSearchInput(
+            state = search.input,
+            label = stringResource(search.type.searchHint),
+            onClear = searchClearAction(inputFocus.requester, search::clearQuery),
+            enabled = enabled,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .focusRequester(inputFocus.requester)
+                    .onFocusChanged {
+                        inputFocus.onFocusChanged(it.isFocused)
+                        if (interactive && it.isFocused) onInputFocusGained()
+                    }
+                    .testTag("chat_search_query"),
+        )
+    }
+}
+
+@Composable
+internal fun WorkspaceSearchHeader(
+    search: ChatSearchState,
+    inputFocus: WorkspaceSearchInputFocus,
+    onClose: () -> Unit,
+    enabled: Boolean = true,
+    focusOnEntry: Boolean = false,
+    onFocused: () -> Unit = {},
+    onInputFocusGained: () -> Unit = {},
+) {
+    WorkspaceSearchToolbar(
+        widthDp = currentWindowSizeDp().width,
+        listWidth = null,
+        leading = {
+            Box(Modifier.size(workspaceSearchControlHeight()), Alignment.Center) {
+                WorkspaceSearchBackButton(onClose)
+            }
+        },
+        field = { modifier ->
+            WorkspaceHubSearchField(
+                modifier,
+                search,
+                inputFocus,
+                enabled,
+                focusOnEntry,
+                onFocused,
+                onInputFocusGained,
+            )
+        },
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkspaceSearchScreen(
     state: ChatListUiState,
     search: ChatSearchState,
-    focusOnEntry: Boolean,
-    onFocused: () -> Unit,
-    onClose: () -> Unit,
+    focusOnEntry: Boolean = false,
+    onFocused: () -> Unit = {},
+    onClose: () -> Unit = {},
     onOpen: (ConfirmedChat) -> Unit,
     resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
     remote: WorkspaceSearchResults? = null,
@@ -154,8 +234,8 @@ internal fun WorkspaceSearchScreen(
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
     trailingFilter: (@Composable (onMenuOpened: () -> Unit) -> Unit)? = null,
     startupRecovery: (@Composable () -> Unit)? = null,
-    listPaneWidth: Int? = null,
-    searchExpansion: () -> Float = { 1f },
+    includeToolbar: Boolean = true,
+    searchInputFocus: WorkspaceSearchInputFocus = remember { WorkspaceSearchInputFocus() },
     workflowCount: Int? = null,
     connectedServiceCount: Int? = null,
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
@@ -168,7 +248,10 @@ internal fun WorkspaceSearchScreen(
         { _, _ ->
         },
 ) {
-    ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
+    val interactive = LocalWorkspacePaneInteractive.current
+    if (interactive) {
+        ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
+    }
     val incomingResults =
         SearchSources(
             state,
@@ -253,10 +336,9 @@ internal fun WorkspaceSearchScreen(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    val inputFocus = remember { FocusRequester() }
-    var inputFocused by remember { mutableStateOf(false) }
+    val inputFocus = searchInputFocus.requester
     val imeVisible = WindowInsets.isImeVisible
-    val currentInputFocused by rememberUpdatedState(inputFocused)
+    val currentInputFocus by rememberUpdatedState(searchInputFocus)
     val currentImeVisible by rememberUpdatedState(imeVisible)
     val currentFocus by rememberUpdatedState(focus)
     val currentKeyboard by rememberUpdatedState(keyboard)
@@ -264,7 +346,7 @@ internal fun WorkspaceSearchScreen(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                    if (currentInputFocused) {
+                    if (currentInputFocus.isFocused) {
                         currentFocus.clearFocus()
                         currentKeyboard?.hide()
                     } else if (currentImeVisible) {
@@ -275,20 +357,12 @@ internal fun WorkspaceSearchScreen(
             }
         }
     }
-    LaunchedEffect(focusOnEntry) {
-        if (focusOnEntry) {
-            inputFocus.requestFocus()
-            keyboard?.show()
-            onFocused()
-        }
-    }
-    val searchLabel = stringResource(search.type.searchHint)
     val contentWidth = Modifier.widthIn(max = 720.dp).fillMaxWidth()
     val typeFocus = remember { WorkspaceSearchType.entries.associateWith { FocusRequester() } }
     val inputMode = LocalInputModeManager.current
     val clearQuery = searchClearAction(inputFocus, search::clearQuery)
     fun dismissInputIme() {
-        if (inputFocused) focus.clearFocus()
+        if (searchInputFocus.isFocused) focus.clearFocus()
         keyboard?.hide()
     }
     fun selectType(type: WorkspaceSearchType): Boolean {
@@ -314,7 +388,9 @@ internal fun WorkspaceSearchScreen(
             }
             val returnType = search.directoryCardReturnType
             if (
-                returnType != null && (!typesEnabled || directories.none { it.type == returnType })
+                interactive &&
+                    returnType != null &&
+                    (!typesEnabled || directories.none { it.type == returnType })
             ) {
                 SideEffect { search.clearDirectoryCardReturn() }
             }
@@ -326,7 +402,7 @@ internal fun WorkspaceSearchScreen(
                         workflowCount = workflowCount,
                         connectedServiceCount = connectedServiceCount,
                         enabled = typesEnabled,
-                        returnType = returnType,
+                        returnType = returnType.takeIf { interactive },
                         onReturnHandled = search::clearDirectoryCardReturn,
                         onSelect = { type ->
                             if (selectType(type) && inputMode.inputMode == InputMode.Keyboard) {
@@ -342,38 +418,25 @@ internal fun WorkspaceSearchScreen(
     Column(
         Modifier.fillMaxSize()
             .imePadding()
-            .observeReturnFocus(search.returnFocus, active = restoreResultFocus)
-            .testTag("chat_search"),
+            .then(
+                if (includeToolbar) {
+                    Modifier.observeReturnFocus(search.returnFocus, active = restoreResultFocus)
+                        .testTag("chat_search")
+                } else Modifier,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WorkspaceSearchToolbar(
-            widthDp = currentWindowSizeDp().width,
-            listWidth = listPaneWidth,
-            expansion = searchExpansion,
-            leading = {
-                Box(Modifier.size(workspaceSearchControlHeight()), Alignment.Center) {
-                    WorkspaceSearchBackButton(onClose)
-                }
-            },
-            field = { modifier ->
-                Box(modifier.testTag("chat_search_bar")) {
-                    WorkspaceSearchInput(
-                        state = search.input,
-                        label = searchLabel,
-                        onClear = clearQuery,
-                        enabled = inputEnabled,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .focusRequester(inputFocus)
-                                .onFocusChanged {
-                                    inputFocused = it.isFocused
-                                    if (it.isFocused) onInputFocusGained()
-                                }
-                                .testTag("chat_search_query"),
-                    )
-                }
-            },
-        )
+        if (includeToolbar) {
+            WorkspaceSearchHeader(
+                search,
+                searchInputFocus,
+                onClose,
+                inputEnabled,
+                focusOnEntry,
+                onFocused,
+                onInputFocusGained,
+            )
+        }
         Row(
             contentWidth.padding(end = if (trailingFilter != null) 12.dp else 0.dp),
             horizontalArrangement =
@@ -428,7 +491,7 @@ internal fun WorkspaceSearchScreen(
                             onOpenArtifact,
                             onOpenConnector,
                             resolveMessageChats,
-                            restoreResultFocus,
+                            restoreResultFocus && interactive,
                             resultWorkflowStart,
                             resultConnectorStart,
                             guardResultNavigation = guardResultNavigation,
@@ -667,6 +730,7 @@ private fun SearchResults(
     directoryEntries: (@Composable () -> Unit)?,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
+    val interactive = LocalWorkspacePaneInteractive.current
     val keyword = search.keyword
     val type = search.type
     val untitled = stringResource(R.string.chat_untitled)
@@ -737,7 +801,7 @@ private fun SearchResults(
         }
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
-    if (missingMessageChats.isNotEmpty()) {
+    if (interactive && missingMessageChats.isNotEmpty()) {
         val latestMissingChats by rememberUpdatedState(missingMessageChats)
         val latestListConfirmation by rememberUpdatedState(list.confirmedAt)
         LaunchedEffect(keyword, messageHits) {
@@ -917,7 +981,7 @@ private fun SearchResults(
     val readNotice =
         if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
-    SideEffect { search.updateReadFailure(showReadNotice) }
+    if (interactive) SideEffect { search.updateReadFailure(showReadNotice) }
     val snackbar =
         rememberPaneReadFeedback(
             search.readAnnouncements,
@@ -926,7 +990,7 @@ private fun SearchResults(
             extraErrors = actionErrors,
         )
     val resultFocus = remember { FocusRequester() }
-    val anchor = search.pendingAnchor
+    val anchor = search.pendingAnchor.takeIf { interactive }
     val inputMode = LocalInputModeManager.current
     val request = search.returnFocus.pending.takeIf { restoreResultFocus }
     val pendingFocus = request?.rowKey

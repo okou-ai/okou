@@ -16,6 +16,7 @@ import ai.okou.android.chat.SearchConnectorHit
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.SearchWorkflowHit
+import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
@@ -80,7 +81,7 @@ internal fun WorkspaceHubPane(
     connectorReturnFocus: DirectoryReturnFocus,
     connectorAnnouncements: PaneReadAnnouncements,
     connectorSelectedSlug: String?,
-    focusSearch: Boolean,
+    searchInputFocus: WorkspaceSearchInputFocus,
     wide: Boolean,
     workspaceReady: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
@@ -89,9 +90,6 @@ internal fun WorkspaceHubPane(
     searchConnectorsAvailable: Boolean,
     handoffPending: Boolean,
     createError: Int?,
-    onFocused: () -> Unit,
-    onInputFocusGained: () -> Unit,
-    onClose: () -> Unit,
     onSelectType: (WorkspaceSearchType) -> Boolean,
     guardResultNavigation: (() -> Unit) -> Unit = { it() },
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
@@ -109,9 +107,9 @@ internal fun WorkspaceHubPane(
     onSelectConnectorConnectedOnly: (Boolean) -> Unit,
     onSelectConnectorCategory: (String?) -> Unit,
     onSelectConnectorItem: (ConnectorEntry) -> Unit,
-    listPaneWidth: Int? = null,
-    searchExpansion: () -> Float = { 1f },
 ) {
+    val interactive = LocalWorkspacePaneInteractive.current
+    val inactiveReturnFocus = if (interactive) null else remember { DirectoryReturnFocus() }
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val allKeyword =
         searchState.keyword.takeIf {
@@ -209,10 +207,7 @@ internal fun WorkspaceHubPane(
     WorkspaceSearchScreen(
         state = listState.value,
         search = searchState,
-        focusOnEntry = focusSearch,
-        onFocused = onFocused,
-        onInputFocusGained = onInputFocusGained,
-        onClose = onClose,
+        searchInputFocus = searchInputFocus,
         resolveMessageChats = { ids -> listOwner?.resolveSearchChats(ids) ?: emptySet() },
         onOpen = onOpenChat,
         remote = remote,
@@ -235,15 +230,13 @@ internal fun WorkspaceHubPane(
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
         workflowCount = workflowState?.catalog?.size,
         connectedServiceCount = connectorState.connected.data?.size,
-        inputEnabled = !workflowEditing && !workflowWriting,
         typesEnabled = !workflowWriting,
         onSelectType = onSelectType,
         guardResultNavigation = guardResultNavigation,
         actionErrors = actionErrors,
         trailingFilter = trailingFilter,
         startupRecovery = startupRecovery,
-        listPaneWidth = listPaneWidth,
-        searchExpansion = searchExpansion,
+        includeToolbar = false,
         artifactsTab = { clearQuery, fallbackFocus ->
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(
@@ -261,7 +254,7 @@ internal fun WorkspaceHubPane(
                 onClearQuery = clearQuery,
                 position = artifactPosition,
                 selectedId = artifactSelectedId.takeIf { wide },
-                returnFocus = artifactReturnFocus,
+                returnFocus = inactiveReturnFocus ?: artifactReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = artifactFilterFocus,
                 onSelect = onSelectArtifactItem,
@@ -291,7 +284,9 @@ internal fun WorkspaceHubPane(
                 createError = createError,
                 onCreate = onCreateWorkflow,
                 restoreCreateFocus =
-                    !handoffPending && draftFocusAction == WorkflowDraftAction.Create,
+                    interactive &&
+                        !handoffPending &&
+                        draftFocusAction == WorkflowDraftAction.Create,
                 onCreateFocusRestored = onWorkflowDraftFocusRestored,
                 onScope = onSelectWorkflowScope,
                 onClearQuery = clearQuery,
@@ -301,7 +296,7 @@ internal fun WorkspaceHubPane(
                         it.id == id && it.matches(workflowRoute.scope, searchState.keyword)
                     } != false
                 },
-                returnFocus = workflowReturnFocus,
+                returnFocus = inactiveReturnFocus ?: workflowReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = workflowFilterFocus,
             )
@@ -317,7 +312,7 @@ internal fun WorkspaceHubPane(
                 position = connectorPosition,
                 announcements = connectorAnnouncements,
                 selected = connectorSelectedSlug.takeIf { wide },
-                returnFocus = connectorReturnFocus,
+                returnFocus = inactiveReturnFocus ?: connectorReturnFocus,
                 fallbackFocus = fallbackFocus,
                 filterFocus = connectorFilterFocus,
                 rowStillPresent = { slug ->

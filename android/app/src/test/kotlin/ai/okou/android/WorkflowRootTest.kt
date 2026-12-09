@@ -244,6 +244,26 @@ internal abstract class WorkflowRootTestFixture {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w1120dp-h800dp")
+    fun closingSearchWithASelectedWorkflowRestoresHomeAfterRecreation() {
+        openWorkflowDetail()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose
+                .onNode(
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")),
+                )
+                .performClick()
+            compose.mainClock.advanceTimeBy(48)
+            compose.activityRule.scenario.recreate()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        waitForTag("workspace_search_entry")
+        compose.onNodeWithTag("workflow_detail_title").assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     fun largeDetailTabsKeepEqualWidthsAndRevealTheKeyboardSelection() {
         val originalScale = RuntimeEnvironment.getFontScale()
