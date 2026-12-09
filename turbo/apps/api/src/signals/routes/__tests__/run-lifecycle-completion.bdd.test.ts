@@ -135,10 +135,6 @@ const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
 })(runsCancelContract);
-const cronCleanupSandboxesApi = setupApp({
-  context,
-  routes: cronCleanupSandboxesRoutes,
-})(cronCleanupSandboxesContract);
 const webhooksAgentCompleteApi = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
@@ -1247,6 +1243,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     "records a stale Run timeout through sandbox cleanup and preserves it on late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      // Sandbox cleanup expires Runner registrations across all groups.
+      const cronCleanupSandboxesApi = (
+        await setupApp({
+          context,
+          routes: cronCleanupSandboxesRoutes,
+          isolatePg: true,
+        })
+      )(cronCleanupSandboxesContract);
       const setup = await setupNativeRunMember();
       const ingest = captureRunContextIngest();
       const launched = await setup.launchChatRun({
