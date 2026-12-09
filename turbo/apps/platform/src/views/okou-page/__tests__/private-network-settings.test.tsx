@@ -425,7 +425,7 @@ test("Linked custom connectors render in the unified connections list with a sin
         ...config,
         customConnectors: [
           {
-            id: remoteId("m", 93),
+            id: remoteId("a", 93),
             displayName: "Spark Qwen API",
             kind: "http",
           },

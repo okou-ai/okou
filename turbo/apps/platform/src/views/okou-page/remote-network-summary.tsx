@@ -92,9 +92,6 @@ export function RemoteNetworkConnections({
 }) {
   const { t } = useTranslation();
   const collator = useGet(nameCollator$);
-  const params = useGet(searchParams$);
-  const ssh = useLoadable(sshConnections$);
-  const vnc = useLoadable(vncConnections$);
   const hosts = [
     ...sortRemoteHosts(config.sshHosts, collator).map((host) => {
       return { ...host, protocol: "ssh" as const };
@@ -106,6 +103,9 @@ export function RemoteNetworkConnections({
   const connectors = config.customConnectors ?? [];
   const totalCount = hosts.length + connectors.length;
   const hasConnectors = connectors.length > 0;
+  const listLabel = t(($) => {
+    return $.remoteControlSetup.linkedConnections;
+  });
   return (
     <section
       className={cn(
@@ -121,9 +121,7 @@ export function RemoteNetworkConnections({
               : "text-base font-semibold"
           }
         >
-          {t(($) => {
-            return $.remoteControlSetup.linkedConnections;
-          })}
+          {listLabel}
           {standard && totalCount > 0 && (
             <span
               aria-hidden
@@ -152,30 +150,10 @@ export function RemoteNetworkConnections({
       {standard ? (
         totalCount > 0 && (
           <ul
-            aria-label={t(($) => {
-              return $.remoteControlSetup.linkedConnections;
-            })}
+            aria-label={listLabel}
             className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card"
           >
-            {hosts.map((host) => {
-              const owned = host.protocol === "ssh" ? ssh : vnc;
-              const canOpen =
-                owned.state === "hasData" &&
-                Boolean(
-                  owned.data?.some((item) => {
-                    return item.id === host.id;
-                  }),
-                );
-              return (
-                <RemoteNetworkConnectionItem
-                  key={`${host.protocol}:${host.id}`}
-                  host={host}
-                  canOpen={canOpen}
-                  params={params}
-                  standard
-                />
-              );
-            })}
+            <RemoteNetworkHostItems hosts={hosts} standard />
             {connectors.map((connector) => {
               return (
                 <RemoteNetworkConnectorItem
@@ -190,30 +168,10 @@ export function RemoteNetworkConnections({
         <>
           {hosts.length > 0 && (
             <ul
-              aria-label={t(($) => {
-                return $.remoteControlSetup.linkedConnections;
-              })}
+              aria-label={listLabel}
               className="divide-y divide-divider rounded-lg border border-divider"
             >
-              {hosts.map((host) => {
-                const owned = host.protocol === "ssh" ? ssh : vnc;
-                const canOpen =
-                  owned.state === "hasData" &&
-                  Boolean(
-                    owned.data?.some((item) => {
-                      return item.id === host.id;
-                    }),
-                  );
-                return (
-                  <RemoteNetworkConnectionItem
-                    key={`${host.protocol}:${host.id}`}
-                    host={host}
-                    canOpen={canOpen}
-                    params={params}
-                    standard={false}
-                  />
-                );
-              })}
+              <RemoteNetworkHostItems hosts={hosts} standard={false} />
             </ul>
           )}
           <CloudflareConnectorReferences config={config} />
@@ -222,11 +180,52 @@ export function RemoteNetworkConnections({
       {standard && showInUseNote && totalCount > 0 && (
         <p className="text-xs leading-5 text-muted-foreground">
           {t(($) => {
-            return hasConnectors ? $.cloudflareAccess.inUse : $.vnc.native.inUse;
+            return hasConnectors
+              ? $.cloudflareAccess.inUse
+              : $.vnc.native.inUse;
           })}
         </p>
       )}
     </section>
+  );
+}
+
+function RemoteNetworkHostItems({
+  hosts,
+  standard,
+}: {
+  readonly hosts: readonly {
+    readonly protocol: "ssh" | "vnc";
+    readonly id: string;
+    readonly displayName: string;
+  }[];
+  readonly standard: boolean;
+}) {
+  const params = useGet(searchParams$);
+  const ssh = useLoadable(sshConnections$);
+  const vnc = useLoadable(vncConnections$);
+  return (
+    <>
+      {hosts.map((host) => {
+        const owned = host.protocol === "ssh" ? ssh : vnc;
+        const canOpen =
+          owned.state === "hasData" &&
+          Boolean(
+            owned.data?.some((item) => {
+              return item.id === host.id;
+            }),
+          );
+        return (
+          <RemoteNetworkConnectionItem
+            key={`${host.protocol}:${host.id}`}
+            host={host}
+            canOpen={canOpen}
+            params={params}
+            standard={standard}
+          />
+        );
+      })}
+    </>
   );
 }
 
