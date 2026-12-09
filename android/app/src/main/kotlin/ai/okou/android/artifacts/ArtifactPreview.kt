@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -133,6 +134,7 @@ internal fun ArtifactPreview(
     mediaState: ArtifactPreviewMediaState? = null,
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
+    val active = active && LocalWorkspacePaneInteractive.current
     val colors = MaterialTheme.colorScheme
     val dates = rememberArtifactDates()
     val context = LocalContext.current
@@ -145,12 +147,12 @@ internal fun ArtifactPreview(
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val browserActionAvailable by rememberUpdatedState(browserUrl != null)
     val website = preview?.item?.kind == ArtifactKind.Website
-    LaunchedEffect(source?.id, restoreSourceFocus) {
-        if (source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+    LaunchedEffect(active, source?.id, restoreSourceFocus) {
+        if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    if (browserUrl != null || restoreBrowserFocus) {
+    if (active && (browserUrl != null || restoreBrowserFocus)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
     }

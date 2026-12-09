@@ -1386,6 +1386,10 @@ ordering, and line breaks. Inline code stays with body text.
 
 ## Find messages
 
+Use the [250ms fade-through](../shared/components.md#motion) when opening
+Find, jumping to a match, returning to results and closing Find. Keep the
+query, result position and existing keyboard behavior across these changes.
+
 Search the loaded snapshot at entry, covering current chat user and
 Okou text (including displayed feedback quotes, suggestion summaries, feedback
 notes, and inline reference titles), available earlier replies, alt text and
@@ -1420,6 +1424,12 @@ For a missing hit keep current position and show `This message is unavailable.`.
 Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
+
+Use [horizontal shared-axis motion](../shared/components.md#motion) when
+opening Resources, full code, an inline artifact or a contextual destination
+such as a linked conversation, and reverse on Back. On wide windows use the
+detail pane. Peer selection in the list, same-chat anchor jumps, external deep
+links, first-send promotion and resizing the full-code pane update directly.
 
 Align section headings at 16dp with the outer start edge of each segmented
 resource group, using 8dp bottom padding before the cards.
@@ -1462,6 +1472,14 @@ Honor focus moves made while the return is pending. Messages and turns
 are reached through Find.
 
 ## Acceptance scenarios
+
+- Open Find, jump to a match, return to results and close it while the keyboard
+  shows or hides. Verify a fixed horizontal position, retained query and anchor,
+  and focus on the active page. Repeat at zero animation scale.
+- Follow a contextual link and return mid-transition. Verify the departing
+  transcript remains readable as it fades, Back restores the origin, and motion
+  stays inside the detail pane on a wide window. Repeat in RTL and resize
+  during the transition.
 
 - Open a conversation web link and the confirmed Claude terms action.
   Verify the destination opens via Custom Tabs. If Android cannot open

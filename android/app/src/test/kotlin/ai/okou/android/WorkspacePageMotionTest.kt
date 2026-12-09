@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.state.rememberWorkspacePageState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,11 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -28,6 +34,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
@@ -159,7 +166,89 @@ internal class WorkspacePageMotionTest {
         }
     }
 
-    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) {
+    @Test
+    fun fadeThroughKeepsBothPagesAtTheSameHorizontalPosition() {
+        render(pageMotion = WorkspacePageMotion.FadeThrough)
+        val center = checkNotNull(marker(detail = false)).center
+        compose.mainClock.autoAdvance = false
+        try {
+            navigate(toDetail = true)
+            val exiting = markerInMotion(detail = false, center, translates = false)
+            assertEquals(center, exiting.center)
+            assertNull(marker(detail = true))
+            compose.onNodeWithTag("home").assertDoesNotExist()
+
+            val entering = markerInMotion(detail = true, center, translates = false)
+            assertEquals(center, entering.center)
+            assertNull(marker(detail = false))
+
+            navigate(toDetail = false)
+            compose.mainClock.advanceTimeBy(250)
+            assertEquals(Marker(center, 1f), marker(detail = false))
+            assertNull(marker(detail = true))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun closedPageKeepsItsStateOnReversalAndDiscardsItAfterExit() {
+        page.value = true
+        compose.setContent {
+            val showing = page.value
+            val saved = rememberWorkspacePageState()
+            Column {
+                Box(
+                    Modifier.size(48.dp).testTag("toggle").clickable {
+                        if (showing) saved.removeState("detail")
+                        page.value = !showing
+                    },
+                )
+                WorkspacePageHost(
+                    showing,
+                    viewport.value,
+                    Modifier.fillMaxSize(),
+                    direction = { _, to ->
+                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                    },
+                    content =
+                        captureWorkspacePageContent<@Composable () -> Unit> {
+                            {
+                                if (showing) {
+                                    saved.Content("detail", retain = { page.value }) {
+                                        var value by rememberSaveable { mutableIntStateOf(0) }
+                                        Text("Count $value", Modifier.clickable { value++ })
+                                    }
+                                }
+                            }
+                        },
+                )
+            }
+        }
+        val toggle = compose.onNodeWithTag("toggle")
+        compose.onNodeWithText("Count 0").performClick()
+        compose.mainClock.autoAdvance = false
+        try {
+            toggle.performClick()
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithText("Count 1").assertDoesNotExist()
+            toggle.performClick()
+            compose.mainClock.advanceTimeBy(250)
+            compose.onNodeWithText("Count 1").assertExists()
+            toggle.performClick()
+            compose.mainClock.advanceTimeBy(320)
+            toggle.performClick()
+            compose.mainClock.advanceTimeBy(320)
+            compose.onNodeWithText("Count 0").assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun render(
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
+    ) {
         compose.setContent {
             val detail = page.value
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
@@ -171,8 +260,11 @@ internal class WorkspacePageMotionTest {
                             Modifier.size(320.dp, 240.dp)
                                 .background(Color.White)
                                 .testTag("motion viewport"),
-                        direction = { _, to ->
-                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                        transition = { _, to ->
+                            WorkspacePageTransition(
+                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                                pageMotion,
+                            )
                         },
                         content =
                             captureWorkspacePageContent<@Composable () -> Unit> {
@@ -218,11 +310,19 @@ internal class WorkspacePageMotionTest {
 
     private data class Marker(val center: Float, val strength: Float)
 
-    private fun markerInMotion(detail: Boolean, settledCenter: Float): Marker {
+    private fun markerInMotion(
+        detail: Boolean,
+        settledCenter: Float,
+        translates: Boolean = true,
+    ): Marker {
         var last: Marker? = null
         repeat(16) {
             val sample = marker(detail)
-            if (sample != null && sample.center != settledCenter && sample.strength < 0.99f) {
+            if (
+                sample != null &&
+                    (sample.center != settledCenter) == translates &&
+                    sample.strength < 0.99f
+            ) {
                 return sample
             }
             last = sample

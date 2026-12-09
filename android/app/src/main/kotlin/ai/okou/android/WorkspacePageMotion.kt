@@ -44,6 +44,7 @@ internal enum class WorkspacePageMotion(
 ) {
     Standard(OkouMotion.Medium1, 30),
     Compact(OkouMotion.Short4, 20),
+    FadeThrough(OkouMotion.Medium1, 0),
 }
 
 private val ExitFraction = WorkspacePageExitMillis.toFloat() / OkouMotion.Medium1
@@ -52,6 +53,11 @@ internal enum class WorkspacePageDirection(val sign: Float) {
     Push(1f),
     Pop(-1f),
 }
+
+internal data class WorkspacePageTransition(
+    val direction: WorkspacePageDirection,
+    val motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
+)
 
 internal class WorkspacePageSegment<T : Any>(
     val from: T,
@@ -66,8 +72,9 @@ internal class WorkspacePageFrame<T : Any>(
     val target: T,
     val viewport: IntSize,
     val segment: WorkspacePageSegment<T>? = null,
+    val pageKey: (T) -> Any = { it },
 ) {
-    val outgoing: T? = segment?.let { if (target == it.to) it.from else it.to }
+    val outgoing: T? = segment?.let { if (pageKey(target) == pageKey(it.to)) it.from else it.to }
 }
 
 @Composable
@@ -77,12 +84,13 @@ internal fun <T : Any> Modifier.workspacePageLayer(
 ): Modifier {
     val segment = frame.segment ?: return this
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val exits = frame.pageKey(page) == frame.pageKey(segment.from)
     return graphicsLayer {
         val progress = segment.progress.value
         val offset =
             segment.motion.distanceDp.dp.toPx() * segment.direction.sign * if (rtl) -1 else 1
         val translation = OkouMotion.Standard.transform(progress)
-        if (page == segment.from) {
+        if (exits) {
             translationX = -offset * translation
             alpha =
                 1f -
@@ -106,44 +114,81 @@ internal fun <T : Any> rememberWorkspacePageFrame(
     enabled: Boolean = true,
     motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     direction: (from: T, to: T) -> WorkspacePageDirection?,
+): WorkspacePageFrame<T> =
+    rememberWorkspacePageFrame(
+        target,
+        viewport,
+        enabled = enabled,
+        transition = { from, to ->
+            direction(from, to)?.let { WorkspacePageTransition(it, motion) }
+        },
+    )
+
+@Composable
+internal fun <T : Any> rememberWorkspacePageFrame(
+    target: T,
+    viewport: IntSize,
+    enabled: Boolean = true,
+    pageKey: (T) -> Any = { it },
+    transition: (from: T, to: T) -> WorkspacePageTransition?,
 ): WorkspacePageFrame<T> {
     val animate = enabled && !rememberReducedMotion()
-    var committed by remember { mutableStateOf(WorkspacePageFrame(target, viewport)) }
+    val targetKey = pageKey(target)
+    var committed by remember {
+        mutableStateOf(WorkspacePageFrame(target, viewport, pageKey = pageKey))
+    }
     val frame =
-        remember(committed, target, viewport, animate, motion) {
+        remember(committed, target, targetKey, viewport, animate) {
             val current = committed
             val inFlight = current.segment
             when {
                 current.viewport == viewport &&
                     current.target == target &&
                     (animate || inFlight == null) -> current
-                current.viewport != viewport || !animate -> WorkspacePageFrame(target, viewport)
-                // Reversing the same segment keeps the exact fade and position on both pages.
-                target == current.outgoing -> WorkspacePageFrame(target, viewport, inFlight)
-                else ->
-                    WorkspacePageFrame(
-                        target,
-                        viewport,
-                        direction(current.target, target)?.let {
-                            WorkspacePageSegment(current.target, target, it, motion)
-                        },
-                    )
+                current.viewport != viewport || !animate ->
+                    WorkspacePageFrame(target, viewport, pageKey = pageKey)
+                // Keep the current segment when route inputs change within the same page.
+                targetKey == pageKey(current.target) ->
+                    WorkspacePageFrame(target, viewport, inFlight, pageKey)
+                else -> {
+                    val next = transition(current.target, target)
+                    val segment =
+                        when {
+                            next == null -> null
+                            inFlight != null &&
+                                targetKey == current.outgoing?.let(pageKey) &&
+                                next.motion == inFlight.motion &&
+                                (next.motion == WorkspacePageMotion.FadeThrough ||
+                                    (next.direction == inFlight.direction) ==
+                                        (targetKey == pageKey(inFlight.to))) -> inFlight
+                            else ->
+                                WorkspacePageSegment(
+                                    current.target,
+                                    target,
+                                    next.direction,
+                                    next.motion,
+                                )
+                        }
+                    WorkspacePageFrame(target, viewport, segment, pageKey)
+                }
             }
         }
-    LaunchedEffect(frame) {
-        if (frame !== committed) {
-            committed = frame
-            frame.segment?.let { segment ->
-                val end = if (frame.target == segment.to) 1f else 0f
-                val remaining = abs(end - segment.progress.value)
-                segment.progress.animateTo(
-                    end,
-                    tween(
-                        (segment.motion.durationMillis * remaining).roundToInt(),
-                        easing = LinearEasing,
-                    ),
-                )
-                committed = WorkspacePageFrame(target, viewport)
+    if (frame !== committed) SideEffect { committed = frame }
+    val segment = frame.segment
+    if (segment != null) {
+        LaunchedEffect(segment, targetKey) {
+            val end = if (targetKey == pageKey(segment.to)) 1f else 0f
+            val remaining = abs(end - segment.progress.value)
+            segment.progress.animateTo(
+                end,
+                tween(
+                    (segment.motion.durationMillis * remaining).roundToInt(),
+                    easing = LinearEasing,
+                ),
+            )
+            val latest = committed
+            if (latest.segment === segment && pageKey(latest.target) == targetKey) {
+                committed = WorkspacePageFrame(latest.target, viewport, pageKey = pageKey)
             }
         }
     }
@@ -157,9 +202,38 @@ internal fun <T : Any> WorkspacePageHost(
     modifier: Modifier,
     direction: (from: T, to: T) -> WorkspacePageDirection?,
     contentKey: (T) -> Any = { it },
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val frame = rememberWorkspacePageFrame(target, viewport, direction = direction)
+    WorkspacePageHost(
+        target,
+        viewport,
+        modifier,
+        transition = { from, to -> direction(from, to)?.let { WorkspacePageTransition(it) } },
+        contentKey = contentKey,
+        enabled = enabled,
+        content = content,
+    )
+}
+
+@Composable
+internal fun <T : Any> WorkspacePageHost(
+    target: T,
+    viewport: IntSize,
+    modifier: Modifier,
+    contentKey: (T) -> Any = { it },
+    enabled: Boolean = true,
+    transition: (from: T, to: T) -> WorkspacePageTransition?,
+    content: @Composable () -> Unit,
+) {
+    val frame =
+        rememberWorkspacePageFrame(
+            target,
+            viewport,
+            enabled,
+            pageKey = contentKey,
+            transition = transition,
+        )
     Box(modifier.clipToBounds()) {
         for (page in listOfNotNull(frame.outgoing, target)) {
             key(contentKey(page)) {

@@ -235,6 +235,7 @@ internal fun ArtifactSelectionPreview(
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
 ) {
+    val state = retainWorkspacePageValue(LocalWorkspacePaneInteractive.current, state)
     val gallery =
         retainWorkspacePageValue(
             LocalWorkspacePaneInteractive.current,

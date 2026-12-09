@@ -153,9 +153,10 @@ internal fun ChatConnectorOptionsButton(
     val open = page != ComposerOptionsPage.Closed
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val routeConnectorFeedback by rememberUpdatedState(onConnectorFeedbackInSheet)
-    DisposableEffect(defaultModel, open) {
-        if (open) defaultModel?.showComposerOptions(true)
-        onDispose { if (open) defaultModel?.showComposerOptions(false) }
+    val interactive = LocalWorkspacePaneInteractive.current
+    DisposableEffect(defaultModel, open, interactive) {
+        if (open && interactive) defaultModel?.showComposerOptions(true)
+        onDispose { if (open && interactive) defaultModel?.showComposerOptions(false) }
     }
     LaunchedEffect(editAvailable) {
         if (!editAvailable) {
@@ -164,8 +165,8 @@ internal fun ChatConnectorOptionsButton(
             restoreEntry = null
         }
     }
-    LaunchedEffect(dismissOptionsToken, dismissChatOptions) {
-        if (dismissOptionsToken > 0 || dismissChatOptions) {
+    LaunchedEffect(interactive, dismissOptionsToken, dismissChatOptions) {
+        if (interactive && (dismissOptionsToken > 0 || dismissChatOptions)) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
@@ -173,9 +174,10 @@ internal fun ChatConnectorOptionsButton(
             if (dismissChatOptions) onChatOptionsDismissed()
         }
     }
-    LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {
+    LaunchedEffect(interactive, page, restoreTrigger, attachmentPickerActive, editAvailable) {
         if (
-            editAvailable &&
+            interactive &&
+                editAvailable &&
                 page == ComposerOptionsPage.Closed &&
                 (restoreTrigger || presentation.restoreEditor) &&
                 !attachmentPickerActive
@@ -220,8 +222,8 @@ internal fun ChatConnectorOptionsButton(
     val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
     val showConnectors = workspacePreparing || options != null
 
-    LaunchedEffect(openModelFromRecovery, editAvailable, conversationModel != null) {
-        if (openModelFromRecovery && editAvailable && conversationModel != null) {
+    LaunchedEffect(interactive, openModelFromRecovery, editAvailable, conversationModel != null) {
+        if (interactive && openModelFromRecovery && editAvailable && conversationModel != null) {
             presentation =
                 ComposerOptionsPresentation(ComposerOptionsPage.Model, fromRecovery = true)
             focus.clearFocus()
@@ -253,7 +255,13 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    if (page == ComposerOptionsPage.Closed || dismissOptionsToken > 0 || dismissChatOptions) return
+    if (
+        !interactive ||
+            page == ComposerOptionsPage.Closed ||
+            dismissOptionsToken > 0 ||
+            dismissChatOptions
+    )
+        return
 
     val optionsScroll = rememberScrollState()
     val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }

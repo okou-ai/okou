@@ -2,6 +2,7 @@ package ai.okou.android.workflows
 
 import ai.okou.android.FormFieldValidation
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -243,7 +244,14 @@ internal fun WorkflowRuleRow(
                     WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                     else -> null
                 }
-            LaunchedEffect(showSeparateConnection, restoreConnectionFocus, toggleEnabled) {
+            val interactive = LocalWorkspacePaneInteractive.current
+            LaunchedEffect(
+                interactive,
+                showSeparateConnection,
+                restoreConnectionFocus,
+                toggleEnabled,
+            ) {
+                if (!interactive) return@LaunchedEffect
                 if (restoreConnectionFocus && actionsEnabled) {
                     val target =
                         if (showSeparateConnection && canOpenConnection) recoveryFocus
@@ -409,6 +417,7 @@ internal fun WorkflowEditor(
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
 ) {
+    val interactive = LocalWorkspacePaneInteractive.current
     val editor = editing.draft
     val horizontalPadding = workflowPaneHorizontalInset(wide)
     val colors = MaterialTheme.colorScheme
@@ -441,13 +450,14 @@ internal fun WorkflowEditor(
             WorkflowFieldFocus(editing, discarding, restoreConnectionFocus)
         }
     val issue = state.issue
-    if (issue?.rejectedDraft != null) {
+    if (interactive && issue?.rejectedDraft != null) {
         LaunchedEffect(model, editing, issue) {
             snapshotFlow { editing.draft.hasSameInput(issue.rejectedDraft) }.first { !it }
             model.clearRejectedEdit(editing, issue)
         }
     }
-    LaunchedEffect(showConnectionAction, saveEnabled, restoreConnectionFocus) {
+    LaunchedEffect(interactive, showConnectionAction, saveEnabled, restoreConnectionFocus) {
+        if (!interactive) return@LaunchedEffect
         if (restoreConnectionFocus && !state.writing) {
             val target =
                 when {

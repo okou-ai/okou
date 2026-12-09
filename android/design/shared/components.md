@@ -522,12 +522,20 @@ with the same bounds and accessibility status. Its default color is
 of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
 
-Primary page push and pop use a 250ms horizontal shared-axis transition.
+Primary page push and pop and secondary destinations that drill down or
+return use a 250ms horizontal shared-axis transition.
 On push, move the source 30dp toward start and bring the destination in from
 30dp toward end. Pop reverses those directions. Use standard easing for
 translation, accelerating fade-out for the first 90ms and decelerating
 fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
 return follows the same visual path from the current progress.
+
+Clip secondary motion to its owning pane or full-window destination.
+Keep the departing content visible through its exit and give only the
+destination input, accessibility focus and Back. Conversation Find uses the
+same 90ms exit and 160ms entry fades at a fixed horizontal position. Keyboard
+insets can reflow the pane during the fade. Window or pane resizing settles
+directly to the destination.
 
 ### Adaptive panel transitions
 

@@ -192,6 +192,7 @@ internal fun WorkspaceTwoPaneLayout(
     modifier: Modifier = Modifier,
     contextualHub: Boolean = false,
     hubDetail: Boolean = false,
+    animateNavigation: Boolean = true,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
@@ -206,7 +207,8 @@ internal fun WorkspaceTwoPaneLayout(
         rememberWorkspacePageFrame(
             target,
             currentWindowSizeDp(),
-            enabled = listWidth == null && LocalWorkspacePaneInteractive.current,
+            enabled =
+                animateNavigation && listWidth == null && LocalWorkspacePaneInteractive.current,
             direction = ::workspacePhoneDirection,
         )
     val outgoing = frame.outgoing

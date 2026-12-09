@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -636,8 +637,11 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
-    LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
-    ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
+    val interactive = LocalWorkspacePaneInteractive.current
+    if (interactive) {
+        LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
+        ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
+    }
     val keyword = visit.keyword
     val results = visit.results
     val returnRequest = visit.returnFocus.pending
@@ -649,8 +653,8 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     }
     val canChooseAlternative =
         returnRequest != null && returnRow == null && !results.isNullOrEmpty()
-    LaunchedEffect(visit) {
-        if (visit.focusOnEntry && inputFocus.requestFocus()) {
+    LaunchedEffect(visit, interactive) {
+        if (interactive && visit.focusOnEntry && inputFocus.requestFocus()) {
             visit.entryFocused()
             keyboard?.show()
         }
@@ -689,7 +693,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                 containerModifier = Modifier.testTag("conversation_find_bar"),
                 modifier =
                     Modifier.focusRequester(inputFocus)
-                        .onFocusChanged { visit.onInputFocusChanged(it.isFocused) }
+                        .onFocusChanged { if (interactive) visit.onInputFocusChanged(it.isFocused) }
                         .testTag("conversation_find_query"),
             )
         }

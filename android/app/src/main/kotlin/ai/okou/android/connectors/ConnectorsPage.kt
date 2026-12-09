@@ -20,6 +20,7 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.annotation.StringRes
@@ -135,7 +136,7 @@ internal fun DirectConnectorDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (ownsVisibility) {
+    if (ownsVisibility && LocalWorkspacePaneInteractive.current) {
         DisposableEffect(model) {
             model?.setFilter(null)
             model?.setOpen(true, loadBrowse = false)
@@ -194,7 +195,9 @@ internal fun ConnectorDetailHost(
     initialAccountId: String? = null,
     onCloseInitialAccount: () -> Unit = onBack,
 ) {
-    if (LocalWorkspacePaneInteractive.current) {
+    val interactive = LocalWorkspacePaneInteractive.current
+    val state = retainWorkspacePageValue(interactive, state)
+    if (interactive) {
         SideEffect {
             detailAnnouncements.retain(
                 listOfNotNull(

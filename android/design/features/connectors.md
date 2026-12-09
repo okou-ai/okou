@@ -57,6 +57,10 @@ Actual permissions are authorized in the service flow. Use
 with the shared tool button variants. Keep service and account display
 stable until a confirmed result, then update its original row.
 
+A direct connector detail opened from chat or a workflow uses full-window
+[horizontal shared-axis motion](../shared/components.md#motion). Back returns
+to the originating chat or workflow control.
+
 | Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Service mark and title | Catalog uses a 40 × 40dp 12dp-rounded theme surface-variant backing, a 20dp brand mark and 12dp to label. Detail uses 48 × 48dp, 12dp corners, 24dp mark and 12dp to title. Chat account group uses 20dp mark with 8dp gap.                                                                                                                                                                                                                          |
@@ -245,6 +249,10 @@ returns through Chat Options to the input. Dismissing the panel returns
 directly to the input, restoring draft, caret and keyboard.
 
 ## Acceptance scenarios
+
+- From a workflow, open `View connections` and return. Verify the connector
+  slides in and reverses on Back, the workflow keeps its position, and focus
+  returns to the opening control.
 
 - Verify `Connected` above deduplicated `Recommended`, keyword search matching
   saved account names/identities, category filter, `Connected only` with an

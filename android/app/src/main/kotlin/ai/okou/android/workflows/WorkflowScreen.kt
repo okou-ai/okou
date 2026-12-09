@@ -16,6 +16,8 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.WorkspacePageHost
 import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
@@ -25,9 +27,11 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowScope
@@ -174,8 +178,8 @@ internal fun WorkflowDetailHost(
     onClearPendingDiscard: () -> Unit = {},
     handleSystemBack: Boolean = true,
 ) {
-    val state = state ?: remember { WorkflowState() }
     val interactive = LocalWorkspacePaneInteractive.current
+    val state = retainWorkspacePageValue(interactive, state ?: remember { WorkflowState() })
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
     val waitingForDetail = detail == null || model == null
@@ -296,82 +300,105 @@ internal fun WorkflowDetailHost(
         }
     }
 
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (!wide || editing != null) {
-            WorkspaceDetailTopBar(
-                title =
-                    if (editing != null) stringResource(R.string.workflow_edit)
-                    else stringResource(R.string.workspace_workflows),
-                onBack = ::back,
-                backEnabled = !state.writing,
-            )
-        }
-        when {
-            route.id == null -> WorkflowPlaceholder(R.string.workflow_select)
-            detail == null || model == null ->
-                key(route.id) {
-                    WorkflowPendingDetail(
+    fun pageContent(): @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            if (!wide || editing != null) {
+                WorkspaceDetailTopBar(
+                    title =
+                        if (editing != null) stringResource(R.string.workflow_edit)
+                        else stringResource(R.string.workspace_workflows),
+                    onBack = ::back,
+                    backEnabled = !state.writing,
+                )
+            }
+            when {
+                route.id == null -> WorkflowPlaceholder(R.string.workflow_select)
+                detail == null || model == null ->
+                    key(route.id) {
+                        WorkflowPendingDetail(
+                            wide,
+                            state.detailFailure,
+                            showSkeleton = showDetailSkeleton,
+                            startupRecovery = startupRecovery.takeUnless { wide },
+                            feedback = detailFeedback,
+                        )
+                    }
+                editing != null ->
+                    WorkflowEditor(
+                        detail,
+                        editing,
+                        state,
+                        model,
                         wide,
-                        state.detailFailure,
-                        showSkeleton = showDetailSkeleton,
-                        startupRecovery = startupRecovery.takeUnless { wide },
                         feedback = detailFeedback,
+                        discarding = showDiscardDialog,
+                        onCancel = ::exitEditor,
+                        onViewConnection =
+                            onViewConnection?.let { open -> { slug -> open(slug, null) } },
+                        restoreConnectionFocus =
+                            connectionReturn != null && connectionReturn.ruleId == null,
+                        onConnectionFocusRestored = onConnectionFocusRestored,
                     )
-                }
-            editing != null ->
-                WorkflowEditor(
-                    detail,
-                    editing,
-                    state,
-                    model,
-                    wide,
-                    feedback = detailFeedback,
-                    discarding = showDiscardDialog,
-                    onCancel = ::exitEditor,
-                    onViewConnection =
-                        onViewConnection?.let { open -> { slug -> open(slug, null) } },
-                    restoreConnectionFocus =
-                        connectionReturn != null && connectionReturn.ruleId == null,
-                    onConnectionFocusRestored = onConnectionFocusRestored,
-                )
-            else ->
-                WorkflowDetailPane(
-                    detail = detail,
-                    state = state,
-                    tab = route.tab,
-                    position = positions[route.tab.ordinal],
-                    wide = wide,
-                    timezone = timezone,
-                    feedback = detailFeedback,
-                    onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
-                    editorReturnFocus = savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
-                    savedRuleId = savedRuleId,
-                    onEditorFocusRestored = {
-                        editorReturnFocus = null
-                        savedRuleId?.let(model::ruleSaveFocusRestored)
-                    },
-                    onEdit = { edit, focused ->
+                else ->
+                    WorkflowDetailPane(
+                        detail = detail,
+                        state = state,
+                        tab = route.tab,
+                        position = positions[route.tab.ordinal],
+                        wide = wide,
+                        timezone = timezone,
+                        feedback = detailFeedback,
+                        onTab = { if (it != route.tab) changeRoute(route.copy(tab = it)) },
                         editorReturnFocus =
-                            if (focused || (edit as? WorkflowEdit.Rule)?.id != null) edit.focusKey
-                            else null
-                        model.edit(edit)
-                    },
-                    onToggle = model::toggle,
-                    onViewConnection = onViewConnection,
-                    connectionReturn = connectionReturn,
-                    onConnectionFocusRestored = onConnectionFocusRestored,
-                    handoffPending = handoffPending,
-                    actionsEnabled = actionsEnabled,
-                    useError = useError,
-                    onUse = { focused -> onUse(detail, focused) },
-                    restoreUseFocus =
-                        !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
-                    keepUseFocus = handoffPending && draftFocusAction == WorkflowDraftAction.Use,
-                    onUseFocusRestored = onDraftFocusRestored,
-                )
+                            savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus,
+                        savedRuleId = savedRuleId,
+                        onEditorFocusRestored = {
+                            editorReturnFocus = null
+                            savedRuleId?.let(model::ruleSaveFocusRestored)
+                        },
+                        onEdit = { edit, focused ->
+                            editorReturnFocus =
+                                if (focused || (edit as? WorkflowEdit.Rule)?.id != null)
+                                    edit.focusKey
+                                else null
+                            model.edit(edit)
+                        },
+                        onToggle = model::toggle,
+                        onViewConnection = onViewConnection,
+                        connectionReturn = connectionReturn,
+                        onConnectionFocusRestored = onConnectionFocusRestored,
+                        handoffPending = handoffPending,
+                        actionsEnabled = actionsEnabled,
+                        useError = useError,
+                        onUse = { focused -> onUse(detail, focused) },
+                        restoreUseFocus =
+                            !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
+                        keepUseFocus =
+                            handoffPending && draftFocusAction == WorkflowDraftAction.Use,
+                        onUseFocusRestored = onDraftFocusRestored,
+                    )
+            }
         }
     }
+    WorkspacePageHost(
+        WorkflowPage(route.id, editing?.draft?.focusKey.takeIf { detail != null && model != null }),
+        currentWindowSizeDp(),
+        modifier.fillMaxSize(),
+        direction = { from, to ->
+            when {
+                from.workflowId != to.workflowId -> null
+                from.editorKey == null && to.editorKey != null -> WorkspacePageDirection.Push
+                from.editorKey != null && to.editorKey == null -> WorkspacePageDirection.Pop
+                else -> null
+            }
+        },
+        contentKey = { it.editorKey?.let { key -> "editor:${it.workflowId}:$key" } ?: "detail" },
+        enabled = interactive,
+        content = pageContent(),
+    )
 }
+
+private data class WorkflowPage(val workflowId: String?, val editorKey: String?)
 
 private val WorkflowEdit.focusKey: String
     get() = (this as? WorkflowEdit.Rule)?.id?.let(::ruleEditorFocusKey) ?: SECTION_EDITOR_FOCUS
@@ -1013,7 +1040,9 @@ private fun WorkflowDetailPane(
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
                 detail.canAddAutomation)
+    val interactive = LocalWorkspacePaneInteractive.current
     LaunchedEffect(
+        interactive,
         targetRuleId,
         targetRuleIndex,
         connectionFeedback,
@@ -1021,6 +1050,7 @@ private fun WorkflowDetailPane(
         tabsHeight,
         topClearance,
     ) {
+        if (!interactive) return@LaunchedEffect
         if (targetRuleId == null) {
             ruleRevealed = false
             return@LaunchedEffect
@@ -1042,7 +1072,8 @@ private fun WorkflowDetailPane(
             ruleRevealed = true
         }
     }
-    LaunchedEffect(restoreSectionAction, tab, position, tabsHeight, topClearance) {
+    LaunchedEffect(interactive, restoreSectionAction, tab, position, tabsHeight, topClearance) {
+        if (!interactive) return@LaunchedEffect
         if (!restoreSectionAction) {
             sectionRevealed = false
             return@LaunchedEffect
@@ -1317,9 +1348,11 @@ internal fun rememberWorkflowReturnFocus(
 ): WorkflowActionFocus {
     val input = LocalInputModeManager.current
     val focus = remember(input) { WorkflowActionFocus(input) }
-    LaunchedEffect(restoreFocus, enabled) {
+    val interactive = LocalWorkspacePaneInteractive.current
+    LaunchedEffect(interactive, restoreFocus, enabled) {
         if (
-            restoreFocus &&
+            interactive &&
+                restoreFocus &&
                 enabled &&
                 (input.inputMode != InputMode.Keyboard || focus.requester.requestFocus())
         ) {
