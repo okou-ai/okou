@@ -1,0 +1,246 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.jsonResponse
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class BrowserSessionCardTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun pendingSummaryDoesNotBlockTheNativeFrameAndForegroundRefreshesIt() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        ChatListApiFixture().use { api ->
+            val reads = AtomicInteger()
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser") {
+                    val first = reads.incrementAndGet() == 1
+                    if (first) {
+                        entered.countDown()
+                        release.await()
+                    }
+                    jsonResponse(
+                        browserSessionWire(name = if (first) "Old browser" else "Current browser"),
+                    )
+                } else null
+            }
+            val store = ViewModelStore()
+            val owner =
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = store
+                }
+            try {
+                compose.setContent {
+                    val model =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            BrowserSessionModel(
+                                checkNotNull(api.service.browserSessions),
+                                emptyFlow(),
+                                { throw it },
+                            )
+                        }
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalBrowserSessions provides model) {
+                            BrowserSessionCard(
+                                ConversationActionBlock.BrowserSession(
+                                    "/browsers/$CHAT_PERSONAL",
+                                    CHAT_PERSONAL,
+                                ),
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(5_000) { entered.count == 0L }
+                compose.onNodeWithTag("browser-session-card").assertIsDisplayed()
+                compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
+                compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                release.countDown()
+                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.waitUntilAtLeastOneExists(hasText("Current browser"), 5_000)
+                compose.onNodeWithText("Live").assertIsDisplayed()
+                compose.onNodeWithText("Old browser").assertDoesNotExist()
+            } finally {
+                release.countDown()
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl() {
+        ChatListApiFixture().use { api ->
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
+                    jsonResponse(browserSessionWire())
+                else null
+            }
+            val store = ViewModelStore()
+            val owner =
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = store
+                }
+            val source = mutableStateOf("/browsers/$CHAT_PERSONAL")
+            val streaming = mutableStateOf(true)
+            try {
+                compose.setContent {
+                    val model =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            BrowserSessionModel(
+                                checkNotNull(api.service.browserSessions),
+                                emptyFlow(),
+                                { throw it },
+                            )
+                        }
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalBrowserSessions provides model) {
+                            Column {
+                                HistoryMarkdown(
+                                    source.value,
+                                    MaterialTheme.typography.bodyLarge,
+                                    artifacts = null,
+                                    messageId = "browser",
+                                    artifactTurnKey = "browser",
+                                    requireUrlTerminator = streaming.value,
+                                    links =
+                                        ConversationLinkActions(
+                                            open = { _, _ -> },
+                                            restoreKey = null,
+                                            restored = {},
+                                        ),
+                                    actionContext = ConversationActionContext(CHAT_PERSONAL),
+                                )
+                            }
+                        }
+                    }
+                }
+                compose.onAllNodesWithTag("browser-session-card").assertCountEquals(0)
+                compose.runOnIdle { source.value += " " }
+                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                compose.onNodeWithText("Research browser").assertIsDisplayed()
+                compose.onNodeWithTag("browser-session-card").performClick()
+                assertEquals(
+                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+                    shadowOf(compose.activity).nextStartedActivity.dataString,
+                )
+                compose.runOnIdle {
+                    streaming.value = false
+                    source.value = "| Browser |\n| --- |\n| [Open](/browsers/$CHAT_PERSONAL) |"
+                }
+                compose.waitUntilNodeCount(hasTestTag("browser-session-card"), 0, 5_000)
+                compose.runOnIdle { source.value = "[Open](/browsers/$CHAT_PERSONAL)" }
+                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                compose.onAllNodesWithTag("browser-session-card").assertCountEquals(1)
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun missingSessionRetainsAKeyboardOpenableStoppedCard() {
+        val keyboard = InstrumentationRegistry.getInstrumentation()
+        keyboard.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                api.commandResponse = { request ->
+                    if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
+                        okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                    else null
+                }
+                val store = ViewModelStore()
+                val owner =
+                    object : ViewModelStoreOwner {
+                        override val viewModelStore = store
+                    }
+                try {
+                    compose.setContent {
+                        val model =
+                            androidx.lifecycle.viewmodel.compose.viewModel(
+                                viewModelStoreOwner = owner,
+                            ) {
+                                BrowserSessionModel(
+                                    checkNotNull(api.service.browserSessions),
+                                    emptyFlow(),
+                                    { throw it },
+                                )
+                            }
+                        OkouTheme(dark = true) {
+                            CompositionLocalProvider(LocalBrowserSessions provides model) {
+                                BrowserSessionCard(
+                                    ConversationActionBlock.BrowserSession(
+                                        "/browsers/$CHAT_PERSONAL",
+                                        CHAT_PERSONAL,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
+                    compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
+                    compose.onNodeWithTag("browser-session-card").performSemanticsAction(
+                        SemanticsActions.RequestFocus,
+                    ) {
+                        assertTrue(it())
+                    }
+                    compose
+                        .onNodeWithTag("browser-session-card")
+                        .assertIsFocused()
+                        .performKeyInput { pressKey(Key.Enter) }
+                    assertEquals(
+                        "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+                        shadowOf(compose.activity).nextStartedActivity.dataString,
+                    )
+                } finally {
+                    compose.runOnIdle { store.clear() }
+                }
+            }
+        } finally {
+            keyboard.setInTouchMode(true)
+        }
+    }
+}

@@ -55,6 +55,13 @@ internal interface CanonicalApi {
         @Path("partId") `pathPartId`: String,
     ): Call<ResponseBody>
 
+    @GET("/api/chat-threads/{threadId}/browser")
+    suspend fun `browserSessionWire`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<BrowserSessionResponse>
+
     @GET("/api/browser/authorization-requests/{requestToken}")
     suspend fun `browserAuthorizationRequest`(
         @Header("Authorization") token: String,
@@ -930,6 +937,30 @@ internal interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: ReorderPinnedThreadRequest,
     ): Response<Unit>
+}
+
+internal suspend fun CanonicalApi.`browserSession`(
+    token: String,
+    `pathThreadId`: String,
+    query: BrowserSessionQuery,
+): Response<BrowserSessionResponse> =
+    `browserSessionWire`(token, `pathThreadId`, query.toQueryParameters())
+
+internal fun BrowserSessionQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(BrowserSessionQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("viewer") } &&
+                    (!value.containsKey("viewer") ||
+                        value["viewer"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "native")
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid BrowserSessionQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
 internal suspend fun CanonicalApi.`connectorAccountPolicies`(

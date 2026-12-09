@@ -826,6 +826,48 @@ When Android cannot open an external action URL, use the originating
 conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
 with `Couldn’t open a browser.`. Keep the card's status visible.
 
+### Cloud Browser session preview
+
+Promote a trusted `/browsers/<chat-id>` link for the current conversation to
+a native resource card, including bare and Markdown links. Keep malformed and
+other-chat browser links as ordinary links. Table links remain in the table.
+
+Use a `Surface` with a 1dp `OutlineVariant` border, 16dp corners and no
+elevation and a 480dp maximum width within the reply column. The whole card is one
+native clickable target with ripple and the shared 2dp keyboard-focus outline.
+Its header has 12dp horizontal and 8dp vertical padding, a 20dp `language`
+symbol, a wrapping `bodyMedium` semibold title, a separate `bodySmall` status
+and a 20dp `open_in_new` symbol, with 8dp gaps. Use `Primary` for `Live`,
+`OnSurfaceVariant` for `Stopped`, and `Error` for `Authorization required` or
+a first-read failure. Describe status in text, not only color.
+
+Reserve a 16:10 `SurfaceContainerHigh` screenshot frame below the header in
+every state. While the first summary is pending, use the shared 250ms delayed
+static skeleton in the header. Show the confirmed browser name and screenshot
+when available. Active is `Live`; suspended or an absent session is `Stopped`.
+Show authorization-required distinctly. A missing or failed screenshot leaves
+the frame as a placeholder and never changes the session status. Fade a newly
+loaded image in over 150ms using the shared deceleration, directly at reduced
+motion. Do not animate the frame's size.
+
+Refresh mounted cards on foreground return, browser-session changes for this
+chat and realtime resynchronization. Retain known content while refreshing or
+after a failed refresh. Reads use the shared bounded retry policy; a failed
+first read shows the existing read-failure copy without a retry control. No
+card read acquires a viewer, extends a browser lease or resumes a run.
+
+Activating the card opens its original trusted link in Custom Tabs, even when
+the session is stopped or requires authorization. Preserve keyboard focus
+across the browser handoff. If Android cannot open it, show the conversation's
+`Couldn’t open a browser.` Snackbar.
+
+Acceptance: verify Live with and without a screenshot, Stopped,
+authorization-required and failed reads; refresh during an in-flight read;
+duplicate mounted links; foreground return; a different chat's realtime event;
+and replacing the workspace owner. Capture light/dark, 320dp at 200% font scale
+and a short window. Header text wraps while the screenshot keeps its ratio;
+keyboard activation and reduced motion preserve the same content and target.
+
 ### Mail draft review
 
 Promote a trusted single-draft or enabled mail-batch link in its own top-level

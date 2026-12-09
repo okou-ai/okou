@@ -155,4 +155,8 @@
     <string name="chat_remote_cancelled">Richiesta annullata</string>
     <string name="chat_remote_browser_handoff">Autorizza %1$s nel browser.</string>
     <string name="chat_continue_authorization">Continua con l’autorizzazione</string>
+    <string name="conversation_browser_session_title">Browser cloud</string>
+    <string name="conversation_browser_session_live">Attivo</string>
+    <string name="conversation_browser_session_stopped">Arrestato</string>
+    <string name="conversation_browser_session_authorization">Autorizzazione richiesta</string>
 </resources>

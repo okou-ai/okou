@@ -1,4 +1,4 @@
-import { string, type ZodType } from "zod";
+import { discriminatedUnion, string, type ZodType } from "zod";
 import type {
   NoBodyMarker,
   ResponseWithBody,
@@ -92,7 +92,11 @@ import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
-import { browserAuthorizationRequestsContract } from "../contracts/browser";
+import {
+  browserAuthorizationRequestsContract,
+  browserContract,
+  browserSessionSchema,
+} from "../contracts/browser";
 import { walletUserContract } from "../contracts/wallet";
 import {
   mailContract,
@@ -373,6 +377,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "mailDraftPart",
     response: "ResponseBody",
     route: mailContract.getAttachment,
+  },
+  {
+    name: "browserSession",
+    response: "BrowserSessionResponse",
+    route: browserContract.get,
   },
   {
     name: "browserAuthorizationRequest",
@@ -1011,6 +1020,27 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "BrowserSessionResponse",
+    schema: browserContract.get.responses[200],
+    readSchema: browserContract.get.responses[200]
+      .pick({ browser: true })
+      .extend({
+        browser: discriminatedUnion("status", [
+          browserSessionSchema.options[0].pick({
+            status: true,
+            name: true,
+            screenshotUrl: true,
+          }),
+          browserSessionSchema.options[1].pick({
+            status: true,
+            name: true,
+            screenshotUrl: true,
+          }),
+        ]),
+      }),
+    direction: "output",
+  },
   {
     name: "MailDraftBatch",
     schema: mailContract.getBatch.responses[200],

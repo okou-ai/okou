@@ -54,6 +54,9 @@ internal sealed interface ConversationActionBlock {
         override val originalUrl: String,
         val review: MailReviewLink,
     ) : ConversationActionBlock
+
+    data class BrowserSession(override val originalUrl: String, val threadId: String) :
+        ConversationActionBlock
 }
 
 internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
@@ -539,6 +542,12 @@ internal fun classifyConversationActionUrl(
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
+    if (path.startsWith("/browsers/")) {
+        val id = path.removePrefix("/browsers/").removeSuffix("/")
+        return if (chatActionIdMatches(id, context.threadId))
+            ConversationActionBlock.BrowserSession(value, id.lowercase(Locale.ROOT))
+        else null
+    }
     if (
         path == "/" &&
             TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin) &&

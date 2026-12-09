@@ -154,4 +154,8 @@
     <string name="chat_remote_cancelled">अनुरोध रद्द किया गया</string>
     <string name="chat_remote_browser_handoff">अपने ब्राउज़र में %1$s को अनुमति दें।</string>
     <string name="chat_continue_authorization">अनुमति देने की प्रक्रिया जारी रखें</string>
+    <string name="conversation_browser_session_title">क्लाउड ब्राउज़र</string>
+    <string name="conversation_browser_session_live">लाइव</string>
+    <string name="conversation_browser_session_stopped">बंद</string>
+    <string name="conversation_browser_session_authorization">अनुमति आवश्यक है</string>
 </resources>

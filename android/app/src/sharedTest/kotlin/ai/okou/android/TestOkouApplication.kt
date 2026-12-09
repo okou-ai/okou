@@ -280,6 +280,7 @@ open class TestOkouApplication : OkouApplication() {
             override val connectors = connectorService
             override val conversationActions = fixture?.conversationActions
             override val mailDrafts = fixture?.mailDrafts
+            override val browserSessions = fixture?.browserSessions
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =

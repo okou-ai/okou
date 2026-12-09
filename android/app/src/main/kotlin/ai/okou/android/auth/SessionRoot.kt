@@ -17,6 +17,7 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
+import ai.okou.android.chat.LocalBrowserSessions
 import ai.okou.android.chat.LocalConnectorConversation
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
@@ -314,6 +315,8 @@ internal fun SessionRoot(
                             (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
                         LocalConnectorConversation provides connectorConversation,
                         LocalMailDrafts provides (ready?.mailDrafts ?: opened?.mailDrafts),
+                        LocalBrowserSessions provides
+                            (ready?.browserSessions ?: opened?.browserSessions),
                         LocalWorkspaceConversationActions provides
                             (ready?.workspaceActions ?: opened?.workspaceActions),
                     ) {

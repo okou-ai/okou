@@ -25,6 +25,95 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
+@Serializable(with = BrowserSessionResponseBrowserSerializer::class)
+sealed interface BrowserSessionResponseBrowser
+
+@Serializable
+enum class BrowserSessionResponseBrowserVariant1Status {
+    @SerialName("active") ACTIVE,
+}
+
+@Serializable
+data class BrowserSessionResponseBrowserVariant1(
+    val `status`: BrowserSessionResponseBrowserVariant1Status,
+    val `name`: String,
+    val `screenshotUrl`: String?,
+) : BrowserSessionResponseBrowser
+
+@Serializable
+enum class BrowserSessionResponseBrowserVariant2Status {
+    @SerialName("suspended") SUSPENDED,
+}
+
+@Serializable
+data class BrowserSessionResponseBrowserVariant2(
+    val `status`: BrowserSessionResponseBrowserVariant2Status,
+    val `name`: String,
+    val `screenshotUrl`: String?,
+) : BrowserSessionResponseBrowser
+
+object BrowserSessionResponseBrowserSerializer : KSerializer<BrowserSessionResponseBrowser> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.BrowserSessionResponseBrowser")
+
+    override fun deserialize(decoder: Decoder): BrowserSessionResponseBrowser {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for BrowserSessionResponseBrowser",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for BrowserSessionResponseBrowser")
+        val matches =
+            listOf(
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("active")
+                } == true,
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("suspended")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous BrowserSessionResponseBrowser variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    BrowserSessionResponseBrowserVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    BrowserSessionResponseBrowserVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown BrowserSessionResponseBrowser variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: BrowserSessionResponseBrowser) {
+        when (value) {
+            is BrowserSessionResponseBrowserVariant1 ->
+                encoder.encodeSerializableValue(
+                    BrowserSessionResponseBrowserVariant1.serializer(),
+                    value,
+                )
+            is BrowserSessionResponseBrowserVariant2 ->
+                encoder.encodeSerializableValue(
+                    BrowserSessionResponseBrowserVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class BrowserSessionResponse(
+    val `browser`: BrowserSessionResponseBrowser,
+)
+
 @Serializable
 enum class MailDraftBatchDraftsItemProvider {
     @SerialName("gmail") GMAIL,
@@ -17919,6 +18008,16 @@ data class ProjectArchive(
     val `projects`: List<ProjectArchiveProjectsItem>,
     val `latestEventId`: String?,
     val `latestSeqId`: Long,
+)
+
+@Serializable
+enum class BrowserSessionQueryViewer {
+    @SerialName("native") NATIVE,
+}
+
+@Serializable
+data class BrowserSessionQuery(
+    val `viewer`: BrowserSessionQueryViewer? = null,
 )
 
 @Serializable(with = ConnectorAccountPoliciesQuerySerializer::class)

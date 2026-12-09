@@ -1,0 +1,253 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.WorkspaceTokenProvider
+import androidx.lifecycle.ViewModelStore
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BrowserSessionModelTest {
+    @Test
+    fun hiddenOrRetiredReadsCannotOverwriteTheNextForegroundResult() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val release = CountDownLatch(1)
+        try {
+            MockWebServer().use { server ->
+                val entered = CompletableDeferred<Unit>()
+                val reads = java.util.concurrent.atomic.AtomicInteger()
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            val first = reads.incrementAndGet() == 1
+                            if (first) {
+                                entered.complete(Unit)
+                                release.await()
+                            }
+                            return MockResponse()
+                                .setBody(
+                                    browserSessionWire(name = if (first) "Obsolete" else "Fresh"),
+                                )
+                        }
+                    }
+                server.start()
+                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                    try {
+                        val model =
+                            BrowserSessionModel(
+                                BrowserSessionService(api),
+                                MutableSharedFlow(),
+                                { fail("Unexpected session failure") },
+                            )
+                        store.put("browser", model)
+                        model.activate(CHAT_PERSONAL)
+                        entered.await()
+                        model.deactivate(CHAT_PERSONAL)
+                        model.activate(CHAT_PERSONAL)
+                        model.state.first { it[CHAT_PERSONAL]?.summary?.name == "Fresh" }
+                        release.countDown()
+                        store.clear()
+                        runCurrent()
+                        assertEquals("Fresh", model.state.value[CHAT_PERSONAL]?.summary?.name)
+                    } finally {
+                        release.countDown()
+                        store.clear()
+                    }
+                }
+            }
+        } finally {
+            release.countDown()
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun summaryReadsOmitViewerAcquisitionAndMapCanonicalStates() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                val service = BrowserSessionService(api)
+                server.enqueue(MockResponse().setBody(browserSessionWire()))
+                assertEquals(BrowserSessionStatus.Live, service.read(CHAT_PERSONAL).status)
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals("/api/chat-threads/$CHAT_PERSONAL/browser", request.path)
+                assertEquals("Bearer token", request.getHeader("Authorization"))
+                assertEquals(0L, request.bodySize)
+                server.enqueue(
+                    MockResponse()
+                        .setBody(
+                            browserSessionWire(
+                                active = false,
+                                screenshotUrl = "https://storage.example/stopped.png",
+                            ),
+                        ),
+                )
+                assertEquals(
+                    BrowserSessionSummary(
+                        BrowserSessionStatus.Stopped,
+                        "Research browser",
+                        "https://storage.example/stopped.png",
+                    ),
+                    service.read(CHAT_PERSONAL),
+                )
+                server.enqueue(MockResponse().setResponseCode(404))
+                assertEquals(
+                    BrowserSessionSummary(BrowserSessionStatus.Stopped),
+                    service.read(CHAT_PERSONAL),
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(403)
+                        .setBody(
+                            """{"error":{"code":"BROWSER_AUTHORIZATION_REQUIRED","message":"Enable browser"}}""",
+                        ),
+                )
+                assertEquals(
+                    BrowserSessionStatus.AuthorizationRequired,
+                    service.read(CHAT_PERSONAL).status,
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(403)
+                        .setBody("""{"error":{"code":"FORBIDDEN","message":"No access"}}"""),
+                )
+                try {
+                    service.read(CHAT_PERSONAL)
+                    fail("Generic forbidden must remain a read failure")
+                } catch (error: ApiFailure.Http) {
+                    assertEquals("FORBIDDEN", error.code)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun mountedDuplicatesShareReadsAndRetainInvalidationDuringAnInflightRead() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val gate = CountDownLatch(1)
+        try {
+            MockWebServer().use { server ->
+                val entered = CompletableDeferred<Unit>()
+                var reads = 0
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            reads++
+                            if (reads == 1) {
+                                entered.complete(Unit)
+                                gate.await()
+                            }
+                            return MockResponse()
+                                .setBody(
+                                    browserSessionWire(name = if (reads == 1) "Old" else "Latest"),
+                                )
+                        }
+                    }
+                server.start()
+                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                    val changes = MutableSharedFlow<ChatChanges>()
+                    val model =
+                        BrowserSessionModel(
+                            BrowserSessionService(api),
+                            changes,
+                            { fail("Unexpected session failure") },
+                        )
+                    store.put("browser", model)
+                    model.activate(CHAT_PERSONAL)
+                    model.activate(CHAT_PERSONAL)
+                    entered.await()
+                    changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
+                    changes.emit(ChatChanges(resync = true))
+                    gate.countDown()
+                    model.state.first {
+                        it[CHAT_PERSONAL]?.summary?.name == "Latest" &&
+                            it[CHAT_PERSONAL]?.reading == false
+                    }
+                    assertEquals(2, reads)
+                    model.deactivate(CHAT_PERSONAL)
+                    changes.emit(
+                        ChatChanges(
+                            browserSessionThreads = setOf("55555555-5555-4555-8555-555555555555"),
+                        ),
+                    )
+                    runCurrent()
+                    assertEquals("Latest", model.state.value[CHAT_PERSONAL]?.summary?.name)
+                    assertEquals(2, reads)
+                    model.deactivate(CHAT_PERSONAL)
+                    model.activate(CHAT_PERSONAL)
+                    runCurrent()
+                    model.state.first { it[CHAT_PERSONAL]?.reading == false }
+                    assertEquals(3, reads)
+                    store.clear()
+                }
+            }
+        } finally {
+            gate.countDown()
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedRefreshRetainsSummaryAndForegroundEntryRecovers() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse().setBody(browserSessionWire()))
+                server.enqueue(MockResponse().setResponseCode(400))
+                server.enqueue(MockResponse().setBody(browserSessionWire(active = false)))
+                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                    val changes = MutableSharedFlow<ChatChanges>()
+                    val model =
+                        BrowserSessionModel(
+                            BrowserSessionService(api),
+                            changes,
+                            { fail("Unexpected session failure") },
+                        )
+                    store.put("browser", model)
+                    model.activate(CHAT_PERSONAL)
+                    model.state.first { it[CHAT_PERSONAL]?.summary != null }
+                    changes.emit(ChatChanges(resync = true))
+                    model.state.first { it[CHAT_PERSONAL]?.failed == true }
+                    assertEquals(
+                        BrowserSessionStatus.Live,
+                        model.state.value[CHAT_PERSONAL]?.summary?.status,
+                    )
+                    model.deactivate(CHAT_PERSONAL)
+                    model.activate(CHAT_PERSONAL)
+                    model.state.first {
+                        it[CHAT_PERSONAL]?.summary?.status == BrowserSessionStatus.Stopped
+                    }
+                    assertFalse(model.state.value[CHAT_PERSONAL]!!.failed)
+                    store.clear()
+                }
+            }
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+}

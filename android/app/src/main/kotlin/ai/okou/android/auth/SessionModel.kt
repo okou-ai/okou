@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
+import ai.okou.android.chat.BrowserSessionModel
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListFilter
@@ -101,6 +102,7 @@ data class ReadyWorkspace(
     val connectorConversation: ConnectorConversationModel? = null,
     val workspaceActions: WorkspaceConversationActionModel? = null,
     val mailDrafts: MailDraftModel? = null,
+    val browserSessions: BrowserSessionModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -173,6 +175,7 @@ sealed interface OpeningWorkspace {
         val connectorConversation: ConnectorConversationModel? = null,
         val workspaceActions: WorkspaceConversationActionModel? = null,
         val mailDrafts: MailDraftModel? = null,
+        val browserSessions: BrowserSessionModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -960,6 +963,17 @@ class SessionModel(
                             )
                         }
                     }
+                val browserSessions =
+                    owner.browserSessions?.let { service ->
+                        store.workspaceModel {
+                            BrowserSessionModel(
+                                service,
+                                chats.browserSessionInvalidations,
+                                { workspaceFailure(ticket, snapshot, it) },
+                                owner.artifacts.images,
+                            )
+                        }
+                    }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
@@ -977,6 +991,7 @@ class SessionModel(
                         connectorConversation,
                         workspaceActions,
                         mailDrafts,
+                        browserSessions,
                     )
                 entrySelection = null
                 setUiState(
@@ -1389,6 +1404,7 @@ class SessionModel(
                         connectorConversation = opened.connectorConversation,
                         workspaceActions = opened.workspaceActions,
                         mailDrafts = opened.mailDrafts,
+                        browserSessions = opened.browserSessions,
                     ),
                 working = false,
                 cachedPreferences = null,

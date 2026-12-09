@@ -153,4 +153,8 @@
     <string name="chat_remote_cancelled">リクエストをキャンセルしました</string>
     <string name="chat_remote_browser_handoff">ブラウザで %1$s を承認してください。</string>
     <string name="chat_continue_authorization">承認を続ける</string>
+    <string name="conversation_browser_session_title">クラウドブラウザ</string>
+    <string name="conversation_browser_session_live">実行中</string>
+    <string name="conversation_browser_session_stopped">停止中</string>
+    <string name="conversation_browser_session_authorization">承認が必要です</string>
 </resources>
