@@ -158,6 +158,12 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(voice.phase, .idle)
     XCTAssertTrue(fork.composer.document.parts.contains { $0["type"]?.string == "voice" })
     XCTAssertTrue(fork.hasEdits)
+    // The draft's voice chip reads the uploaded clip's length. Finish that read in this case
+    // instead of leaving its request to arrive during the next one.
+    try await eventually {
+      let chip = nativeViews(in: window).compactMap { $0 as? VoiceClipControl }.first
+      return chip?.duration != nil
+    }
   }
 
   private struct ForkCreate: Decodable {
@@ -175,6 +181,7 @@ final class ChatForkTests: XCTestCase {
 
 private final class ForkFixture: Sendable {
   static let runID = "91000000-0000-4000-8000-000000000001"
+  static let voiceClipID = "73000000-0000-4000-8000-000000000002"
   struct Writes: Sendable {
     var creations: [Data] = []
     var messages: [Data] = []
@@ -185,6 +192,8 @@ private final class ForkFixture: Sendable {
 
   init(firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false) {
     let writes = writes
+    let recording = Bundle(for: ForkFixture.self).url(
+      forResource: "voice-speech", withExtension: "wav")
     history = ConversationHistoryFixture(
       rows: [
         """
@@ -222,15 +231,24 @@ private final class ForkFixture: Sendable {
           let url = try XCTUnwrap(
             request.url?.deletingLastPathComponent().appendingPathComponent("voice-object"))
           return try ChatHTTPResponse(json: [
-            "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+            "id": MessageJSON.string(ForkFixture.voiceClipID),
             "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
             "contentType": .string("audio/wav"), "uploadUrl": .string(url.absoluteString)
           ])
         case ("PUT", "/api/uploads/prepare/voice-object"):
           return ChatHTTPResponse(body: "")
+        case ("GET", "/api/web/file-url"):
+          // The draft's voice chip resolves the uploaded clip to show its length.
+          guard
+            matchesChatRequest(
+              request, method: "GET", path: path, query: ["file_id": ForkFixture.voiceClipID]),
+            let recording
+          else { throw URLError(.unsupportedURL) }
+          return try ChatHTTPResponse(
+            json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
         case ("POST", "/api/uploads/complete"):
           return try ChatHTTPResponse(json: [
-            "id": MessageJSON.string("73000000-0000-4000-8000-000000000002"),
+            "id": MessageJSON.string(ForkFixture.voiceClipID),
             "filename": .string("Voice recording.wav"), "contentType": .string("audio/wav"),
             "size": .number(32044), "url": .string("/artifacts/voice.wav")
           ])
