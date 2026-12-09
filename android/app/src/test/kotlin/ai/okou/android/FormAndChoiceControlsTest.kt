@@ -61,6 +61,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -900,6 +901,7 @@ class FormAndChoiceControlsTest {
     @Test
     fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() {
         val input = InstrumentationRegistry.getInstrumentation()
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
         input.setInTouchMode(false)
         try {
             val pending = mutableStateOf(false)
@@ -926,16 +928,42 @@ class FormAndChoiceControlsTest {
             val confirm = compose.onNodeWithText("Disconnect")
             confirm.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val original = confirm.getUnclippedBoundsInRoot()
+            val enabledAppearance = confirm.captureToImage().asAndroidBitmap()
             confirm.performClick()
             val progress = compose.onNodeWithText("Disconnecting…")
             progress.assertIsFocused().assertIsNotEnabled()
             assertEquals(original, progress.getUnclippedBoundsInRoot())
+            val pendingImage = progress.captureToImage()
+            assertContainsColor(
+                pendingImage.toPixelMap(),
+                colors.onBackground,
+                label = "focus ring",
+            )
+            val pendingAppearance = pendingImage.asAndroidBitmap()
+            progress.performMouseInput { moveTo(center) }
+            assertTrue(
+                "A pending confirmation should keep its focus appearance on hover",
+                pendingAppearance.sameAs(progress.captureToImage().asAndroidBitmap()),
+            )
+            progress.performMouseInput { press() }
+            compose.mainClock.advanceTimeBy(150)
+            assertTrue(
+                "A pending confirmation should keep its focus appearance during a press",
+                pendingAppearance.sameAs(progress.captureToImage().asAndroidBitmap()),
+            )
+            progress.performMouseInput {
+                release()
+                moveTo(Offset(-4f, center.y))
+            }
             progress.performSemanticsAction(SemanticsActions.OnClick)
             compose.runOnIdle {
                 assertEquals(1, calls)
                 pending.value = false
             }
             confirm.assertIsEnabled().assertIsFocused()
+            assertTrue(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
+            confirm.performMouseInput { moveTo(center) }
+            assertFalse(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
         } finally {
             input.resetInTouchMode()
         }
