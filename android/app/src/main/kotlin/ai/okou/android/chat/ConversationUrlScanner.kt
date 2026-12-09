@@ -55,6 +55,9 @@ internal sealed interface ConversationActionBlock {
         val review: MailReviewLink,
     ) : ConversationActionBlock
 
+    data class Banking(override val originalUrl: String, val request: BankingAccessRequest) :
+        ConversationActionBlock
+
     data class BrowserSession(override val originalUrl: String, val threadId: String) :
         ConversationActionBlock
 }
@@ -786,10 +789,26 @@ internal fun classifyConversationActionUrl(
     }
 
     if (path == BankingAccessPath) {
-        val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val reason = searchUrl.queryParameterValues("reason").singleOrNull()?.trim().orEmpty()
         val valid =
-            reason.length in 1..MaxReasonLength && isValidRequiredCallback(searchUrl, context)
-        return if (valid) null else invalid
+            url.fragment == null &&
+                url.username.isEmpty() &&
+                url.password.isEmpty() &&
+                hasValidPercentEncoding(value) &&
+                searchUrl.queryParameterValues("threadId").size == 1 &&
+                searchUrl.queryParameterValues("callbackPrompt").size == 1 &&
+                reason.length in 1..MaxReasonLength &&
+                isValidRequiredCallback(searchUrl, context)
+        return if (valid)
+            ConversationActionBlock.Banking(
+                value,
+                BankingAccessRequest(
+                    context.threadId,
+                    reason,
+                    checkNotNull(searchUrl.queryParameter("callbackPrompt")),
+                ),
+            )
+        else invalid
     }
 
     if (path.startsWith("/browser/actions/")) {

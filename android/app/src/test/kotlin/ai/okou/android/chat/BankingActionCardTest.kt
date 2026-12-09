@@ -1,0 +1,236 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+class BankingActionCardTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun openAccountReviewReturnsToSelectionWhenTheGrantExpiresElsewhere() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val store = ViewModelStore()
+            try {
+                render(api, store, changes)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Revoke").assertIsDisplayed()
+                api.status =
+                    api.status.copy(
+                        grant =
+                            api.status.grant!!.copy(
+                                status =
+                                    ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
+                                        .EXPIRED,
+                            ),
+                    )
+                compose.runOnIdle { assertTrue(changes.tryEmit(Unit)) }
+                compose.waitUntilAtLeastOneExists(hasText("Access expired"), 5_000)
+                compose.onNodeWithText("Allow access").assertIsEnabled()
+                compose.onNodeWithText("Business checking").assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    private fun render(
+        api: BankingApiFixture,
+        store: ViewModelStore,
+        changes: kotlinx.coroutines.flow.Flow<Unit> = emptyFlow(),
+        unavailable: () -> Unit = {},
+    ) {
+        val owner =
+            object : ViewModelStoreOwner {
+                override val viewModelStore = store
+            }
+        compose.setContent {
+            val model =
+                androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        changes,
+                        {},
+                        { throw it },
+                    )
+                }
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalBankingActions provides model,
+                    LocalConversationBrowserUnavailable provides unavailable,
+                ) {
+                    BankingActionCard(bankingBlock, "message")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun connectLaunchesOnceAndUnsafeProviderUrlsUseTheConversationFeedback() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(connected = false)
+            val store = ViewModelStore()
+            val unavailable = AtomicInteger()
+            try {
+                render(api, store) { unavailable.incrementAndGet() }
+                compose.waitUntilAtLeastOneExists(hasText("Connect bank"), 5_000)
+                compose.onNodeWithText("Connect bank").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Waiting for bank connection…"), 5_000)
+                assertEquals(
+                    "https://connect.finicity.com/fixture",
+                    shadowOf(compose.activity).nextStartedActivity.dataString,
+                )
+                assertNull(shadowOf(compose.activity).nextStartedActivity)
+                api.connectUrl = "https://credential@connect.finicity.com/fixture"
+                compose.onNodeWithText("Connect bank").performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t update access. Your selection is preserved."),
+                    5_000,
+                )
+                assertEquals(1, unavailable.get())
+                assertNull(shadowOf(compose.activity).nextStartedActivity)
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun pendingBankReadLeavesTheNativeCardVisible() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        BankingApiFixture().use { api ->
+            api.beforeRead = {
+                entered.countDown()
+                assertTrue(release.await(10, TimeUnit.SECONDS))
+            }
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntil(5_000) { entered.count == 0L }
+                compose.onNodeWithTag("banking-action-card").assertIsDisplayed()
+                compose.onNodeWithText("Personal banking access").assertIsDisplayed()
+                compose.onNodeWithText(BANK_REASON).assertIsDisplayed()
+                release.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").assertIsEnabled()
+            } finally {
+                release.countDown()
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun accountSelectionDurationAndExplicitContinueUseTheRealTransport() {
+        BankingApiFixture().use { api ->
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").performClick()
+                compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("7 days").performClick()
+                compose.onNodeWithText("24 hours").performClick()
+                compose.onNodeWithText("Allow access").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Accounts with access: 1"), 5_000)
+                assertTrue(api.composer.inputs.isEmpty())
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose
+                    .onAllNodesWithText("Continue")
+                    .onLast()
+                    .assertIsEnabled()
+                    .assertIsDisplayed()
+                    .performClick()
+                compose.waitForIdle()
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+                assertEquals(1, api.composer.inputs.size)
+                assertTrue(
+                    api.requests
+                        .single { it.path == "/api/banking/workspace/grant" }
+                        .body
+                        .clone()
+                        .readUtf8()
+                        .contains("\"24h\""),
+                )
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun revokeRequiresTheDestructiveConfirmationAndKeepsHealthyAccountsSeparate() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true, repair = true)
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Other Bank").assertIsDisplayed()
+                compose.onNodeWithText("Revoke").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+                assertTrue(api.requests.none { it.path?.endsWith("/revoke") == true })
+                compose.onAllNodesWithText("Revoke").onLast().performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                assertEquals(
+                    ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus.REVOKED,
+                    api.status.grant?.status,
+                )
+                compose.onNodeWithText("Business checking").assertIsDisplayed()
+                compose.onNodeWithText("Savings").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun loadFailureRetriesLocallyAndDisabledBankingBecomesUnavailable() {
+        BankingApiFixture().use { api ->
+            api.readStatus = 400
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Couldn’t load banking access."), 5_000)
+                api.readStatus = 403
+                compose.onNodeWithText("Try again").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 5_000)
+                compose.onNodeWithTag("conversation_unavailable_action_card").assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+}

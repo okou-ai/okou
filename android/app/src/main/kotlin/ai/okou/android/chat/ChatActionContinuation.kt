@@ -35,12 +35,13 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         threadId: String,
         actionId: String,
         prompt: String,
+        sortEventId: String = actionId,
         stillAllowed: suspend () -> Boolean,
     ): FollowupDelivery {
         if (isRecorded(threadId, actionId)) return FollowupDelivery.Sent
         if (!stillAllowed()) return FollowupDelivery.PrerequisiteLost
         currentCoroutineContext().ensureActive()
-        return if (submit(threadId, actionId, prompt) == null) FollowupDelivery.Sent
+        return if (submit(threadId, actionId, prompt, sortEventId) == null) FollowupDelivery.Sent
         else FollowupDelivery.Unconfirmed
     }
 
@@ -52,6 +53,7 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         visible: VisibleConversationCards<K>,
         key: K,
         recheck: Boolean,
+        sortEventId: String = actionId,
         stillAllowed: suspend () -> Boolean,
     ): FollowupDelivery {
         var retryIndex = 0
@@ -66,7 +68,7 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                         if (!stillAllowed()) return FollowupDelivery.PrerequisiteLost
                         if (key !in visible.keys) return FollowupDelivery.Unconfirmed
                     }
-                    submit(threadId, actionId, prompt) ?: return FollowupDelivery.Sent
+                    submit(threadId, actionId, prompt, sortEventId) ?: return FollowupDelivery.Sent
                 } catch (error: ApiFailure) {
                     if (!error.isTransientApiFailure()) throw error
                     error
@@ -85,7 +87,12 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
         }
     }
 
-    private suspend fun submit(threadId: String, actionId: String, prompt: String): ApiFailure? {
+    private suspend fun submit(
+        threadId: String,
+        actionId: String,
+        prompt: String,
+        sortEventId: String = actionId,
+    ): ApiFailure? {
         val message =
             SendRequestVariant1UserMessage(
                 CanonicalInteger1,
@@ -104,7 +111,7 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                             threadId = threadId,
                             prompt = prompt,
                             clientEventId = actionId,
-                            chatThreadSortEventId = actionId,
+                            chatThreadSortEventId = sortEventId,
                             hasTextContent = true,
                             userMessage = message,
                         ),
