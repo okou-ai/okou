@@ -439,7 +439,7 @@ function WorkspaceDirectoryEntries({
       <div
         className={cn(
           "flex max-h-52 flex-col overflow-y-auto",
-          isLoading && "pointer-events-none opacity-60",
+          isLoading && "pointer-events-none",
         )}
       >
         {listing.directories.length === 0 ? (
