@@ -1162,6 +1162,11 @@ are reached through Find.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
+- Lose a confirmed authorization's follow-up receipt. Verify the card
+  checks the original input during backoff and on foreground return. If the
+  prerequisite is lost, verify the card stops resending. If another client
+  records the input, verify the card settles without a second authorization.
+  Verify that Link Wallet continues only after tapping Continue.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue
   remains available with no paid reset offered. Verify `Open Model accounts`

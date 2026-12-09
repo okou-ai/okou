@@ -479,6 +479,11 @@ account changes or cross-device immediate propagation.
   a due refresh. Verify pause, invalidation, pending write settlement,
   and return to current focus and scroll. Fail an ordinary save and an
   appearance save and check their different documented outcomes.
+- Lose the response to a feature switch toggle or Reset all. Verify the
+  last confirmed values and enabled controls with one save failure Snackbar.
+  Return to the foreground and verify that the ordinary catalog read presents
+  the server's current values. Fail a refresh after a confirmed toggle and
+  check that the confirmed switch remains visible.
 - Edit Instructions with IME composition and selection, then apply
   background readback, reject save and recover. Verify text offsets,
   supporting area and short-window actions.
