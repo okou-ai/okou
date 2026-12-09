@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -65,6 +66,34 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         startShareSelection()
         compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
         compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun closingSingleReplyShareReturnsKeyboardFocusToShareReply() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            ConversationShareApiFixture(app.fixture)
+            compose.activityRule.scenario.recreate()
+            openConversation()
+
+            val trigger = compose.onNodeWithContentDescription("Share reply")
+            trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            trigger.performClick()
+            awaitText("Who can view")
+            compose.onNodeWithText("Only me").assertIsFocused()
+
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasTestTag("conversation_share_panel")),
+                )
+                .performClick()
+            compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+            trigger.assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     @Test

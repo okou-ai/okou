@@ -1,13 +1,18 @@
 package ai.okou.android
 
+import androidx.activity.ComponentDialog
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -16,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -85,5 +91,32 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
         assertEquals(24.dp, stopped.bottom - stopped.top)
         assertEquals(stopped.bottom, actions.top)
+    }
+
+    @Test
+    fun dismissingCreditUsagePanelReturnsKeyboardFocusToUsageAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            ConversationUsageApiFixture(app.fixture)
+            compose.activityRule.scenario.recreate()
+            app.responseGate.countDown()
+            awaitText("Personal chat")
+            compose.onNodeWithText("Personal chat").performClick()
+            awaitText("148")
+
+            val trigger = compose.onNodeWithContentDescription("Credit usage")
+            trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            trigger.performClick()
+            awaitText("Total credits")
+            compose.onNodeWithText("Credit usage").assertIsFocused()
+
+            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+            compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+            trigger.assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 }
