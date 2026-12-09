@@ -65,6 +65,7 @@ class OpenSourceLicenseCatalogTest {
             """
                 .trimIndent()
         val parsed = parseOpenSourceLicenseCatalog(valid)
+        assertEquals(parsed, parseOpenSourceLicenseCatalog(valid.byteInputStream()))
         assertEquals(1, parsed.entries.size)
         assertEquals("MIT text", parsed.texts["lic-1"])
 

@@ -449,9 +449,12 @@ private fun readArchiveNotices(files: List<File>): ArchiveNotices {
     return result
 }
 
+private val paragraphBreak = Regex("\n[ \t]*\n")
+private val listMarker = Regex("""(?:[\d]+[.)]|[-*])\s+.*""")
+
 // Join hard-wrapped prose within its paragraph. Leave headings, list markers and indents intact.
 internal fun reflowLicense(text: String): String =
-    text.replace("\r\n", "\n").split(Regex("\n[ \t]*\n")).joinToString("\n\n") { paragraph ->
+    text.replace("\r\n", "\n").split(paragraphBreak).joinToString("\n\n") { paragraph ->
         val lines = paragraph.lines()
         val continuation = lines.drop(1)
         val indent = continuation.firstOrNull()?.takeWhile(Char::isWhitespace)
@@ -460,7 +463,7 @@ internal fun reflowLicense(text: String): String =
                 lines.first().trim().length < 55 ||
                 continuation.any { line ->
                     line.takeWhile(Char::isWhitespace) != indent ||
-                        line.trimStart().matches(Regex("""(?:[\d]+[.)]|[-*])\s+.*"""))
+                        listMarker.matches(line.trimStart())
                 }
         )
             paragraph

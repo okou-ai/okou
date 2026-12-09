@@ -50,7 +50,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -67,13 +68,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
+@Stable
 internal class OpenSourceLicensesVisit(
     private val selected: MutableState<String?>,
-    val result: Result<OpenSourceLicenseCatalog>?,
+    private val resultState: State<Result<OpenSourceLicenseCatalog>?>,
     val search: CommittedSearchInput,
     val position: LazyListState,
     val returnFocus: DirectoryReturnFocus,
 ) {
+    val result
+        get() = resultState.value
+
     val catalog
         get() = result?.getOrNull()
 
@@ -88,17 +93,17 @@ internal class OpenSourceLicensesVisit(
 @Composable
 internal fun rememberOpenSourceLicensesVisit(): OpenSourceLicensesVisit {
     val assets = LocalContext.current.applicationContext.assets
-    val result by
+    val resultState =
         produceState(PackagedOpenSourceLicenses.cached?.let { Result.success(it) }, assets) {
             if (value == null) value = PackagedOpenSourceLicenses.read(assets)
         }
-    return OpenSourceLicensesVisit(
-        rememberLicenseDetailId(),
-        result,
-        rememberLicenseSearchInput(),
-        rememberLazyListState(),
-        rememberDirectoryReturnFocus(),
-    )
+    val selected = rememberLicenseDetailId()
+    val search = rememberLicenseSearchInput()
+    val position = rememberLazyListState()
+    val returnFocus = rememberDirectoryReturnFocus()
+    return remember(selected, resultState, search, position, returnFocus) {
+        OpenSourceLicensesVisit(selected, resultState, search, position, returnFocus)
+    }
 }
 
 @Composable

@@ -2,12 +2,15 @@ package ai.okou.android.settings
 
 import android.content.res.AssetManager
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
@@ -44,8 +47,16 @@ internal data class OpenSourceLicenseCatalog(
     val texts: Map<String, String>,
 )
 
-internal fun parseOpenSourceLicenseCatalog(raw: String): OpenSourceLicenseCatalog {
-    val catalog = Json.decodeFromString<OpenSourceLicenseCatalog>(raw)
+internal fun parseOpenSourceLicenseCatalog(raw: String): OpenSourceLicenseCatalog =
+    validateOpenSourceLicenseCatalog(Json.decodeFromString<OpenSourceLicenseCatalog>(raw))
+
+@OptIn(ExperimentalSerializationApi::class)
+internal fun parseOpenSourceLicenseCatalog(stream: InputStream): OpenSourceLicenseCatalog =
+    validateOpenSourceLicenseCatalog(Json.decodeFromStream<OpenSourceLicenseCatalog>(stream))
+
+private fun validateOpenSourceLicenseCatalog(
+    catalog: OpenSourceLicenseCatalog,
+): OpenSourceLicenseCatalog {
     require(
         catalog.entries.isNotEmpty() &&
             catalog.entries.distinctBy { it.id }.size == catalog.entries.size &&
@@ -70,17 +81,20 @@ internal object PackagedOpenSourceLicenses {
         cached = catalog
     }
 
-    suspend fun read(assets: AssetManager): Result<OpenSourceLicenseCatalog> =
-        withContext(Dispatchers.IO) {
+    suspend fun read(assets: AssetManager): Result<OpenSourceLicenseCatalog> {
+        cached?.let {
+            return Result.success(it)
+        }
+        return withContext(Dispatchers.IO) {
             firstRead.withLock {
                 cached?.let {
                     return@withLock Result.success(it)
                 }
                 try {
                     val catalog =
-                        assets.open("open_source_licenses.json").bufferedReader().use {
-                            parseOpenSourceLicenseCatalog(it.readText())
-                        }
+                        assets
+                            .open("open_source_licenses.json")
+                            .use(::parseOpenSourceLicenseCatalog)
                     cached = catalog
                     Result.success(catalog)
                 } catch (error: IOException) {
@@ -90,4 +104,5 @@ internal object PackagedOpenSourceLicenses {
                 }
             }
         }
+    }
 }

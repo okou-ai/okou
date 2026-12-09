@@ -174,12 +174,13 @@ internal fun readMavenPom(file: File): MavenPom {
     )
 }
 
+private val pomPropertyReference = Regex("\\$\\{([^}]+)}")
+
 internal fun expandPomProperty(value: String, properties: Map<String, String>): String {
-    val reference = Regex("\\$\\{([^}]+)}")
     var result = value
     repeat(properties.size + 1) {
         val expanded =
-            reference.replace(result) { match ->
+            pomPropertyReference.replace(result) { match ->
                 properties[match.groupValues[1]] ?: match.value
             }
         if (expanded == result) return result
