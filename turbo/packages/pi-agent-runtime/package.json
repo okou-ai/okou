@@ -1,6 +1,6 @@
 {
   "name": "@okouai/pi-agent-runtime",
-  "version": "1.54.7",
+  "version": "1.54.8",
   "private": true,
   "type": "module",
   "exports": {

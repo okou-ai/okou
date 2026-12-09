@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.116.0](https://github.com/okou-ai/okou/compare/android-v0.115.0...android-v0.116.0) (2026-12-09)
+
+
+### Features
+
+* add workspaces entity, skills indexing, and loopback file search ([#55318](https://github.com/okou-ai/okou/issues/55318)) ([533b5fb](https://github.com/okou-ai/okou/commit/533b5fb7652bf5758aeafc75f5b8acce380922d8))
+
+
+### Bug Fixes
+
+* **android:** unify trusted artifact link resolution ([#55330](https://github.com/okou-ai/okou/issues/55330)) ([bc2d101](https://github.com/okou-ai/okou/commit/bc2d10166e83ce1e0649d5ccd64d8abf89422c64))
+
 ## [0.115.0](https://github.com/okou-ai/okou/compare/android-v0.114.0...android-v0.115.0) (2026-12-09)
 
 
