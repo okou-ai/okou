@@ -327,7 +327,11 @@ final class ChatCommandContractTests: XCTestCase {
     let bodies = Mutex<[Data]>([])
     let fixture = ChatHTTPFixture { request in
       if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
-        bodies.withLock { $0.append(chatRequestBody(request)) }
+        let data = chatRequestBody(request)
+        guard let send = try? JSONDecoder().decode(CapturedSend.self, from: data),
+          send.threadId == fixtureThread
+        else { throw URLError(.unsupportedURL) }
+        bodies.withLock { $0.append(data) }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
       }
       throw URLError(.unsupportedURL)

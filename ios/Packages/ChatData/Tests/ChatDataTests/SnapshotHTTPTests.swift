@@ -15,19 +15,25 @@ final class SnapshotHTTPTests: XCTestCase {
     }
     defer { server.stop() }
     let origin = try await server.start()
-    let url = origin.appending(path: "api/unexpected")
     let session = URLSession(configuration: .ephemeral)
     defer { session.invalidateAndCancel() }
     let client = APIClient(baseURL: origin, clientVersion: "4.5.6", session: session) {
       "fixture-session"
     }
-    do {
-      _ = try await client.data("/api/unexpected", method: "POST")
-      XCTFail("An unhandled request must fail its transport")
-    } catch is URLError {}
-    let messages = reports.withLock { $0 }
-    XCTAssertFalse(messages.isEmpty)
-    XCTAssertTrue(messages.allSatisfy { $0 == "Unhandled snapshot fixture request: POST \(url)" })
+    for (method, path) in [("POST", "/api/unexpected"), ("PATCH", "/api/chat-threads/snapshot")] {
+      do {
+        _ = try await client.data(path, method: method)
+        XCTFail("An unhandled request must fail its transport")
+      } catch is URLError {}
+      let messages = reports.withLock { value in
+        defer { value.removeAll() }
+        return value
+      }
+      XCTAssertFalse(messages.isEmpty)
+      let expected = "Unhandled snapshot fixture request: \(method) \(origin)\(path)"
+      XCTAssertTrue(messages.allSatisfy { $0 == expected })
+    }
+    XCTAssertTrue(server.requests.isEmpty)
   }
 
   func testGzipChatThreadArchiveReplaysEventsWithoutForwardingBearer() async throws {
@@ -233,24 +239,10 @@ private final class SnapshotLoopbackServer: Sendable {
       close(connection)
       return
     }
-    var headers: [String: String] = [:]
-    for line in lines.dropFirst() {
-      guard let colon = line.firstIndex(of: ":") else { continue }
-      headers[String(line[..<colon]).lowercased()] = line[line.index(after: colon)...]
-        .trimmingCharacters(in: .whitespaces)
-    }
-    observedRequests.withLock {
-      $0.append(
-        Request(
-          path: requestURL.path, query: requestURL.query,
-          authorization: headers["authorization"],
-          acceptEncoding: headers["accept-encoding"],
-          clientHeaders: headers.filter { $0.key.hasPrefix("x-client-") }))
-    }
     let body: Data
     let contentHeaders: String
     switch requestURL.path {
-    case "/api/chat-threads/snapshot":
+    case "/api/chat-threads/snapshot" where method == "GET" && requestURL.query == nil:
       body = Data(
         """
         {"url":"http://127.0.0.1:\(port.rawValue)/thread-snapshot.json.gz","expiresInSeconds":60,"latestEventId":"\(Self.lastEventID)","latestSeqId":2}
@@ -290,6 +282,20 @@ private final class SnapshotLoopbackServer: Sendable {
         "Unhandled snapshot fixture request: \(method) http://127.0.0.1:\(port.rawValue)\(target)")
       close(connection)
       return
+    }
+    var headers: [String: String] = [:]
+    for line in lines.dropFirst() {
+      guard let colon = line.firstIndex(of: ":") else { continue }
+      headers[String(line[..<colon]).lowercased()] = line[line.index(after: colon)...]
+        .trimmingCharacters(in: .whitespaces)
+    }
+    observedRequests.withLock {
+      $0.append(
+        Request(
+          path: requestURL.path, query: requestURL.query,
+          authorization: headers["authorization"],
+          acceptEncoding: headers["accept-encoding"],
+          clientHeaders: headers.filter { $0.key.hasPrefix("x-client-") }))
     }
     var response = Data(
       "HTTP/1.1 200 OK\r\n\(contentHeaders)Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"

@@ -318,12 +318,13 @@ private final class VoiceEntryFixture: Sendable {
         return true
       },
       voiceInput: { request in
-        switch request.url?.path {
-        case "/api/voice-io/quota":
+        guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
+        switch (request.httpMethod, url.path) {
+        case ("GET", "/api/voice-io/quota"):
           return ChatHTTPResponse(body: #"{"allowed":true,"count":0,"limit":60}"#)
-        case "/api/voice-io/transcribe/segment":
+        case ("POST", "/api/voice-io/transcribe/segment"):
           return ChatHTTPResponse(body: #"{"transcript":"spoken words","language":"en"}"#)
-        case "/api/voice-io/polish/segments":
+        case ("POST", "/api/voice-io/polish/segments"):
           return ChatHTTPResponse(body: #"{"text":"spoken words"}"#)
         default: throw URLError(.unsupportedURL)
         }

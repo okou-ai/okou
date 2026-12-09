@@ -39,29 +39,40 @@ final class ChatComposerReturnKeyTests: XCTestCase {
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
-    input.insertText("Before @pl")
+    let undoManager = try XCTUnwrap(input.undoManager)
+    let groupsByEvent = undoManager.groupsByEvent
+    undoManager.groupsByEvent = false
+    defer { undoManager.groupsByEvent = groupsByEvent }
+
+    // Each simulated keyboard event gets its own native undo group.
+    func insertText(_ text: String) {
+      undoManager.beginUndoGrouping()
+      input.insertText(text)
+      undoManager.endUndoGrouping()
+    }
+
+    insertText("Before @pl")
     try await eventually(
       message: chatReferenceSuggestionStatus(
         workspace, fixture: fixture, input: input, host: host.view)
     ) {
       mentionTable(in: host.view)?.visibleCells.first != nil
     }
-    input.insertText("\n")
+    insertText("\n")
     try await waitForBusinessResult(watching: workspace.newComposer) {
       workspace.newComposer.document.parts.contains { $0["type"]?.string == "chat_thread" }
     }
-    input.insertText("🌷 old after")
+    insertText("🌷 old after")
     let before = workspace.newComposer.document
     input.selectedRange = (input.text as NSString).range(of: "old")
-    try await eventually { input.undoManager?.groupingLevel == 0 }
-    input.insertText("\n")
+    insertText("\n")
     XCTAssertEqual(workspace.newChatDraft, "Before  🌷 \n after")
     XCTAssertEqual(
       workspace.newComposer.document.parts.filter { $0["type"]?.string != "text" },
       before.parts.filter { $0["type"]?.string != "text" })
     XCTAssertTrue(input.isFirstResponder)
-    try await eventually { input.undoManager?.groupingLevel == 0 }
-    input.undoManager?.undo()
+    XCTAssertTrue(undoManager.canUndo)
+    undoManager.undo()
     try await waitForBusinessResult(watching: workspace.newComposer) {
       workspace.newComposer.document == before
     }

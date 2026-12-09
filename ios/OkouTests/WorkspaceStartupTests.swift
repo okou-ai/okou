@@ -31,7 +31,9 @@ final class WorkspaceStartupTests: XCTestCase {
     let requestedRealtime = Mutex(false)
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Existing chat")
+      case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
+        return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       case "/api/indicators":
@@ -175,6 +177,7 @@ final class WorkspaceStartupTests: XCTestCase {
     let updated = Mutex(false)
     let offline = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      if request.url?.path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Cached chat")
@@ -221,7 +224,9 @@ final class WorkspaceStartupTests: XCTestCase {
       let releaseCatchUp = HTTPResponseGate()
       let fixture = ChatHTTPFixture { request in
         switch request.url?.path {
-        case "/api/chat-threads/snapshot": return threadSnapshot(title: "Cached chat")
+        case "/api/chat-threads/snapshot":
+          try requireListSnapshotRead(request)
+          return threadSnapshot(title: "Cached chat")
         case "/api/chat-threads/events":
           if cachePrimed.withLock({ $0 }) {
             catchUpStarted.fulfill()
@@ -272,17 +277,16 @@ final class WorkspaceStartupTests: XCTestCase {
     let oldMarkReadRequests = Mutex<[String]>([])
     let oldFixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Old workspace chat")
+      case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
+        return threadSnapshot(title: "Old workspace chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(
           body: "{\"unreadAt\":{},\"threads\":{\"\(storeThreadID)\":\"unread\"}}")
       case "/api/chat-threads/\(storeThreadID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
         let cursor = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
           .queryItems?.first { $0.name == "sinceSeqId" }?.value
@@ -320,16 +324,15 @@ final class WorkspaceStartupTests: XCTestCase {
 
     let freshFixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/snapshot": return threadSnapshot(title: "Fresh workspace chat")
+      case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
+        return threadSnapshot(title: "Fresh workspace chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/chat-threads/\(storeThreadID)/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body:
-            "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
+        return missingHistorySnapshot()
       case "/api/chat-threads/\(storeThreadID)/event-rows":
         let cursor = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
           .queryItems?.first { $0.name == "sinceSeqId" }?.value

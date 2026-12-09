@@ -80,6 +80,7 @@ final class FailureRecoveryFixture: Sendable {
       let threadPath = "/api/chat-threads/\(ModelHTTPFixtures.threadID)"
       switch path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":"Failure recovery","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":0}

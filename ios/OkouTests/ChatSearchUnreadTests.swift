@@ -380,7 +380,7 @@ final class ChatSearchUnreadTests: XCTestCase {
     let count = Mutex(0)
     let read = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "GET", let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/chat-threads/snapshot"):
         return ChatHTTPResponse(

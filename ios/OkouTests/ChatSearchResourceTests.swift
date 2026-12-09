@@ -53,9 +53,10 @@ final class ChatSearchResourceTests: XCTestCase {
     let gate = SearchResponseGate()
     let requests = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         let first = requests.withLock {
           $0 += 1
           return $0 == 1
@@ -112,7 +113,7 @@ final class ChatSearchResourceTests: XCTestCase {
     defer { gate.open() }
     let seen = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      if let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
       let keyword = query(request, "keyword") ?? ""
@@ -171,9 +172,10 @@ final class ChatSearchResourceTests: XCTestCase {
     let started = expectation(description: "Search is refreshing a missing result's thread")
     let gate = SearchResponseGate()
     let fixture = ChatHTTPFixture { request in
-      if let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         started.fulfill()
         await gate.wait()
         return ChatHTTPResponse(
@@ -205,9 +207,10 @@ final class ChatSearchResourceTests: XCTestCase {
   func testOpeningSearchResultKeepsRefreshFailuresDistinctFromMissingThreads() async {
     let failing = Mutex(true)
     let fixture = ChatHTTPFixture { request in
-      if let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
+        try requireListSnapshotRead(request)
         if failing.withLock({ $0 }) {
           return ChatHTTPResponse(
             status: 503, body: "{\"error\":{\"message\":\"List unavailable\"}}")
@@ -312,7 +315,7 @@ final class ChatSearchResourceTests: XCTestCase {
   func testEmptyDeniedFailedAndRetriedMessageSearch() async throws {
     let attempt = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if let empty = emptySearchResources(request) { return empty }
+      if let empty = try emptySearchResources(request) { return empty }
       switch query(request, "keyword") {
       case "empty": return ChatHTTPResponse(body: "{\"results\":[]}")
       case "denied":
@@ -421,12 +424,22 @@ final class ChatSearchResourceTests: XCTestCase {
     let cancelled = expectation(description: "Every original HTTP request observed cancellation")
     cancelled.expectedFulfillmentCount = 3
     let fixture = ChatHTTPFixture { request in
+      let response: ChatHTTPResponse
+      if let empty = try emptySearchResources(request) {
+        response = empty
+      } else {
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/chat/search", query: ["keyword": "pending"])
+        else { throw URLError(.unsupportedURL) }
+        response = ChatHTTPResponse(body: #"{"results":[]}"#)
+      }
       guard let gate = gates[request.url?.path ?? ""] else { throw URLError(.unsupportedURL) }
       pending.fulfill()
       await gate.wait()
       XCTAssertTrue(Task.isCancelled)
       cancelled.fulfill()
-      return emptySearchResources(request) ?? ChatHTTPResponse(body: #"{"results":[]}"#)
+      return response
     }
     let search = ChatSearchStore(
       sync: ChatSync(client: fixture.client), graph: makeTestWorkspaceGraph(), didFail: { _ in })
