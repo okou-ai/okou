@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.2.0](https://github.com/okou-ai/okou/compare/cli-v11.1.1...cli-v11.2.0) (2026-12-09)
+
+
+### Features
+
+* rename built-in auto model display name to okou ([#55180](https://github.com/okou-ai/okou/issues/55180)) ([097c6b3](https://github.com/okou-ai/okou/commit/097c6b3e21c8e5ea6f7f77778c21dcd83f0463a4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.4.0
+    * @okouai/connectors bumped to 3.31.0
+    * @okouai/core bumped to 8.928.0
+    * @okouai/pi-agent-runtime bumped to 1.54.0
+
 ## [11.1.1](https://github.com/okou-ai/okou/compare/cli-v11.1.0...cli-v11.1.1) (2026-12-09)
 
 
