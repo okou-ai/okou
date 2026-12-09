@@ -947,17 +947,6 @@ class ConversationRouteTest {
         val readCount = fixture.readRequests.get()
         compose.onNodeWithTag("conversation").performScrollToIndex(7)
         val jump = compose.onNodeWithTag("conversation_jump")
-        val surface =
-            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerLow
-        val latestPixels =
-            jump
-                .assertContentDescriptionEquals(
-                    compose.activity.getString(R.string.conversation_jump_latest),
-                )
-                .assertIsDisplayed()
-                .captureToImage()
-                .toPixelMap()
-        assertEquals(surface, latestPixels[latestPixels.width / 2, latestPixels.height / 6])
         val anchor = compose.onNodeWithTag("message_${scrollEventId(6)}").assertIsDisplayed()
         val bounds = anchor.getUnclippedBoundsInRoot()
         compose.runOnIdle {
@@ -971,6 +960,8 @@ class ConversationRouteTest {
         compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
         receiveFirstReply(model, received)
+        val surface =
+            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerLow
         val newReplyPixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
         assertEquals(surface, newReplyPixels[newReplyPixels.width / 2, newReplyPixels.height / 6])
         assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
@@ -991,6 +982,17 @@ class ConversationRouteTest {
         compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
         jump.assertDoesNotExist()
+
+        compose.onNodeWithTag("conversation").performScrollToIndex(7)
+        val latestPixels =
+            jump
+                .assertContentDescriptionEquals(
+                    compose.activity.getString(R.string.conversation_jump_latest),
+                )
+                .assertIsDisplayed()
+                .captureToImage()
+                .toPixelMap()
+        assertEquals(surface, latestPixels[latestPixels.width / 2, latestPixels.height / 6])
     }
 
     @Test
