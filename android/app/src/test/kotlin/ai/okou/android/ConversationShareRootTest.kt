@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -97,12 +98,12 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             respond(request)
         }
         try {
-            val action = compose.onNodeWithTag("conversation_share_submit")
+            val action = panelAction("Save")
             val bounds = action.getUnclippedBoundsInRoot()
             action.performClick()
             awaitText("Saving…")
-            action.assertIsNotEnabled()
-            assertEquals(bounds, action.getUnclippedBoundsInRoot())
+            val saving = panelAction("Saving…").assertIsNotEnabled()
+            assertEquals(bounds, saving.getUnclippedBoundsInRoot())
             compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
         } finally {
             finishSave.countDown()
@@ -137,7 +138,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             val preview = compose.onNodeWithTag("conversation_share_review_content")
             preview.performScrollToNode(hasText(SHARE_ANSWER))
             previewMessage(SHARE_ANSWER).assertIsDisplayed()
-            compose.onNodeWithTag("conversation_share_submit").assertIsDisplayed()
+            panelAction("Create link").assertIsDisplayed()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }
@@ -167,19 +168,19 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText("Select all").performClick()
             compose.onNodeWithTag("conversation_share_preview").performClick()
             compose.onNodeWithText("Only me").assertIsSelected().assertIsFocused()
-            val action = compose.onNodeWithTag("conversation_share_submit")
+            val action = panelAction("Create link")
             val bounds = action.getUnclippedBoundsInRoot()
             action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             action.performKeyInput { pressKey(Key.Enter) }
 
             awaitText("Creating link…")
-            action.assertIsNotEnabled().assertIsFocused()
-            assertEquals(bounds, action.getUnclippedBoundsInRoot())
+            val creating = panelAction("Creating link…").assertIsNotEnabled().assertIsFocused()
+            assertEquals(bounds, creating.getUnclippedBoundsInRoot())
 
             create.countDown()
             awaitText("Checking…")
-            action.assertIsNotEnabled().assertIsFocused()
-            assertEquals(bounds, action.getUnclippedBoundsInRoot())
+            val checking = panelAction("Checking…").assertIsNotEnabled().assertIsFocused()
+            assertEquals(bounds, checking.getUnclippedBoundsInRoot())
 
             readback.countDown()
             awaitText("Link created")
@@ -233,6 +234,13 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     private fun previewMessage(text: String) =
         compose.onNode(
             hasText(text) and hasAnyAncestor(hasTestTag("conversation_share_review_content")),
+        )
+
+    private fun panelAction(label: String) =
+        compose.onNode(
+            hasText(label) and
+                hasClickAction() and
+                hasAnyAncestor(hasTestTag("conversation_share_panel")),
         )
 
     private fun assertScopeDescriptions() {
