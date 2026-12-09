@@ -4481,6 +4481,13 @@
       "when": 1796790393357,
       "tag": "1718_add_mail_draft_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 1719,
+      "version": "7",
+      "when": 1796813667294,
+      "tag": "1719_add_gmail_send_queue",
+      "breakpoints": true
     }
   ]
 }

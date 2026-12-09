@@ -19,14 +19,15 @@ import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { hash$, replaceSearchParams$, searchParams$ } from "../route.ts";
-import type { MailDraftCardSignalsRegistry } from "./mail-draft.ts";
+import type {
+  MailDraftCardSignalsRegistry,
+  MailDraftSignals,
+} from "./mail-draft.ts";
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
   threadMailRoute,
 } from "./thread-mail-location.ts";
-
-const MAIL_BATCH_SEND_CONCURRENCY = 2;
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
 type SelectableThreadMailSummary = ThreadMailSummary & {
@@ -44,6 +45,7 @@ export type MailSource<Row extends MailSelectionItem> = Computed<
 >;
 export interface MailResult {
   readonly succeeded: number;
+  readonly queued: number;
   readonly failed: number;
   readonly awaitingConfirmation: number;
   readonly skipped: number;
@@ -142,6 +144,7 @@ function isBatchStopAuthError(error: unknown): boolean {
 
 interface MutableMailCounters {
   succeeded: number;
+  queued: number;
   failed: number;
   awaitingConfirmation: number;
   skipped: number;
@@ -158,6 +161,14 @@ function recordBulkOutcome(
 } {
   if (outcome.outcome === "sent" || outcome.outcome === "deleted") {
     counters.succeeded += 1;
+    return {
+      stopDispatch: false,
+      stoppedByRateLimit: false,
+      keepSelected: false,
+    };
+  }
+  if (outcome.outcome === "queued") {
+    counters.queued += 1;
     return {
       stopDispatch: false,
       stoppedByRateLimit: false,
@@ -200,6 +211,134 @@ function recordBulkOutcome(
   };
 }
 
+function isConfirmedBatchRejection(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    (error.status === 400 ||
+      error.status === 401 ||
+      error.status === 403 ||
+      error.status === 409)
+  );
+}
+
+function createServerBatchSendCommand<Row extends MailSelectionItem>({
+  selection,
+  refresh$,
+  pending$,
+  result$,
+}: {
+  readonly selection: ReturnType<typeof createMailSelectionSignals<Row>>;
+  readonly refresh$: Command<void, []>;
+  readonly pending$: State<MailConfirmation<Row> | null>;
+  readonly result$: State<MailResult | null>;
+}) {
+  return command(
+    async (
+      { get, set },
+      args: {
+        readonly confirmed: MailConfirmation<Row>;
+        readonly drafts: readonly MailDraftSignals[];
+        readonly counters: MutableMailCounters;
+        readonly retire: () => void;
+      },
+      signal: AbortSignal,
+    ) => {
+      const { confirmed, drafts, counters, retire } = args;
+      const activeDrafts = drafts.filter((draft) => {
+        if (set(draft.beginBatchSend$)) {
+          return true;
+        }
+        counters.skipped += 1;
+        return false;
+      });
+      if (activeDrafts.length === 0) {
+        signal.removeEventListener("abort", retire);
+        if (get(pending$) === confirmed) {
+          set(result$, { ...counters });
+          set(pending$, null);
+        }
+        return;
+      }
+      const markInterrupted = () => {
+        for (const draft of activeDrafts) {
+          set(draft.markBatchSendInterrupted$);
+        }
+      };
+      signal.addEventListener("abort", markInterrupted, { once: true });
+      const client = get(apiClient$)(mailContract);
+      const [write] = await Promise.allSettled([
+        accept(
+          client.sendDrafts({
+            body: {
+              mailDraftIds: activeDrafts.map((draft) => {
+                return draft.mailDraftId;
+              }),
+            },
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        ),
+      ]);
+      signal.throwIfAborted();
+      signal.removeEventListener("abort", markInterrupted);
+      signal.removeEventListener("abort", retire);
+      if (write.status === "rejected") {
+        const error: unknown = write.reason;
+        const confirmedRejected = isConfirmedBatchRejection(error);
+        for (const draft of activeDrafts) {
+          if (confirmedRejected) {
+            set(draft.applyBatchSendItem$, {
+              mailDraftId: draft.mailDraftId,
+              outcome: "failed",
+              message: error.message,
+            });
+            counters.failed += 1;
+          } else {
+            set(draft.markBatchSendInterrupted$);
+            counters.awaitingConfirmation += 1;
+          }
+        }
+        if (get(pending$) === confirmed) {
+          set(result$, { ...counters });
+          set(pending$, null);
+        }
+        return;
+      }
+      const byId = new Map(
+        write.value.body.results.map((item) => {
+          return [item.mailDraftId.toLowerCase(), item] as const;
+        }),
+      );
+      let stoppedByRateLimit = false;
+      const nextSelected = new Set(get(selection.selected$));
+      for (const draft of activeDrafts) {
+        const item = byId.get(draft.mailDraftId.toLowerCase()) ?? {
+          mailDraftId: draft.mailDraftId,
+          outcome: "skipped" as const,
+        };
+        const recorded = recordBulkOutcome(
+          counters,
+          set(draft.applyBatchSendItem$, item),
+        );
+        stoppedByRateLimit ||= recorded.stoppedByRateLimit;
+        if (!recorded.keepSelected) {
+          nextSelected.delete(draft.mailDraftId);
+        }
+      }
+      if (get(pending$) === confirmed) {
+        set(selection.selected$, nextSelected);
+        set(result$, { ...counters });
+        set(pending$, null);
+        // Queued drafts refresh from the API via Ably `mailDraftChanged`.
+        if (!stoppedByRateLimit && counters.queued === 0) {
+          set(refresh$);
+        }
+      }
+    },
+  );
+}
+
 function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
   registry,
   selection,
@@ -215,6 +354,12 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
   readonly result$: State<MailResult | null>;
   readonly resetOperation$: ReturnType<typeof resetSignal>;
 }) {
+  const runServerBatchSend$ = createServerBatchSendCommand({
+    selection,
+    refresh$,
+    pending$,
+    result$,
+  });
   return command(async ({ get, set }, ownerSignal: AbortSignal) => {
     const pending = get(pending$);
     if (!pending || pending.confirmed) {
@@ -240,25 +385,32 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
       });
     });
     set(registry.subscribe$, ownerSignal);
-    const concurrency =
-      pending.action === "send" ? MAIL_BATCH_SEND_CONCURRENCY : 1;
     const counters: MutableMailCounters = {
       succeeded: 0,
+      queued: 0,
       failed: 0,
       awaitingConfirmation: 0,
       skipped: 0,
       notStarted: 0,
+    };
+    if (pending.action === "send") {
+      await set(
+        runServerBatchSend$,
+        { confirmed, drafts, counters, retire },
+        signal,
+      );
+      return;
+    }
+    const publishResult = () => {
+      if (get(pending$) === confirmed && !signal.aborted) {
+        set(result$, { ...counters });
+      }
     };
     let nextIndex = 0;
     let stopDispatch = false;
     let stoppedByRateLimit = false;
     const canDispatch = () => {
       return !stopDispatch && !signal.aborted && get(pending$) === confirmed;
-    };
-    const publishResult = () => {
-      if (get(pending$) === confirmed && !signal.aborted) {
-        set(result$, { ...counters });
-      }
     };
     const worker = async () => {
       while (canDispatch() && nextIndex < drafts.length) {
@@ -279,12 +431,8 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
           return;
         }
         const recorded = recordBulkOutcome(counters, step.value);
-        if (recorded.stopDispatch) {
-          stopDispatch = true;
-        }
-        if (recorded.stoppedByRateLimit) {
-          stoppedByRateLimit = true;
-        }
+        stopDispatch ||= recorded.stopDispatch;
+        stoppedByRateLimit ||= recorded.stoppedByRateLimit;
         if (!recorded.keepSelected) {
           const next = new Set(get(selection.selected$));
           next.delete(draft.mailDraftId);
@@ -293,13 +441,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
         publishResult();
       }
     };
-    const workers = Array.from(
-      { length: Math.min(concurrency, drafts.length) },
-      () => {
-        return worker();
-      },
-    );
-    const settled = await Promise.allSettled(workers);
+    const settled = await Promise.allSettled([worker()]);
     signal.removeEventListener("abort", retire);
     if (signal.aborted) {
       signal.throwIfAborted();

@@ -2884,6 +2884,7 @@
         "fromSender": "Dari: {{sender}}",
         "moreEmails_other": "+{{count}} lainnya",
         "noDrafts": "Tidak ada draf tersisa",
+        "queuedCount_other": "{{count}} dalam antrean",
         "review": "Tinjau kumpulan email",
         "selectEmail": "Pilih {{subject}}",
         "selectReady": "Pilih semua email siap kirim",
@@ -2923,6 +2924,9 @@
         "openEmail": "Buka email: {{subject}}",
         "result": "{{succeeded}} selesai · {{failed}} gagal",
         "resultAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman",
+        "resultQueued": "{{succeeded}} terkirim · {{queued}} dalam antrean",
+        "resultQueuedFailed": "{{succeeded}} terkirim · {{queued}} dalam antrean · {{failed}} gagal",
+        "resultQueuedOnly": "{{queued}} dalam antrean",
         "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
         "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
         "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "Tidak ada subjek",
       "openEmail": "Buka email {{status}}: {{subject}}",
       "openInProvider": "Buka di {{provider}}",
+      "queuedDescription": "Dalam antrean untuk segera dikirim. Status akan diperbarui otomatis setelah terkirim.",
       "recipientsLine": "ke {{recipients}}",
       "reconnectDescription": "Anda tidak lagi memiliki izin untuk mengakses email ini. Sambungkan ulang {{provider}} untuk melanjutkan.",
       "reconnecting": "Menyambungkan ulang…",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "Dihapus",
         "draft": "Draf",
+        "queued": "Dalam antrean",
         "sending": "Mengirim",
         "sent": "Terkirim"
       },

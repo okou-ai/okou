@@ -10,6 +10,7 @@ import {
   type MailInlineImage,
   type MailProvider,
   type LinkMailDraftInput,
+  type SendMailDraftBatchItem,
   type StoredMailDraftBatch,
   type ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
@@ -21,7 +22,11 @@ import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connect
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
-import { mailDraftBatches, mailDrafts } from "@okouai/db/schema/mail-draft";
+import {
+  gmailSendQueue,
+  mailDraftBatches,
+  mailDrafts,
+} from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
@@ -40,10 +45,12 @@ import {
 } from "zod";
 import { delay } from "signal-timers";
 
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { publishMailDraftChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
 import {
   chatConnectorExecutionFromRows,
@@ -585,7 +592,7 @@ export const listThreadMail$ = command(
       .where(
         and(
           eq(mailDrafts.chatThreadId, args.threadId),
-          inArray(mailDrafts.status, ["draft", "sending", "sent"]),
+          inArray(mailDrafts.status, ["draft", "queued", "sending", "sent"]),
         ),
       )
       .orderBy(desc(mailDrafts.createdAt), desc(mailDrafts.id));
@@ -2298,6 +2305,7 @@ const sendGmailDraftWithAccess$ = command(
     args: {
       readonly access: MailAccess;
       readonly row: MailDraftRow;
+      readonly retryTransient?: boolean;
     },
     signal: AbortSignal,
   ): Promise<GmailSendWithAccessResult> => {
@@ -2394,6 +2402,13 @@ const sendGmailDraftWithAccess$ = command(
         result: sent ? { kind: "ok", current, sent } : { kind: "missing" },
       };
     };
+    if (args.retryTransient === false) {
+      const attempt = await attemptSend();
+      signal.throwIfAborted();
+      return attempt.kind === "settled"
+        ? attempt.result
+        : { kind: "temporarily_rejected" };
+    }
     for (const retryDelay of GMAIL_TRANSIENT_SEND_RETRY_DELAYS_MS) {
       const attempt = await attemptSend();
       signal.throwIfAborted();
@@ -2821,6 +2836,62 @@ export const deleteMailDraft$ = command(
   },
 );
 
+const markGmailSent$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly row: MailDraftRow;
+      readonly current: MailDraftValue;
+      readonly sent: {
+        readonly messageId: string;
+        readonly threadId: string;
+      };
+    },
+    signal: AbortSignal,
+  ): Promise<MailDraft> => {
+    const sentAt = nowDate();
+    await set(writeDb$)
+      .update(mailDrafts)
+      .set({
+        status: "sent",
+        gmailThreadId: args.sent.threadId,
+        gmailMessageId: args.current.messageId,
+        sentGmailMessageId: args.sent.messageId,
+        senderName: args.current.details.fromName ?? null,
+        senderAddress: args.current.details.from,
+        subject: args.current.details.subject,
+        sentAt,
+        updatedAt: sentAt,
+      })
+      .where(eq(mailDrafts.id, args.row.id));
+    signal.throwIfAborted();
+    await publishMailDraftChangedSafely(
+      { orgId: args.orgId, userId: args.userId },
+      args.row.id,
+    );
+    signal.throwIfAborted();
+    const sentRow: MailDraftRow = {
+      ...args.row,
+      status: "sent",
+      threadId: args.sent.threadId,
+      messageId: args.current.messageId,
+      sentMessageId: args.sent.messageId,
+      senderName: args.current.details.fromName ?? null,
+      senderAddress: args.current.details.from,
+      subject: args.current.details.subject,
+      sentAt,
+      updatedAt: sentAt,
+    };
+    return responseDraft({
+      row: sentRow,
+      details: args.current.details,
+      detailAvailable: true,
+    });
+  },
+);
+
 export const sendMailDraft$ = command(
   async (
     { set },
@@ -2858,7 +2929,20 @@ export const sendMailDraft$ = command(
       return access;
     }
     if (row.provider === "outlook") {
-      return await set(sendOutlookDraft$, { row, access }, signal);
+      const outlookResult = await set(
+        sendOutlookDraft$,
+        { row, access },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (outlookResult.kind === "ok") {
+        await publishMailDraftChangedSafely(
+          { orgId: args.orgId, userId: args.userId },
+          row.id,
+        );
+        signal.throwIfAborted();
+      }
+      return outlookResult;
     }
     const gmail = await set(
       sendGmailDraftWithAccess$,
@@ -2889,46 +2973,748 @@ export const sendMailDraft$ = command(
     if (gmail.kind === "missing") {
       const deleted = await set(markDeleted$, { row });
       signal.throwIfAborted();
+      await publishMailDraftChangedSafely(
+        { orgId: args.orgId, userId: args.userId },
+        row.id,
+      );
+      signal.throwIfAborted();
       return okResult(
         row.id,
         responseDraft({ row: deleted, details: null, detailAvailable: false }),
       );
     }
-    const sentAt = nowDate();
+    const sentDraft = await set(
+      markGmailSent$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        row,
+        current: gmail.current,
+        sent: gmail.sent,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return okResult(row.id, sentDraft);
+  },
+);
+
+const GMAIL_SEND_QUEUE_PER_ACCOUNT_LIMIT = 5;
+const GMAIL_SEND_QUEUE_GLOBAL_LIMIT = 25;
+
+const queuedDraftIdRowSchema = object({
+  mail_draft_id: string(),
+});
+
+const claimedQueueRowSchema = object({
+  id: string(),
+  mail_draft_id: string(),
+  connector_id: string(),
+  org_id: string(),
+  user_id: string(),
+});
+
+const revertQueuedDraftStatus$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly mailDraftId: string;
+      readonly nextStatus: "draft" | "deleted";
+    },
+  ): Promise<void> => {
+    const updatedAt = nowDate();
     await set(writeDb$)
       .update(mailDrafts)
       .set({
-        status: "sent",
-        gmailThreadId: gmail.sent.threadId,
-        gmailMessageId: gmail.current.messageId,
-        sentGmailMessageId: gmail.sent.messageId,
-        senderName: gmail.current.details.fromName ?? null,
-        senderAddress: gmail.current.details.from,
-        subject: gmail.current.details.subject,
-        sentAt,
-        updatedAt: sentAt,
+        status: args.nextStatus,
+        updatedAt,
       })
-      .where(eq(mailDrafts.id, row.id));
+      .where(
+        and(
+          eq(mailDrafts.id, args.mailDraftId),
+          eq(mailDrafts.status, "queued"),
+        ),
+      );
+    await publishMailDraftChangedSafely(
+      { orgId: args.orgId, userId: args.userId },
+      args.mailDraftId,
+    );
+  },
+);
+
+const sendBatchOutlookDraft$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly snapshot: ConnectorRuntimeSelection;
+      readonly row: MailDraftRow;
+    },
+    signal: AbortSignal,
+  ): Promise<SendMailDraftBatchItem> => {
+    const access = await set(
+      accessForRow$,
+      {
+        snapshot: args.snapshot,
+        orgId: args.orgId,
+        userId: args.userId,
+        row: args.row,
+      },
+      signal,
+    );
     signal.throwIfAborted();
-    const sentRow: MailDraftRow = {
-      ...row,
-      status: "sent",
-      threadId: gmail.sent.threadId,
-      messageId: gmail.current.messageId,
-      sentMessageId: gmail.sent.messageId,
-      senderName: gmail.current.details.fromName ?? null,
-      senderAddress: gmail.current.details.from,
-      subject: gmail.current.details.subject,
-      sentAt,
-      updatedAt: sentAt,
+    if (access.kind !== "ok") {
+      return {
+        mailDraftId: args.row.id,
+        outcome: "failed",
+        message: access.message,
+      };
+    }
+    const settled = await settle(
+      set(sendOutlookDraft$, { row: args.row, access }, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!settled.ok) {
+      L.warn("Batch Outlook draft send failed", {
+        mailDraftId: args.row.id,
+        error: settled.error,
+      });
+      return {
+        mailDraftId: args.row.id,
+        outcome: "failed",
+        message:
+          settled.error instanceof Error
+            ? settled.error.message
+            : "Failed to send Outlook draft",
+      };
+    }
+    const outlookResult = settled.value;
+    if (outlookResult.kind !== "ok") {
+      return {
+        mailDraftId: args.row.id,
+        outcome: "failed",
+        message: outlookResult.message,
+      };
+    }
+    await publishMailDraftChangedSafely(
+      { orgId: args.orgId, userId: args.userId },
+      args.row.id,
+    );
+    signal.throwIfAborted();
+    const outcome =
+      outlookResult.mailDraft.status === "sent"
+        ? "sent"
+        : outlookResult.mailDraft.status === "deleted"
+          ? "deleted"
+          : "sending";
+    return {
+      mailDraftId: args.row.id,
+      outcome,
+      mailDraft: outlookResult.mailDraft,
     };
-    return okResult(
-      row.id,
-      responseDraft({
-        row: sentRow,
-        details: gmail.current.details,
-        detailAvailable: true,
+  },
+);
+
+const sendBatchImmediateGmailDraft$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly snapshot: ConnectorRuntimeSelection;
+      readonly row: MailDraftRow;
+    },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly item: SendMailDraftBatchItem;
+    readonly blockConnectorMessage?: string;
+  }> => {
+    const access = await set(
+      accessForRow$,
+      {
+        snapshot: args.snapshot,
+        orgId: args.orgId,
+        userId: args.userId,
+        row: args.row,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (access.kind !== "ok") {
+      return {
+        item: {
+          mailDraftId: args.row.id,
+          outcome: "failed",
+          message: access.message,
+        },
+        blockConnectorMessage: access.message,
+      };
+    }
+    const settled = await settle(
+      set(sendGmailDraftWithAccess$, { access, row: args.row }, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!settled.ok) {
+      L.warn("Immediate Gmail draft send in batch failed", {
+        mailDraftId: args.row.id,
+        error: settled.error,
+      });
+      return {
+        item: {
+          mailDraftId: args.row.id,
+          outcome: "failed",
+          message:
+            settled.error instanceof Error
+              ? settled.error.message
+              : "Failed to send Gmail draft",
+        },
+      };
+    }
+    const gmail = settled.value;
+    if (gmail.kind === "ok") {
+      const mailDraft = await set(
+        markGmailSent$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          row: args.row,
+          current: gmail.current,
+          sent: gmail.sent,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      return {
+        item: { mailDraftId: args.row.id, outcome: "sent", mailDraft },
+      };
+    }
+    if (gmail.kind === "missing") {
+      const deleted = await set(markDeleted$, { row: args.row });
+      signal.throwIfAborted();
+      await publishMailDraftChangedSafely(
+        { orgId: args.orgId, userId: args.userId },
+        args.row.id,
+      );
+      signal.throwIfAborted();
+      return {
+        item: {
+          mailDraftId: args.row.id,
+          outcome: "deleted",
+          mailDraft: responseDraft({
+            row: deleted,
+            details: null,
+            detailAvailable: false,
+          }),
+        },
+      };
+    }
+    if (gmail.kind === "reconnect") {
+      const message = reconnectMailError("gmail").message;
+      return {
+        item: { mailDraftId: args.row.id, outcome: "failed", message },
+        blockConnectorMessage: message,
+      };
+    }
+    if (gmail.kind === "rate_limited") {
+      const limited = mailRateLimitedResult("gmail", gmail.retryAfterSeconds);
+      return {
+        item: {
+          mailDraftId: args.row.id,
+          outcome: "rate_limited",
+          message: limited.message,
+        },
+      };
+    }
+    const message =
+      gmail.kind === "temporarily_rejected"
+        ? "Gmail temporarily declined to send this email, so it was not sent. Try again in a few minutes."
+        : gmail.message;
+    return {
+      item: { mailDraftId: args.row.id, outcome: "failed", message },
+    };
+  },
+);
+
+const enqueueGmailDrafts$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly candidates: readonly MailDraftRow[];
+    },
+    signal: AbortSignal,
+  ): Promise<ReadonlySet<string>> => {
+    const candidateIds = args.candidates.map((candidate) => {
+      return candidate.id;
+    });
+    const queuedAt = nowDate();
+    const queuedRows = parseRawRows(
+      queuedDraftIdRowSchema,
+      await set(writeDb$).execute(sql`
+        WITH ordered AS (
+          SELECT id, ord
+          FROM unnest(${sql.param(candidateIds)}::uuid[]) WITH ORDINALITY AS u(id, ord)
+        ),
+        updated AS (
+          UPDATE ${mailDrafts} AS m
+          SET status = 'queued', updated_at = ${queuedAt}
+          FROM ordered AS o
+          WHERE m.id = o.id
+            AND m.provider = 'gmail'
+            AND m.status = 'draft'
+            AND m.connector_id IS NOT NULL
+          RETURNING m.id, m.connector_id, o.ord
+        ),
+        enqueued AS (
+          INSERT INTO ${gmailSendQueue} (
+            id,
+            mail_draft_id,
+            connector_id,
+            org_id,
+            user_id,
+            created_at
+          )
+          SELECT
+            gen_random_uuid(),
+            u.id,
+            u.connector_id,
+            ${args.orgId},
+            ${args.userId},
+            ${queuedAt}::timestamp + ((u.ord - 1) * interval '1 millisecond')
+          FROM updated AS u
+          ON CONFLICT (mail_draft_id) DO NOTHING
+          RETURNING mail_draft_id
+        )
+        SELECT mail_draft_id FROM enqueued
+      `),
+    );
+    signal.throwIfAborted();
+    const queuedSet = new Set(
+      queuedRows.map((entry) => {
+        return entry.mail_draft_id.toLowerCase();
       }),
     );
+    for (const candidate of args.candidates) {
+      if (queuedSet.has(candidate.id.toLowerCase())) {
+        await publishMailDraftChangedSafely(
+          { orgId: args.orgId, userId: args.userId },
+          candidate.id,
+        );
+        signal.throwIfAborted();
+      }
+    }
+    return queuedSet;
+  },
+);
+
+const loadOwnedMailDraftsById$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly mailDraftIds: readonly string[];
+    },
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, MailDraftRow>> => {
+    const storedRows: readonly StoredMailDraftRow[] = await set(writeDb$)
+      .select(storedMailDraftColumns())
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          inArray(mailDrafts.id, [...args.mailDraftIds]),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      );
+    signal.throwIfAborted();
+    const rowById = new Map<string, MailDraftRow>();
+    for (const stored of storedRows) {
+      const parsed = mailDraftRow(stored);
+      if (parsed) {
+        rowById.set(parsed.id.toLowerCase(), parsed);
+      }
+    }
+    return rowById;
+  },
+);
+
+/**
+ * Server-side batch send: sends the first Gmail draft per account immediately
+ * (keeping single-email sends instant and validating token access up front),
+ * then enqueues remaining Gmail drafts into `gmail_send_queue` in order.
+ */
+export const sendMailDrafts$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly mailDraftIds: readonly string[];
+    },
+    signal: AbortSignal,
+  ): Promise<readonly SendMailDraftBatchItem[]> => {
+    const uniqueIds = [
+      ...new Set(
+        args.mailDraftIds.map((id) => {
+          return id.toLowerCase();
+        }),
+      ),
+    ];
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+    const rowById = await set(
+      loadOwnedMailDraftsById$,
+      { orgId: args.orgId, userId: args.userId, mailDraftIds: uniqueIds },
+      signal,
+    );
+
+    const catalogByProvider = new Map<
+      MailProvider,
+      ConnectorRuntimeSelection
+    >();
+    const loadCatalog = async (
+      provider: MailProvider,
+    ): Promise<ConnectorRuntimeSelection> => {
+      const existing = catalogByProvider.get(provider);
+      if (existing) {
+        return existing;
+      }
+      const loaded = await set(loadMailCatalog$, provider);
+      signal.throwIfAborted();
+      catalogByProvider.set(provider, loaded);
+      return loaded;
+    };
+
+    const resultsById = new Map<string, SendMailDraftBatchItem>();
+    const sentImmediateForConnector = new Set<string>();
+    const blockedGmailConnectors = new Map<string, string>();
+    const queuedCandidates: MailDraftRow[] = [];
+
+    for (const id of uniqueIds) {
+      const row = rowById.get(id);
+      if (!row || row.status !== "draft") {
+        resultsById.set(id, { mailDraftId: id, outcome: "skipped" });
+        continue;
+      }
+      if (row.provider === "outlook") {
+        const snapshot = await loadCatalog("outlook");
+        signal.throwIfAborted();
+        const outlookItem = await set(
+          sendBatchOutlookDraft$,
+          { orgId: args.orgId, userId: args.userId, snapshot, row },
+          signal,
+        );
+        signal.throwIfAborted();
+        resultsById.set(id, outlookItem);
+        continue;
+      }
+      const connectorId = row.connectorId;
+      if (!connectorId) {
+        resultsById.set(id, {
+          mailDraftId: id,
+          outcome: "failed",
+          message: reconnectMailError("gmail").message,
+        });
+        continue;
+      }
+      const blockedMessage = blockedGmailConnectors.get(connectorId);
+      if (blockedMessage) {
+        resultsById.set(id, {
+          mailDraftId: id,
+          outcome: "not_started",
+          message: blockedMessage,
+        });
+        continue;
+      }
+      if (!sentImmediateForConnector.has(connectorId)) {
+        sentImmediateForConnector.add(connectorId);
+        const snapshot = await loadCatalog("gmail");
+        signal.throwIfAborted();
+        const immediate = await set(
+          sendBatchImmediateGmailDraft$,
+          { orgId: args.orgId, userId: args.userId, snapshot, row },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (immediate.blockConnectorMessage) {
+          blockedGmailConnectors.set(
+            connectorId,
+            immediate.blockConnectorMessage,
+          );
+        }
+        resultsById.set(id, immediate.item);
+        continue;
+      }
+      queuedCandidates.push(row);
+    }
+
+    if (queuedCandidates.length > 0) {
+      const queuedSet = await set(
+        enqueueGmailDrafts$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          candidates: queuedCandidates,
+        },
+        signal,
+      );
+      for (const candidate of queuedCandidates) {
+        const key = candidate.id.toLowerCase();
+        resultsById.set(key, {
+          mailDraftId: candidate.id,
+          outcome: queuedSet.has(key) ? "queued" : "skipped",
+        });
+      }
+    }
+
+    return uniqueIds.map((id) => {
+      return resultsById.get(id) ?? { mailDraftId: id, outcome: "skipped" };
+    });
+  },
+);
+
+export interface GmailSendQueueProcessSummary {
+  readonly picked: number;
+  readonly sent: number;
+  readonly deleted: number;
+  readonly failed: number;
+  readonly skipped: number;
+}
+
+type ClaimedGmailQueueRow = zInfer<typeof claimedQueueRowSchema>;
+
+const claimGmailSendQueueBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly perAccountLimit: number;
+      readonly globalLimit: number;
+    },
+    signal: AbortSignal,
+  ): Promise<readonly ClaimedGmailQueueRow[]> => {
+    const claimed = parseRawRows(
+      claimedQueueRowSchema,
+      await set(writeDb$).execute(sql`
+        WITH ranked AS (
+          SELECT
+            id,
+            ROW_NUMBER() OVER (
+              PARTITION BY connector_id
+              ORDER BY created_at ASC, id ASC
+            ) AS rn
+          FROM ${gmailSendQueue}
+        ),
+        picked AS (
+          SELECT q.id
+          FROM ${gmailSendQueue} AS q
+          INNER JOIN ranked AS r ON r.id = q.id
+          WHERE r.rn <= ${args.perAccountLimit}
+          ORDER BY q.created_at ASC, q.id ASC
+          LIMIT ${args.globalLimit}
+          FOR UPDATE OF q SKIP LOCKED
+        ),
+        deleted AS (
+          DELETE FROM ${gmailSendQueue} AS q
+          USING picked AS p
+          WHERE q.id = p.id
+          RETURNING q.id, q.mail_draft_id, q.connector_id, q.org_id, q.user_id, q.created_at
+        )
+        SELECT id, mail_draft_id, connector_id, org_id, user_id
+        FROM deleted
+        ORDER BY created_at ASC, id ASC
+      `),
+    );
+    signal.throwIfAborted();
+    return claimed;
+  },
+);
+
+const processClaimedGmailQueueItem$ = command(
+  async (
+    { set },
+    args: {
+      readonly item: ClaimedGmailQueueRow;
+      readonly snapshot: ConnectorRuntimeSelection;
+      readonly accessCache: Map<string, MailAccess | MailAccessFailure>;
+    },
+    signal: AbortSignal,
+  ): Promise<"sent" | "deleted" | "failed" | "skipped"> => {
+    const { item, snapshot, accessCache } = args;
+    const row = await set(loadOwnedMailDraft$, {
+      orgId: item.org_id,
+      userId: item.user_id,
+      mailDraftId: item.mail_draft_id,
+    });
+    signal.throwIfAborted();
+    if (!row || row.provider !== "gmail" || row.status !== "queued") {
+      return "skipped";
+    }
+
+    const cacheKey = `${item.org_id}:${item.user_id}:${item.connector_id}`;
+    let access = accessCache.get(cacheKey);
+    if (!access) {
+      access = await set(
+        accessForRow$,
+        {
+          snapshot,
+          orgId: item.org_id,
+          userId: item.user_id,
+          row,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      accessCache.set(cacheKey, access);
+    }
+
+    if (access.kind !== "ok") {
+      L.warn("Queued Gmail draft skipped due to unavailable connector access", {
+        mailDraftId: row.id,
+        connectorId: item.connector_id,
+        message: access.message,
+      });
+      await set(revertQueuedDraftStatus$, {
+        orgId: item.org_id,
+        userId: item.user_id,
+        mailDraftId: row.id,
+        nextStatus: "draft",
+      });
+      signal.throwIfAborted();
+      return "failed";
+    }
+
+    const settled = await settle(
+      set(
+        sendGmailDraftWithAccess$,
+        {
+          access,
+          row,
+          retryTransient: false,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!settled.ok) {
+      L.warn("Queued Gmail draft send threw an error", {
+        mailDraftId: row.id,
+        connectorId: item.connector_id,
+        error: settled.error,
+      });
+      await set(revertQueuedDraftStatus$, {
+        orgId: item.org_id,
+        userId: item.user_id,
+        mailDraftId: row.id,
+        nextStatus: "draft",
+      });
+      signal.throwIfAborted();
+      return "failed";
+    }
+    const gmail = settled.value;
+    if (gmail.kind === "ok") {
+      await set(
+        markGmailSent$,
+        {
+          orgId: item.org_id,
+          userId: item.user_id,
+          row,
+          current: gmail.current,
+          sent: gmail.sent,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      return "sent";
+    }
+    if (gmail.kind === "missing") {
+      await set(revertQueuedDraftStatus$, {
+        orgId: item.org_id,
+        userId: item.user_id,
+        mailDraftId: row.id,
+        nextStatus: "deleted",
+      });
+      signal.throwIfAborted();
+      return "deleted";
+    }
+    if (gmail.kind === "reconnect") {
+      accessCache.set(cacheKey, {
+        kind: "conflict",
+        message: reconnectMailError("gmail").message,
+        reconnectConnectionId: access.connection.connectorId,
+      });
+    }
+    L.warn("Queued Gmail draft send did not succeed", {
+      mailDraftId: row.id,
+      connectorId: item.connector_id,
+      kind: gmail.kind,
+    });
+    await set(revertQueuedDraftStatus$, {
+      orgId: item.org_id,
+      userId: item.user_id,
+      mailDraftId: row.id,
+      nextStatus: "draft",
+    });
+    signal.throwIfAborted();
+    return "failed";
+  },
+);
+
+/**
+ * Picks up to `perAccountLimit` queued Gmail drafts per connector (capped at
+ * `globalLimit` total), atomically deletes them from the queue, and sends them
+ * serially with fire-and-forget semantics (no retries, no idempotency).
+ */
+export const processGmailSendQueue$ = command(
+  async (
+    { set },
+    args: {
+      readonly perAccountLimit?: number;
+      readonly globalLimit?: number;
+    },
+    signal: AbortSignal,
+  ): Promise<GmailSendQueueProcessSummary> => {
+    const claimed = await set(
+      claimGmailSendQueueBatch$,
+      {
+        perAccountLimit:
+          args.perAccountLimit ?? GMAIL_SEND_QUEUE_PER_ACCOUNT_LIMIT,
+        globalLimit: args.globalLimit ?? GMAIL_SEND_QUEUE_GLOBAL_LIMIT,
+      },
+      signal,
+    );
+    if (claimed.length === 0) {
+      return { picked: 0, sent: 0, deleted: 0, failed: 0, skipped: 0 };
+    }
+
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+
+    const accessCache = new Map<string, MailAccess | MailAccessFailure>();
+    const counts = { sent: 0, deleted: 0, failed: 0, skipped: 0 };
+
+    for (const item of claimed) {
+      signal.throwIfAborted();
+      const outcome = await set(
+        processClaimedGmailQueueItem$,
+        { item, snapshot, accessCache },
+        signal,
+      );
+      counts[outcome] += 1;
+    }
+
+    return {
+      picked: claimed.length,
+      ...counts,
+    };
   },
 );

@@ -23,6 +23,7 @@ export const mailProviderSchema = zEnum(["gmail", "outlook"]);
 
 export const mailDraftStatusSchema = zEnum([
   "draft",
+  "queued",
   "sending",
   "sent",
   "deleted",
@@ -141,10 +142,36 @@ const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
 
 export const threadMailSummarySchema = object({
   mailDraftId: uuid(),
-  status: zEnum(["draft", "sending", "sent"]),
+  status: zEnum(["draft", "queued", "sending", "sent"]),
   subject: string(),
   from: string(),
   createdAt: string(),
+});
+
+const sendMailDraftsInputSchema = object({
+  mailDraftIds: array(uuid()).min(1),
+});
+
+export const sendMailDraftBatchOutcomeSchema = zEnum([
+  "sent",
+  "queued",
+  "sending",
+  "deleted",
+  "failed",
+  "rate_limited",
+  "not_started",
+  "skipped",
+]);
+
+const sendMailDraftBatchItemSchema = object({
+  mailDraftId: uuid(),
+  outcome: sendMailDraftBatchOutcomeSchema,
+  mailDraft: mailDraftSchema.optional(),
+  message: string().optional(),
+});
+
+const sendMailDraftsResponseSchema = object({
+  results: array(sendMailDraftBatchItemSchema),
 });
 
 export const mailContract = c.router({
@@ -266,6 +293,20 @@ export const mailContract = c.router({
     },
     summary: "Send a linked email draft",
   },
+  sendDrafts: {
+    method: "POST",
+    path: "/api/mail/drafts/send",
+    headers: authHeadersSchema,
+    body: sendMailDraftsInputSchema,
+    responses: {
+      200: sendMailDraftsResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary:
+      "Send one or more linked email drafts, sending the first Gmail draft immediately and queueing remaining Gmail drafts",
+  },
 });
 
 export type MailProvider = zInfer<typeof mailProviderSchema>;
@@ -282,3 +323,12 @@ export type CreateMailDraftBatchInput = zInfer<
 >;
 export type MailDraftBatchMember = zInfer<typeof mailDraftBatchMemberSchema>;
 export type StoredMailDraftBatch = zInfer<typeof mailDraftBatchSchema>;
+export type SendMailDraftBatchOutcome = zInfer<
+  typeof sendMailDraftBatchOutcomeSchema
+>;
+export type SendMailDraftBatchItem = zInfer<
+  typeof sendMailDraftBatchItemSchema
+>;
+export type SendMailDraftsResponse = zInfer<
+  typeof sendMailDraftsResponseSchema
+>;

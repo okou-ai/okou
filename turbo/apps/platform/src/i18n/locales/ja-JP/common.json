@@ -2884,6 +2884,7 @@
         "fromSender": "差出人: {{sender}}",
         "moreEmails_other": "ほか {{count}} 通",
         "noDrafts": "下書きは残っていません",
+        "queuedCount_other": "送信待ち {{count}} 通",
         "review": "一括メールを確認",
         "selectEmail": "{{subject}} を選択",
         "selectReady": "送信可能なメールをすべて選択",
@@ -2923,6 +2924,9 @@
         "openEmail": "メールを開く：{{subject}}",
         "result": "{{succeeded}} 件完了 · {{failed}} 件失敗",
         "resultAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち",
+        "resultQueued": "{{succeeded}} 通送信済み · {{queued}} 通送信待ち",
+        "resultQueuedFailed": "{{succeeded}} 通送信済み · {{queued}} 通送信待ち · {{failed}} 通失敗",
+        "resultQueuedOnly": "{{queued}} 通送信待ち",
         "resultStopped": "{{succeeded}} 件完了 · {{remaining}} 件未送信",
         "resultStoppedAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち · {{remaining}} 件未送信",
         "resultStoppedFailed": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{remaining}} 件未送信",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "件名なし",
       "openEmail": "{{status}} メールを開きます: {{subject}}",
       "openInProvider": "{{provider}} で開く",
+      "queuedDescription": "送信キューに追加されました。送信されると状態が自動的に更新されます。",
       "recipientsLine": "{{recipients}} へ",
       "reconnectDescription": "このメールにアクセスする権限がありません。続行するには、{{provider}} を再接続します。",
       "reconnecting": "再接続中…",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "削除されました",
         "draft": "草案",
+        "queued": "送信待ち",
         "sending": "送信中",
         "sent": "送信済み"
       },

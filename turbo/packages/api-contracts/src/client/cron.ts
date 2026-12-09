@@ -15,6 +15,7 @@ import type {
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
@@ -212,6 +213,19 @@ export const cronProcessBackgroundJobsContract: ClientDescriptor<
       200: true,
       401: true,
       503: true,
+    },
+  },
+};
+
+export const cronProcessGmailSendQueueContract: ClientDescriptor<
+  typeof OriginalCronProcessGmailSendQueueContract
+> = {
+  process: {
+    method: "GET",
+    path: "/api/cron/process-gmail-send-queue",
+    statuses: {
+      200: true,
+      401: true,
     },
   },
 };

@@ -14,6 +14,7 @@ import type {
   MailDraftBatchMember,
   MailDraftStatus,
   MailInlineImage,
+  SendMailDraftBatchItem,
 } from "@okouai/api-contracts/contracts/mail";
 import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
@@ -75,6 +76,7 @@ export interface MailDraftMutationResult {
   readonly action: "send" | "delete";
   readonly outcome:
     | "sent"
+    | "queued"
     | "deleted"
     | "failed"
     | "rate_limited"
@@ -127,6 +129,12 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     Promise<MailDraftMutationResult>,
     [MailDraftMutationRequest, AbortSignal]
   >;
+  readonly beginBatchSend$: Command<boolean, []>;
+  readonly applyBatchSendItem$: Command<
+    MailDraftMutationResult,
+    [SendMailDraftBatchItem]
+  >;
+  readonly markBatchSendInterrupted$: Command<void, []>;
   readonly delete$: Command<Promise<void>, [AbortSignal]>;
   readonly send$: Command<Promise<MailDraftStatus>, [AbortSignal]>;
 }
@@ -209,7 +217,8 @@ function createAttachmentPreviews(
               // A replacement Gmail message can reuse the previous MIME part ID.
               fetchOptions: {
                 cache:
-                  draft?.provider === "gmail" && draft.status === "draft"
+                  draft?.provider === "gmail" &&
+                  (draft.status === "draft" || draft.status === "queued")
                     ? "no-cache"
                     : "default",
               },
@@ -286,6 +295,8 @@ interface MailDraftResourceSignals extends Pick<
   readonly draftOverride$: State<MailDraft | null | undefined>;
   readonly attempt$: State<MailDraftAttempt>;
   readonly reloadDeferred$: State<boolean>;
+  readonly mutation$: State<Promise<MailDraftMutationResult> | null>;
+  readonly clearQueuedMutationOnReload$: State<boolean>;
 }
 
 function createMailDraftResourceSignals(
@@ -296,6 +307,8 @@ function createMailDraftResourceSignals(
   const readSummary$ = state<MailDraftSummary | undefined>(undefined);
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
+  const mutation$ = state<Promise<MailDraftMutationResult> | null>(null);
+  const clearQueuedMutationOnReload$ = state(false);
   const draftReloadVersion$ = state(0);
   const readRemote$ = state<
     ((client: ApiClientFactory) => Promise<MailDraft | null>) | null
@@ -327,6 +340,10 @@ function createMailDraftResourceSignals(
     }
     set(draftOverride$, undefined);
     set(readSummary$, undefined);
+    if (get(clearQueuedMutationOnReload$)) {
+      set(clearQueuedMutationOnReload$, false);
+      set(mutation$, null);
+    }
     set(draftReloadVersion$, (version) => {
       return version + 1;
     });
@@ -392,6 +409,8 @@ function createMailDraftResourceSignals(
     draftOverride$,
     attempt$,
     reloadDeferred$,
+    mutation$,
+    clearQueuedMutationOnReload$,
     draft$,
     sidebarDraft$,
     reloadDraft$,
@@ -547,13 +566,100 @@ function createMailDraftMutationOperation(
       }
       const updated = write.value.body.mailDraft;
       set(resources.draftOverride$, updated);
-      const confirmed = updated.status === "sent";
-      set(finish$, confirmed ? "idle" : "unknown");
+      if (updated.status === "sent") {
+        set(finish$, "idle");
+        signal.throwIfAborted();
+        return { action, outcome: "sent" };
+      }
+      if (updated.status === "queued") {
+        set(finish$, "idle");
+        signal.throwIfAborted();
+        return { action, outcome: "queued" };
+      }
+      set(finish$, "unknown");
       signal.throwIfAborted();
-      return { action, outcome: confirmed ? "sent" : "unknown" };
+      return { action, outcome: "unknown" };
     },
   );
   return perform$;
+}
+
+function createMailDraftBatchMutationCommands(
+  resources: MailDraftResourceSignals,
+): Pick<
+  MailDraftSignals,
+  "beginBatchSend$" | "applyBatchSendItem$" | "markBatchSendInterrupted$"
+> {
+  const { mutation$ } = resources;
+  const finishBatch$ = command(({ get, set }, attempt: MailDraftAttempt) => {
+    set(resources.attempt$, attempt);
+    if (get(resources.reloadDeferred$)) {
+      set(resources.reloadDeferred$, false);
+      set(resources.reloadDraft$);
+    }
+  });
+  const beginBatchSend$ = command(({ get, set }): boolean => {
+    if (get(resources.attempt$) !== "idle") {
+      return false;
+    }
+    set(resources.attempt$, "sending");
+    return true;
+  });
+  const applyBatchSendItem$ = command(
+    ({ set }, item: SendMailDraftBatchItem): MailDraftMutationResult => {
+      if (item.outcome === "sent" || item.outcome === "deleted") {
+        if (item.mailDraft) {
+          set(resources.draftOverride$, item.mailDraft);
+        }
+        const result: MailDraftMutationResult = {
+          action: "send",
+          outcome: item.outcome,
+        };
+        set(mutation$, Promise.resolve(result));
+        set(finishBatch$, "idle");
+        return result;
+      }
+      if (item.outcome === "queued") {
+        const result: MailDraftMutationResult = {
+          action: "send",
+          outcome: "queued",
+        };
+        set(resources.clearQueuedMutationOnReload$, true);
+        set(mutation$, Promise.resolve(result));
+        set(finishBatch$, "idle");
+        return result;
+      }
+      if (item.outcome === "sending") {
+        if (item.mailDraft) {
+          set(resources.draftOverride$, item.mailDraft);
+        }
+        const result: MailDraftMutationResult = {
+          action: "send",
+          outcome: "unknown",
+        };
+        set(mutation$, Promise.resolve(result));
+        set(finishBatch$, "unknown");
+        return result;
+      }
+      const result: MailDraftMutationResult = {
+        action: "send",
+        outcome: item.outcome,
+        ...(item.message ? { error: new Error(item.message) } : {}),
+      };
+      set(mutation$, Promise.resolve(result));
+      set(finishBatch$, "idle");
+      return result;
+    },
+  );
+  const markBatchSendInterrupted$ = command(({ set }) => {
+    const result: MailDraftMutationResult = {
+      action: "send",
+      outcome: "unknown",
+    };
+    set(mutation$, Promise.resolve(result));
+    set(finishBatch$, "unknown");
+  });
+  return { beginBatchSend$, applyBatchSendItem$, markBatchSendInterrupted$ };
 }
 
 function createMailDraftMutationSignals(
@@ -561,9 +667,18 @@ function createMailDraftMutationSignals(
   resources: MailDraftResourceSignals,
 ): Pick<
   MailDraftSignals,
-  "delete$" | "send$" | "mutate$" | "mutation$" | "attempt$" | "ready$"
+  | "delete$"
+  | "send$"
+  | "mutate$"
+  | "beginBatchSend$"
+  | "applyBatchSendItem$"
+  | "markBatchSendInterrupted$"
+  | "mutation$"
+  | "attempt$"
+  | "ready$"
 > {
-  const mutation$ = state<Promise<MailDraftMutationResult> | null>(null);
+  const { mutation$ } = resources;
+  const batchCommands = createMailDraftBatchMutationCommands(resources);
   const ready$ = computed(async (get) => {
     const attempt = get(resources.attempt$);
     const draft = await get(resources.draft$);
@@ -608,6 +723,9 @@ function createMailDraftMutationSignals(
       if (result.outcome === "sent") {
         return "sent";
       }
+      if (result.outcome === "queued") {
+        return "queued";
+      }
       if (result.outcome === "unknown") {
         return "sending";
       }
@@ -620,6 +738,7 @@ function createMailDraftMutationSignals(
     delete$,
     send$,
     mutate$,
+    ...batchCommands,
     mutation$: computed((get) => {
       return get(mutation$);
     }),

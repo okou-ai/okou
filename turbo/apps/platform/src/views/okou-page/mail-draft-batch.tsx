@@ -24,6 +24,7 @@ import {
   AlertCircle,
   ChevronRight,
   CircleCheck,
+  Clock,
   ExternalLink,
   Loader2,
   Mail,
@@ -406,17 +407,19 @@ function useBatchEmailState(row: MailDraftBatchRow) {
   const draft = row.draft;
   const discarded = draft?.status === "deleted" || outcome === "deleted";
   const sent = draft?.status === "sent";
-  const unknown = !sent && !discarded && attempt === "unknown";
-  const ready = row.ready && attempt === "idle" && !sent && !discarded;
-  const discardable =
-    row.discardable && attempt === "idle" && !sent && !discarded;
+  const settled = sent || discarded;
+  const queued =
+    !settled && (draft?.status === "queued" || outcome === "queued");
+  const locked = settled || queued;
+  const idle = attempt === "idle" && !locked;
   return {
     draft,
     discarded,
     sent,
-    unknown,
-    ready,
-    discardable,
+    queued,
+    unknown: !locked && attempt === "unknown",
+    ready: row.ready && idle,
+    discardable: row.discardable && idle,
     attempt,
     outcome,
   };
@@ -438,10 +441,11 @@ function MailDraftBatchEmailStatus({
   readonly state: BatchEmailState;
 }) {
   const { t } = useTranslation();
-  const { draft, sent, discarded, unknown, attempt, outcome } = state;
+  const { draft, sent, queued, discarded, unknown, attempt, outcome } = state;
   let label: string;
   let tone: BatchStatusTone;
   let busy = false;
+  let queuedBadge = false;
   if (sent) {
     label = t(($) => {
       return $.chat.mail.status.sent;
@@ -469,6 +473,12 @@ function MailDraftBatchEmailStatus({
     });
     tone = "sending";
     busy = true;
+  } else if (queued) {
+    label = t(($) => {
+      return $.chat.mail.status.queued;
+    });
+    tone = "queued";
+    queuedBadge = true;
   } else if (outcome === "failed") {
     label = t(($) => {
       return $.chat.mail.batch.failed;
@@ -509,6 +519,8 @@ function MailDraftBatchEmailStatus({
             aria-hidden="true"
             className="size-3 shrink-0 motion-safe:animate-spin"
           />
+        ) : queuedBadge ? (
+          <Clock aria-hidden="true" className="size-3 shrink-0" />
         ) : null}
         <span className="truncate" title={label}>
           {label}
@@ -725,7 +737,7 @@ function MailDraftBatchEmailActions({
             )}
           </a>
         ) : null}
-        {!sent && !discarded ? (
+        {!sent && !discarded && !state.queued ? (
           <Button
             type="button"
             size="sm"
@@ -912,6 +924,7 @@ function batchSendProgress<Row extends MailDraftBatchRow>(
   const total = pending.mails.length;
   const done = result
     ? result.succeeded +
+      result.queued +
       result.failed +
       result.awaitingConfirmation +
       result.skipped +
@@ -927,56 +940,86 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
     result.awaitingConfirmation === 0 &&
     result.notStarted === 0;
   const summary =
-    result.notStarted > 0
-      ? result.awaitingConfirmation > 0
+    result.queued > 0 &&
+    result.notStarted === 0 &&
+    result.awaitingConfirmation === 0
+      ? result.failed > 0
         ? t(
             ($) => {
-              return $.chat.mail.manager.resultStoppedAwaiting;
+              return $.chat.mail.manager.resultQueuedFailed;
             },
             {
               succeeded: result.succeeded,
+              queued: result.queued,
               failed: result.failed,
-              awaitingConfirmation: result.awaitingConfirmation,
-              remaining: result.notStarted,
             },
           )
-        : result.failed > 0
+        : result.succeeded > 0
           ? t(
               ($) => {
-                return $.chat.mail.manager.resultStoppedFailed;
+                return $.chat.mail.manager.resultQueued;
               },
               {
                 succeeded: result.succeeded,
-                failed: result.failed,
-                remaining: result.notStarted,
+                queued: result.queued,
               },
             )
           : t(
               ($) => {
-                return $.chat.mail.manager.resultStopped;
+                return $.chat.mail.manager.resultQueuedOnly;
+              },
+              { queued: result.queued },
+            )
+      : result.notStarted > 0
+        ? result.awaitingConfirmation > 0
+          ? t(
+              ($) => {
+                return $.chat.mail.manager.resultStoppedAwaiting;
               },
               {
                 succeeded: result.succeeded,
+                failed: result.failed,
+                awaitingConfirmation: result.awaitingConfirmation,
                 remaining: result.notStarted,
               },
             )
-      : result.awaitingConfirmation > 0
-        ? t(
-            ($) => {
-              return $.chat.mail.manager.resultAwaiting;
-            },
-            {
-              succeeded: result.succeeded,
-              failed: result.failed,
-              awaitingConfirmation: result.awaitingConfirmation,
-            },
-          )
-        : t(
-            ($) => {
-              return $.chat.mail.manager.result;
-            },
-            { succeeded: result.succeeded, failed: result.failed },
-          );
+          : result.failed > 0
+            ? t(
+                ($) => {
+                  return $.chat.mail.manager.resultStoppedFailed;
+                },
+                {
+                  succeeded: result.succeeded,
+                  failed: result.failed,
+                  remaining: result.notStarted,
+                },
+              )
+            : t(
+                ($) => {
+                  return $.chat.mail.manager.resultStopped;
+                },
+                {
+                  succeeded: result.succeeded,
+                  remaining: result.notStarted,
+                },
+              )
+        : result.awaitingConfirmation > 0
+          ? t(
+              ($) => {
+                return $.chat.mail.manager.resultAwaiting;
+              },
+              {
+                succeeded: result.succeeded,
+                failed: result.failed,
+                awaitingConfirmation: result.awaitingConfirmation,
+              },
+            )
+          : t(
+              ($) => {
+                return $.chat.mail.manager.result;
+              },
+              { succeeded: result.succeeded, failed: result.failed },
+            );
   return (
     <span
       role="status"
@@ -1020,7 +1063,11 @@ function MailDraftBatchFooter({
   const noDrafts =
     rows.state === "hasData" &&
     rows.data.every((row) => {
-      return row.status !== "draft" && row.status !== "sending";
+      return (
+        row.status !== "draft" &&
+        row.status !== "queued" &&
+        row.status !== "sending"
+      );
     });
   if (noDrafts && !result) {
     return null;
