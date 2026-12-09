@@ -77,7 +77,10 @@ groups and artifact cards use 16dp. Standard panels and confirmations use
 
 Use at least 48 × 48dp of touch area for standalone actions, using
 `minimumInteractiveComponentSize()` where appropriate. Center the icon inside
-its target. When a selection control belongs to a row, make the row the
+its target. The compact inline
+[reply action bar](../features/conversation.md#reply-actions) is the explicit
+exception to 48dp horizontal layout spacing, using a 32dp horizontal pitch
+while keeping Compose's 48dp vertical touch-target expansion. When a selection control belongs to a row, make the row the
 touch and accessibility target and expose one selection state. Keep options
 and dismissal accessible by keyboard and TalkBack. Use text, shape, or
 weight along with color to communicate state. Place focus inside an open
@@ -140,6 +143,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |
 | [Video play badge](../features/artifacts-and-sharing.md#video-and-audio-playback)                             | Over video posters and their placeholders in the viewer, on inline video tiles, and on sent video attachment tiles, the circular badge uses `SecondaryContainer` at 92% opacity with an `OnSecondaryContainer` play glyph.                                        |
+| [Reply actions](../features/conversation.md#reply-actions)                                                    | Extra Small `IconButton` controls (`content_copy`, `share`) and Credit usage `TextButton` in the reply action row use `OnSurfaceVariant` for resting content color instead of `LocalContentColor` / `Primary`.                                                    |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
 theme integration. See [Clerk sign-in](../features/workspace.md#clerk-sign-in).

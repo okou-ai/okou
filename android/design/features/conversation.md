@@ -349,9 +349,9 @@ for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
-stopped status, failure card border, or completion footer
-to the input frame. Measure from the bottom of the visible artwork, text,
-or outer border. The row can include some of that space below its visible
+stopped status, failure card border, reply action glyphs, or completion
+footer to the input frame. Measure from the bottom of the visible artwork,
+text, or outer border. The row can include some of that space below its visible
 content. Keep the whole inline Stop target in the row and continue to move
 the action to the toolbar when the inline target is clipped or covered.
 Reserve the final clearance with the transcript's stable end item and keep
@@ -416,9 +416,11 @@ while a second reply turns a static row into an expandable one.
 Keep the reply header.
 
 Center the finish row after the final reply and results. At default text
-size, target 24dp from the last line's visible text or the last frame's
-outer edge to the visible finish group. Use a 16dp layout gap after text
-and 20dp after an outlined code, table, image, or artifact frame. Text
+size, target 24dp from the last line's visible text, the last frame's
+outer edge, or visible [reply action](#reply-actions) glyphs to the visible
+finish group. Use a 16dp layout gap after text, 20dp after an outlined code,
+table, image, or artifact frame, and 12dp after visible reply actions (`16dp`
+from their `32dp` visual containers, `22dp` from their `20dp` glyphs). Text
 leading can change the apparent gap at larger sizes. From start to end,
 show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
@@ -597,12 +599,30 @@ artifact cards, and any failure or stopped status. Keep the finish mark and
 follow-up below the actions. Present Copy reply, Share reply, and Credit usage
 in that order. Hide the action row during Share conversation selection.
 
-Use Material 3 icon buttons for `content_copy` and `share`, and a text action
-with `paid` and the total for Credit usage. Use 16dp glyphs, `OnSurfaceVariant`
-at rest, native ripple and focus indication, and targets of at least 48 × 48dp.
-Align the first visible glyph with the start of the reply text. Wrap the actions
-at constrained widths and font sizes. Android selection owns text long press.
-Links, cards, tables and text selection have independent interaction bounds.
+Use Material 3 Extra Small `IconButton` controls for `content_copy` and
+`share` (`32 × 32dp` circular visual containers, `20dp` glyphs,
+`OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
+`paid` and the total for Credit usage (`32dp` minimum visual height,
+full-pill `ButtonDefaults.textShape`, `6dp` start, `10dp` end, and `6dp`
+vertical content padding, `20dp` glyph, `4dp` icon-to-label gap, and
+`bodySmall` tabular numbers in `OnSurfaceVariant`; see
+[color exceptions](../shared/components.md#color-exceptions)). As an explicit
+compact-toolbar exception to the shared `48dp` horizontal layout target,
+disable `LocalMinimumInteractiveComponentSize` inside the action row so
+adjacent `32dp` controls sit at a `32dp` horizontal pitch with `0dp`
+horizontal gap (`12dp` between `20dp` icon bounds, matching Web and iOS reply
+action bars) while preserving native ripple and focus clipping to each `32dp`
+container and Compose's `48dp` vertical touch-target expansion. Align the
+first visible glyph with the start of the reply text or card via a `6dp`
+start outset. Leave a `4dp` layout gap above the action row after text or
+stopped status (`8dp` after an outlined code, table, image, artifact, or
+failure frame) so icons stay clear of descenders, links, and borders. Keep
+`24dp` visible clearance from the action glyphs to the completion mark or,
+when no completion footer follows, to the composer frame (`12dp` end spacer
+plus the composer's `4dp` top inset and the button's `8dp` lower glyph inset).
+Wrap the actions with a `4dp` vertical row gap at constrained widths and font
+sizes. Android selection owns text long press. Links, cards, tables and text
+selection have independent interaction bounds.
 
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image

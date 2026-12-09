@@ -101,7 +101,7 @@ class ConversationModelNoticeRouteTest {
         val previous = compose.onNodeWithTag("message_${id(2)}")
         val actions = compose.onNodeWithTag("conversation_reply_actions").assertIsDisplayed()
         val actionBounds = actions.getUnclippedBoundsInRoot()
-        assertEquals(previous.getUnclippedBoundsInRoot().bottom, actionBounds.top)
+        assertEquals(4.dp, actionBounds.top - previous.getUnclippedBoundsInRoot().bottom)
         assertEquals(
             20.dp,
             notice.getUnclippedBoundsInRoot().top - actionBounds.bottom,

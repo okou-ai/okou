@@ -16,16 +16,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -54,10 +56,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val ReplyActionSize = 48.dp
-private val ReplyGlyphSize = 16.dp
-private val ReplyActionInset = (ReplyActionSize - ReplyGlyphSize) / 2
-private val UsageSlotWidth = 88.dp
+private val ReplyActionStartInset =
+    (IconButtonDefaults.extraSmallContainerSize().width - IconButtonDefaults.extraSmallIconSize) / 2
+private val UsageEndPadding = 10.dp
+private val UsageVerticalPadding = ButtonDefaults.ExtraSmallContentPadding.calculateTopPadding()
+private val UsageContentPadding =
+    PaddingValues(
+        start = ReplyActionStartInset,
+        top = UsageVerticalPadding,
+        end = UsageEndPadding,
+        bottom = UsageVerticalPadding,
+    )
+private val UsageSlotWidth = 72.dp
+private val ReplyActionTopGap = 4.dp
+private val ReplyActionWrappedRowGap = 4.dp
+
+// 6dp lower inset inside the 32dp Extra Small container plus ~2dp optical glyph margin.
+internal val ReplyActionEndInset = 8.dp
 
 private enum class ReplyPanel {
     Share,
@@ -116,101 +131,120 @@ internal fun ConversationReplyActions(
         returnFocus = null
     }
 
-    FlowRow(
-        Modifier.testTag("conversation_reply_actions")
-            .layout { measurable, constraints ->
-                // Use the timeline's side inset to align the glyph without reducing the touch
-                // target.
-                val inset = ReplyActionInset.roundToPx()
-                val actions = measurable.measure(constraints.offset(horizontal = inset))
-                layout(constraints.constrainWidth(actions.width - inset), actions.height) {
-                    actions.placeRelative(-inset, 0)
-                }
-            }
-            .fillMaxWidth(),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (copy != null) {
-            val scope = rememberCoroutineScope()
-            val clipboard = LocalClipboard.current
-            val imageLabel = stringResource(R.string.artifact_image)
-            ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
-                scope.launch {
-                    clipboard.copyPlainText(copy.copyText(imageLabel, artifacts))
-                    if (!hasSystemClipboardFeedback) {
-                        onCopyFeedback(R.string.conversation_reply_copied)
+    // Compact reply toolbar exception: keep 32dp horizontal pitch while Compose retains 48dp
+    // vertical pointer expansion.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        FlowRow(
+            Modifier.padding(top = ReplyActionTopGap)
+                .testTag("conversation_reply_actions")
+                .layout { measurable, constraints ->
+                    // Use the timeline's side inset to align the glyph without clipping its
+                    // container.
+                    val inset = ReplyActionStartInset.roundToPx()
+                    val actions = measurable.measure(constraints.offset(horizontal = inset))
+                    layout(constraints.constrainWidth(actions.width - inset), actions.height) {
+                        actions.placeRelative(-inset, 0)
                     }
                 }
-            }
-        }
-        if (onShare != null) {
-            ReplyIconButton(
-                R.drawable.ic_share,
-                R.string.conversation_share_reply,
-                Modifier.focusRequester(shareFocus).onFocusChanged {
-                    if (it.isFocused) focused = ReplyPanel.Share
-                    else if (focused == ReplyPanel.Share) focused = null
-                },
-            ) {
-                val restore =
-                    focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
-                if (onShare() && restore) returnFocus = ReplyPanel.Share
-            }
-        }
-        if (credits != null) {
-            val label = stringResource(R.string.conversation_credit_usage)
-            val total = formatRunCredits(credits)
-            TextButton(
-                onClick = {
-                    if (focused == ReplyPanel.Usage && inputMode.inputMode == InputMode.Keyboard) {
-                        returnFocus = ReplyPanel.Usage
-                    }
-                    onUsage()
-                },
-                modifier =
-                    Modifier.heightIn(min = ReplyActionSize)
-                        .widthIn(min = UsageSlotWidth)
-                        .focusRequester(usageFocus)
-                        .onFocusChanged {
-                            if (it.isFocused) focused = ReplyPanel.Usage
-                            else if (focused == ReplyPanel.Usage) focused = null
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(ReplyActionWrappedRowGap),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (copy != null) {
+                val scope = rememberCoroutineScope()
+                val clipboard = LocalClipboard.current
+                val imageLabel = stringResource(R.string.artifact_image)
+                ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
+                    scope.launch {
+                        clipboard.copyPlainText(copy.copyText(imageLabel, artifacts))
+                        if (!hasSystemClipboardFeedback) {
+                            onCopyFeedback(R.string.conversation_reply_copied)
                         }
-                        .semantics {
-                            contentDescription = label
-                            stateDescription = total
-                        },
-                shape = RoundedCornerShape(12.dp),
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                contentPadding = PaddingValues(horizontal = ReplyActionInset, vertical = 4.dp),
-            ) {
-                Row(
-                    Modifier.widthIn(min = UsageSlotWidth - ReplyActionInset * 2),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_paid), null, Modifier.size(ReplyGlyphSize))
-                    Text(
-                        total,
-                        style =
-                            MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    )
+                    }
                 }
             }
-        } else if (waiting) {
-            Box(
-                Modifier.size(width = UsageSlotWidth, height = ReplyActionSize)
-                    .padding(start = ReplyActionInset),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (rememberPreparationSkeleton(true, usageHint)) {
-                    ChatSkeletonBlock(
-                        Modifier.width(UsageSlotWidth - ReplyActionInset * 2)
-                            .height(16.dp)
-                            .testTag("conversation_usage_loading"),
-                    )
+            if (onShare != null) {
+                ReplyIconButton(
+                    R.drawable.ic_share,
+                    R.string.conversation_share_reply,
+                    Modifier.focusRequester(shareFocus).onFocusChanged {
+                        if (it.isFocused) focused = ReplyPanel.Share
+                        else if (focused == ReplyPanel.Share) focused = null
+                    },
+                ) {
+                    val restore =
+                        focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
+                    if (onShare() && restore) returnFocus = ReplyPanel.Share
+                }
+            }
+            if (credits != null) {
+                val label = stringResource(R.string.conversation_credit_usage)
+                val total = formatRunCredits(credits)
+                TextButton(
+                    onClick = {
+                        if (
+                            focused == ReplyPanel.Usage && inputMode.inputMode == InputMode.Keyboard
+                        ) {
+                            returnFocus = ReplyPanel.Usage
+                        }
+                        onUsage()
+                    },
+                    modifier =
+                        Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                            .widthIn(min = UsageSlotWidth)
+                            .focusRequester(usageFocus)
+                            .onFocusChanged {
+                                if (it.isFocused) focused = ReplyPanel.Usage
+                                else if (focused == ReplyPanel.Usage) focused = null
+                            }
+                            .semantics {
+                                contentDescription = label
+                                stateDescription = total
+                            },
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    contentPadding = UsageContentPadding,
+                ) {
+                    Row(
+                        Modifier.widthIn(
+                            min = UsageSlotWidth - ReplyActionStartInset - UsageEndPadding,
+                        ),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(ButtonDefaults.ExtraSmallIconSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_paid),
+                            null,
+                            Modifier.size(ButtonDefaults.ExtraSmallIconSize),
+                        )
+                        Text(
+                            total,
+                            style =
+                                MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                        )
+                    }
+                }
+            } else if (waiting) {
+                Box(
+                    Modifier.size(
+                            width = UsageSlotWidth,
+                            height = ButtonDefaults.ExtraSmallContainerHeight,
+                        )
+                        .padding(start = ReplyActionStartInset, end = UsageEndPadding),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (rememberPreparationSkeleton(true, usageHint)) {
+                        ChatSkeletonBlock(
+                            Modifier.fillMaxWidth()
+                                .height(ButtonDefaults.ExtraSmallIconSize)
+                                .testTag("conversation_usage_loading"),
+                        )
+                    }
                 }
             }
         }
@@ -224,12 +258,18 @@ private fun ReplyIconButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, modifier.size(ReplyActionSize)) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(IconButtonDefaults.extraSmallContainerSize()),
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+    ) {
         Icon(
             painterResource(icon),
             stringResource(label),
-            Modifier.size(ReplyGlyphSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Modifier.size(IconButtonDefaults.extraSmallIconSize),
         )
     }
 }
