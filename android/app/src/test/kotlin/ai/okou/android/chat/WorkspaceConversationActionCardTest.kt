@@ -7,7 +7,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
+import ai.okou.android.resolvePalette
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
@@ -18,7 +20,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -31,6 +35,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -283,6 +289,7 @@ class WorkspaceConversationActionCardTest {
     fun walletConsentKeepsContinueAfterAnUnconfirmedSendAndDoesNotSendOnResume() {
         ChatListApiFixture().use { fixture ->
             val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             val releaseSend = CompletableDeferred<Unit>()
             val reads = AtomicInteger()
             val composer =
@@ -308,19 +315,24 @@ class WorkspaceConversationActionCardTest {
             waitFor("Authorized")
             try {
                 tap("Continue")
-                waitFor("Checking request…")
+                compose.waitUntil(timeoutMillis = 10_000) {
+                    compose.runOnIdle { composer.sent.isNotEmpty() }
+                }
+                assertStatusColor("Checking request…", colors.onSurfaceVariant)
                 compose.onNodeWithText("Continue").assertIsNotEnabled()
             } finally {
                 releaseSend.complete(Unit)
             }
-            waitFor("Access allowed. Couldn’t confirm the follow-up.")
+            val unconfirmed = "Access allowed. Couldn’t confirm the follow-up."
+            waitFor(unconfirmed)
+            assertStatusColor(unconfirmed, colors.error)
             compose.onNodeWithText("Continue").assertIsEnabled()
             val beforeResume = reads.get()
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             compose.waitUntil(timeoutMillis = 10_000) { reads.get() > beforeResume }
-            waitFor("Access allowed. Couldn’t confirm the follow-up.")
+            waitFor(unconfirmed)
             compose.onNodeWithText("Continue").assertIsEnabled()
             assertEquals(listOf(authorizationId), composer.sent)
         }
@@ -492,6 +504,16 @@ class WorkspaceConversationActionCardTest {
             waitFor("Codex usage reset")
             assertEquals(1, writes.get())
         }
+    }
+
+    private fun assertStatusColor(text: String, expected: Color) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(layouts))
+        }
+        assertEquals(text, expected, layouts.single().layoutInput.style.color)
     }
 
     private fun render(

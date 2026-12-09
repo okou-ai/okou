@@ -29,7 +29,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val entries by model.state.collectAsStateWithLifecycle()
     val entry = entries[request] ?: ConversationHandoffModel.Entry(busy = true)
     val status = entry.result?.status
-    val showUnconfirmed = entry.followupUnconfirmed && status == HandoffStatus.Authorized
+    val showUnconfirmed =
+        !entry.busy && entry.followupUnconfirmed && status == HandoffStatus.Authorized
     val canOpenProviderWithoutStatus =
         when (status) {
             null ->
