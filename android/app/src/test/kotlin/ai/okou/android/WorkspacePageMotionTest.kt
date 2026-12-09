@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -158,19 +160,28 @@ internal class WorkspacePageMotionTest {
         compose.setContent {
             val detail = page.value
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                WorkspacePageHost(
-                    target = detail,
-                    viewport = viewport.value,
-                    modifier =
-                        Modifier.size(320.dp, 240.dp)
-                            .background(Color.White)
-                            .testTag("motion viewport"),
-                    direction = { _, to ->
-                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
-                    },
-                    content =
-                        captureWorkspacePageContent<@Composable () -> Unit> { { Page(detail) } },
-                )
+                Column {
+                    WorkspacePageHost(
+                        target = detail,
+                        viewport = viewport.value,
+                        modifier =
+                            Modifier.size(320.dp, 240.dp)
+                                .background(Color.White)
+                                .testTag("motion viewport"),
+                        direction = { _, to ->
+                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                        },
+                        content =
+                            captureWorkspacePageContent<@Composable () -> Unit> {
+                                { Page(detail) }
+                            },
+                    )
+                    Box(
+                        Modifier.size(48.dp).testTag("change page").clickable {
+                            page.value = !detail
+                        },
+                    )
+                }
             }
         }
     }
@@ -193,8 +204,13 @@ internal class WorkspacePageMotionTest {
     }
 
     private fun navigate(toDetail: Boolean) {
-        compose.runOnIdle { page.value = toDetail }
-        compose.mainClock.advanceTimeUntil(timeoutMillis = 160) { activeDetail == toDetail }
+        compose.onNodeWithTag("change page").performClick()
+        repeat(6) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (activeDetail == toDetail) return
+        }
+        error("Expected detail=$toDetail, requested=${page.value}, active=$activeDetail")
     }
 
     private data class Marker(val center: Float, val strength: Float)
