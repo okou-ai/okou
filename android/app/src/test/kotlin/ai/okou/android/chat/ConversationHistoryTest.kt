@@ -1144,6 +1144,62 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     }
 
     @Test
+    fun deniedUsageKeepsLateThreadDetailsOutOfTheConversation() = runTest {
+        val detailStarted = CompletableDeferred<Unit>()
+        val releaseDetail = CompletableDeferred<Unit>()
+        val usageEvent =
+            row(
+                id = "usage-event",
+                seq = 38,
+                type = "usage.recorded",
+                payload =
+                    """{"usage":{"version":1,"totalCredits":9,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
+            )
+        val service =
+            object : Service() {
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    detailStarted.complete(Unit)
+                    withContext(NonCancellable) { releaseDetail.await() }
+                    return ThreadDetail(CHAT_DATE)
+                }
+            }
+        service.rowsRead = { _, cursor ->
+            if (cursor.seqId == 0L)
+                HistoryPage(listOf(row(), usageEvent), HistoryCursor(usageEvent.id, 38), false)
+            else HistoryPage(emptyList(), cursor, false)
+        }
+        val lease = cache().open(identity) { true }
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                StandardTestDispatcher(testScheduler),
+                runUsageService = { _, _ -> throw ApiFailure.Http(404, null, null, null) },
+            )
+        try {
+            model.open(thread())
+            model.uiState.first { it.phase == HistoryPhase.Ready }
+            detailStarted.await()
+            checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
+            val denied = model.uiState.first { it.phase == HistoryPhase.Missing }
+            assertNull(denied.transcript)
+
+            releaseDetail.complete(Unit)
+            runCurrent()
+            assertNull(model.uiState.value.detail)
+            assertEquals(ChatReadPhase.Failed, model.uiState.value.detailPhase)
+        } finally {
+            releaseDetail.complete(Unit)
+            model.close()
+            lease.close()
+        }
+    }
+
+    @Test
     fun cachedRunSubscribesBeforeNetworkAndOldVisitCleanupCannotRetireItsReplacement() = runTest {
         val held = CompletableDeferred<Unit>()
         val service = Service()

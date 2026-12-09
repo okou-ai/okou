@@ -471,7 +471,6 @@ class ConversationHistoryModel(
             } catch (error: Exception) {
                 requireCurrent(ticket)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    detailJob?.cancel()
                     missing(thread.id, ticket, error)
                 } else {
                     reportAuthorization(error)
@@ -553,7 +552,6 @@ class ConversationHistoryModel(
             } catch (error: Exception) {
                 requireCurrent(ticket)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    job?.cancel()
                     missing(thread.id, ticket, error)
                 } else {
                     reportAuthorization(error)
@@ -570,6 +568,8 @@ class ConversationHistoryModel(
     }
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
+        job?.cancel()
+        detailJob?.cancel()
         readQueues[threadId]?.stop()
         visit?.clearFollowup()
         followups.remove(threadId)
