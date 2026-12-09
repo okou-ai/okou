@@ -169,6 +169,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChatFollowupV2]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Use tail-preserving context extraction, structured turn signals, explicit none suppression, and JSON-schema output for chat follow-up suggestions.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatThreadFork]: {
     maintainer: "ethan@okou.ai",
     description:
