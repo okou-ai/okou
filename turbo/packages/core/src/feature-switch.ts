@@ -56,6 +56,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.OkouAdminConnector]: {
+    maintainer: "yuma@okou.ai",
+    description: "Connect the Okou organization administration MCP server.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ExpandedImageModels]: {
     maintainer: "bingjie@okou.ai",
     description: "Enable the expanded image generation model catalog.",

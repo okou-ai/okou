@@ -4,6 +4,8 @@ import { providerUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import {
   clerkReadUnavailable,
+  clerk$,
+  isClerkResourceNotFound,
   ClerkOAuthVerificationUnavailableError,
   isClerkOAuthAccessToken,
   verifyClerkOAuthAccessToken,
@@ -36,6 +38,8 @@ import {
 const L = logger("AuthContext");
 
 export interface AuthOptions {
+  /** Explicitly admit the Admin MCP audience on member operations only. */
+  readonly orgAdminOAuth?: "read" | "write";
   /** Accept an organization OAuth grant only for this operation's scope. */
   readonly oauthScope?: string | readonly string[];
   readonly requiredCapability?: Capability;
@@ -271,15 +275,49 @@ const resolvedAuthContext$ = command(
     }
 
     if (isClerkOAuthAccessToken(token)) {
-      if (!options.oauthScope) {
+      if (!options.oauthScope && !options.orgAdminOAuth) {
         return null;
       }
-      const config = mcpServerConfig();
+      const config = options.orgAdminOAuth
+        ? { resource: "https://admin.okou.ai/mcp" }
+        : mcpServerConfig();
       const principal = config
         ? await verifyClerkOAuthAccessToken(token, config)
         : null;
       signal.throwIfAborted();
       if (principal) {
+        if (options.orgAdminOAuth) {
+          // Admin mutations must not reuse the general membership cache after
+          // a caller is demoted or removed. Clerk owns current authority.
+          const read = await settle(
+            get(clerk$).organizations.getOrganizationMembershipList(
+              {
+                organizationId: principal.orgId,
+                userId: [principal.userId],
+                limit: 1,
+              },
+              undefined,
+              signal,
+            ),
+            signal,
+          );
+          if (!read.ok) {
+            if (isClerkResourceNotFound(read.error)) return null;
+            throw read.error;
+          }
+          const member = read.value.data.find((candidate) => {
+            return (
+              candidate.organization.id === principal.orgId &&
+              candidate.publicUserData?.userId === principal.userId
+            );
+          });
+          if (!member) return null;
+          return {
+            tokenType: "oauth",
+            ...principal,
+            orgRole: member.role === "org:admin" ? "admin" : "member",
+          };
+        }
         const membership = await set(
           getMemberRoleAndUpdateCache$,
           principal.orgId,
@@ -409,8 +447,24 @@ export const requiredAuthContext$ = command(
 
     const authContext = resolved.value;
     if (authContext) {
+      if (authContext.tokenType === "oauth" && options.orgAdminOAuth) {
+        if (
+          authContext.orgRole !== "admin" ||
+          !authContext.scopes.includes("okou:admin:read") ||
+          (options.orgAdminOAuth === "write" &&
+            !authContext.scopes.includes("okou:admin:write"))
+        ) {
+          return {
+            status: 403,
+            body: {
+              error: { message: "Admin access required", code: "FORBIDDEN" },
+            },
+          };
+        }
+      }
       if (
         authContext.tokenType === "oauth" &&
+        !options.orgAdminOAuth &&
         (!options.oauthScope ||
           !(typeof options.oauthScope === "string"
             ? authContext.scopes.includes(options.oauthScope)
