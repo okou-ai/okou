@@ -500,11 +500,13 @@ private fun ChatResourcesList(
                 with(focusReturn) { PreserveReturnRowPosition.alternativeRow(key) }
             else -> Modifier
         }
-    LoadNextArtifactPage(
-        position,
-        result.takeIf { reading == null && failure == null },
-        model::loadNext,
-    )
+    if (interactive) {
+        LoadNextArtifactPage(
+            position,
+            result.takeIf { reading == null && failure == null },
+            model::loadNext,
+        )
+    }
     Column(
         Modifier.fillMaxSize()
             .restoreDirectoryFocus(
