@@ -112,7 +112,8 @@ final class MailDraftBatchStore {
       let failure = error as? APIClientError
     else { return }
     let status = failure.statusCode
-    if [401, 403, 426].contains(status ?? 0) || failure.serverCode == MailDraftCardStore.rateLimitedCode
+    if [401, 403, 426].contains(status ?? 0)
+      || failure.serverCode == MailDraftCardStore.rateLimitedCode
       || (isRead && status == 429)
     {
       stoppedOperationID = operationID
