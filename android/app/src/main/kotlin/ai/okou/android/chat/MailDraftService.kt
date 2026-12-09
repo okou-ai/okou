@@ -36,6 +36,9 @@ internal val MailDraftBatch.commonProvider: MailDraftProvider?
 internal val MailDraftStatus.isTerminal: Boolean
     get() = this == MailDraftStatus.SENT || this == MailDraftStatus.DELETED
 
+internal val MailDraftStatus.isInFlight: Boolean
+    get() = this == MailDraftStatus.SENDING || this == MailDraftStatus.QUEUED
+
 internal val MailDraftBatchDraftsItemStatus.isTerminal: Boolean
     get() =
         this == MailDraftBatchDraftsItemStatus.SENT ||

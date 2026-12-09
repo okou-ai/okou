@@ -2884,6 +2884,7 @@
         "fromSender": "보낸 사람: {{sender}}",
         "moreEmails_other": "외 {{count}}통",
         "noDrafts": "남은 임시보관 메일이 없습니다",
+        "queuedCount_other": "대기 중 {{count}}통",
         "review": "일괄 이메일 검토",
         "selectEmail": "{{subject}} 선택",
         "selectReady": "발송 가능한 이메일 모두 선택",
@@ -2923,6 +2924,9 @@
         "openEmail": "이메일 열기: {{subject}}",
         "result": "{{succeeded}}개 완료 · {{failed}}개 실패",
         "resultAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중",
+        "resultQueued": "{{succeeded}}통 전송됨 · {{queued}}통 대기 중",
+        "resultQueuedFailed": "{{succeeded}}통 전송됨 · {{queued}}통 대기 중 · {{failed}}통 실패",
+        "resultQueuedOnly": "{{queued}}통 대기 중",
         "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
         "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
         "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "제목 없음",
       "openEmail": "{{status}} 이메일 열기: {{subject}}",
       "openInProvider": "{{provider}}에서 열기",
+      "queuedDescription": "발송 대기열에 추가되었습니다. 전송되면 상태가 자동으로 업데이트됩니다.",
       "recipientsLine": "받는 사람: {{recipients}}",
       "reconnectDescription": "이 이메일에 대한 접근 권한이 없습니다. 계속하려면 {{provider}}을 다시 연결하세요.",
       "reconnecting": "다시 연결 중...",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "삭제됨",
         "draft": "초안",
+        "queued": "대기 중",
         "sending": "보내는 중",
         "sent": "전송됨"
       },

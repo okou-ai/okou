@@ -491,7 +491,7 @@ private fun MailDraftDetails(
     if (error != null && (!entry.unavailable || unconfirmed)) {
         Text(stringResource(error), color = MaterialTheme.colorScheme.error)
     }
-    if (unconfirmed || (!entry.unavailable && effectiveStatus == MailDraftStatus.SENDING)) {
+    if (unconfirmed || (!entry.unavailable && effectiveStatus?.isInFlight == true)) {
         TextButton(onClick = { model.refresh(id) }) {
             Text(stringResource(R.string.mail_review_check_status))
         }
@@ -563,6 +563,7 @@ private fun MailDraftStatusText(entry: Entry?, member: MailDraftBatchDraftsItem?
             else ->
                 when (status) {
                     MailDraftStatus.DRAFT -> R.string.mail_review_draft_status
+                    MailDraftStatus.QUEUED -> R.string.mail_review_sending
                     MailDraftStatus.SENDING -> R.string.mail_review_sending
                     MailDraftStatus.SENT -> R.string.mail_review_sent
                     MailDraftStatus.DELETED -> R.string.mail_review_deleted

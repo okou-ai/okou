@@ -667,25 +667,33 @@ test("A known 400 failure can be retried only after another human confirmation w
     [unknownId, batchOutlookDraft(3)],
   ]);
   let rejectFailed = true;
-  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
-    const id = params.mailDraftId;
-    mailbox.sends.push(id);
-    if (id === failedId && rejectFailed) {
-      return respond(400, {
-        error: { code: "BAD_REQUEST", message: "Provider rejected this send" },
-      });
-    }
-    const current = mailbox.drafts.get(id);
-    if (!current) {
-      throw new Error("Expected a reviewed draft");
-    }
-    const draft: MailDraft = {
-      ...current,
-      status: id === unknownId ? "sending" : "sent",
-      ...(id === unknownId ? {} : { sentAt: MAIL_BATCH_TIMESTAMP }),
-    };
-    mailbox.drafts.set(id, draft);
-    return respond(200, mailResponse(id, draft));
+  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+    const results = body.mailDraftIds.map((id) => {
+      mailbox.sends.push(id);
+      if (id === failedId && rejectFailed) {
+        return {
+          mailDraftId: id,
+          outcome: "failed" as const,
+          message: "Provider rejected this send",
+        };
+      }
+      const current = mailbox.drafts.get(id);
+      if (!current) {
+        throw new Error("Expected a reviewed draft");
+      }
+      const draft: MailDraft = {
+        ...current,
+        status: id === unknownId ? "sending" : "sent",
+        ...(id === unknownId ? {} : { sentAt: MAIL_BATCH_TIMESTAMP }),
+      };
+      mailbox.drafts.set(id, draft);
+      return {
+        mailDraftId: id,
+        outcome: id === unknownId ? ("sending" as const) : ("sent" as const),
+        mailDraft: draft,
+      };
+    });
+    return respond(200, { results });
   });
   const panel = await openPage(
     batchMailPath(context, [sentId, failedId, unknownId], "Partial outcomes"),

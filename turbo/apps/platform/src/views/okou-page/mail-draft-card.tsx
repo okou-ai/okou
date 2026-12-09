@@ -42,6 +42,11 @@ function statusLabel(status: MailDraftStatus): string {
         return $.chat.mail.status.draft;
       });
     }
+    case "queued": {
+      return i18n.t(($) => {
+        return $.chat.mail.status.queued;
+      });
+    }
     case "sending": {
       return i18n.t(($) => {
         return $.chat.mail.status.sending;
@@ -104,6 +109,7 @@ export function MailDraftStatusBadge({
         "truncate rounded-full px-2 py-1 text-[11px] font-medium",
         status === "sent" &&
           "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+        status === "queued" && "bg-sky-500/10 text-sky-700 dark:text-sky-300",
         (status === "draft" || status === "sending") &&
           "bg-amber-500/10 text-amber-700 dark:text-amber-300",
         (status === "reconnect" || status === "failed") &&

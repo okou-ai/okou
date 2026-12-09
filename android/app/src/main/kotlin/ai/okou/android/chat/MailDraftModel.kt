@@ -293,7 +293,7 @@ internal constructor(
                 id !in reads &&
                 (entry.error == Error.ReadFailed ||
                     entry.error == Error.RateLimited ||
-                    entry.draft?.status == MailDraftStatus.SENDING)
+                    entry.draft?.status?.isInFlight == true)
         ) {
             refresh(id)
         }

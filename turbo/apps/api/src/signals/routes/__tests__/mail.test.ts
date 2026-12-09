@@ -7,6 +7,7 @@ import {
   chatThreadByIdContract,
   chatThreadConnectorSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { cronProcessGmailSendQueueContract } from "@okouai/api-contracts/contracts/cron";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import {
   MAIL_RATE_LIMITED_CODE,
@@ -26,6 +27,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { connectorAccountRoutes } from "../connector-accounts";
+import { cronProcessGmailSendQueueRoutes } from "../cron-process-gmail-send-queue";
 import { mailRoutes } from "../mail";
 import { webhooksAgentGmailDraftUpdatedRoutes } from "../webhooks-agent-gmail-draft-updated";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -50,6 +52,10 @@ const connectors = createConnectorBddApi(context);
 const chats = createChatFilesBddApi(context);
 const access = createChatConnectorAccessApi(context);
 const mail = setupApp({ context, routes: mailRoutes })(mailContract);
+const gmailQueueCron = setupApp({
+  context,
+  routes: cronProcessGmailSendQueueRoutes,
+})(cronProcessGmailSendQueueContract);
 const rawRequest = setupRawAppRequest({ context, routes: mailRoutes });
 const threads = setupApp({ context, routes: chatThreadDeleteRoutes })(
   chatThreadByIdContract,
@@ -2550,6 +2556,8 @@ describe("Active chat Run Gmail drafts", () => {
         },
       });
       expect(recorder.sends).toStrictEqual([{ id: "r-draft-92" }]);
+      await flushWaitUntilForTest();
+      expect(countPublishedTo(context.mocks, { channel, topic })).toBe(2);
 
       await accept(
         gmailDraftUpdatedWebhook.gmailDraftUpdated({
@@ -2563,7 +2571,7 @@ describe("Active chat Run Gmail drafts", () => {
         [204],
       );
       await flushWaitUntilForTest();
-      expect(countPublishedTo(context.mocks, { channel, topic })).toBe(1);
+      expect(countPublishedTo(context.mocks, { channel, topic })).toBe(2);
 
       await finishRun(run);
     },
@@ -2776,5 +2784,428 @@ describe("Active chat Run Gmail drafts", () => {
     expect(retried.status).toBe(200);
     expect(retried.body).toMatchObject({ mailDraft: { status: "sent" } });
     expect(recorder.sends).toStrictEqual(["outlook-rate-1", "outlook-rate-1"]);
+  });
+
+  it("sends the first Gmail draft immediately, queues the rest, paces 5 per minute via cron, and maps queued to sending for iOS", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    const draftNames = [
+      "q-draft-1",
+      "q-draft-2",
+      "q-draft-3",
+      "q-draft-4",
+      "q-draft-5",
+      "q-draft-6",
+      "q-draft-7",
+    ] as const;
+    const sentDraftIds = new Set<string>();
+    const sentOrder: string[] = [];
+    const draftsMap: Record<string, () => Response> = {};
+    for (const name of draftNames) {
+      draftsMap[name] = () => {
+        if (sentDraftIds.has(name)) {
+          return HttpResponse.json({ error: { code: 404 } }, { status: 404 });
+        }
+        return HttpResponse.json(
+          gmailDraftResource(name, { subject: `Subject ${name}` }),
+        );
+      };
+    }
+    const recorder = mockGmail(gmail.token, draftsMap, () => {
+      return HttpResponse.json({ id: "sent-message", threadId: "sent-thread" });
+    });
+    server.use(
+      http.post(`${GMAIL}/drafts/send`, async ({ request }) => {
+        if (request.headers.get("authorization") !== `Bearer ${gmail.token}`) {
+          return HttpResponse.json({ error: { code: 401 } }, { status: 401 });
+        }
+        const body = (await request.json()) as { readonly id: string };
+        recorder.sends.push(body);
+        sentOrder.push(body.id);
+        sentDraftIds.add(body.id);
+        return HttpResponse.json({
+          id: `sent-${body.id}`,
+          threadId: `thread-${body.id}`,
+        });
+      }),
+      http.get(`${GMAIL}/messages/:messageId`, ({ params, request }) => {
+        if (request.headers.get("authorization") !== `Bearer ${gmail.token}`) {
+          return HttpResponse.json({ error: { code: 401 } }, { status: 401 });
+        }
+        const messageId = String(params.messageId);
+        return HttpResponse.json({
+          id: messageId,
+          threadId: `thread-${messageId}`,
+          payload: {
+            partId: "",
+            mimeType: "text/plain",
+            filename: "",
+            headers: [
+              { name: "From", value: "sender@example.com" },
+              { name: "To", value: "recipient@example.com" },
+              { name: "Subject", value: `Sent ${messageId}` },
+            ],
+            body: { size: 4, data: base64Url("body") },
+          },
+        });
+      }),
+    );
+
+    const linkedIds: string[] = [];
+    for (const name of draftNames) {
+      const { mailDraftId } = await linked(actor, thread.id, name);
+      linkedIds.push(mailDraftId);
+    }
+    const createdBatch = await accept(
+      mail.createBatch({
+        headers: as(actor),
+        body: {
+          threadId: thread.id,
+          mailDraftIds: linkedIds,
+          title: "Outreach batch",
+        },
+      }),
+      [200],
+    );
+
+    const batchSend = await accept(
+      mail.sendDrafts({
+        headers: as(actor),
+        body: { mailDraftIds: linkedIds },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    expect(
+      batchSend.body.results.map((item) => {
+        return item.outcome;
+      }),
+    ).toStrictEqual([
+      "sent",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+    ]);
+    expect(sentOrder).toStrictEqual(["q-draft-1"]);
+
+    const channel = `user-org:${actor.userId}:${actor.orgId}`;
+
+    // Ably mailDraftChanged fires for both the immediate send and each queued draft.
+    for (const id of linkedIds) {
+      expect(
+        countPublishedTo(context.mocks, {
+          channel,
+          topic: mailDraftChangedEvent(id),
+        }),
+      ).toBe(1);
+    }
+
+    // Web reads see queued status; iOS reads receive sending via response transform.
+    await expect(draftOf(actor, linkedIds[1]!)).resolves.toMatchObject({
+      status: "queued",
+    });
+    const iosDraft = await rawRequest(`/api/mail/drafts/${linkedIds[1]!}`, {
+      headers: {
+        ...as(actor),
+        "X-Client-Type": "iOS",
+        "X-Client-Version": "0.88.0",
+      },
+    });
+    expect(iosDraft.status).toBe(200);
+    expect(iosDraft.body).toMatchObject({
+      mailDraft: { status: "sending" },
+    });
+
+    const webBatch = await accept(
+      mail.getBatch({
+        headers: as(actor),
+        params: { batchId: createdBatch.body.batchId },
+      }),
+      [200],
+    );
+    expect(
+      webBatch.body.drafts.map((member) => {
+        return member.status;
+      }),
+    ).toStrictEqual([
+      "sent",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+      "queued",
+    ]);
+
+    const iosBatch = await rawRequest(
+      `/api/mail/batches/${createdBatch.body.batchId}`,
+      {
+        headers: {
+          ...as(actor),
+          "X-Client-Type": "iOS",
+          "X-Client-Version": "0.88.0",
+        },
+      },
+    );
+    expect(iosBatch.status).toBe(200);
+    expect(iosBatch.body).toMatchObject({
+      drafts: [
+        { status: "sent" },
+        { status: "sending" },
+        { status: "sending" },
+        { status: "sending" },
+        { status: "sending" },
+        { status: "sending" },
+        { status: "sending" },
+      ],
+    });
+
+    const threadList = await accept(
+      mail.listThreadMail({
+        headers: as(actor),
+        params: { threadId: thread.id },
+      }),
+      [200],
+    );
+    expect(
+      threadList.body.mails.filter((entry) => {
+        return entry.status === "queued";
+      }),
+    ).toHaveLength(6);
+
+    // Cron requires valid CRON_SECRET.
+    const unauthorized = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer wrong-secret" },
+      }),
+      [401],
+    );
+    expect(unauthorized.status).toBe(401);
+
+    // First minute tick sends 5 drafts in queue order (q-draft-2..q-draft-6).
+    const firstTick = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(firstTick.body).toStrictEqual({
+      picked: 5,
+      sent: 5,
+      deleted: 0,
+      failed: 0,
+      skipped: 0,
+    });
+    expect(sentOrder).toStrictEqual([
+      "q-draft-1",
+      "q-draft-2",
+      "q-draft-3",
+      "q-draft-4",
+      "q-draft-5",
+      "q-draft-6",
+    ]);
+    for (const id of linkedIds.slice(1, 6)) {
+      expect(
+        countPublishedTo(context.mocks, {
+          channel,
+          topic: mailDraftChangedEvent(id),
+        }),
+      ).toBe(2);
+    }
+    await expect(draftOf(actor, linkedIds[6]!)).resolves.toMatchObject({
+      status: "queued",
+    });
+
+    // Second minute tick sends the remaining 7th draft.
+    const secondTick = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(secondTick.body).toStrictEqual({
+      picked: 1,
+      sent: 1,
+      deleted: 0,
+      failed: 0,
+      skipped: 0,
+    });
+    expect(sentOrder).toStrictEqual([...draftNames]);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: mailDraftChangedEvent(linkedIds[6]!),
+      }),
+    ).toBe(2);
+    await expect(draftOf(actor, linkedIds[6]!)).resolves.toMatchObject({
+      status: "sent",
+    });
+
+    // Third tick finds an empty queue.
+    const thirdTick = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    expect(thirdTick.body).toStrictEqual({
+      picked: 0,
+      sent: 0,
+      deleted: 0,
+      failed: 0,
+      skipped: 0,
+    });
+  });
+
+  it("is fire-and-forget on queued Gmail send failures and missing drafts without retrying", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    let hideThird = false;
+    mockGmail(gmail.token, {
+      "ff-1": () => {
+        return HttpResponse.json(gmailDraftResource("ff-1"));
+      },
+      "ff-2": () => {
+        return HttpResponse.json(gmailDraftResource("ff-2"));
+      },
+      "ff-3": () => {
+        if (hideThird) {
+          return HttpResponse.json({ error: { code: 404 } }, { status: 404 });
+        }
+        return HttpResponse.json(gmailDraftResource("ff-3"));
+      },
+    });
+    const sendCalls: string[] = [];
+    server.use(
+      http.post(`${GMAIL}/drafts/send`, async ({ request }) => {
+        const body = (await request.json()) as { readonly id: string };
+        sendCalls.push(body.id);
+        if (body.id === "ff-2") {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 500,
+                status: "INTERNAL",
+                errors: [{ reason: "backendError" }],
+              },
+            },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({
+          id: `sent-${body.id}`,
+          threadId: `thread-${body.id}`,
+        });
+      }),
+    );
+
+    const { mailDraftId: id1 } = await linked(actor, thread.id, "ff-1");
+    const { mailDraftId: id2 } = await linked(actor, thread.id, "ff-2");
+    const { mailDraftId: id3 } = await linked(actor, thread.id, "ff-3");
+
+    const batchSend = await accept(
+      mail.sendDrafts({
+        headers: as(actor),
+        body: { mailDraftIds: [id1, id2, id3] },
+      }),
+      [200],
+    );
+    expect(
+      batchSend.body.results.map((item) => {
+        return item.outcome;
+      }),
+    ).toStrictEqual(["sent", "queued", "queued"]);
+
+    hideThird = true;
+    const tick = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+
+    expect(tick.body).toStrictEqual({
+      picked: 2,
+      sent: 0,
+      deleted: 1,
+      failed: 1,
+      skipped: 0,
+    });
+    // Fire-and-forget: ff-2 was attempted exactly once (no transient retry loop).
+    expect(sendCalls).toStrictEqual(["ff-1", "ff-2"]);
+    await expect(draftOf(actor, id2)).resolves.toMatchObject({
+      status: "draft",
+    });
+    await expect(draftOf(actor, id3)).resolves.toMatchObject({
+      status: "deleted",
+    });
+    const channel = `user-org:${actor.userId}:${actor.orgId}`;
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: mailDraftChangedEvent(id2),
+      }),
+    ).toBe(2);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: mailDraftChangedEvent(id3),
+      }),
+    ).toBe(2);
+
+    // Next tick does not retry ff-2 because it was deleted on claim.
+    const nextTick = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    expect(nextTick.body.picked).toBe(0);
+    expect(sendCalls).toStrictEqual(["ff-1", "ff-2"]);
+  });
+
+  it("does not queue remaining Gmail drafts when the first immediate send requires reconnect", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    let unauthorized = false;
+    mockGmail(gmail.token, {
+      "rc-1": () => {
+        if (unauthorized) {
+          return HttpResponse.json({ error: { code: 401 } }, { status: 401 });
+        }
+        return HttpResponse.json(gmailDraftResource("rc-1"));
+      },
+      "rc-2": () => {
+        return HttpResponse.json(gmailDraftResource("rc-2"));
+      },
+    });
+    const { mailDraftId: id1 } = await linked(actor, thread.id, "rc-1");
+    const { mailDraftId: id2 } = await linked(actor, thread.id, "rc-2");
+
+    unauthorized = true;
+    const batchSend = await accept(
+      mail.sendDrafts({
+        headers: as(actor),
+        body: { mailDraftIds: [id1, id2] },
+      }),
+      [200],
+    );
+    expect(
+      batchSend.body.results.map((item) => {
+        return item.outcome;
+      }),
+    ).toStrictEqual(["failed", "not_started"]);
+
+    const tick = await accept(
+      gmailQueueCron.process({
+        headers: { authorization: "Bearer test-cron-secret" },
+      }),
+      [200],
+    );
+    expect(tick.body.picked).toBe(0);
   });
 });

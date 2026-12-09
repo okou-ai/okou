@@ -34,6 +34,7 @@ enum class MailDraftBatchDraftsItemProvider {
 @Serializable
 enum class MailDraftBatchDraftsItemStatus {
     @SerialName("draft") DRAFT,
+    @SerialName("queued") QUEUED,
     @SerialName("sending") SENDING,
     @SerialName("sent") SENT,
     @SerialName("deleted") DELETED,
@@ -68,6 +69,7 @@ enum class MailDraftResponseMailDraftAccessStatus {
 @Serializable
 enum class MailDraftResponseMailDraftStatus {
     @SerialName("draft") DRAFT,
+    @SerialName("queued") QUEUED,
     @SerialName("sending") SENDING,
     @SerialName("sent") SENT,
     @SerialName("deleted") DELETED,

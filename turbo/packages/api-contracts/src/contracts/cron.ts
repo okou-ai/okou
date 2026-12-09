@@ -765,3 +765,23 @@ export const cronRefreshCodexTokensContract = c.router({
       "Refresh expiring Codex personal subscription OAuth tokens grouped by shared refresh token",
   },
 });
+
+export const cronProcessGmailSendQueueContract = c.router({
+  process: {
+    method: "GET",
+    path: "/api/cron/process-gmail-send-queue",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        picked: number().int().nonnegative(),
+        sent: number().int().nonnegative(),
+        deleted: number().int().nonnegative(),
+        failed: number().int().nonnegative(),
+        skipped: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Send a paced batch of queued Gmail drafts per account (fire-and-forget)",
+  },
+});

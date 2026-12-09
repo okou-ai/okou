@@ -1,5 +1,6 @@
 import {
   CircleCheck,
+  Clock,
   ExternalLink,
   Loader2,
   Paperclip,
@@ -230,13 +231,17 @@ function MailMessageHeader({
           </h1>
           <span
             className={
-              draft.status !== "sent"
-                ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-                : "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+              draft.status === "sent"
+                ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                : draft.status === "queued"
+                  ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
+                  : "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
             }
           >
             {draft.status === "sending" ? (
               <Loader2 size={11} />
+            ) : draft.status === "queued" ? (
+              <Clock size={11} />
             ) : active ? (
               <Pencil size={11} />
             ) : (
@@ -246,13 +251,17 @@ function MailMessageHeader({
               ? t(($) => {
                   return $.chat.mail.status.sending;
                 })
-              : active
+              : draft.status === "queued"
                 ? t(($) => {
-                    return $.chat.mail.status.draft;
+                    return $.chat.mail.status.queued;
                   })
-                : t(($) => {
-                    return $.chat.mail.status.sent;
-                  })}
+                : active
+                  ? t(($) => {
+                      return $.chat.mail.status.draft;
+                    })
+                  : t(($) => {
+                      return $.chat.mail.status.sent;
+                    })}
           </span>
         </div>
         <SidebarCloseButton close={close} />
@@ -1119,7 +1128,7 @@ export function MailDraftDetails({
 export function getMailDraftProviderUrl(draft: MailDraft): string | undefined {
   return draft.provider === "outlook"
     ? draft.outlookWebLink
-    : draft.status === "draft"
+    : draft.status === "draft" || draft.status === "queued"
       ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#drafts?compose=${encodeURIComponent(draft.gmailMessageId)}`
       : `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#all/${encodeURIComponent(draft.gmailThreadId)}`;
 }
@@ -1281,6 +1290,12 @@ function MailDraftDetail({
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
           {t(($) => {
             return $.chat.mail.sendingDescription;
+          })}
+        </p>
+      ) : draft.status === "queued" ? (
+        <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
+          {t(($) => {
+            return $.chat.mail.queuedDescription;
           })}
         </p>
       ) : null}

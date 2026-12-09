@@ -343,6 +343,7 @@ export {
   cronSyncSkillsResponseSchema,
   cronTelegramCleanupContract,
   cronTelegramCleanupResponseSchema,
+  cronProcessGmailSendQueueContract,
   cleanupResultSchema,
   type CronCompactChatThreadSnapshotsContract,
   type CronCleanupSandboxesContract,

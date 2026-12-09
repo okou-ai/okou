@@ -245,6 +245,7 @@ import {
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
@@ -278,6 +279,7 @@ import {
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
@@ -1004,6 +1006,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [
     cronProcessBackgroundJobsContract,
     OriginalCronProcessBackgroundJobsContract,
+  ],
+  [
+    cronProcessGmailSendQueueContract,
+    OriginalCronProcessGmailSendQueueContract,
   ],
   [
     cronProcessMarketingRewardJobsContract,
