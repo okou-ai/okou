@@ -2829,6 +2829,7 @@
             "amount": "+{{amount}} crediti",
             "confirm": "Torna al lavoro",
             "description": "I crediti pagano il lavoro vero e proprio: ogni esecuzione, ogni artefatto, ogni workflow che parte da solo.",
+            "pendingDescription": "Il tuo check-in è stato registrato. I crediti a cui hai diritto arrivano solitamente entro 10 minuti.",
             "title": "Per oggi è fatta"
           },
           "connector": {

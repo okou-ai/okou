@@ -2793,6 +2793,7 @@
             "amount": "+{{amount}} credits",
             "confirm": "Back to work",
             "description": "Credits pay for the work itself: every run, every artifact, every workflow that runs on a schedule.",
+            "pendingDescription": "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
             "title": "Checked in for today"
           },
           "connector": {

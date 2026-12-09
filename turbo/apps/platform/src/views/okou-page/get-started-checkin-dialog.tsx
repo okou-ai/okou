@@ -30,6 +30,8 @@ export function GetStartedCheckinDialog() {
   if (!confirmation) {
     return null;
   }
+  const receipt = confirmation.receipt;
+  const streak = "streak" in receipt ? receipt.streak : summary?.checkinStreak;
 
   return (
     <Dialog
@@ -53,31 +55,35 @@ export function GetStartedCheckinDialog() {
                 })}
               </DialogTitle>
               <div className="min-h-5 text-sm text-muted-foreground">
-                {summary !== undefined &&
-                  summary.checkinStreak > 0 &&
+                {streak !== undefined &&
+                  streak > 0 &&
                   t(
                     ($) => {
                       return $.chat.homePage.getStarted.streak;
                     },
                     {
-                      amount: numberFormat.format(summary.checkinStreak),
+                      amount: numberFormat.format(streak),
                     },
                   )}
               </div>
             </DialogHeader>
-            <p className="text-2xl font-semibold tabular-nums tracking-tight text-brand-text">
-              {t(
-                ($) => {
-                  return $.chat.homePage.getStarted.intro.checkin.amount;
-                },
-                {
-                  amount: numberFormat.format(confirmation.claim.rewardAmount),
-                },
-              )}
-            </p>
+            {"rewardAmount" in receipt && (
+              <p className="text-2xl font-semibold tabular-nums tracking-tight text-brand-text">
+                {t(
+                  ($) => {
+                    return $.chat.homePage.getStarted.intro.checkin.amount;
+                  },
+                  {
+                    amount: numberFormat.format(receipt.rewardAmount),
+                  },
+                )}
+              </p>
+            )}
             <DialogDescription>
               {t(($) => {
-                return $.chat.homePage.getStarted.intro.checkin.description;
+                return "rewardAmount" in receipt
+                  ? $.chat.homePage.getStarted.intro.checkin.description
+                  : $.chat.homePage.getStarted.intro.checkin.pendingDescription;
               })}
             </DialogDescription>
             <DialogFooter className="mt-auto">

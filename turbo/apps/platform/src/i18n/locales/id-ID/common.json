@@ -2784,6 +2784,7 @@
             "amount": "+{{amount}} kredit",
             "confirm": "Kembali bekerja",
             "description": "Kredit membayar pekerjaannya sendiri: setiap jalannya, setiap hasil, setiap alur kerja yang berjalan sesuai jadwal.",
+            "pendingDescription": "Check-in kamu sudah tercatat. Kredit yang memenuhi syarat biasanya masuk dalam 10 menit.",
             "title": "Bagian hari ini selesai"
           },
           "connector": {

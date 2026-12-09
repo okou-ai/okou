@@ -364,7 +364,7 @@ export const setQuestIntroKey$ = command(
 );
 
 const checkinConfirmationState$ = state<{
-  readonly claim: GetStartedClaim;
+  readonly receipt: GetStartedClaim | DailyCheckinStatus;
   readonly pageVersion: number;
   readonly open: boolean;
 } | null>(null);
@@ -372,7 +372,7 @@ export const checkinConfirmation$ = computed((get) => {
   const confirmation = get(checkinConfirmationState$);
   return (
     confirmation && {
-      claim: confirmation.claim,
+      receipt: confirmation.receipt,
       open: confirmation.open && confirmation.pageVersion === get(pageVersion$),
     }
   );
@@ -408,6 +408,14 @@ const claimGetStartedCheckin$ = command(
         userId: identity.userId,
         receipt: result.body.checkin,
       });
+      if (!feedbackSignal.aborted) {
+        set(setGetStartedMenuOpen$, false);
+        set(checkinConfirmationState$, {
+          receipt: result.body.checkin,
+          pageVersion: get(pageVersion$),
+          open: true,
+        });
+      }
       if (!(await get(featureSwitches$))[FeatureSwitchKey.DailyCheckins]) {
         signal.throwIfAborted();
         set(reloadGetStarted$);
@@ -418,7 +426,7 @@ const claimGetStartedCheckin$ = command(
     if (granted && !feedbackSignal.aborted) {
       set(setGetStartedMenuOpen$, false);
       set(checkinConfirmationState$, {
-        claim: result.body,
+        receipt: result.body,
         pageVersion: get(pageVersion$),
         open: true,
       });

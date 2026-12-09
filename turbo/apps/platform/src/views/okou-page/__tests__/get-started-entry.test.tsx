@@ -480,6 +480,7 @@ function checkIn(
     pendingReview?: boolean;
     statusUnavailable?: boolean;
     retryClaim?: boolean;
+    completionReceipt?: boolean;
   } = {},
 ) {
   let confirmed = false;
@@ -526,6 +527,17 @@ function checkIn(
       earnedCredits: 100,
       canEarnMore: false,
     });
+    if (options.completionReceipt) {
+      return respond(202, {
+        status: "pending",
+        requestId: crypto.randomUUID(),
+        checkin: {
+          utcDay: "2026-09-10",
+          checkedInToday: true,
+          streak: data.checkinStreak,
+        },
+      });
+    }
     return respond(200, {
       id: crypto.randomUUID(),
       questKey: "checkin",
@@ -625,31 +637,35 @@ test("A member retries a rejected check-in and receives the credit confirmation"
   const receipt = await rewardReceipt();
   expect(receipt).toHaveTextContent("+100 credits");
 });
-test("Leaving an outstanding check-in keeps the reopened rewards menu usable after the claim settles", async () => {
-  const request = context.mocks.deferred<void>(),
-    finish = context.mocks.deferred<void>();
-  checkIn(rewards(["checkin", "workflow", "connector"]), {
-    claimGate: async () => {
-      request.resolve();
-      await finish.promise;
-    },
-  });
-  await home(false);
-  await open();
-  click(await quest("checkin"));
-  await request.promise;
-  await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(screen.queryByRole("menu")).toBeNull();
-  });
-  await open();
-  finish.resolve();
-  const panel = await screen.findByRole("menu");
-  await within(panel).findByText("Checked in");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  click(await quest("workflow"));
-  await screen.findByRole("dialog");
-});
+test.each([false, true])(
+  "Leaving an outstanding check-in keeps the reopened rewards menu usable after the claim settles (completion receipt: %s)",
+  async (completionReceipt) => {
+    const request = context.mocks.deferred<void>(),
+      finish = context.mocks.deferred<void>();
+    checkIn(rewards(["checkin", "workflow", "connector"]), {
+      completionReceipt,
+      claimGate: async () => {
+        request.resolve();
+        await finish.promise;
+      },
+    });
+    await home(false);
+    await open();
+    click(await quest("checkin"));
+    await request.promise;
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    await open();
+    finish.resolve();
+    const panel = await screen.findByRole("menu");
+    await within(panel).findByText("Checked in");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    click(await quest("workflow"));
+    await screen.findByRole("dialog");
+  },
+);
 test("The claim receipt can be dismissed after the rewards status becomes unavailable", async () => {
   checkIn(rewards(["checkin", "invite"]), { statusUnavailable: true });
   await home(false);
@@ -857,7 +873,7 @@ test("get-started-entry-042 A connector chosen in the rewards picker reveals the
   ).toBeVisible();
 });
 
-test("native check-in updates the row and streak with Marketing unavailable and no credit receipt", async () => {
+test("native check-in confirms completion with rewards unavailable and no credit receipt", async () => {
   context.mocks.api(getStartedContract.status, ({ respond }) => {
     return respond(503, {
       error: { code: "SERVICE_UNAVAILABLE", message: "Campaign unavailable" },
@@ -877,16 +893,29 @@ test("native check-in updates the row and streak with Marketing unavailable and 
   await home(false, true);
   await open();
   click(await quest("checkin"));
+  const confirmation = await rewardReceipt();
+  expect(confirmation).toHaveTextContent("5-day streak");
+  expect(confirmation).toHaveTextContent(
+    "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
+  );
+  expect(confirmation).not.toHaveTextContent("+100 credits");
+  click(await findFastControl("button", "Back to work", confirmation));
+  await waitFor(() => {
+    expect(confirmation).not.toBeInTheDocument();
+  });
+  await open();
   const done = await screen.findByText("Checked in", { exact: true });
   expect(done).toBeVisible();
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("check-in updates the row and streak on a 202 completion receipt when DailyCheckins is disabled", async () => {
+test("check-in confirms its receipt before the status refresh when DailyCheckins is disabled", async () => {
   const data = rewards(["connector", "checkin"]);
   data.checkinStreak = 4;
-  serve(data);
+  const refresh = context.mocks.deferred<void>();
+  serve(data, () => {
+    return data.claimedToday ? refresh.promise : undefined;
+  });
   context.mocks.api(getStartedContract.checkin, ({ respond }) => {
     data.claimedToday = true;
     data.checkinStreak = 5;
@@ -901,13 +930,25 @@ test("check-in updates the row and streak on a 202 completion receipt when Daily
   const entry = await open();
   expect(entry).toHaveTextContent("1/2");
   click(await quest("checkin"));
+  const confirmation = await rewardReceipt();
+  expect(confirmation).toHaveTextContent("5-day streak");
+  expect(confirmation).toHaveTextContent(
+    "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
+  );
+  expect(confirmation).not.toHaveTextContent("+100 credits");
+  refresh.resolve();
+  click(await findFastControl("button", "Back to work", confirmation));
+  await waitFor(() => {
+    expect(confirmation).not.toBeInTheDocument();
+    expect(entry).toHaveFocus();
+  });
+  await open();
   const done = await screen.findByText("Checked in", { exact: true });
   expect(done).toBeVisible();
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
   await waitFor(() => {
     expect(entry).toHaveTextContent("2/2");
   });
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("hides the invite quest on a limited-free workspace", async () => {
