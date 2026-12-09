@@ -711,13 +711,14 @@ impl Driver {
         parent: Option<&str>,
         peer: Option<PeerId>,
     ) -> Result<(), ProxyExitReason> {
-        if let Some(peer_id) = peer
-            && self.peers.get(&peer_id).is_none_or(|p| {
+        if let Some(peer_id) = peer {
+            if self.peers.get(&peer_id).is_none_or(|p| {
                 p.closed.is_cancelled() || !matches!(p.lifetime, Lifetime::Attached(_))
-            })
-        {
-            // A closing or releasing peer detaches its native root, which cascades to children.
-            return Ok(());
+            }) {
+                // A closing or releasing peer detaches its native root, which cascades to children.
+                return Ok(());
+            }
+            self.record_session(session, peer_id, parent.map(str::to_owned))?;
         }
         let id = self.reserve(
             PendingKind::Detach {

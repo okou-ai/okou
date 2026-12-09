@@ -63,12 +63,6 @@ fn empty_params() -> Value {
     json!({})
 }
 
-impl Command {
-    fn params(&self) -> Object {
-        self.params.as_object().cloned().unwrap_or_default()
-    }
-}
-
 /// Captures the accepted reply encoding even if its session is since retired.
 struct ReplyRoute {
     flat: Channel,
@@ -410,7 +404,12 @@ impl Peer {
             };
             let result = match result {
                 Ok(()) if command.method == "Target.sendMessageToTarget" => {
-                    match self.nested(&mut command.params(), channel, depth) {
+                    let nested = command
+                        .params
+                        .as_object_mut()
+                        .ok_or_else(invalid_params)
+                        .and_then(|params| self.nested(params, channel, depth));
+                    match nested {
                         Ok((child, nested, route)) => {
                             self.send(
                                 inflight
