@@ -87,7 +87,7 @@ function projectMockRunModel(
   if (runModel.model === null || isAutoSelectedModel(runModel.model)) {
     return {
       id: AUTO_SELECTED_MODEL,
-      name: "Auto",
+      name: "Okou",
       provider: "built-in",
     };
   }

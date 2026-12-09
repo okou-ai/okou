@@ -4467,6 +4467,13 @@
       "when": 1796777243902,
       "tag": "1716_add_chat_thread_workspace_jsonb",
       "breakpoints": true
+    },
+    {
+      "idx": 1717,
+      "version": "7",
+      "when": 1796783945434,
+      "tag": "1717_rename_auto_model_display_name_to_okou",
+      "breakpoints": true
     }
   ]
 }

@@ -134,7 +134,7 @@ describe("okou chat get command", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("Title:  (untitled)");
-    expect(output).toMatch(/Model: {2}Auto$/m);
+    expect(output).toMatch(/Model: {2}Okou$/m);
     expect(output).not.toContain("effort");
   });
 

@@ -36,7 +36,7 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
       models: [
         {
           model: AUTO_SELECTED_MODEL,
-          displayName: "Auto",
+          displayName: "Okou",
           runOptions: getModelRunOptions(AUTO_SELECTED_MODEL),
           sortOrder: 0,
           replacedBy: null,

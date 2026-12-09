@@ -6529,7 +6529,7 @@
         "useAccount": "Verwenden"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "Chatmodelle",
         "effort": "Aufwand",
         "effortScale": {
@@ -6550,7 +6550,7 @@
           "lowest": "Niedrigste Kosten pro Generierung",
           "typical": "Typische Kosten pro Generierung"
         },
-        "inheritDefault": "Standard (Auto)",
+        "inheritDefault": "Standard (Okou)",
         "loadError": "Modelle können nicht geladen werden.",
         "loading": "Modelle werden geladen...",
         "models": "Modelle",

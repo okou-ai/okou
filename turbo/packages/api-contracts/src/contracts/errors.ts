@@ -643,7 +643,7 @@ type ReplacementSubscriptionLabel =
 function replacementSubscriptionSuffix(
   subscriptionLabel: ReplacementSubscriptionLabel,
 ): string {
-  return `, which requires a ${subscriptionLabel} subscription. Select Auto or connect your ${subscriptionLabel} subscription.`;
+  return `, which requires a ${subscriptionLabel} subscription. Select Okou or connect your ${subscriptionLabel} subscription.`;
 }
 
 /** Linear-time match for formatReplacementSubscriptionRequiredMessage output. */

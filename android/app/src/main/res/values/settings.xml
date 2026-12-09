@@ -83,7 +83,7 @@
     <string name="settings_credit_top_up">Top-up credits</string>
     <string name="settings_credit_unit">credits</string>
     <string name="settings_credit_web">View credit details on Web</string>
-    <string name="settings_auto_model" translatable="false">Auto</string>
+    <string name="settings_auto_model" translatable="false">Okou</string>
     <string name="settings_default_model">Default model</string>
     <string name="settings_auto_model_detail">Okou chooses an available model</string>
     <string name="settings_model_plan_restricted">Requires a different plan</string>

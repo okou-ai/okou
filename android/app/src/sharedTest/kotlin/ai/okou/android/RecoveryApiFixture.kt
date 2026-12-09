@@ -48,7 +48,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                     val modelItem =
                         model?.let {
                             """{"id":"$it","name":"Recovery model","provider":"$v2Provider"}"""
-                        } ?: """{"id":"auto","name":"Auto","provider":"built-in"}"""
+                        } ?: """{"id":"auto","name":"Okou","provider":"built-in"}"""
                     read(
                         """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[$modelItem]}""",
                     )

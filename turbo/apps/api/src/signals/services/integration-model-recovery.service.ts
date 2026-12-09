@@ -213,7 +213,7 @@ export const loadIntegrationModelChoices$ = command(
       choices: [
         {
           value: AUTO_SELECTED_MODEL,
-          label: "Auto",
+          label: "Okou",
           description: "Uses workspace credits",
         },
         ...catalog.models.flatMap((model) => {

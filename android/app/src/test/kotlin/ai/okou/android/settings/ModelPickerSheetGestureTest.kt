@@ -63,7 +63,7 @@ class ModelPickerSheetGestureTest {
                 .decorView
                 .dispatchApplyWindowInsets(insets)
         }
-        val firstOption = compose.onNodeWithText("Auto", useUnmergedTree = true)
+        val firstOption = compose.onNodeWithText("Okou", useUnmergedTree = true)
         val sheet = compose.onNodeWithTag("model-picker")
         assertTrue(sheet.getUnclippedBoundsInRoot().top >= 24.dp)
         firstOption.performTouchInput { down(center) }

@@ -178,7 +178,7 @@ test(
               providers: [
                 {
                   provider: "@preset/okou-1-0",
-                  displayName: "Auto",
+                  displayName: "Okou",
                   credits: 10,
                 },
               ],
@@ -349,7 +349,7 @@ test(
         providers: [
           {
             provider: "@preset/okou-1-0",
-            displayName: "Auto",
+            displayName: "Okou",
             credits: 10,
           },
         ],

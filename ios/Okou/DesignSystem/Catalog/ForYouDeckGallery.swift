@@ -146,7 +146,7 @@
     private static let slowLoad: TimeInterval = 4
     private static let v2Models = """
       {"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},\
-      "models":[{"id":"auto","name":"Auto","provider":"built-in"}]}
+      "models":[{"id":"auto","name":"Okou","provider":"built-in"}]}
       """
 
     private struct Card {

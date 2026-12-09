@@ -6500,7 +6500,7 @@
         "useAccount": "使用"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "對話模型",
         "effort": "思考強度",
         "effortScale": {
@@ -6521,7 +6521,7 @@
           "lowest": "單次生成成本最低",
           "typical": "單次生成成本一般"
         },
-        "inheritDefault": "預設（Auto）",
+        "inheritDefault": "預設（Okou）",
         "loadError": "無法載入模型。",
         "loading": "正在載入模型…",
         "models": "模型",

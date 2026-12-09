@@ -514,7 +514,7 @@ test(
       .slice(sentBefore)
       .flatMap(inlineButtons)
       .find((button) => {
-        return button.text.startsWith("Auto");
+        return button.text.startsWith("Okou");
       })?.callback_data;
     if (!auto) {
       throw new Error("Expected Auto among the Telegram model choices");
@@ -538,7 +538,7 @@ test(
     ).toStrictEqual({
       other: expect.stringContaining("no longer current"),
       open: null,
-      auto: expect.stringContaining("Switched to Auto"),
+      auto: expect.stringContaining("Switched to Okou"),
       replay: expect.stringContaining("no longer current"),
     });
     expect(answers).toHaveLength(4);

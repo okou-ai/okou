@@ -38,7 +38,7 @@ describe("GET /api/model-catalog", () => {
     expect(response.body.models).toContainEqual(
       expect.objectContaining({
         model: "auto",
-        displayName: "Auto",
+        displayName: "Okou",
       }),
     );
     const builtInRoutes = response.body.routes.filter((route) => {
@@ -79,7 +79,7 @@ describe("GET /api/model-catalog", () => {
       expect(response.body.models).toContainEqual(
         expect.objectContaining({
           model: response.body.systemDefaultModel,
-          displayName: "Auto",
+          displayName: "Okou",
         }),
       );
       expect(response.body.routes.length).toBeGreaterThan(0);
@@ -145,7 +145,7 @@ describe("public selections of replaced models", () => {
     expect(rejected.body).toMatchObject({
       error: {
         message:
-          "GPT 5.5 was replaced by GPT 6 Luna, which requires a Codex subscription. Select Auto or connect your Codex subscription.",
+          "GPT 5.5 was replaced by GPT 6 Luna, which requires a Codex subscription. Select Okou or connect your Codex subscription.",
       },
     });
     expect(eventsAfter).toStrictEqual(eventsBefore);

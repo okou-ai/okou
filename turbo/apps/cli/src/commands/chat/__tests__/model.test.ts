@@ -33,7 +33,7 @@ const AVAILABLE_MODELS_RESPONSE: V2ModelsResponse = {
   models: [
     {
       id: "auto",
-      name: "Auto",
+      name: "Okou",
       provider: "built-in",
     },
     {
@@ -100,7 +100,7 @@ describe("okou chat model command", () => {
       "efforts: low, medium, high, extra, max, ultracode",
     );
     expect(output).not.toContain("gpt-5.6-luna");
-    expect(output).toContain("Auto (auto) (default)");
+    expect(output).toContain("Okou (auto) (default)");
   });
 
   it("prints the current chat model and switchable models without an argument", async () => {
@@ -148,8 +148,8 @@ describe("okou chat model command", () => {
     await chatCommand.parseAsync(["node", "cli", "model"]);
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain("Model:  Auto\n");
-    expect(output).toContain("Auto (auto) (default)");
+    expect(output).toContain("Model:  Okou\n");
+    expect(output).toContain("Okou (auto) (default)");
   });
 
   it("switches to Auto with auto by sending a null selection", async () => {
@@ -167,7 +167,7 @@ describe("okou chat model command", () => {
 
     const output = mockConsoleLog.mock.calls.flat().join("\n");
     expect(output).toContain("Chat model updated");
-    expect(output).toContain("Model:  Auto");
+    expect(output).toContain("Model:  Okou");
   });
 
   it("shows the model for --thread outside a web chat environment", async () => {
@@ -311,7 +311,7 @@ describe("okou chat model command", () => {
     ).rejects.toThrow("process.exit called");
     expect(requests).toBe(0);
     expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      "Auto supports: none",
+      "Okou supports: none",
     );
   });
 

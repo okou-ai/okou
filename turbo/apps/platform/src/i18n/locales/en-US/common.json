@@ -6527,7 +6527,7 @@
         "useAccount": "Use"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "Chat models",
         "effort": "Effort",
         "effortScale": {
@@ -6548,7 +6548,7 @@
           "lowest": "Lowest cost per generation",
           "typical": "Typical cost per generation"
         },
-        "inheritDefault": "Default (Auto)",
+        "inheritDefault": "Default (Okou)",
         "loadError": "Unable to load models.",
         "loading": "Loading models...",
         "models": "Models",

@@ -37,10 +37,10 @@ test("chat-run-models-032 Auto is the first and only automatic choice above the 
   const choices = rows.map((r) => {
     return r.textContent?.trim();
   });
-  expect(choices[0]).toMatch(/^Auto\b/);
+  expect(choices[0]).toMatch(/^Okou\b/);
   expect(
     choices.filter((name) => {
-      return name?.match(/^Auto\b/);
+      return name?.match(/^Okou\b/);
     }),
   ).toHaveLength(1);
   expect(choices).toContain("GPT 5.6 Luna");
@@ -357,7 +357,7 @@ async function antigravityRecoveryPage(failureEvent: MockChatEventInput) {
         selectedImageModel: null,
       },
       models: [
-        { id: "auto", name: "Auto", provider: "built-in" },
+        { id: "auto", name: "Okou", provider: "built-in" },
         { id: model, name: "Gemini 4 Neon", provider: "antigravity" },
       ],
     });

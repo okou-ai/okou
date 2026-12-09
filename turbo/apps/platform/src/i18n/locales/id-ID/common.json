@@ -6500,7 +6500,7 @@
         "useAccount": "Gunakan"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "Model chat",
         "effort": "Upaya",
         "effortScale": {
@@ -6521,7 +6521,7 @@
           "lowest": "Biaya terendah per generasi",
           "typical": "Biaya umum per generasi"
         },
-        "inheritDefault": "Default (Auto)",
+        "inheritDefault": "Default (Okou)",
         "loadError": "Tidak dapat memuat model.",
         "loading": "Memuat model...",
         "models": "Model",

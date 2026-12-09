@@ -6500,7 +6500,7 @@
         "useAccount": "使用"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "チャットモデル",
         "effort": "強度",
         "effortScale": {
@@ -6521,7 +6521,7 @@
           "lowest": "1 回の生成あたりのコストが最も低い",
           "typical": "1 回の生成あたりの標準的なコスト"
         },
-        "inheritDefault": "デフォルト（Auto）",
+        "inheritDefault": "デフォルト（Okou）",
         "loadError": "モデルをロードできません。",
         "loading": "モデルをロード中...",
         "models": "モデル",

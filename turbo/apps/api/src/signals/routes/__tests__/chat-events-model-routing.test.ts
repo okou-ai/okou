@@ -139,7 +139,7 @@ describe("CHAT-02: model-first routing", () => {
 
     expect(rejected.status).toBe(400);
     expect(JSON.stringify(rejected.body)).toContain("Fable 5.1");
-    expect(JSON.stringify(rejected.body)).toMatch(/Auto/);
+    expect(JSON.stringify(rejected.body)).toMatch(/Okou/);
     expect(JSON.stringify(rejected.body)).toMatch(/connect/i);
     expect(eventsAfter).toStrictEqual(eventsBefore);
     expect(model).toBe("claude-fable-5-1");

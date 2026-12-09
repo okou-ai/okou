@@ -16,7 +16,7 @@ final class GoogleAIUsageRecoveryTests: XCTestCase {
       $0.modelResponses["/api/v2/models"] = ChatHTTPResponse(
         body: """
           {"preference":\(ModelHTTPFixtures.preference),"models":[
-          {"id":"auto","name":"Auto","provider":"built-in"},
+          {"id":"auto","name":"Okou","provider":"built-in"},
           {"id":"gemini-model","name":"Gemini Example","provider":"antigravity"}]}
           """)
       $0.accounts = """

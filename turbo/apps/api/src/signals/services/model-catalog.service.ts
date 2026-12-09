@@ -495,7 +495,7 @@ export function resolveUsageModelDisplayName(
   const autoIdentity: boolean =
     isAutoSelectedModel(identifier) || isAutoRunPreset(identifier);
   if (autoIdentity) {
-    return catalog.byModel.get(AUTO_SELECTED_MODEL)?.displayName ?? "Auto";
+    return catalog.byModel.get(AUTO_SELECTED_MODEL)?.displayName ?? "Okou";
   }
   const direct = catalog.byModel.get(identifier);
   if (direct) {

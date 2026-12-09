@@ -61,7 +61,7 @@ enum CreditUsageDisplay {
     let value = provider.trimmingCharacters(in: .whitespacesAndNewlines)
     if kind == "model" {
       if let special = specialName(value) { return special }
-      if isAuto(value) { return String(localized: "Auto") }
+      if isAuto(value) { return "Okou" }
       if let displayName, !displayName.isEmpty { return displayName }
       return value
     }

@@ -468,7 +468,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasTestTag("message_input") and isEnabled(), 8_000)
             compose.onNodeWithTag("message_input").performTextInput("Preserve this draft")
             openModel()
-            val auto = compose.onNodeWithText("Auto")
+            val auto = compose.onNodeWithText("Okou")
             val gpt = compose.onNodeWithText("GPT 5.6 Sol")
             val fast = compose.onNodeWithText("Fast mode")
             val picker = compose.onNodeWithTag("model-picker")
@@ -694,7 +694,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         compose.waitUntil(8_000) { compose.onAllNodes(model).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(model).assertTextContains("GPT 5.6 Sol").performClick()
         compose.onNodeWithText("GPT 5.6 Sol").assertIsNotEnabled().assertIsSelected()
-        compose.onNodeWithText("Auto").performClick().assertIsSelected()
+        compose.onNodeWithText("Okou").performClick().assertIsSelected()
         compose
             .onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
             .performClick()
@@ -734,7 +734,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasTestTag("model-picker"), 8_000)
             captureOwners()
             assertTrue(catalogStarted.await(5, TimeUnit.SECONDS))
-            compose.onNodeWithText("Auto").assertDoesNotExist()
+            compose.onNodeWithText("Okou").assertDoesNotExist()
 
             releaseCatalog.countDown()
             compose.waitUntilExactlyOneExists(claude and isFocused(), 8_000)

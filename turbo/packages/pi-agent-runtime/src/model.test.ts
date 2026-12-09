@@ -316,7 +316,7 @@ describe("Pi agent model adapter", () => {
     },
   );
 
-  it.each([["okou-1.0", "@preset/okou-1-0", "Auto", 0.2, 1.2]] as const)(
+  it.each([["okou-1.0", "@preset/okou-1-0", "Okou", 0.2, 1.2]] as const)(
     "resolves independent %s metadata for request preset %s",
     (catalogModel, model, name, input, output) => {
       expect(

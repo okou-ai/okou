@@ -231,7 +231,7 @@ describe("formatRunErrorForExternalSurface", () => {
         subscriptionLabel,
       });
       expect(message).toBe(
-        `GPT 5.6 Terra was replaced by GPT 6 Luna, which requires a ${subscriptionLabel} subscription. Select Auto or connect your ${subscriptionLabel} subscription.`,
+        `GPT 5.6 Terra was replaced by GPT 6 Luna, which requires a ${subscriptionLabel} subscription. Select Okou or connect your ${subscriptionLabel} subscription.`,
       );
       expect(isActionableRunError(message)).toBe(true);
     },

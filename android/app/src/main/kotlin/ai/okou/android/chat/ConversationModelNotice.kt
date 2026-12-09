@@ -89,7 +89,8 @@ internal fun conversationModelNoticeLabel(
         return stringResource(R.string.conversation_speed_changed, speed)
     }
     val model =
-        if (isAutoDefaultModel(selection.selectedModel)) "Auto"
+        if (isAutoDefaultModel(selection.selectedModel))
+            stringResource(R.string.settings_auto_model)
         else
             options?.choices?.firstOrNull { it.id == selection.selectedModel }?.label
                 ?: checkNotNull(selection.selectedModel)

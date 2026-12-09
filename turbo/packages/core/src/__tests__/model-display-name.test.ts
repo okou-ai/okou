@@ -4,7 +4,7 @@ import { getModelDisplayName } from "../model-display-name";
 
 describe("getModelDisplayName", () => {
   it("formats Okou model aliases", () => {
-    expect(getModelDisplayName("okou-1.0")).toBe("Auto");
+    expect(getModelDisplayName("okou-1.0")).toBe("Okou");
   });
 
   it("uses friendly labels for OpenAI model IDs", () => {

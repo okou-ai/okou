@@ -129,7 +129,7 @@ test("chat-composer-model-panel-003 the model panel groups linked models and lis
     path: "/",
     featureSwitches: { [FeatureSwitchKey.SubscriptionLinkingEntry]: true },
   });
-  const panel = await openModelPanel("Auto");
+  const panel = await openModelPanel("Okou");
   const ui = within(panel);
   expect(ui.getByText(/ChatGPT plan/i)).toBeInTheDocument();
   await findModelOption("GPT 6 Astra", panel);

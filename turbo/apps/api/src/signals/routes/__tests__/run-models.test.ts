@@ -57,7 +57,7 @@ describe("available run models", () => {
     expect(models).toStrictEqual([
       {
         model: "auto",
-        modelLabel: "Auto",
+        modelLabel: "Okou",
         modelProviderId: null,
         memberEffective: expect.objectContaining({
           runtimeProviderType: "openrouter-codex",
