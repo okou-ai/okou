@@ -101,9 +101,7 @@
     <string name="artifact_link_loading">Comprobando el acceso…</string>
     <string name="artifact_link_unavailable">El acceso al enlace no está disponible</string>
     <string name="artifact_link_load_failed">No se pudo comprobar el acceso al enlace</string>
-    <string name="artifact_link_save_failed">No se pudo guardar el acceso. Inténtalo de nuevo.</string>
-    <string name="artifact_link_verifying">Comprobando el acceso actual…</string>
-    <string name="artifact_link_verify_failed">No se pudo confirmar el guardado. Comprueba el resultado antes de volver a guardar.</string>
+    <string name="artifact_link_save_failed">No se pudo guardar el acceso. Se conservan tus cambios.</string>
     <string name="artifact_link_handoff_failed">No se pudo abrir el panel para compartir de Android</string>
     <string name="artifact_link_who_can_view">Quién puede verlo</string>
     <string name="artifact_workspace_link_hint">Los miembros de %1$s pueden abrir este enlace.</string>

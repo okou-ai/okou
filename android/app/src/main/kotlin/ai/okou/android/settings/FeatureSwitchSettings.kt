@@ -2,8 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
@@ -51,6 +49,7 @@ internal class FeatureSwitchSettings(
     private var confirmedAt: TimeMark? = null
     private var readJob: Job? = null
     private var writeJob: Job? = null
+    private var refreshAfterWrite = false
     private var revision = 0L
 
     fun show(foreground: Boolean = true) {
@@ -80,12 +79,11 @@ internal class FeatureSwitchSettings(
     }
 
     private fun cancelOrdinaryRead() {
-        if (state.value.pending == null) {
-            revision++
-            readJob?.cancel()
-            readJob = null
-            mutable.update { it.copy(catalog = it.catalog.copy(refreshing = false)) }
-        }
+        revision++
+        readJob?.cancel()
+        readJob = null
+        refreshAfterWrite = false
+        mutable.update { it.copy(catalog = it.catalog.copy(refreshing = false)) }
     }
 
     fun synchronizeAfterSessionFailure() {
@@ -95,13 +93,17 @@ internal class FeatureSwitchSettings(
         writeJob?.cancel()
         readJob = null
         writeJob = null
+        refreshAfterWrite = false
         confirmedAt = null
         mutable.value = FeatureSwitchState()
     }
 
-    fun refresh() {
-        if (!authorized() || writeJob?.isActive == true || readJob?.isActive == true) return
-        if (!(visible && foreground) && state.value.pending == null) return
+    private fun refresh() {
+        if (!authorized() || !visible || !foreground || readJob?.isActive == true) return
+        if (writeJob?.isActive == true) {
+            refreshAfterWrite = true
+            return
+        }
         val token = ++revision
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -123,9 +125,7 @@ internal class FeatureSwitchSettings(
                 try {
                     val catalog =
                         readWithBoundedRetry({
-                            authorized() &&
-                                revision == token &&
-                                ((visible && foreground) || state.value.pending != null)
+                            authorized() && revision == token && visible && foreground
                         }) {
                             service.labFeatureSwitches()
                         }
@@ -195,6 +195,7 @@ internal class FeatureSwitchSettings(
         }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
+                var saved = false
                 try {
                     val result =
                         retryUnexecutedWrite(canWrite = authorized) {
@@ -210,7 +211,12 @@ internal class FeatureSwitchSettings(
                             }
                         }
                     currentCoroutineContext().ensureActive()
-                    if (!authorized() || result == null) return@launch
+                    if (!authorized()) return@launch
+                    saved = true
+                    if (result == null) {
+                        mutable.update { it.copy(pending = null) }
+                        return@launch
+                    }
                     confirmedAt = clock.markNow()
                     mutable.update { current ->
                         current.copy(
@@ -239,17 +245,14 @@ internal class FeatureSwitchSettings(
                     if (!authorized()) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    val rejected =
-                        error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite()
-                    if (rejected) mutable.update { it.copy(pending = null) }
-                    notice(
-                        if (rejected) SettingsNotice.FeatureSwitchSaveFailed
-                        else SettingsNotice.FeatureSwitchUnconfirmed,
-                    )
+                    mutable.update { it.copy(pending = null) }
+                    notice(SettingsNotice.FeatureSwitchSaveFailed)
                 } finally {
                     if (writeJob === currentCoroutineContext()[Job]) {
                         writeJob = null
-                        refresh()
+                        val shouldRefresh = saved || refreshAfterWrite
+                        refreshAfterWrite = false
+                        if (shouldRefresh) refresh()
                     }
                 }
             }

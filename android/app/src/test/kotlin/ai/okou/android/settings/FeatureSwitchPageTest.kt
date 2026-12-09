@@ -8,7 +8,9 @@ import ai.okou.android.openChatListSettings
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -107,6 +109,20 @@ class FeatureSwitchPageTest {
         compose.waitUntilExactlyOneExists(hasText("Feature switches") and isFocused(), 10_000)
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("Developer options") and isFocused(), 10_000)
+    }
+
+    @Test
+    fun failedSaveShowsTheSettingsSnackbarAndRestoresBothControls() {
+        open()
+        app.fixture.featureWriteStatus = 503
+        val row = compose.onNodeWithText("futureFeature").performScrollTo()
+        row.assertIsOff().performClick()
+        compose.waitUntilExactlyOneExists(hasText("Couldn’t save feature switches."), 5_000)
+        row.assertIsOff().assertIsEnabled()
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Reset all").assertIsEnabled()
+        assertEquals(listOf(mapOf("futureFeature" to true)), app.fixture.featureWrites.toList())
     }
 
     @Test

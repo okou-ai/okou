@@ -101,9 +101,7 @@
     <string name="artifact_link_loading">액세스 확인 중…</string>
     <string name="artifact_link_unavailable">링크 액세스를 사용할 수 없습니다</string>
     <string name="artifact_link_load_failed">링크 액세스를 확인할 수 없습니다</string>
-    <string name="artifact_link_save_failed">액세스를 저장할 수 없습니다. 다시 시도하세요.</string>
-    <string name="artifact_link_verifying">현재 액세스 확인 중…</string>
-    <string name="artifact_link_verify_failed">저장 결과를 확인할 수 없습니다. 다시 저장하기 전에 결과를 확인하세요.</string>
+    <string name="artifact_link_save_failed">액세스를 저장하지 못했습니다. 변경사항은 유지됩니다.</string>
     <string name="artifact_link_handoff_failed">Android 공유 패널을 열 수 없습니다</string>
     <string name="artifact_link_who_can_view">볼 수 있는 사용자</string>
     <string name="artifact_workspace_link_hint">%1$s 구성원은 이 링크를 열 수 있습니다.</string>

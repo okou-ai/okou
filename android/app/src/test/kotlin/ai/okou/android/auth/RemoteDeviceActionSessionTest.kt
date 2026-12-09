@@ -44,7 +44,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         )
 
     @Test
-    fun retryingWorkspaceAuthorizationResumesTheConfirmedGrant() {
+    fun foregroundWorkspaceReauthorizationResumesTheConfirmedGrant() {
         val auth = TestAuthentication()
         val backend = DeviceBackend(request.deviceId)
         check(auth, configure = { it.remoteDevices = backend }, composerService = backend) {
@@ -55,24 +55,22 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             assertEquals(listOf(request.deviceId), backend.grants)
 
             auth.refreshAction = { throw ApiFailure.Http(503, null, null, null) }
-            model.retry(model.uiState.value.generation)
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
             runCurrent()
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
 
             auth.refreshAction = {}
             backend.recoverAuthorization()
-            model.retry(model.uiState.value.generation)
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
             runCurrent()
             val ready = requireNotNull(model.uiState.value.ready)
             val actions = requireNotNull(ready.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
             assertNotSame(original.remoteDeviceActions, actions)
 
-            actions.prepare(request)
-            runCurrent()
-            assertEquals(Phase.ContinuationFailed, actions.state.value.phase(request))
-            actions.allow(request)
-            actions.retryFollowup(request)
+            actions.activate(request)
             runCurrent()
 
             assertEquals(Phase.Continued, actions.state.value.phase(request))
@@ -98,7 +96,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
             val original = requireNotNull(model.uiState.value.ready)
             val actions = requireNotNull(original.remoteDeviceActions)
-            actions.prepare(request)
+            actions.activate(request)
             runCurrent()
             actions.allow(request)
             runCurrent()
@@ -115,9 +113,8 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             val ready = requireNotNull(model.uiState.value.ready)
             val recovered = requireNotNull(ready.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
-            recovered.prepare(request)
+            recovered.activate(request)
             recovered.allow(request)
-            recovered.retryFollowup(request)
             runCurrent()
             assertEquals(Phase.ApprovalUnconfirmed, recovered.state.value.phase(request))
             assertEquals(listOf(request.deviceId), backend.grants)
@@ -144,9 +141,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             val ready = requireNotNull(model.uiState.value.ready)
             val actions = requireNotNull(ready.remoteDeviceActions)
             assertNotEquals(original.identity.authorizationScope, ready.identity.authorizationScope)
-            actions.prepare(request)
-            runCurrent()
-            actions.retryFollowup(request)
+            actions.activate(request)
             runCurrent()
 
             assertEquals(Phase.Ready, actions.state.value.phase(request))
@@ -158,7 +153,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         runCurrent()
         val ready = requireNotNull(model.uiState.value.ready)
         val actions = requireNotNull(ready.remoteDeviceActions)
-        actions.prepare(request)
+        actions.activate(request)
         runCurrent()
         actions.allow(request)
         runCurrent()

@@ -155,11 +155,9 @@
     <string name="settings_feature_switches_empty">没有匹配的功能开关</string>
     <string name="settings_feature_switches_refreshing">正在刷新功能开关</string>
     <string name="settings_feature_switches_save_failed">无法保存功能开关。</string>
-    <string name="settings_feature_switches_unconfirmed">无法确认修改结果，正在核对服务端当前配置。</string>
-    <string name="settings_feature_switches_refresh_failed">无法刷新功能开关，已确认的配置仍可查看。</string>
+    <string name="settings_feature_switches_refresh_failed">无法刷新功能开关。正在显示上次加载的功能开关。</string>
     <string name="settings_feature_switches_released">已发布</string>
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">内部</string>
-    <string name="settings_feature_switches_pending">修改尚待服务端确认。重新进入此页可再次核对。</string>
 </resources>

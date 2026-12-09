@@ -101,9 +101,7 @@
     <string name="artifact_link_loading">正在检查访问权限…</string>
     <string name="artifact_link_unavailable">链接访问不可用</string>
     <string name="artifact_link_load_failed">暂时无法检查链接权限</string>
-    <string name="artifact_link_save_failed">暂时无法保存访问范围，请重试。</string>
-    <string name="artifact_link_verifying">正在核对当前可见范围…</string>
-    <string name="artifact_link_verify_failed">未能确认保存结果，请先核对结果。</string>
+    <string name="artifact_link_save_failed">无法保存访问权限。已保留你的更改。</string>
     <string name="artifact_link_handoff_failed">无法打开 Android 分享面板</string>
     <string name="artifact_link_who_can_view">谁可以查看</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成员可以打开</string>

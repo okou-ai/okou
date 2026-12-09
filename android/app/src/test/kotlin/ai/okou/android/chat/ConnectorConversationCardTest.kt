@@ -122,10 +122,13 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun builtinContinueAndFollowupRetryWaitForConfirmationWhenTheDefaultChanges() {
+    fun builtinContinueAndAutomaticFollowupWaitForConfirmationWhenTheDefaultChanges() {
         ConnectorApiFixture().use { fixture ->
             fixture.connectCalendarSecondary()
-            val sent = renderBuiltinConnect(fixture, CONNECTOR_CALENDAR, failFirstSend = true)
+            val sent =
+                renderBuiltinConnect(fixture, CONNECTOR_CALENDAR) {
+                    fixture.selectDefaultAccount(CONNECTOR_CALENDAR_PRIMARY)
+                }
             val continueButton = hasText("Continue") and hasClickAction()
             compose.waitUntilAtLeastOneExists(continueButton, 10_000)
             compose.onNodeWithText("工作日历").assertIsDisplayed()
@@ -135,10 +138,6 @@ class ConnectorConversationCardTest {
             compose.waitUntilAtLeastOneExists(hasText("协作日历"), 10_000)
             assertEquals(0, sent.size)
             compose.onNode(continueButton).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Retry follow-up"), 10_000)
-
-            fixture.selectDefaultAccount(CONNECTOR_CALENDAR_PRIMARY)
-            compose.onNodeWithText("Retry follow-up").performClick()
             compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
             assertEquals(1, sent.size)
             compose.onNode(continueButton).performClick()
@@ -167,7 +166,7 @@ class ConnectorConversationCardTest {
     private fun renderBuiltinConnect(
         fixture: ConnectorApiFixture,
         slug: String,
-        failFirstSend: Boolean = false,
+        beforeFirstFailedSend: (() -> Unit)? = null,
     ): List<SendRequestVariant1> {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         val link =
@@ -176,7 +175,10 @@ class ConnectorConversationCardTest {
             fixture.service,
             send = { request ->
                 sent += request
-                if (failFirstSend && sent.size == 1) throw ApiFailure.Http(503, null, null, null)
+                if (beforeFirstFailedSend != null && sent.size == 1) {
+                    beforeFirstFailedSend()
+                    throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                }
                 AcceptedInput(checkNotNull(request.threadId))
             },
         ) {
@@ -466,14 +468,14 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun batchRetryKeepsPriorGrantsAndFollowupRetryOnlySendsTheMessage() {
+    fun batchResubmissionKeepsPriorGrantsAndAutomaticFollowupOnlyResendsTheMessage() {
         val apiFixture = PermissionApi(failFirstSlackWrite = true)
         val sent = CopyOnWriteArrayList<String>()
         withPermissions(apiFixture) { service ->
             val block = batchRequest()
             renderActionCard(service, block) { request ->
                 sent += checkNotNull(request.clientEventId)
-                if (sent.size == 1) throw ApiFailure.Http(503, null, null, null)
+                if (sent.size == 1) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                 AcceptedInput(checkNotNull(request.threadId))
             }
             compose.waitUntilAtLeastOneExists(hasText("Review"), 10_000)
@@ -489,15 +491,12 @@ class ConnectorConversationCardTest {
             duration.assertIsNotEnabled().assertTextContains("24 hours")
             assertEquals(listOf("github:24h", "slack:24h"), apiFixture.writes.toList())
             compose.onNodeWithText("Allow").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Retry follow-up"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
             assertEquals(
                 listOf("github:24h", "slack:24h", "slack:24h"),
                 apiFixture.writes.toList(),
             )
 
-            compose.onNodeWithText("Retry follow-up").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
-            assertEquals(3, apiFixture.writes.size)
             val eventId = connectorConversationId(block, "assistant-message")
             assertEquals(listOf(eventId, eventId), sent.toList())
         }

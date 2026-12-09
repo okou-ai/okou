@@ -17,6 +17,7 @@ internal class ConversationShareApiFixture(fixture: ChatListApiFixture) {
     val visibilityReads = CopyOnWriteArrayList<String>()
     val edits = CopyOnWriteArrayList<UpdateConversationShareVisibilityRequest>()
     @Volatile var linkAvailable = true
+    @Volatile var createStatus = 201
 
     init {
         fixture.setHistoryEvents(
@@ -49,7 +50,7 @@ internal class ConversationShareApiFixture(fixture: ChatListApiFixture) {
                             request.body.readUtf8(),
                         )
                     creates += body
-                    jsonResponse("""{"id":"${body.id}"}""").setResponseCode(201)
+                    jsonResponse("""{"id":"${body.id}"}""").setResponseCode(createStatus)
                 }
                 id != null && path == "/api/shared-threads/$id/visibility" && !linkAvailable ->
                     jsonResponse(

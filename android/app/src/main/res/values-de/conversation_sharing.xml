@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">Mitglieder des ursprünglichen Arbeitsbereichs können diesen Link öffnen.</string>
     <string name="conversation_share_selection_changed">Einige Nachrichten sind nicht mehr verfügbar. Überprüfe deine Auswahl.</string>
     <string name="conversation_share_too_large">Wähle weniger Nachrichten zum Teilen aus.</string>
-    <string name="conversation_share_failed">Der Link konnte nicht erstellt werden. Versuche es erneut.</string>
-    <string name="conversation_share_unconfirmed">Die Erstellung konnte nicht bestätigt werden. Versuche es erneut, um denselben Link zu prüfen.</string>
+    <string name="conversation_share_failed">Der Link konnte nicht erstellt werden. Deine Auswahl bleibt erhalten.</string>
+    <string name="conversation_share_unconfirmed">Die Linkerstellung konnte nicht bestätigt werden. Wähle „Link erstellen“, um die ursprüngliche Anfrage zu prüfen.</string>
     <string name="conversation_share_access_changed">Der Zugriff wurde geändert. Prüfe, wer diesen Link öffnen kann.</string>
 </resources>

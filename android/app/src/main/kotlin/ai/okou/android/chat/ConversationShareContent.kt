@@ -215,7 +215,6 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
     }
     val panel = state.panel ?: return
     val busy = state.progress != null
-    val accessUnconfirmed = state.problem == ConversationShareProblem.AccessUnconfirmed
     val close =
         if (panel == ConversationSharePanel.Link || state.outcomeUnconfirmed) onDone
         else visit::backFromPanel
@@ -226,13 +225,9 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
             ConversationShareProgress.Saving -> R.string.settings_saving
             else ->
                 when (panel) {
-                    ConversationSharePanel.Review ->
-                        if (state.outcomeUnconfirmed) R.string.retry
-                        else R.string.conversation_share_create
+                    ConversationSharePanel.Review -> R.string.conversation_share_create
                     ConversationSharePanel.Link -> R.string.chat_attachment_done
-                    ConversationSharePanel.Access ->
-                        if (accessUnconfirmed) R.string.chat_rename_check_result
-                        else R.string.instructions_save
+                    ConversationSharePanel.Access -> R.string.instructions_save
                 }
         }
     SettingsSheet(
@@ -273,8 +268,7 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
                                 ConversationSharePanel.Review -> state.canCreate
                                 ConversationSharePanel.Link -> true
                                 ConversationSharePanel.Access ->
-                                    state.link != null &&
-                                        (accessUnconfirmed || state.audience != state.link.audience)
+                                    state.link != null && state.audience != state.link.audience
                             },
                     modifier = Modifier.testTag("conversation_share_submit"),
                 ) {
@@ -470,5 +464,4 @@ private fun ConversationShareProblem.label() =
         ConversationShareProblem.Unavailable -> R.string.artifact_link_unavailable
         ConversationShareProblem.AccessChanged -> R.string.conversation_share_access_changed
         ConversationShareProblem.AccessFailed -> R.string.artifact_link_save_failed
-        ConversationShareProblem.AccessUnconfirmed -> R.string.artifact_link_verify_failed
     }

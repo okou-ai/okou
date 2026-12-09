@@ -150,7 +150,7 @@ internal fun ConnectorConversationCard(
                 Phase.CheckingPolicy -> R.string.chat_remote_checking
                 Phase.Applying -> R.string.chat_connector_saving
                 Phase.Continuing -> R.string.chat_connector_sending
-                Phase.RetryFollowup -> R.string.chat_connector_followup_failed
+                Phase.FollowupUnconfirmed -> R.string.chat_connector_followup_failed
                 Phase.Sent -> R.string.chat_remote_followup_sent
                 else -> null
             }
@@ -160,7 +160,7 @@ internal fun ConnectorConversationCard(
                 error =
                     phase == Phase.ReadFailed ||
                         phase == Phase.ApplyFailed ||
-                        phase == Phase.RetryFollowup,
+                        phase == Phase.FollowupUnconfirmed,
                 announced = true,
             )
         }
@@ -169,8 +169,6 @@ internal fun ConnectorConversationCard(
         }
         val button =
             when (phase) {
-                Phase.ReadFailed -> R.string.retry
-                Phase.RetryFollowup -> R.string.chat_remote_retry_followup
                 Phase.Ready,
                 Phase.ApplyFailed ->
                     when (action) {
@@ -188,8 +186,6 @@ internal fun ConnectorConversationCard(
                 Button(
                     onClick = {
                         when {
-                            phase == Phase.ReadFailed -> model.prepare(id, request)
-                            phase == Phase.RetryFollowup -> model.retryFollowup(id)
                             action is Authorize -> model.openAuthorization(id, account)
                             action is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
                             action is Permissions -> review = true
@@ -221,7 +217,7 @@ internal fun ConnectorConversationCard(
                     Phase.Applied,
                     Phase.Sent,
                     Phase.ReadFailed,
-                    Phase.RetryFollowup,
+                    Phase.FollowupUnconfirmed,
                     Phase.Continuing,
                     Phase.Unavailable,
                 )
@@ -257,10 +253,11 @@ internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversation
                     state.accounts.failure != null ||
                     panel.connectionId != null && state.accounts.data != null
             if (failed) {
-                RecoveryNote(stringResource(R.string.chat_remote_check_failed), error = true)
-                if (state.accounts.failure != null || state.detail.failure != null) {
-                    Button(onClick = authorization::resume) { Text(stringResource(R.string.retry)) }
-                }
+                RecoveryNote(
+                    stringResource(R.string.chat_remote_check_failed),
+                    error = true,
+                    announced = true,
+                )
             } else {
                 ConversationActionSkeleton(key, "connector-authorization-skeleton")
             }

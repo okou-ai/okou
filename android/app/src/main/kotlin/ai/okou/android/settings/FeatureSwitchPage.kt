@@ -125,9 +125,6 @@ internal fun FeatureSwitchContent(
     LaunchedEffect(input) {
         snapshotFlow { input.committedSearchText() }.filterNotNull().collect { query = it }
     }
-    if (state.pending != null && state.catalog.unavailable) {
-        SettingsDetailStatus(stringResource(R.string.settings_feature_switches_pending))
-    }
     val catalog = state.catalog.value
     if (catalog == null) {
         if (state.catalog.initialFailure) SettingsReadError()
@@ -230,9 +227,7 @@ internal fun FeatureSwitchContent(
                             item.key,
                             leading = {},
                             checked =
-                                if (pending?.key == item.key && !state.catalog.unavailable)
-                                    pending.enabled
-                                else item.enabled,
+                                if (pending?.key == item.key) pending.enabled else item.enabled,
                             onCheckedChange =
                                 if (canChange)
                                     { enabled ->

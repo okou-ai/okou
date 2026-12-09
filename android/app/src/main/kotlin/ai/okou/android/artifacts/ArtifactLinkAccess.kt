@@ -2,7 +2,6 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ArtifactVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityUpdate
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateVisibility
@@ -230,11 +229,9 @@ internal enum class ArtifactLinkPhase {
     Loading,
     Ready,
     Saving,
-    Verifying,
     Unavailable,
     ReadFailed,
     SaveFailed,
-    VerificationFailed,
 }
 
 internal data class ArtifactLinkState(
@@ -243,7 +240,7 @@ internal data class ArtifactLinkState(
     val draft: ArtifactAudience? = null,
 ) {
     val busy: Boolean
-        get() = phase == ArtifactLinkPhase.Saving || phase == ArtifactLinkPhase.Verifying
+        get() = phase == ArtifactLinkPhase.Saving
 
     val usable: ArtifactLink?
         get() = confirmed.takeIf {
@@ -269,8 +266,20 @@ internal class ArtifactLinkEditor(
     fun refresh() {
         val current = mutable.value
         if (current.busy || current.phase == ArtifactLinkPhase.Loading) return
-        val verify = current.phase == ArtifactLinkPhase.VerificationFailed
-        read(if (verify) current else ArtifactLinkState(), verify)
+        mutable.value = current.copy(phase = ArtifactLinkPhase.Loading)
+        scope.launch {
+            try {
+                val link = retryArtifactOperation { access.read(source) }
+                mutable.value = ArtifactLinkState(ArtifactLinkPhase.Ready, link, link.audience)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                onSessionFailure(error)
+                mutable.value =
+                    if (error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                    else current.copy(phase = ArtifactLinkPhase.ReadFailed)
+            }
+        }
     }
 
     fun select(audience: ArtifactAudience) {
@@ -292,44 +301,13 @@ internal class ArtifactLinkEditor(
                 throw cancelled
             } catch (error: Exception) {
                 onSessionFailure(error)
-                val status = (error as? ApiFailure.Http)?.status
-                if (status == 400 || status == 402 || error.canRetryUnexecutedWrite()) {
-                    mutable.value = current.copy(phase = ArtifactLinkPhase.SaveFailed)
-                } else {
-                    // The response might have been lost or another editor may
-                    // have changed the policy. Never replay the write here.
-                    read(current, verify = true)
-                }
-            }
-        }
-    }
-
-    private fun read(previous: ArtifactLinkState, verify: Boolean) {
-        mutable.value =
-            previous.copy(
-                phase = if (verify) ArtifactLinkPhase.Verifying else ArtifactLinkPhase.Loading,
-            )
-        scope.launch {
-            try {
-                val link = retryArtifactOperation { access.read(source) }
-                val draft = previous.draft.takeIf { verify } ?: link.audience
-                val phase =
-                    if (verify && draft != link.audience) ArtifactLinkPhase.SaveFailed
-                    else ArtifactLinkPhase.Ready
-                mutable.value = ArtifactLinkState(phase, link, draft)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                onSessionFailure(error)
-                val status = (error as? ApiFailure.Http)?.status
                 mutable.value =
-                    when {
-                        status == 403 || status == 404 || status == 410 ->
-                            previous.copy(phase = ArtifactLinkPhase.Unavailable, confirmed = null)
-                        verify -> previous.copy(phase = ArtifactLinkPhase.VerificationFailed)
-                        else -> ArtifactLinkState(ArtifactLinkPhase.ReadFailed)
-                    }
+                    if (error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                    else current.copy(phase = ArtifactLinkPhase.SaveFailed)
             }
         }
     }
 }
+
+private fun Exception.linkUnavailable(): Boolean =
+    this is ApiFailure.Http && status in setOf(403, 404, 410)

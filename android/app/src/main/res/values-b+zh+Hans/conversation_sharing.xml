@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">原工作区的成员可以打开此链接。</string>
     <string name="conversation_share_selection_changed">部分消息已不可用，请检查你的选择。</string>
     <string name="conversation_share_too_large">请选择更少的消息进行分享。</string>
-    <string name="conversation_share_failed">无法创建链接，请重试。</string>
-    <string name="conversation_share_unconfirmed">无法确认链接是否已创建。重试将检查同一个链接。</string>
+    <string name="conversation_share_failed">无法创建链接。已保留你的选择。</string>
+    <string name="conversation_share_unconfirmed">无法确认链接是否已创建。请选择「创建链接」核对原请求。</string>
     <string name="conversation_share_access_changed">访问范围已更改，请检查谁可以查看此链接。</string>
 </resources>

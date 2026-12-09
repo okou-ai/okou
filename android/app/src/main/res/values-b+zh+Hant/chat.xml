@@ -86,7 +86,6 @@
     <string name="chat_row_action_rejected_named">未能完成「%1$s」。</string>
     <string name="chat_row_action_offline_named">未能完成「%1$s」。請檢查網路連線後再試。</string>
     <string name="chat_rename_save_failed">未能儲存，修改已保留。</string>
-    <string name="chat_rename_check_result">核對結果</string>
     <string name="chat_rename_required">請輸入名稱。</string>
     <string name="inline_image_loading">正在載入圖片</string>
     <string name="inline_image_no_thumbnail">無縮圖</string>

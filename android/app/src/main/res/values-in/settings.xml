@@ -155,11 +155,9 @@
     <string name="settings_feature_switches_empty">Tidak ada sakelar fitur yang cocok</string>
     <string name="settings_feature_switches_refreshing">Memperbarui sakelar fitur</string>
     <string name="settings_feature_switches_save_failed">Tidak dapat menyimpan sakelar fitur.</string>
-    <string name="settings_feature_switches_unconfirmed">Perubahan belum dikonfirmasi. Memeriksa pengaturan server saat ini.</string>
-    <string name="settings_feature_switches_refresh_failed">Tidak dapat memperbarui sakelar fitur. Pengaturan terkonfirmasi tetap terlihat.</string>
+    <string name="settings_feature_switches_refresh_failed">Tidak dapat memperbarui sakelar fitur. Menampilkan sakelar fitur yang terakhir dimuat.</string>
     <string name="settings_feature_switches_released">Dirilis</string>
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internal</string>
-    <string name="settings_feature_switches_pending">Menunggu konfirmasi server. Buka kembali halaman ini untuk memeriksa.</string>
 </resources>

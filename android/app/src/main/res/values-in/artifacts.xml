@@ -101,9 +101,7 @@
     <string name="artifact_link_loading">Memeriksa akses…</string>
     <string name="artifact_link_unavailable">Akses tautan tidak tersedia</string>
     <string name="artifact_link_load_failed">Tidak dapat memeriksa akses tautan</string>
-    <string name="artifact_link_save_failed">Tidak dapat menyimpan akses. Coba lagi.</string>
-    <string name="artifact_link_verifying">Memeriksa akses saat ini…</string>
-    <string name="artifact_link_verify_failed">Penyimpanan tidak dapat dikonfirmasi. Periksa hasilnya sebelum menyimpan lagi.</string>
+    <string name="artifact_link_save_failed">Tidak dapat menyimpan akses. Perubahan Anda tetap tersimpan.</string>
     <string name="artifact_link_handoff_failed">Tidak dapat membuka panel berbagi Android</string>
     <string name="artifact_link_who_can_view">Siapa yang dapat melihat</string>
     <string name="artifact_workspace_link_hint">Anggota %1$s dapat membuka tautan ini.</string>

@@ -66,20 +66,10 @@ private fun BrowserAuthorizationCard(
             Phase.Applying -> R.string.conversation_browser_approving
             Phase.RetryApply -> R.string.conversation_browser_unconfirmed
             Phase.Sending -> R.string.chat_remote_sending_followup
-            Phase.RetryFollowup -> R.string.chat_remote_followup_unconfirmed
+            Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Authorized -> R.string.conversation_browser_allowed
             Phase.Sent -> R.string.chat_remote_followup_sent
             Phase.Canceled -> R.string.chat_remote_cancelled
-            else -> null
-        }
-    val action =
-        when (entry.phase) {
-            Phase.Ready ->
-                if (entry.browserCompleted) R.string.recovery_continue
-                else R.string.conversation_browser_allow
-            Phase.ReadFailed,
-            Phase.RetryApply -> R.string.retry
-            Phase.RetryFollowup -> R.string.chat_remote_retry_followup
             else -> null
         }
     FailureFeedbackCard(
@@ -97,19 +87,19 @@ private fun BrowserAuthorizationCard(
                 error =
                     entry.phase == Phase.ReadFailed ||
                         entry.phase == Phase.RetryApply ||
-                        entry.phase == Phase.RetryFollowup,
+                        entry.phase == Phase.FollowupUnconfirmed,
                 announced = true,
             )
         }
-        if (action != null) {
+        if (ready || entry.phase == Phase.RetryApply) {
             ConversationActionButtons {
-                Button(
-                    onClick = {
-                        if (entry.phase == Phase.ReadFailed) model.read(request)
-                        else model.allow(request)
-                    },
-                ) {
-                    Text(stringResource(action))
+                Button(onClick = { model.allow(request) }) {
+                    Text(
+                        stringResource(
+                            if (entry.browserCompleted) R.string.recovery_continue
+                            else R.string.conversation_browser_allow,
+                        ),
+                    )
                 }
                 if (ready) {
                     OutlinedButton(onClick = { model.cancel(request) }) {
@@ -201,9 +191,10 @@ private fun CodexResetCard(
         }
         val action =
             when {
-                canReset || refreshing && account?.canReset() == true ->
+                canReset ||
+                    (refreshing || entry.phase == Phase.ReadFailed) &&
+                        account?.canReset() == true ->
                     R.string.recovery_reset_title
-                entry.phase == Phase.ReadFailed -> R.string.retry
                 entry.phase == Phase.RetryApply -> R.string.recovery_reset_retry
                 else -> null
             }
@@ -211,13 +202,10 @@ private fun CodexResetCard(
             ConversationActionButtons {
                 Button(
                     onClick = {
-                        when (entry.phase) {
-                            Phase.ReadFailed -> model.read(request)
-                            Phase.RetryApply -> model.retryReset(request)
-                            else -> reviewed = account
-                        }
+                        if (entry.phase == Phase.RetryApply) model.retryReset(request)
+                        else reviewed = account
                     },
-                    enabled = !refreshing,
+                    enabled = canReset || entry.phase == Phase.RetryApply,
                 ) {
                     Text(stringResource(action))
                 }

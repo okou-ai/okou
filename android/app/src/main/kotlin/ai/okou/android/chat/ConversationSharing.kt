@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryUnexecutedWrite
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +59,6 @@ internal enum class ConversationShareProblem {
     Unavailable,
     AccessChanged,
     AccessFailed,
-    AccessUnconfirmed,
 }
 
 internal enum class ConversationSharePanel {
@@ -82,9 +82,7 @@ internal data class ConversationShareState(
     val link: ConversationShareLink? = null,
 ) {
     val outcomeUnconfirmed: Boolean
-        get() =
-            problem == ConversationShareProblem.Unconfirmed ||
-                problem == ConversationShareProblem.AccessUnconfirmed
+        get() = problem == ConversationShareProblem.Unconfirmed
 
     val canSelectAudience: Boolean
         get() =
@@ -302,12 +300,6 @@ internal class ConversationShareVisit(
         val current = mutable.value
         val link = current.link ?: return
         if (current.panel != ConversationSharePanel.Access) return
-        if (current.problem == ConversationShareProblem.AccessUnconfirmed) {
-            launch(ConversationShareProgress.Checking) {
-                adoptAccess(readLink(link.id), current.audience)
-            }
-            return
-        }
         if (current.audience == link.audience) return
         launch(ConversationShareProgress.Saving) {
             val before = readLink(link.id)
@@ -320,15 +312,12 @@ internal class ConversationShareVisit(
                     UpdateConversationShareVisibilityRequestAudience.valueOf(current.audience.name),
                     before.revision,
                 )
-            try {
-                val updated = service.updateConversationShareVisibility(link.id, request)
-                if (updated.id != link.id) throw ApiFailure.IncompatibleResponse()
-                adoptAccess(updated, current.audience)
-            } catch (error: ApiFailure) {
-                if (!error.shareOutcomeUncertain()) throw error
-                setProgress(ConversationShareProgress.Checking)
-                adoptAccess(readLink(link.id), current.audience)
-            }
+            val updated =
+                retryUnexecutedWrite(canWrite = ::active) {
+                    service.updateConversationShareVisibility(link.id, request)
+                }
+            if (updated.id != link.id) throw ApiFailure.IncompatibleResponse()
+            adoptAccess(updated, current.audience)
         }
     }
 
@@ -361,7 +350,7 @@ internal class ConversationShareVisit(
         mutable.value =
             mutable.value.copy(
                 link = ConversationShareLink(confirmed.id, confirmed.audience),
-                audience = confirmed.audience,
+                audience = intended,
                 panel = if (saved) ConversationSharePanel.Link else ConversationSharePanel.Access,
                 problem = problem,
             )
@@ -397,7 +386,6 @@ internal class ConversationShareVisit(
                         status == 404 || status == 410 || status == 403 && editingAccess ->
                             ConversationShareProblem.Unavailable
                         status == 413 -> ConversationShareProblem.TooLarge
-                        editingAccess && checking -> ConversationShareProblem.AccessUnconfirmed
                         editingAccess -> ConversationShareProblem.AccessFailed
                         checking -> ConversationShareProblem.Unconfirmed
                         else -> ConversationShareProblem.CreateFailed
@@ -429,4 +417,4 @@ internal class ConversationShareVisit(
 private fun ApiFailure.shareOutcomeUncertain(): Boolean =
     this is ApiFailure.Network ||
         this is ApiFailure.IncompatibleResponse ||
-        this is ApiFailure.Http && (status == 409 || status >= 500)
+        this is ApiFailure.Http && (status == 408 || status == 409 || status >= 500)

@@ -148,7 +148,6 @@
     <string name="chat_remote_allowed">已授權存取</string>
     <string name="chat_remote_sending_followup">已授權存取。正在傳送後續訊息…</string>
     <string name="chat_remote_followup_unconfirmed">已授權存取。無法確認後續訊息是否已傳送。</string>
-    <string name="chat_remote_retry_followup">重試傳送後續訊息</string>
     <string name="chat_remote_followup_sent">後續訊息已傳送</string>
     <string name="chat_remote_cancelled">已取消請求</string>
     <string name="chat_remote_browser_handoff">在瀏覽器中完成 %1$s 授權。</string>

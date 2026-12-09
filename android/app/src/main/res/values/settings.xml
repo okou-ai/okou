@@ -158,12 +158,10 @@
     <string name="settings_feature_switches_debug_off_body">This closes Developer options and hides its entry. You can turn the _debug switch back on in Web Lab where available.</string>
     <string name="settings_feature_switches_empty">No matching feature switches</string>
     <string name="settings_feature_switches_refreshing">Refreshing feature switches</string>
-    <string name="settings_feature_switches_save_failed">Couldn’t save the feature switch.</string>
-    <string name="settings_feature_switches_unconfirmed">Couldn’t confirm the change. Checking current server settings.</string>
-    <string name="settings_feature_switches_refresh_failed">Couldn’t refresh feature switches. Confirmed settings remain visible.</string>
+    <string name="settings_feature_switches_save_failed">Couldn’t save feature switches.</string>
+    <string name="settings_feature_switches_refresh_failed">Couldn’t refresh feature switches. Showing the last loaded feature switches.</string>
     <string name="settings_feature_switches_released">Released</string>
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internal</string>
-    <string name="settings_feature_switches_pending">Awaiting server confirmation. Reopen this page to check again.</string>
 </resources>

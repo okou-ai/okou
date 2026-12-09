@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
@@ -118,13 +119,16 @@ internal fun ArtifactLinkControls(
     )
     val activePanel = panel
     if (activePanel != null && editor != null && state != null) {
+        LifecycleResumeEffect(editor, activePanel) {
+            if (editor.state.value.phase == ArtifactLinkPhase.ReadFailed) editor.refresh()
+            onPauseOrDispose {}
+        }
         ArtifactLinkPanel(
             activePanel,
             title,
             state,
             select = editor::select,
             save = editor::save,
-            refresh = editor::refresh,
             copy = ::copy,
             dismiss = { panel = null },
         )
@@ -217,9 +221,8 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             ArtifactLinkPhase.Idle,
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
             ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
-            ArtifactLinkPhase.ReadFailed,
-            ArtifactLinkPhase.VerificationFailed -> R.string.artifact_link_load_failed
-            else -> R.string.artifact_link_verifying
+            ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
+            else -> R.string.settings_saving
         }
     return buildList {
         if (openWebsiteLink != null)
@@ -241,7 +244,6 @@ private fun ArtifactLinkPanel(
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
     save: () -> Unit,
-    refresh: () -> Unit,
     copy: (ArtifactLink) -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -250,9 +252,6 @@ private fun ArtifactLinkPanel(
     val context = LocalContext.current
     var handoffFailed by remember { mutableStateOf(false) }
     val manage = panel == LinkPanel.Manage
-    val retry =
-        state.phase == ArtifactLinkPhase.ReadFailed ||
-            state.phase == ArtifactLinkPhase.VerificationFailed
     val privateLink = usable?.audience == ArtifactAudience.PRIVATE
     val normalAction =
         if (manage) R.string.instructions_save
@@ -262,9 +261,6 @@ private fun ArtifactLinkPanel(
             ArtifactLinkPhase.Unavailable -> null
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
             ArtifactLinkPhase.Saving -> R.string.settings_saving
-            ArtifactLinkPhase.Verifying -> R.string.chat_project_checking
-            ArtifactLinkPhase.ReadFailed -> R.string.retry
-            ArtifactLinkPhase.VerificationFailed -> R.string.chat_rename_check_result
             else -> normalAction
         }
     val shareTitle = usable?.let { audienceLabel(it.audience, it.organization) }
@@ -273,16 +269,11 @@ private fun ArtifactLinkPanel(
             handoffFailed -> R.string.artifact_link_handoff_failed
             state.phase == ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            state.phase == ArtifactLinkPhase.Verifying -> R.string.artifact_link_verifying
-            state.phase == ArtifactLinkPhase.VerificationFailed ->
-                R.string.artifact_link_verify_failed
             state.phase == ArtifactLinkPhase.SaveFailed -> R.string.artifact_link_save_failed
             else -> null
         }
     fun submit() {
-        if (retry) {
-            refresh()
-        } else if (manage) {
+        if (manage) {
             save()
         } else if (usable != null) {
             if (privateLink) {
@@ -327,19 +318,14 @@ private fun ArtifactLinkPanel(
                     OkouActionButton(
                         stringResource(action),
                         onClick = ::submit,
-                        enabled = retry || if (manage) state.canSave else usable != null,
+                        enabled = if (manage) state.canSave else usable != null,
                         modifier = Modifier.widthIn(min = 88.dp),
                         layoutLabels =
-                            listOf(
-                                stringResource(R.string.artifact_link_loading),
-                                stringResource(R.string.retry),
-                                stringResource(R.string.chat_rename_check_result),
-                            ) +
+                            listOf(stringResource(R.string.artifact_link_loading)) +
                                 if (manage) {
                                     listOf(
                                         stringResource(R.string.instructions_save),
                                         stringResource(R.string.settings_saving),
-                                        stringResource(R.string.chat_project_checking),
                                     )
                                 } else {
                                     listOf(
@@ -428,7 +414,7 @@ private fun ArtifactLinkPanel(
             if (manage && confirmed != null) {
                 for (label in
                     listOf(
-                        R.string.artifact_link_verify_failed,
+                        R.string.artifact_link_load_failed,
                         R.string.artifact_link_save_failed,
                     )) {
                     Text(
@@ -441,7 +427,7 @@ private fun ArtifactLinkPanel(
             if (message != null) {
                 ArtifactLinkNote(
                     stringResource(message),
-                    error = state.phase != ArtifactLinkPhase.Verifying,
+                    error = true,
                 )
             }
         }

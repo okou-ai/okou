@@ -1396,6 +1396,7 @@ class SessionModel(
     fun isPresentationCurrent(expectedGeneration: Long): Boolean = acceptsAction(expectedGeneration)
 
     fun foregroundChanged(active: Boolean) {
+        val returning = active && !foreground.value
         foreground.value = active
         pushForeground?.setForeground(this, active)
         if (active && signOutJob == null) {
@@ -1407,6 +1408,18 @@ class SessionModel(
             workspaceSetupReturn?.let(::retry)
         }
         val state = mutable.value
+        val snapshot = observed
+        if (
+            returning &&
+                state.stage == SessionStage.Unavailable &&
+                !state.working &&
+                !state.signingOut &&
+                snapshot?.complete == true &&
+                snapshot.session?.workspaceId != null
+        ) {
+            retry(state.generation)
+            return
+        }
         val settings = state.ready?.settings ?: state.opening.entryModels()?.settings
         settings?.defaultModel?.foreground(active)
         state.ready?.preferences?.foreground(active)

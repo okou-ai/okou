@@ -436,23 +436,21 @@ Retain ordinary Settings surfaces, spacing, focus and 320dp/200% text wrapping.
 
 Use the shared ten-minute catalog memory cache on entry. Fresh reads refresh
 silently; expired reentry uses first-read feedback. Foreground return retains
-current content, showing refresh progress only when stale. Do not expire an
-unresolved mutation's last confirmed values while reconciling. Do not load
+current content, showing refresh progress only when stale. Do not load
 the catalog during startup. Each toggle submits
 only its target key and value and immediately shows pending feedback. Serialize
 management mutations. Server-confirmed effective states own feature behavior;
 never persist a pending choice as confirmed. Keep search, scroll and Back usable.
 Use the shared bounded retry budget for a write known to have been refused
 before execution, including a failed connection or throttled request. On
-exhaustion restore the confirmed values and re-enable management controls
-with a Save Failed Snackbar.
-Preserve a successful write when a metadata refresh fails. After an uncertain
-write, read back authoritative state before enabling more mutations; if this
-read fails, retain the unresolved state until a normal entry/foreground refresh.
-Show the last confirmed switch values, disable management controls and explain
-that server confirmation is pending while this reconciliation cannot complete.
-Use the shared loading, first-read failure, refresh feedback and source Snackbar
-patterns, without a bespoke retry control or routine success Snackbar.
+rejection, exhaustion or an unknown outcome, keep the last confirmed values,
+re-enable management controls and show one actionless
+`Couldn’t save feature switches.` Snackbar. Apply the same rule to Reset all.
+Ordinary entry and foreground refresh can update confirmed values later.
+Preserve the confirmed result of a successful write when a catalog refresh
+fails. With cached content, show `Couldn’t refresh feature switches. Showing the
+last loaded feature switches.` Use the shared loading, first-read failure and
+source Snackbar patterns.
 
 Keep workspace context and shared effects in the reset confirmation. Put `Reset all`
 in the child TopAppBar overflow menu. Confirm with the workspace

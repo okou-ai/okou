@@ -101,9 +101,7 @@
     <string name="artifact_link_loading">アクセス権を確認しています…</string>
     <string name="artifact_link_unavailable">リンクのアクセス権を利用できません</string>
     <string name="artifact_link_load_failed">リンクのアクセス権を確認できませんでした</string>
-    <string name="artifact_link_save_failed">アクセス権を保存できませんでした。もう一度お試しください。</string>
-    <string name="artifact_link_verifying">現在のアクセス権を確認しています…</string>
-    <string name="artifact_link_verify_failed">保存結果を確認できませんでした。再度保存する前に結果を確認してください。</string>
+    <string name="artifact_link_save_failed">アクセス権を保存できませんでした。変更内容は保持されています。</string>
     <string name="artifact_link_handoff_failed">Android の共有パネルを開けませんでした</string>
     <string name="artifact_link_who_can_view">閲覧できるユーザー</string>
     <string name="artifact_workspace_link_hint">%1$s のメンバーはこのリンクを開けます。</string>

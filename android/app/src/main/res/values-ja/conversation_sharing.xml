@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">元のワークスペースのメンバーがこのリンクを開けます。</string>
     <string name="conversation_share_selection_changed">一部のメッセージを利用できなくなりました。選択内容を確認してください。</string>
     <string name="conversation_share_too_large">共有するメッセージを減らしてください。</string>
-    <string name="conversation_share_failed">リンクを作成できませんでした。もう一度お試しください。</string>
-    <string name="conversation_share_unconfirmed">リンクの作成を確認できませんでした。再試行して同じリンクを確認してください。</string>
+    <string name="conversation_share_failed">リンクを作成できませんでした。選択内容は保持されています。</string>
+    <string name="conversation_share_unconfirmed">リンクの作成を確認できませんでした。「リンクを作成」で元のリクエストを確認できます。</string>
     <string name="conversation_share_access_changed">アクセス範囲が変わりました。リンクを開けるユーザーを確認してください。</string>
 </resources>

@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ApplyBrowserAuthorizationRequest
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
@@ -66,7 +68,7 @@ internal constructor(
         Applying,
         RetryApply,
         Sending,
-        RetryFollowup,
+        FollowupUnconfirmed,
         Authorized,
         Sent,
         ResetDone,
@@ -95,6 +97,7 @@ internal constructor(
 
     private val browserInFlight = mutableSetOf<String>()
     private val mutable = MutableStateFlow(recovered)
+    private val visibleBrowsers = VisibleConversationCards<ConversationWorkspaceRequest.Browser>()
     private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
     private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
     internal val state = mutable.asStateFlow()
@@ -113,9 +116,9 @@ internal constructor(
             val phase =
                 when (entry.phase) {
                     Phase.Applying -> Phase.RetryApply
-                    Phase.Sending -> Phase.RetryFollowup
+                    Phase.Sending -> Phase.FollowupUnconfirmed
                     Phase.RetryApply,
-                    Phase.RetryFollowup,
+                    Phase.FollowupUnconfirmed,
                     Phase.Authorized,
                     Phase.Sent,
                     Phase.ResetDone,
@@ -128,14 +131,22 @@ internal constructor(
 
     internal fun activate(request: ConversationWorkspaceRequest) {
         when (request) {
-            is ConversationWorkspaceRequest.Browser -> read(request)
+            is ConversationWorkspaceRequest.Browser ->
+                if (visibleBrowsers.enter(request)) {
+                    val entry = mutable.value[request]
+                    if (entry?.phase == Phase.FollowupUnconfirmed) resumeFollowup(request, entry)
+                    else read(request)
+                }
             is ConversationWorkspaceRequest.Reset ->
                 if (visibleResets.enter(request)) refreshReset(request)
         }
     }
 
     internal fun deactivate(request: ConversationWorkspaceRequest) {
-        if (request is ConversationWorkspaceRequest.Reset) visibleResets.leave(request)
+        when (request) {
+            is ConversationWorkspaceRequest.Browser -> visibleBrowsers.leave(request)
+            is ConversationWorkspaceRequest.Reset -> visibleResets.leave(request)
+        }
     }
 
     private fun refreshReset(request: ConversationWorkspaceRequest.Reset) {
@@ -146,9 +157,15 @@ internal constructor(
         }
     }
 
-    internal fun read(request: ConversationWorkspaceRequest) {
+    private fun read(request: ConversationWorkspaceRequest) {
         val previous = mutable.value[request]
-        if (previous != null && previous.phase !in setOf(Phase.Ready, Phase.ReadFailed)) return
+        if (
+            previous != null &&
+                previous.phase !in setOf(Phase.Ready, Phase.ReadFailed) &&
+                !(request is ConversationWorkspaceRequest.Browser &&
+                    previous.phase == Phase.RetryApply)
+        )
+            return
         put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
         viewModelScope.launch {
             try {
@@ -156,12 +173,18 @@ internal constructor(
                     readWithBoundedRetry({ viewModelScope.isActive }) {
                         when (request) {
                             is ConversationWorkspaceRequest.Browser ->
-                                readBrowserEntry(request, previous?.browserId)
+                                readBrowserEntry(request, previous)
                             is ConversationWorkspaceRequest.Reset ->
                                 resetAccount(request)?.let { Entry(Phase.Ready, account = it) }
                         }
                     }
                 put(request, entry ?: Entry(Phase.Unavailable))
+                if (
+                    request is ConversationWorkspaceRequest.Browser &&
+                        request in visibleBrowsers.keys &&
+                        entry?.phase == Phase.FollowupUnconfirmed
+                )
+                    resumeFollowup(request, entry)
             } catch (error: ApiFailure) {
                 fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
             } finally {
@@ -182,26 +205,21 @@ internal constructor(
     internal fun allow(request: ConversationWorkspaceRequest.Browser) {
         val entry = mutable.value[request] ?: return
         val id = entry.browserId ?: return
-        if (entry.phase !in setOf(Phase.Ready, Phase.RetryApply, Phase.RetryFollowup)) return
+        if (entry.phase !in setOf(Phase.Ready, Phase.RetryApply)) return
         if (!browserInFlight.add(request.token)) return
-        val mayApply = entry.phase != Phase.RetryFollowup && !entry.browserCompleted
-        put(request, entry.copy(phase = if (mayApply) Phase.Applying else Phase.Sending))
+        put(request, entry.copy(phase = Phase.Applying))
         viewModelScope.launch {
-            var completed = !mayApply
             try {
-                if (
-                    completed &&
-                        request.prompt != null &&
-                        continuation.isRecorded(request.threadId, id)
-                ) {
-                    put(request, entry.copy(phase = Phase.Sent))
-                    onAccepted(request.threadId)
-                    return@launch
-                }
-                val before = readBrowser(request, id)
+                val before =
+                    try {
+                        readBrowser(request, id)
+                    } catch (error: ApiFailure) {
+                        fail(request, entry, error, Phase.ReadFailed)
+                        return@launch
+                    }
                 if (
                     before == null ||
-                        before.completedAt == null && !mayApply ||
+                        before.completedAt == null && entry.browserCompleted ||
                         before.completedAt != null && !before.cloudBrowserEnabled
                 ) {
                     put(request, entry.copy(phase = Phase.Unavailable))
@@ -211,32 +229,73 @@ internal constructor(
                     try {
                         service.allowBrowser(request.token)
                     } catch (error: ApiFailure) {
-                        if (
-                            error is ApiFailure.Unauthenticated ||
-                                error is ApiFailure.UpdateRequired
-                        )
+                        if (error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite())
                             throw error
                         val after = readBrowser(request, id)
                         if (after?.completedAt == null || !after.cloudBrowserEnabled) throw error
                     }
                 }
-                completed = true
-                val confirmed = entry.copy(browserCompleted = true)
                 val prompt = request.prompt
+                val confirmed = entry.copy(browserCompleted = true)
                 if (prompt == null) {
                     put(request, confirmed.copy(phase = Phase.Authorized))
-                    return@launch
+                } else {
+                    put(request, confirmed.copy(phase = Phase.Sending))
+                    sendFollowup(request, confirmed, id, prompt, recheck = false)
                 }
-                put(request, confirmed.copy(phase = Phase.Sending))
-                val sent = continuation.send(request.threadId, id, prompt)
-                put(request, confirmed.copy(phase = if (sent) Phase.Sent else Phase.RetryFollowup))
-                if (sent) onAccepted(request.threadId)
             } catch (error: ApiFailure) {
-                val fallback = if (completed) Phase.RetryFollowup else Phase.RetryApply
-                fail(request, entry.copy(browserCompleted = completed), error, fallback)
+                fail(request, entry, error, Phase.RetryApply)
             } finally {
                 browserInFlight.remove(request.token)
             }
+        }
+    }
+
+    private fun resumeFollowup(request: ConversationWorkspaceRequest.Browser, entry: Entry) {
+        val id = entry.browserId ?: return
+        val prompt = request.prompt ?: return
+        if (!browserInFlight.add(request.token)) return
+        put(request, entry.copy(phase = Phase.Sending))
+        viewModelScope.launch {
+            try {
+                sendFollowup(request, entry, id, prompt, recheck = true)
+            } finally {
+                browserInFlight.remove(request.token)
+            }
+        }
+    }
+
+    private suspend fun sendFollowup(
+        request: ConversationWorkspaceRequest.Browser,
+        entry: Entry,
+        id: String,
+        prompt: String,
+        recheck: Boolean,
+    ) {
+        try {
+            val delivery =
+                continuation.sendAutomatically(
+                    request.threadId,
+                    id,
+                    prompt,
+                    visibleBrowsers,
+                    request,
+                    recheck,
+                ) {
+                    readBrowser(request, id)?.let {
+                        it.completedAt != null && it.cloudBrowserEnabled
+                    } == true
+                }
+            val phase =
+                when (delivery) {
+                    FollowupDelivery.Sent -> Phase.Sent
+                    FollowupDelivery.Unconfirmed -> Phase.FollowupUnconfirmed
+                    FollowupDelivery.PrerequisiteLost -> Phase.Unavailable
+                }
+            put(request, entry.copy(phase = phase))
+            if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
+        } catch (error: ApiFailure) {
+            fail(request, entry, error, Phase.FollowupUnconfirmed)
         }
     }
 
@@ -312,18 +371,21 @@ internal constructor(
 
     private suspend fun readBrowserEntry(
         request: ConversationWorkspaceRequest.Browser,
-        expected: String?,
+        previous: Entry?,
     ): Entry? {
-        val current = readBrowser(request, expected) ?: return null
+        val current = readBrowser(request, previous?.browserId) ?: return null
         val done = current.completedAt != null
-        if (done && request.prompt != null && continuation.isRecorded(request.threadId, current.id))
-            return Entry(Phase.Sent, current.id, browserCompleted = true)
-        if (done && !current.cloudBrowserEnabled) return null
-        return Entry(
-            if (done && request.prompt == null) Phase.Authorized else Phase.Ready,
-            current.id,
-            browserCompleted = done,
-        )
+        val phase =
+            when {
+                !done -> Phase.Ready
+                request.prompt != null && continuation.isRecorded(request.threadId, current.id) ->
+                    Phase.Sent
+                !current.cloudBrowserEnabled -> return null
+                request.prompt == null -> Phase.Authorized
+                previous?.phase == Phase.RetryApply -> Phase.FollowupUnconfirmed
+                else -> Phase.Ready
+            }
+        return Entry(phase, current.id, browserCompleted = done)
     }
 
     private suspend fun resetAccount(request: ConversationWorkspaceRequest.Reset) =

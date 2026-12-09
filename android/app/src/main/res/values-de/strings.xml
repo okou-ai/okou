@@ -149,7 +149,6 @@
     <string name="chat_remote_allowed">Zugriff erlaubt</string>
     <string name="chat_remote_sending_followup">Zugriff erlaubt. Folgenachricht wird gesendet…</string>
     <string name="chat_remote_followup_unconfirmed">Zugriff erlaubt. Die Folgenachricht konnte nicht bestätigt werden.</string>
-    <string name="chat_remote_retry_followup">Folgenachricht erneut senden</string>
     <string name="chat_remote_followup_sent">Folgenachricht gesendet</string>
     <string name="chat_remote_cancelled">Anfrage abgebrochen</string>
     <string name="chat_remote_browser_handoff">Autorisiere %1$s in deinem Browser.</string>

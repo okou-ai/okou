@@ -14,7 +14,7 @@
     <string name="conversation_share_workspace_hint">I membri dello spazio di lavoro originale possono aprire questo link.</string>
     <string name="conversation_share_selection_changed">Alcuni messaggi non sono più disponibili. Controlla la selezione.</string>
     <string name="conversation_share_too_large">Seleziona meno messaggi da condividere.</string>
-    <string name="conversation_share_failed">Impossibile creare il link. Riprova.</string>
-    <string name="conversation_share_unconfirmed">Impossibile confermare la creazione. Riprova per verificare lo stesso link.</string>
+    <string name="conversation_share_failed">Impossibile creare il link. La selezione viene mantenuta.</string>
+    <string name="conversation_share_unconfirmed">Impossibile confermare la creazione del link. Seleziona «Crea link» per verificare la richiesta originale.</string>
     <string name="conversation_share_access_changed">L’accesso è cambiato. Controlla chi può aprire il link.</string>
 </resources>

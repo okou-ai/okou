@@ -150,7 +150,6 @@
     <string name="chat_remote_allowed">Acesso permitido</string>
     <string name="chat_remote_sending_followup">Acesso permitido. Enviando a mensagem de acompanhamento…</string>
     <string name="chat_remote_followup_unconfirmed">Acesso permitido. Não foi possível confirmar a mensagem de acompanhamento.</string>
-    <string name="chat_remote_retry_followup">Tentar enviar novamente</string>
     <string name="chat_remote_followup_sent">Mensagem de acompanhamento enviada</string>
     <string name="chat_remote_cancelled">Solicitação cancelada</string>
     <string name="chat_remote_browser_handoff">Autorize %1$s no seu navegador.</string>

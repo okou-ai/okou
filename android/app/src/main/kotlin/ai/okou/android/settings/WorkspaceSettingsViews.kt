@@ -224,8 +224,6 @@ private val SettingsNotice.message: Int
                 R.string.settings_account_reset_nothing
             SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
             SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
-            SettingsNotice.FeatureSwitchUnconfirmed ->
-                R.string.settings_feature_switches_unconfirmed
             SettingsNotice.FeatureSwitchRefreshFailed ->
                 R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed

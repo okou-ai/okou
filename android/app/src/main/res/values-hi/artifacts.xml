@@ -101,9 +101,7 @@
     <string name="artifact_link_loading">ऐक्सेस की जाँच हो रही है…</string>
     <string name="artifact_link_unavailable">लिंक का ऐक्सेस उपलब्ध नहीं है</string>
     <string name="artifact_link_load_failed">लिंक के ऐक्सेस की जाँच नहीं हो सकी</string>
-    <string name="artifact_link_save_failed">ऐक्सेस सेव नहीं हो सका। फिर से कोशिश करें।</string>
-    <string name="artifact_link_verifying">मौजूदा ऐक्सेस की जाँच हो रही है…</string>
-    <string name="artifact_link_verify_failed">सेव करने की पुष्टि नहीं हो सकी। फिर से सेव करने से पहले नतीजा देखें।</string>
+    <string name="artifact_link_save_failed">ऐक्सेस सहेजा नहीं जा सका। आपके बदलाव बरकरार हैं।</string>
     <string name="artifact_link_handoff_failed">Android शेयर पैनल नहीं खुल सका</string>
     <string name="artifact_link_who_can_view">कौन देख सकता है</string>
     <string name="artifact_workspace_link_hint">%1$s के सदस्य यह लिंक खोल सकते हैं।</string>

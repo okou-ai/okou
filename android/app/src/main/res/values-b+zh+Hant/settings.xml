@@ -155,11 +155,9 @@
     <string name="settings_feature_switches_empty">沒有符合的功能開關</string>
     <string name="settings_feature_switches_refreshing">正在重新整理功能開關</string>
     <string name="settings_feature_switches_save_failed">無法儲存功能開關。</string>
-    <string name="settings_feature_switches_unconfirmed">無法確認變更結果，正在核對伺服器目前設定。</string>
-    <string name="settings_feature_switches_refresh_failed">無法重新整理功能開關，仍可查看已確認的設定。</string>
+    <string name="settings_feature_switches_refresh_failed">無法重新整理功能開關。正在顯示上次載入的功能開關。</string>
     <string name="settings_feature_switches_released">已發佈</string>
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">內部</string>
-    <string name="settings_feature_switches_pending">變更仍待伺服器確認。重新進入此頁即可再次核對。</string>
 </resources>
