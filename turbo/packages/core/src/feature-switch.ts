@@ -49,6 +49,11 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.WorkflowSharingRoles]: {
+    maintainer: "yuma@okou.ai",
+    description: "Let workflow owners share with workspace viewers or editors.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ExpandedImageModels]: {
     maintainer: "bingjie@okou.ai",
     description: "Enable the expanded image generation model catalog.",

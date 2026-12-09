@@ -1,3 +1,9 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  useWorkflowCanEdit,
+  WorkflowSharingControl,
+} from "./workflow-sharing-control.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 // Workflow detail hosts the instruction editor, supplementary file manager
 // (SKILL.md is never shown), automations, visibility controls, metadata
@@ -1693,7 +1699,7 @@ function WorkflowMetadataForm({
   const resetForm = useSet(resetWorkflowMetadataForm$);
   const [saveLoadable, updateWorkflow] = useLoadableSet(updateWorkflow$);
   const saving = saveLoadable.state === "loading";
-  const canEdit = detail.canManage;
+  const canEdit = useWorkflowCanEdit(detail);
   const disabled = !canEdit || saving;
   const defaults = workflowMetadataDefaults(detail);
   const values =
@@ -1816,6 +1822,20 @@ function ShadowWarning({
 }
 
 function WorkflowPublicToggle({
+  detail,
+}: {
+  readonly detail: WorkflowDetailResponse;
+}) {
+  const features = useLastResolved(featureSwitches$);
+  return features?.[FeatureSwitchKey.WorkflowSharingRoles] &&
+    !detail.official ? (
+    <WorkflowSharingControl detail={detail} />
+  ) : (
+    <LegacyWorkflowPublicToggle detail={detail} />
+  );
+}
+
+function LegacyWorkflowPublicToggle({
   detail,
 }: {
   readonly detail: WorkflowDetailResponse;
@@ -2003,7 +2023,7 @@ function WorkflowFilePicker({
     useLoadableSet(deleteWorkflowFile$);
   const saving =
     uploadLoadable.state === "loading" || deleteLoadable.state === "loading";
-  const canManageFiles = detail.canManage;
+  const canManageFiles = useWorkflowCanEdit(detail);
   const selectedLabel =
     selectedFilePath ??
     i18n.t(($) => {
@@ -2257,7 +2277,7 @@ function WorkflowSelectedFileEditor({
     saveWorkflowFileDraft$,
   );
   const saving = saveLoadable.state === "loading";
-  const canEdit = detail.canManage;
+  const canEdit = useWorkflowCanEdit(detail);
   const draftMatches =
     draftState?.workflowId === detail.id &&
     draftState.filePath === selectedFilePath &&
@@ -2301,7 +2321,7 @@ function WorkflowSelectedFileEditor({
     <div className="flex flex-1 flex-col">
       {markdown ? (
         <TiptapInstructionsEditor
-          key={`${detail.id}:${selectedFilePath ?? "instructions"}:${sourceContent}:${editorRevision}`}
+          key={`${detail.id}:${selectedFilePath ?? "instructions"}:${sourceContent}:${editorRevision}:${canEdit}`}
           initialContent={content}
           onChange={setDraft}
           disabled={!canEdit || saving}
