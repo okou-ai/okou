@@ -187,22 +187,7 @@ test("keeps connected accounts visible without offering to add another", async (
 });
 
 test("the composer shows the Google AI plan group and icon for Gemini models", async () => {
-  const account = antigravityAccount({
-    subscriptionUsage: {
-      fiveHour: {
-        usedPercent: 75,
-        remainingPercent: 25,
-        resetAt: "2026-12-05T15:00:00Z",
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 20,
-        remainingPercent: 80,
-        resetAt: "2026-12-10T00:00:00Z",
-        windowSeconds: 604_800,
-      },
-    },
-  });
+  const account = antigravityAccount();
   context.mocks.data.personalModelProviders([account]);
   context.mocks.api(modelsV2Contract.list, ({ respond }) => {
     return respond(200, {

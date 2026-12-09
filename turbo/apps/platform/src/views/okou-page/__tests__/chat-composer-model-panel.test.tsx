@@ -122,22 +122,8 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
   ).resolves.toBeChecked();
 });
 
-test("chat-composer-model-panel-003 the plan groups and available models render without subscription quota", async () => {
-  const { codex } = accountModels(context, ["gpt-6-astra"], null);
-  context.mocks.data.personalModelProviders([
-    {
-      ...codex,
-      subscriptionUsage: {
-        weekly: null,
-        fiveHour: {
-          remainingPercent: 88,
-          usedPercent: 12,
-          resetAt: null,
-          windowSeconds: 18_000,
-        },
-      },
-    },
-  ]);
+test("chat-composer-model-panel-003 the model panel groups linked models and lists unlinked plan actions", async () => {
+  accountModels(context, ["gpt-6-astra"], null);
   await setupPage({
     context,
     path: "/",
@@ -150,5 +136,4 @@ test("chat-composer-model-panel-003 the plan groups and available models render 
   expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
   expect(ui.getByText("Connect")).toBeInTheDocument();
   expect(ui.getByText("Manage plans")).toBeInTheDocument();
-  expect(ui.queryByText(/left/i)).toBeNull();
 });
