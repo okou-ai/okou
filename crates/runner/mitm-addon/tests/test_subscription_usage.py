@@ -69,9 +69,11 @@ def test_claude_http_uses_final_usage_and_selectively_reads_compressed_effort(
     _attribute(flow, "claude-code-oauth-token")
     request_streaming.configure_request_stream(flow, capture_body=False)
     wire = gzip.compress(b'{"messages":[{"content":"private"}],"output_config":{"effort":"high"}}')
-    assert flow.request.stream(wire[:10]) == wire[:10]
-    assert flow.request.stream(wire[10:]) == wire[10:]
-    assert flow.request.stream(b"") == b""
+    request_stream = flow.request.stream
+    assert callable(request_stream)
+    assert request_stream(wire[:10]) == wire[:10]
+    assert request_stream(wire[10:]) == wire[10:]
+    assert request_stream(b"") == b""
     assert request_streaming.captured_request_stream_body(flow) is None
 
     mitm_addon.responseheaders(flow)
