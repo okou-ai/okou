@@ -38,7 +38,10 @@ import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
-import { fetchAntigravitySubscriptionMetadata } from "./antigravity-usage.service";
+import {
+  AntigravityCloudCodeForbiddenError,
+  fetchAntigravitySubscriptionMetadata,
+} from "./antigravity-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import {
@@ -454,11 +457,14 @@ async function readInitialSubscriptionMetadata(
   );
   signal.throwIfAborted();
   if (!result.ok) {
+    const error = result.error;
     L.warn("failed to read initial antigravity subscription metadata", {
-      errorName: result.error instanceof Error ? result.error.name : "unknown",
-      ...(result.error instanceof HttpStatusError
-        ? { upstreamStatus: result.error.status }
-        : {}),
+      errorName: error instanceof Error ? error.name : "unknown",
+      ...(error instanceof AntigravityCloudCodeForbiddenError
+        ? error.logFields
+        : error instanceof HttpStatusError
+          ? { upstreamStatus: error.status }
+          : {}),
       orgId: args.orgId,
       userId: args.userId,
     });

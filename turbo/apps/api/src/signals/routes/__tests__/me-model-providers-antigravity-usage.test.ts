@@ -319,6 +319,65 @@ describe("Google AI subscription usage", () => {
     });
   });
 
+  it("keeps the account connected across Cloud Code 403s and loads usage when Cloud Code recovers", async () => {
+    mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    server.use(
+      http.post(
+        LOAD_CODE_ASSIST,
+        () => {
+          return HttpResponse.json(
+            {
+              error: {
+                details: [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                  },
+                ],
+              },
+            },
+            { status: 403 },
+          );
+        },
+        { once: true },
+      ),
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await connectGoogleAccount();
+
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      isActive: true,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsageCachedAt: null,
+    });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+  });
+
   it("reuses cached access tokens across usage refreshes and forces refresh when a cached token returns 401", async () => {
     const baseTimeMs = Math.floor(now() / 1000) * 1000;
     mockNow(baseTimeMs);

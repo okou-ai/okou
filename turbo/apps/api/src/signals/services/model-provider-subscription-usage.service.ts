@@ -27,7 +27,10 @@ import {
   AntigravityAccountUnavailable,
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
-import { fetchAntigravitySubscriptionMetadata } from "./antigravity-usage.service";
+import {
+  AntigravityCloudCodeForbiddenError,
+  fetchAntigravitySubscriptionMetadata,
+} from "./antigravity-usage.service";
 import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
@@ -823,6 +826,9 @@ function logRefreshProviderError(args: {
   } else {
     L.warn("failed to refresh personal model provider subscription usage", {
       error: args.error,
+      ...(args.error instanceof AntigravityCloudCodeForbiddenError
+        ? args.error.logFields
+        : {}),
       ...providerFields,
     });
   }
