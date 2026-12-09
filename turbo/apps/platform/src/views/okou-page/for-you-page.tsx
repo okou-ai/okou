@@ -149,8 +149,9 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
                 : outgoing && departure
                   ? cn(
                       // Out of flow, so the card arriving under it keeps its
-                      // own height instead of stretching to this one's.
-                      "absolute inset-x-0 top-0 z-5 pointer-events-none",
+                      // own height instead of stretching to this one's; it
+                      // still fills the deck, so it leaves at its own size.
+                      "absolute inset-x-0 top-0 z-5 min-h-full pointer-events-none",
                       departure.direction === "next"
                         ? "motion-safe:animate-card-page-next-out"
                         : "motion-safe:animate-card-page-previous-out",
