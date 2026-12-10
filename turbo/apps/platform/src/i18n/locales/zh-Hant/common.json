@@ -2761,7 +2761,7 @@
       "macosRequirement": "需要搭載 Apple 晶片、執行 macOS 14 或更高版本的 Mac，不支援 Intel Mac。",
       "offline": "離線",
       "setupSteps": {
-        "chatDescription": "開啟聊天輸入框的「連接器」，開啟「你的電腦」中的裝置開關。",
+        "chatDescription": "開啟聊天輸入框中的連接器，在「遠端裝置」中允許存取你的電腦。",
         "chatTitle": "在聊天中啟用",
         "done": "完成",
         "installDescription": "安裝並開啟 {{desktopProductName}}，使用與網頁相同的帳號和工作區。",

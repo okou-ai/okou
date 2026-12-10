@@ -2761,7 +2761,7 @@
       "macosRequirement": "Apple 실리콘 Mac과 macOS 14 이상 필요합니다. 인텔 Mac은 지원하지 않습니다.",
       "offline": "오프라인",
       "setupSteps": {
-        "chatDescription": "채팅 입력창에서 커넥터를 열고 내 컴퓨터 아래에서 기기 스위치를 켜세요.",
+        "chatDescription": "채팅 입력창에서 커넥터를 열고 원격 기기에서 컴퓨터에 대한 접근을 허용하세요.",
         "chatTitle": "채팅에서 활성화",
         "done": "완료",
         "installDescription": "{{desktopProductName}}를 설치하고 여세요. 웹과 같은 계정과 워크스페이스를 사용하세요.",

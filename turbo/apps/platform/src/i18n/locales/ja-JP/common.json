@@ -2761,7 +2761,7 @@
       "macosRequirement": "macOS 14 以降を搭載した Apple Silicon Mac が必要です。 Intel Mac はサポートされていません。",
       "offline": "オフライン",
       "setupSteps": {
-        "chatDescription": "チャット入力欄の「コネクタ」を開き、「あなたのコンピュータ」でデバイスをオンにします。",
+        "chatDescription": "チャット入力欄のコネクターを開き、「リモートデバイス」でコンピューターへのアクセスを許可します。",
         "chatTitle": "チャットで有効にする",
         "done": "完了",
         "installDescription": "{{desktopProductName}} をインストールして開き、Web と同じアカウントとワークスペースを使用します。",

@@ -2761,7 +2761,7 @@
       "macosRequirement": "Memerlukan Mac Apple silicon dengan macOS 14 atau lebih baru. Mac Intel tidak didukung.",
       "offline": "Offline",
       "setupSteps": {
-        "chatDescription": "Buka Konektor di kotak pesan chat dan aktifkan perangkat Anda di Komputer Anda.",
+        "chatDescription": "Buka Konektor di kotak pesan chat, lalu izinkan akses ke komputer Anda di Perangkat jarak jauh.",
         "chatTitle": "Aktifkan di chat",
         "done": "Selesai",
         "installDescription": "Instal dan buka {{desktopProductName}}. Gunakan akun dan ruang kerja yang sama dengan web.",

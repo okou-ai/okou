@@ -2799,7 +2799,7 @@
       "macosRequirement": "Requer macOS 14 ou posterior em Apple silicon.",
       "offline": "Offline",
       "setupSteps": {
-        "chatDescription": "Abra Conectores na caixa de mensagem e ative seu dispositivo em Seu computador.",
+        "chatDescription": "Abra Conectores na caixa de mensagem do chat e permita o acesso ao seu computador em Dispositivos remotos.",
         "chatTitle": "Ative no chat",
         "done": "Concluir",
         "installDescription": "Instale e abra {{desktopProductName}}. Use a mesma conta e espaço de trabalho do app web.",

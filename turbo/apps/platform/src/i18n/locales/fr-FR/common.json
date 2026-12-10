@@ -2799,7 +2799,7 @@
       "macosRequirement": "Nécessite un Mac Apple silicon avec macOS 14 ou version ultérieure. Les Mac Intel ne sont pas pris en charge.",
       "offline": "Hors ligne",
       "setupSteps": {
-        "chatDescription": "Ouvrez Connecteurs dans la zone de saisie du chat et activez votre appareil sous Votre ordinateur.",
+        "chatDescription": "Ouvrez les connecteurs dans la zone de message, puis autorisez l’accès à votre ordinateur dans Appareils distants.",
         "chatTitle": "Activer dans le chat",
         "done": "Terminer",
         "installDescription": "Installez et ouvrez {{desktopProductName}}. Utilisez le même compte et espace de travail que sur le Web.",
