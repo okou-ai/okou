@@ -6743,6 +6743,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} input",
+      "cacheHitRateTitle": "Cache hit rate",
       "emptyBillingPeriod": "No active billing period for subscription token usage.",
       "emptyRange": "No subscription token usage in this time range.",
       "loadError": "Could not load subscription token usage.",

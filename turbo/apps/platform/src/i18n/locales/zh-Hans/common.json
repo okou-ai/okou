@@ -6712,6 +6712,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "输入 {{input}} · 输出 {{output}} · 缓存 {{cache}}",
+      "cacheHitRateShort": "缓存 {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} 总输入",
+      "cacheHitRateTitle": "缓存命中率",
       "emptyBillingPeriod": "当前没有生效的订阅账单周期。",
       "emptyRange": "该时间窗口内没有订阅 Token 消耗。",
       "loadError": "无法加载订阅 Token 用量。",

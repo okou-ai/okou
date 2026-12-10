@@ -6827,6 +6827,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Ent. {{input}} · Sal. {{output}} · Caché {{cache}}",
+      "cacheHitRateShort": "Caché {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} entrada",
+      "cacheHitRateTitle": "Tasa de acierto de caché",
       "emptyBillingPeriod": "No hay un período de facturación activo para el consumo de tokens de suscripción.",
       "emptyRange": "No hay consumo de tokens de suscripción en este período.",
       "loadError": "No se pudo cargar el consumo de tokens de suscripción.",

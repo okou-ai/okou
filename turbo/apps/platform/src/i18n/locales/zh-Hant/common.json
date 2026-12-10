@@ -6712,6 +6712,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "輸入 {{input}} · 輸出 {{output}} · 快取 {{cache}}",
+      "cacheHitRateShort": "快取 {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} 總輸入",
+      "cacheHitRateTitle": "快取命中率",
       "emptyBillingPeriod": "目前沒有生效的訂閱帳單週期。",
       "emptyRange": "此時間範圍內沒有訂閱 Token 消耗。",
       "loadError": "無法載入訂閱 Token 用量。",

@@ -6712,6 +6712,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "입력 {{input}} · 출력 {{output}} · 캐시 {{cache}}",
+      "cacheHitRateShort": "캐시 {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} 입력",
+      "cacheHitRateTitle": "캐시 적중률",
       "emptyBillingPeriod": "구독 토큰 사용량에 활성화된 결제 주기가 없습니다.",
       "emptyRange": "이 기간에는 구독 토큰 사용량이 없습니다.",
       "loadError": "구독 토큰 사용량을 불러오지 못했습니다.",

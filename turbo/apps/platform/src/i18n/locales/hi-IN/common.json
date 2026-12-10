@@ -6745,6 +6745,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "इनपुट {{input}} · आउटपुट {{output}} · कैश {{cache}}",
+      "cacheHitRateShort": "कैश {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} इनपुट",
+      "cacheHitRateTitle": "कैश हिट दर",
       "emptyBillingPeriod": "सब्सक्रिप्शन टोकन उपयोग के लिए कोई सक्रिय बिलिंग अवधि नहीं है।",
       "emptyRange": "इस समय सीमा में कोई सब्सक्रिप्शन टोकन उपयोग नहीं है।",
       "loadError": "सब्सक्रिप्शन टोकन उपयोग लोड नहीं किया जा सका।",
