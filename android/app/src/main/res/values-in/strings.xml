@@ -192,7 +192,7 @@
     <string name="browser_input_enter">Masukkan data</string>
     <string name="browser_input_apply">Terapkan input</string>
     <string name="browser_input_expired">Permintaan input browser ini telah kedaluwarsa.</string>
-    <string name="browser_input_write_failed">Permintaan tidak dapat diperbarui. Periksa status sebelum mencoba lagi.</string>
+    <string name="browser_input_write_failed">Permintaan tidak dapat diperbarui. Coba lagi.</string>
     <string name="browser_input_applying">Menerapkan input…</string>
     <string name="browser_input_cancelling">Membatalkan permintaan…</string>
     <string name="browser_input_write_unconfirmed">Perubahan tidak dapat dikonfirmasi. Periksa status sebelum mencoba lagi.</string>

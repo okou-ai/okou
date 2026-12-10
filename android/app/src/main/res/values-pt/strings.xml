@@ -194,7 +194,7 @@
     <string name="browser_input_enter">Introduzir dados</string>
     <string name="browser_input_apply">Aplicar dados</string>
     <string name="browser_input_expired">Este pedido de dados do navegador expirou.</string>
-    <string name="browser_input_write_failed">Não foi possível atualizar o pedido. Verifique o estado antes de tentar novamente.</string>
+    <string name="browser_input_write_failed">Não foi possível atualizar o pedido. Tente novamente.</string>
     <string name="browser_input_applying">A aplicar os dados…</string>
     <string name="browser_input_cancelling">A cancelar o pedido…</string>
     <string name="browser_input_write_unconfirmed">Não foi possível confirmar a alteração. Verifique o estado antes de tentar novamente.</string>

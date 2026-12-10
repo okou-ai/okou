@@ -192,7 +192,7 @@
     <string name="browser_input_enter">填写信息</string>
     <string name="browser_input_apply">应用输入</string>
     <string name="browser_input_expired">此浏览器输入请求已过期。</string>
-    <string name="browser_input_write_failed">无法更新请求。请先查看状态，再重试。</string>
+    <string name="browser_input_write_failed">无法更新请求。请重试。</string>
     <string name="browser_input_applying">正在应用输入…</string>
     <string name="browser_input_cancelling">正在取消请求…</string>
     <string name="browser_input_write_unconfirmed">无法确认更改结果。请先查看状态，再重试。</string>

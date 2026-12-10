@@ -194,7 +194,7 @@
     <string name="browser_input_enter">Enter input</string>
     <string name="browser_input_apply">Apply input</string>
     <string name="browser_input_expired">This browser input request expired.</string>
-    <string name="browser_input_write_failed">Couldn’t update this request. Check status before trying again.</string>
+    <string name="browser_input_write_failed">Couldn’t update this request. Try again.</string>
     <string name="browser_input_applying">Applying input…</string>
     <string name="browser_input_cancelling">Cancelling request…</string>
     <string name="browser_input_write_unconfirmed">Couldn’t confirm the change. Check status before trying again.</string>

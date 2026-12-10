@@ -194,7 +194,7 @@
     <string name="browser_input_enter">Introducir datos</string>
     <string name="browser_input_apply">Aplicar datos</string>
     <string name="browser_input_expired">Esta solicitud del navegador ha caducado.</string>
-    <string name="browser_input_write_failed">No se pudo actualizar la solicitud. Comprueba el estado antes de volver a intentarlo.</string>
+    <string name="browser_input_write_failed">No se pudo actualizar la solicitud. Vuelve a intentarlo.</string>
     <string name="browser_input_applying">Aplicando los datos…</string>
     <string name="browser_input_cancelling">Cancelando la solicitud…</string>
     <string name="browser_input_write_unconfirmed">No se pudo confirmar el cambio. Comprueba el estado antes de volver a intentarlo.</string>

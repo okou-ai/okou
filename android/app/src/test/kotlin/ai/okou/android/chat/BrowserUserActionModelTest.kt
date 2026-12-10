@@ -228,6 +228,8 @@ class BrowserUserActionModelTest {
             model.continueRequest(request)
             val failed = model.settled { it.problem == BrowserActionProblem.ReadFailed }
             assertEquals(BrowserFollowup.Ready, failed.followup)
+            assertFalse(failed.showsCheck)
+            assertTrue(failed.canContinue)
             assertTrue(model.recoverEntries().isEmpty())
         }
     }
@@ -268,6 +270,8 @@ class BrowserUserActionModelTest {
             val bad = model.settled { it.problem == BrowserActionProblem.WriteFailed }
             assertNull(bad.editor)
             assertNull(bad.pendingWrite)
+            assertFalse(bad.showsCheck)
+            assertTrue(bad.canStart)
             assertTrue(model.recoverEntries().isEmpty())
         }
         withModel { api, model, _ ->

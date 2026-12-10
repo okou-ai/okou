@@ -59,8 +59,7 @@ internal fun BrowserUserActionCard(
             if (
                 inputMode.inputMode == InputMode.Keyboard &&
                     current != null &&
-                    current.problem != BrowserActionProblem.Expired &&
-                    current.problem != BrowserActionProblem.Unavailable &&
+                    !current.terminalProblem &&
                     (current.showsCheck ||
                         current.pending && current.editor == null ||
                         current.canContinue)
@@ -105,12 +104,12 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
     val status =
         when {
             entry.problem == BrowserActionProblem.Expired -> R.string.browser_input_expired
-            entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
-            entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
             entry.operation == BrowserActionOperation.Applying -> R.string.browser_input_applying
             entry.operation == BrowserActionOperation.Cancelling ->
                 R.string.browser_input_cancelling
             entry.operation == BrowserActionOperation.FollowingUp -> R.string.composer_sending
+            entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
+            entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
             entry.action?.state == ActionState.APPLYING -> R.string.browser_input_applying
             entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
             entry.followup == BrowserFollowup.NeedsProof ->
@@ -145,7 +144,7 @@ private fun BrowserActionButtons(
     focus: FocusRequester,
     open: () -> Unit,
 ) {
-    if (entry.problem == BrowserActionProblem.Expired) return
+    if (entry.terminalProblem) return
     val request = entry.request
     when {
         entry.showsCheck ->

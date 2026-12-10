@@ -76,7 +76,6 @@ internal fun BrowserUserActionSheet(
     val locked =
         entry.operation == BrowserActionOperation.Uploading ||
             entry.operation == BrowserActionOperation.Applying
-    val checkAction = entry.problem == BrowserActionProblem.ReadFailed
     val preflightNeeded =
         editor.problem == BrowserEditorProblem.CheckFailed ||
             editor.problem == BrowserEditorProblem.InvalidValue
@@ -89,7 +88,6 @@ internal fun BrowserUserActionSheet(
             entry.operation == BrowserActionOperation.Applying -> R.string.browser_input_applying
             entry.operation == BrowserActionOperation.Preflight ->
                 R.string.browser_input_checking_website
-            checkAction -> R.string.banking_check
             preflightNeeded -> R.string.browser_input_check_website
             else -> R.string.browser_input_apply
         }
@@ -100,7 +98,6 @@ internal fun BrowserUserActionSheet(
             stringResource(R.string.browser_input_uploading),
             stringResource(R.string.browser_input_check_website),
             stringResource(R.string.browser_input_checking_website),
-            stringResource(R.string.banking_check),
         )
     val secure =
         entry.action?.hasSensitiveFields == true || form?.action?.hasSensitiveFields == true
@@ -122,15 +119,10 @@ internal fun BrowserUserActionSheet(
                     form?.currentEdits(inputs)?.forEach { (key, value) ->
                         model.edit(request, key, value)
                     }
-                    when {
-                        checkAction -> model.check(request)
-                        preflightNeeded -> model.preflight(request)
-                        else -> model.submit(request)
-                    }
+                    if (preflightNeeded) model.preflight(request) else model.submit(request)
                 },
                 confirmEnabled =
-                    entry.operation == null &&
-                        (checkAction || preflightNeeded || invalid?.isEmpty() == true),
+                    entry.operation == null && (preflightNeeded || invalid?.isEmpty() == true),
                 cancelEnabled = !locked,
                 confirmLayoutLabels = confirmLayoutLabels,
                 keepConfirmFocusWhilePending = entry.operation != null,
@@ -139,30 +131,31 @@ internal fun BrowserUserActionSheet(
     ) {
         entry.action?.reason?.let { ConversationActionText(it) }
         entry.action?.siteOrigin?.let { ConversationActionText(it) }
-        val message =
+        val status =
             when {
                 entry.operation == BrowserActionOperation.Uploading ->
-                    R.string.browser_input_uploading
+                    R.string.browser_input_uploading to false
                 entry.operation == BrowserActionOperation.Applying ->
-                    R.string.browser_input_applying
+                    R.string.browser_input_applying to false
                 entry.operation == BrowserActionOperation.PickingFiles ->
-                    R.string.browser_input_checking_files
+                    R.string.browser_input_checking_files to false
                 entry.operation == BrowserActionOperation.Preflight ->
-                    R.string.browser_input_checking_website
-                checkAction -> R.string.chat_remote_check_failed
+                    R.string.browser_input_checking_website to false
                 editor.problem == BrowserEditorProblem.InvalidValue ->
-                    R.string.browser_input_invalid
+                    R.string.browser_input_invalid to true
                 editor.problem == BrowserEditorProblem.CheckFailed ->
-                    R.string.browser_input_preflight_failed
+                    R.string.browser_input_preflight_failed to true
                 editor.problem == BrowserEditorProblem.FileFailed ->
-                    R.string.browser_input_files_failed
-                form?.resetFields == true -> R.string.browser_input_fields_changed
+                    R.string.browser_input_files_failed to true
+                entry.problem == BrowserActionProblem.ReadFailed ->
+                    R.string.chat_remote_check_failed to true
+                form?.resetFields == true -> R.string.browser_input_fields_changed to false
                 else -> null
             }
-        if (message != null)
+        if (status != null)
             RecoveryNote(
-                stringResource(message),
-                error = editor.problem != null || checkAction,
+                stringResource(status.first),
+                error = status.second,
                 announced = true,
             )
         if (form != null) {

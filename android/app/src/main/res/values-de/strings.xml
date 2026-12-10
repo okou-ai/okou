@@ -193,7 +193,7 @@
     <string name="browser_input_enter">Eingaben machen</string>
     <string name="browser_input_apply">Eingaben übernehmen</string>
     <string name="browser_input_expired">Diese Browser-Eingabeanfrage ist abgelaufen.</string>
-    <string name="browser_input_write_failed">Die Anfrage konnte nicht aktualisiert werden. Prüfe den Status vor einem neuen Versuch.</string>
+    <string name="browser_input_write_failed">Die Anfrage konnte nicht aktualisiert werden. Versuche es erneut.</string>
     <string name="browser_input_applying">Eingaben werden übernommen…</string>
     <string name="browser_input_cancelling">Anfrage wird abgebrochen…</string>
     <string name="browser_input_write_unconfirmed">Die Änderung konnte nicht bestätigt werden. Prüfe den Status vor einem neuen Versuch.</string>

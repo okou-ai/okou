@@ -193,7 +193,7 @@
     <string name="browser_input_enter">जानकारी भरें</string>
     <string name="browser_input_apply">जानकारी लागू करें</string>
     <string name="browser_input_expired">ब्राउज़र में जानकारी भरने के इस अनुरोध की समय-सीमा खत्म हो गई है।</string>
-    <string name="browser_input_write_failed">अनुरोध अपडेट नहीं हो सका। दोबारा कोशिश करने से पहले स्थिति देखें।</string>
+    <string name="browser_input_write_failed">अनुरोध अपडेट नहीं हो सका। फिर कोशिश करें।</string>
     <string name="browser_input_applying">जानकारी लागू हो रही है…</string>
     <string name="browser_input_cancelling">अनुरोध रद्द हो रहा है…</string>
     <string name="browser_input_write_unconfirmed">बदलाव की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले स्थिति देखें।</string>

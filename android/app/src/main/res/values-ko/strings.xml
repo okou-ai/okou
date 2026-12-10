@@ -192,7 +192,7 @@
     <string name="browser_input_enter">입력하기</string>
     <string name="browser_input_apply">입력 적용</string>
     <string name="browser_input_expired">이 브라우저 입력 요청이 만료되었습니다.</string>
-    <string name="browser_input_write_failed">요청을 업데이트하지 못했습니다. 다시 시도하기 전에 상태를 확인하세요.</string>
+    <string name="browser_input_write_failed">요청을 업데이트하지 못했습니다. 다시 시도하세요.</string>
     <string name="browser_input_applying">입력 적용 중…</string>
     <string name="browser_input_cancelling">요청 취소 중…</string>
     <string name="browser_input_write_unconfirmed">변경 사항을 확인하지 못했습니다. 다시 시도하기 전에 상태를 확인하세요.</string>

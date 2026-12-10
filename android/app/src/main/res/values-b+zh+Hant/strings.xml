@@ -192,7 +192,7 @@
     <string name="browser_input_enter">填寫資料</string>
     <string name="browser_input_apply">套用輸入</string>
     <string name="browser_input_expired">此瀏覽器輸入請求已過期。</string>
-    <string name="browser_input_write_failed">無法更新請求。請先查看狀態，再重試。</string>
+    <string name="browser_input_write_failed">無法更新請求。請重試。</string>
     <string name="browser_input_applying">正在套用輸入…</string>
     <string name="browser_input_cancelling">正在取消請求…</string>
     <string name="browser_input_write_unconfirmed">無法確認變更結果。請先查看狀態，再重試。</string>

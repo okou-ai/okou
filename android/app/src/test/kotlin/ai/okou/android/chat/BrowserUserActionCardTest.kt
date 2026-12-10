@@ -29,12 +29,16 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -218,7 +222,50 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private fun render(api: BrowserUserActionFixture, content: @Composable () -> Unit) {
+    @Test
+    fun ordinaryReadFailureHasNoManualRetryAndRetainsActionsWhenKnown() {
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        BrowserUserActionFixture().use { api ->
+            api.readFailure = MockResponse().setResponseCode(422)
+            render(api, changes) { BrowserUserActionCard(browserInputRequest, "card") }
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+            compose.onNodeWithText("Enter input").assertDoesNotExist()
+
+            api.readFailure = null
+            assertTrue(
+                changes.tryEmit(
+                    ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
+                ),
+            )
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+
+            api.readFailure = MockResponse().setResponseCode(422)
+            assertTrue(
+                changes.tryEmit(
+                    ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
+                ),
+            )
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+            compose.onNodeWithText("Enter input").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Cancel").assertIsDisplayed().assertIsEnabled()
+
+            api.cancel = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Check status"), 5_000)
+            compose.onNodeWithText("Enter input").assertDoesNotExist()
+            compose.onNodeWithText("Check status").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNodeWithText("Check status").assertIsDisplayed().assertIsEnabled()
+        }
+    }
+
+    private fun render(
+        api: BrowserUserActionFixture,
+        changes: Flow<ChatChanges> = emptyFlow(),
+        content: @Composable () -> Unit,
+    ) {
         val owner = ViewModelStore()
         compose.activity.lifecycle.addObserver(
             androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -236,7 +283,7 @@ class BrowserUserActionCardTest {
                     BrowserUserActionModel(
                         api.service,
                         api.composer.service,
-                        emptyFlow(),
+                        changes,
                         {},
                         { throw it },
                     )

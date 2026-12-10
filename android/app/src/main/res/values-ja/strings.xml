@@ -192,7 +192,7 @@
     <string name="browser_input_enter">入力する</string>
     <string name="browser_input_apply">入力を反映</string>
     <string name="browser_input_expired">このブラウザーへの入力リクエストは期限切れです。</string>
-    <string name="browser_input_write_failed">リクエストを更新できませんでした。再試行する前に状態を確認してください。</string>
+    <string name="browser_input_write_failed">リクエストを更新できませんでした。もう一度お試しください。</string>
     <string name="browser_input_applying">入力を反映しています…</string>
     <string name="browser_input_cancelling">リクエストをキャンセルしています…</string>
     <string name="browser_input_write_unconfirmed">変更を確認できませんでした。再試行する前に状態を確認してください。</string>

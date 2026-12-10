@@ -194,7 +194,7 @@
     <string name="browser_input_enter">Saisir les données</string>
     <string name="browser_input_apply">Appliquer les données</string>
     <string name="browser_input_expired">Cette demande de saisie a expiré.</string>
-    <string name="browser_input_write_failed">Impossible de mettre à jour la demande. Vérifiez son état avant de réessayer.</string>
+    <string name="browser_input_write_failed">Impossible de mettre à jour la demande. Réessayez.</string>
     <string name="browser_input_applying">Application des données…</string>
     <string name="browser_input_cancelling">Annulation de la demande…</string>
     <string name="browser_input_write_unconfirmed">Impossible de confirmer la modification. Vérifiez son état avant de réessayer.</string>

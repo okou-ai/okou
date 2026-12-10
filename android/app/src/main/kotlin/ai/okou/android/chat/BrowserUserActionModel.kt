@@ -78,25 +78,27 @@ internal data class BrowserActionEntry(
     val pending: Boolean
         get() = action?.state == ActionState.PENDING
 
+    internal val terminalProblem: Boolean
+        get() =
+            problem == BrowserActionProblem.Expired || problem == BrowserActionProblem.Unavailable
+
     val canStart: Boolean
         get() =
             pending &&
                 operation == null &&
                 pendingWrite == null &&
-                problem == null &&
+                !terminalProblem &&
                 editor == null
 
     val showsCheck: Boolean
         get() =
             pendingWrite != null ||
                 followup == BrowserFollowup.NeedsProof ||
-                problem == BrowserActionProblem.ReadFailed ||
-                problem == BrowserActionProblem.WriteFailed ||
                 action?.state == ActionState.APPLYING
 
     val canContinue: Boolean
         get() =
-            problem == null &&
+            !terminalProblem &&
                 pendingWrite == null &&
                 followup == BrowserFollowup.Ready &&
                 (action?.state == ActionState.SUCCEEDED || action?.state == ActionState.CANCELLED)
@@ -193,7 +195,7 @@ internal constructor(
         for (entry in entries.value.values) {
             if (entry.editor != null) dismiss(entry.request)
         }
-        update(request) { it.copy(editor = BrowserActionEditor(source)) }
+        update(request) { it.copy(editor = BrowserActionEditor(source), problem = null) }
         preflight(request)
     }
 
@@ -312,7 +314,7 @@ internal constructor(
             !entry.pending ||
                 entry.operation != null ||
                 entry.pendingWrite != null ||
-                entry.problem != null ||
+                entry.terminalProblem ||
                 editor.problem == BrowserEditorProblem.InvalidValue ||
                 editor.problem == BrowserEditorProblem.CheckFailed
         )
@@ -328,6 +330,7 @@ internal constructor(
             if (replacement == null) BrowserActionOperation.Applying
             else BrowserActionOperation.Uploading
         run(request, phase) {
+            update(request) { it.copy(problem = null, editor = it.editor?.copy(problem = null)) }
             if (replacement != null) {
                 val selection = replacement.value as BrowserFieldEdit.File
                 try {
@@ -468,6 +471,9 @@ internal constructor(
             return
         }
         run(request, BrowserActionOperation.Reading) {
+            update(request) {
+                if (it.problem == BrowserActionProblem.ReadFailed) it.copy(problem = null) else it
+            }
             try {
                 val action =
                     readWithBoundedRetry({ request in visible.keys }) { service.read(request) }
@@ -532,6 +538,7 @@ internal constructor(
         update(request) {
             it.copy(
                 pendingWrite = kind,
+                problem = null,
                 operation =
                     if (kind == BrowserActionWrite.Apply) BrowserActionOperation.Applying
                     else BrowserActionOperation.Cancelling,
@@ -617,6 +624,7 @@ internal constructor(
             it.copy(
                 operation = BrowserActionOperation.FollowingUp,
                 followup = BrowserFollowup.NeedsProof,
+                problem = null,
             )
         }
         try {
