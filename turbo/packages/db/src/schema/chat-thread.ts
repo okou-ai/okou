@@ -1,15 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  check,
-  foreignKey,
-  index,
-  pgTable,
-  text,
-  unique,
-  uuid,
-} from "drizzle-orm/pg-core";
-import { computerUseHosts } from "./computer-use-host";
+import { check, foreignKey, index, pgTable, unique } from "drizzle-orm/pg-core";
 import { projects } from "./project";
 import { chatThreadColumns } from "../columns/chat-thread";
 
@@ -20,20 +10,7 @@ import { chatThreadColumns } from "../columns/chat-thread";
  */
 export const chatThreads = pgTable(
   "chat_threads",
-  {
-    ...chatThreadColumns(),
-    /** Retired columns omitted from runtime/chat-thread.ts; drop after API drain. */
-    cloudBrowserEnabled: boolean("cloud_browser_enabled")
-      .default(false)
-      .notNull(),
-    workspaceConnectionId: uuid("workspace_connection_id").references(
-      () => {
-        return computerUseHosts.id;
-      },
-      { onDelete: "set null" },
-    ),
-    workspacePath: text("workspace_path"),
-  },
+  chatThreadColumns(),
   (table) => {
     return [
       unique("uq_chat_threads_id_user").on(table.id, table.userId),
@@ -66,10 +43,6 @@ export const chatThreads = pgTable(
         "chk_chat_threads_codex_service_tier",
         sql`${table.codexServiceTier} IS NULL OR ${table.codexServiceTier} IN ('fast', 'ultrafast')`,
       ),
-      check(
-        "chat_threads_computer_access_check",
-        sql`NOT (${table.cloudBrowserEnabled} AND ${table.computerUseHostId} IS NOT NULL)`,
-      ),
       index("idx_chat_threads_user_last_message_id").on(
         table.userId,
         table.lastMessageAt.desc(),
@@ -95,11 +68,6 @@ export const chatThreads = pgTable(
       index("idx_chat_threads_workspace_id")
         .on(table.workspaceId)
         .where(sql`${table.workspaceId} IS NOT NULL`),
-      index("chat_threads_user_workspace_idx")
-        .on(table.userId, table.orgId, table.updatedAt.desc())
-        .where(
-          sql`${table.workspaceConnectionId} IS NOT NULL AND ${table.workspacePath} IS NOT NULL`,
-        ),
     ];
   },
 );
