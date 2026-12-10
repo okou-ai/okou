@@ -6,7 +6,7 @@ use runner_browser::{ProxyStartupError, UpstreamConnector, UpstreamIo};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use tokio::{
     io::DuplexStream,
@@ -34,6 +34,7 @@ impl ProviderConnection {
 pub(super) struct Provider {
     connections: mpsc::Sender<ProviderConnection>,
     pub(super) hold: CancellationToken,
+    pub(super) fail_next: AtomicBool,
     pub(super) attempts: AtomicUsize,
 }
 
@@ -44,6 +45,7 @@ impl Provider {
             Arc::new(Self {
                 connections,
                 hold: CancellationToken::new(),
+                fail_next: AtomicBool::new(false),
                 attempts: 0.into(),
             }),
             receiver,
@@ -59,6 +61,9 @@ impl UpstreamConnector for Provider {
         cancel: CancellationToken,
     ) -> Result<WebSocketStream<Box<dyn UpstreamIo>>, ProxyStartupError> {
         self.attempts.fetch_add(1, Ordering::SeqCst);
+        if self.fail_next.swap(false, Ordering::SeqCst) {
+            return Err(ProxyStartupError::UpstreamUnavailable);
+        }
         let release = CancellationToken::new();
         let (closed, observed) = oneshot::channel();
         self.connections

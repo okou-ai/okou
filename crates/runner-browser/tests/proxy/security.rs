@@ -20,6 +20,9 @@ const RESTRICTED: &[&str] = &[
     "Storage.clearDataForOrigin",
     "Storage.clearDataForStorageKey",
     "Page.getNavigationHistory",
+    "Page.setDownloadBehavior",
+    "Browser.crashGpuProcess",
+    "Browser.getBrowserCommandLine",
     "Browser.setDownloadBehavior",
     "Browser.cancelDownload",
     "Browser.grantPermissions",
@@ -31,6 +34,7 @@ const RESTRICTED: &[&str] = &[
     "Target.disposeBrowserContext",
     "Target.openDevTools",
     "Target.exposeDevToolsProtocol",
+    "Target.setRemoteLocations",
     "Extensions.fixture",
 ];
 
@@ -112,6 +116,22 @@ async fn all_extension_targets_are_omitted_even_on_the_assigned_window() {
                 31,
                 Some("A"),
             );
+            browser.put(
+                "EXT-BLOB-WORKER",
+                "shared_worker",
+                "blob:chrome-extension://another/worker-uuid",
+                -1,
+                -1,
+                None,
+            );
+            browser.put(
+                "EXT-FS-PAGE",
+                "page",
+                "filesystem:chrome-extension://another/temporary/page.html",
+                0,
+                32,
+                None,
+            );
             browser.put("EMPTY-WORKER", "service_worker", "", -1, -1, None);
         })
         .await;
@@ -123,6 +143,8 @@ async fn all_extension_targets_are_omitted_even_on_the_assigned_window() {
         "EXT-PAGE",
         "EXT-WORKER",
         "EXT-BACKGROUND",
+        "EXT-BLOB-WORKER",
+        "EXT-FS-PAGE",
         "EMPTY-WORKER",
         "WORKER",
     ] {
@@ -159,6 +181,10 @@ async fn blocks_extension_navigation_and_creation_before_native_dispatch() {
         "\tchrome-extension://example/page",
         "view-source:chrome-extension://example/page",
         " VIEW-SOURCE:chrome-extension://example/page",
+        "blob:chrome-extension://example/blob-id",
+        " BLOB:CHROME-EXTENSION://example/blob-id",
+        "filesystem:chrome-extension://example/temporary/page",
+        "view-source:blob:chrome-extension://example/blob-id",
     ] {
         assert_eq!(
             client

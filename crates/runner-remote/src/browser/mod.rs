@@ -236,6 +236,7 @@ impl Run {
                 // The API uses 404 for an assignment that no longer belongs to
                 // this Runner. Retire any prior connection when admission denies it.
                 if matches!(&error, Failure::Business(error) if error.denies_authority()) {
+                    self.stop_accepting().await;
                     self.retire(ProxyExitReason::OwnerCancelled).await;
                 }
                 return Err(error);
@@ -254,7 +255,10 @@ impl Run {
             }
         }
         self.retire(ProxyExitReason::Closed).await;
-        admission.check(budget)?;
+        if let Err(error) = admission.check(budget) {
+            self.stop_accepting().await;
+            return Err(error);
+        }
 
         let cancel = self.cancel.child_token();
         let config = ProxyConfig {
@@ -274,14 +278,20 @@ impl Run {
             match admission.wait(budget, &mut start).await {
                 Ok(Ok(proxy)) => Arc::new(proxy),
                 Ok(Err(error)) => {
-                    admission.check(budget)?;
-                    tracing::warn!(
-                        run_id = %self.id,
-                        instance_id = %binding.instance_id,
-                        reason = ?error,
-                        "Browser proxy startup failed",
-                    );
-                    return Err(unavailable());
+                    let failure = match admission.check(budget) {
+                        Ok(()) => {
+                            tracing::warn!(
+                                run_id = %self.id,
+                                instance_id = %binding.instance_id,
+                                reason = ?error,
+                                "Browser proxy startup failed",
+                            );
+                            unavailable()
+                        }
+                        Err(failure) => failure,
+                    };
+                    self.stop_accepting().await;
+                    return Err(failure);
                 }
                 Err(error) => {
                     // Give startup its own cancellation signal and retain its join.
@@ -290,6 +300,7 @@ impl Run {
                     if let Ok(proxy) = start.await {
                         proxy.close(ProxyExitReason::OwnerCancelled.into()).await;
                     }
+                    self.stop_accepting().await;
                     return Err(error);
                 }
             }
@@ -320,6 +331,7 @@ impl Run {
         };
         if let Err(error) = result {
             proxy.close(ProxyExitReason::Closed.into()).await;
+            self.stop_accepting().await;
             return Err(error);
         }
         Ok(browser)
@@ -329,10 +341,12 @@ impl Run {
         if state
             .listener
             .as_ref()
-            .is_some_and(|listener| !listener.task.is_finished())
+            .is_some_and(|listener| !listener.cancel.is_cancelled() && !listener.task.is_finished())
         {
             return Ok(());
         }
+        self.disarm(state);
+        state.listener = None;
         let acceptor = self.endpoint.arm().map_err(|_| {
             tracing::warn!(run_id = %self.id, "Browser CDP listener arm failed");
             unavailable()
@@ -358,13 +372,19 @@ impl Run {
                 },
             };
             let Some(owner) = owner.upgrade() else { return };
-            if accepted.sandbox_id == owner.sandbox_id
-                && let Some(active) = &owner.state().active
-                && !active.cancel.is_cancelled()
-            {
-                active
-                    .proxy
-                    .serve_stream(accepted.stream, accepted.cancelled);
+            if accepted.sandbox_id != owner.sandbox_id {
+                continue;
+            }
+            let proxy = {
+                let state = owner.state();
+                state
+                    .active
+                    .as_ref()
+                    .filter(|active| !active.cancel.is_cancelled())
+                    .map(|active| Arc::clone(&active.proxy))
+            };
+            if let Some(proxy) = proxy {
+                proxy.serve_stream(accepted.stream, accepted.cancelled);
             }
         }
     }
@@ -374,7 +394,7 @@ impl Run {
         let run = Arc::downgrade(self);
         self.watchers.spawn(async move {
             let exit = proxy.wait_closed().await;
-            if let Some(run) = run.upgrade() {
+            let listener = run.upgrade().and_then(|run| {
                 let mut state = run.state();
                 state.record(generation, instance_id, exit);
                 if state
@@ -383,7 +403,14 @@ impl Run {
                     .is_some_and(|active| active.generation == generation)
                 {
                     state.active = None;
+                    run.disarm(&state);
+                    state.listener.take()
+                } else {
+                    None
                 }
+            });
+            if let Some(listener) = listener {
+                let _ = listener.task.await;
             }
         });
     }

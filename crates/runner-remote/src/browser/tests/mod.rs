@@ -647,6 +647,7 @@ async fn authority_denial_retires_an_existing_proxy_and_transient_failure_preser
     assert_eq!(h.use_browser().await["data"]["error"]["status"], 404);
     denial.assert_async().await;
     within(provider.closed).await.unwrap();
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 1);
     assert_eq!(
         h.call("browser.diagnose", json!({})).await["data"]["lastProxyExit"]["reason"],
         "owner-cancelled"
@@ -795,6 +796,7 @@ async fn invalidation_is_bound_to_run_and_instance_and_fences_inflight_startup()
         }
     })
     .await;
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 1);
 
     let pending = h.request("browser.use", json!({}), 6_000).await;
     let provider = h.connection().await;
@@ -894,4 +896,95 @@ async fn unaffiliated_transport_is_rejected_without_an_api_request() {
     within(run.shutdown()).await.unwrap();
     drop(output);
     h.finish().await;
+}
+
+#[tokio::test]
+async fn proxy_exit_and_failed_replacement_disarm_listener_until_reopened() {
+    let h = Harness::new().await;
+    let first_api = h
+        .open_response(
+            "use",
+            200,
+            browser(),
+            json!({"runnerIdentity":h.identity()}),
+        )
+        .await;
+    assert_eq!(h.use_browser().await, sanitized());
+    first_api.delete_async().await;
+    let first_provider = h.connection().await;
+    assert_eq!(h.endpoint.arms.load(Ordering::SeqCst), 1);
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 0);
+
+    // Dropping the last client exits the proxy and disarms the lazy listener.
+    let mut peer = h.dial().await;
+    send_version(&mut peer, 50).await;
+    drop(peer);
+    within(first_provider.closed).await.unwrap();
+    within(async {
+        loop {
+            let exit = h.call("browser.diagnose", json!({})).await["data"]["lastProxyExit"].clone();
+            if exit["reason"] == "last-client-disconnected" {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 1);
+
+    // Reopening re-arms the lazy listener and serves a fresh proxy.
+    let reopen_api = h
+        .open_response(
+            "use",
+            200,
+            browser(),
+            json!({"runnerIdentity":h.identity()}),
+        )
+        .await;
+    assert_eq!(h.use_browser().await, sanitized());
+    reopen_api.delete_async().await;
+    let second_provider = h.connection().await;
+    assert_eq!(h.endpoint.arms.load(Ordering::SeqCst), 2);
+    let mut second_peer = h.dial().await;
+    send_version(&mut second_peer, 51).await;
+
+    // A failed binding replacement retires the old proxy and disarms the listener.
+    let mut replacement = browser();
+    replacement["cdpUrl"] = json!("wss://test.browser-use.com/failed-replacement");
+    let failed_api = h
+        .open_response(
+            "use",
+            200,
+            replacement,
+            json!({"runnerIdentity":h.identity()}),
+        )
+        .await;
+    h.provider.fail_next.store(true, Ordering::SeqCst);
+    assert_eq!(
+        h.use_browser().await["data"]["error"]["code"],
+        "BROWSER_PROXY_UNAVAILABLE"
+    );
+    failed_api.delete_async().await;
+    within(second_provider.closed).await.unwrap();
+    assert_eq!(h.endpoint.disarms.load(Ordering::SeqCst), 2);
+
+    // A subsequent healthy open re-arms cleanly.
+    let third_api = h
+        .open_response(
+            "use",
+            200,
+            browser(),
+            json!({"runnerIdentity":h.identity()}),
+        )
+        .await;
+    assert_eq!(h.use_browser().await, sanitized());
+    third_api.assert_async().await;
+    let third_provider = h.connection().await;
+    assert_eq!(h.endpoint.arms.load(Ordering::SeqCst), 3);
+    let mut third_peer = h.dial().await;
+    send_version(&mut third_peer, 52).await;
+    let endpoint = Arc::clone(&h.endpoint);
+    h.finish().await;
+    within(third_provider.closed).await.unwrap();
+    assert_eq!(endpoint.disarms.load(Ordering::SeqCst), 3);
 }

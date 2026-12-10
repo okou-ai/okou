@@ -34,7 +34,9 @@ pub(super) async fn websocket_url(
     if endpoint.port != 443 {
         write!(request, ":{}", endpoint.port).map_err(|_| ())?;
     }
-    request.push_str("\r\nAccept: application/json\r\nConnection: close\r\n\r\n");
+    request.push_str(
+        "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+    );
     stream.write_all(request.as_bytes()).await.map_err(|_| ())?;
     stream.flush().await.map_err(|_| ())?;
     let body = read_body(&mut BufReader::new(stream)).await?;
