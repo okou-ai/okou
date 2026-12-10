@@ -64,26 +64,15 @@ internal class WorkspacePreviewRecordingTest {
                             Canvas(canvas),
                             size,
                         ) {
-                            val scope = this
-                            outer.record(
-                                Content(scope) {
-                                    phone.record(
-                                        Content(scope) {
-                                            body.record(
-                                                Content(scope) {
-                                                    if (
-                                                        !drawContext.canvas.nativeCanvas
-                                                            .isHardwareAccelerated
-                                                    ) {
-                                                        softwareDraws++
-                                                    }
-                                                    drawRect(color)
-                                                },
-                                            )
-                                        },
-                                    )
-                                },
-                            )
+                            recordContent(outer) {
+                                recordContent(phone) {
+                                    recordContent(body) {
+                                        if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated)
+                                            softwareDraws++
+                                        drawRect(color)
+                                    }
+                                }
+                            }
                         }
                     } finally {
                         frame.endRecording()
@@ -120,6 +109,13 @@ internal class WorkspacePreviewRecordingTest {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private fun DrawScope.recordContent(
+        snapshot: WorkspacePageSnapshot,
+        draw: DrawScope.() -> Unit,
+    ) {
+        snapshot.record(Content(this, draw))
     }
 
     private class Content(scope: DrawScope, private val draw: DrawScope.() -> Unit) :

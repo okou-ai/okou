@@ -3397,9 +3397,13 @@ internal fun OkouApp(
             rememberWorkspaceBackPreview(window)
         else null
     fun workspaceContent(): @Composable () -> Unit = {
-        // This owner remains mounted while a phone search result replaces the list.
+        // A chat result hides Search until Back, while a tool detail keeps its route open.
         val searchPreviews =
-            if (!managingChatConnectors && animateNavigation && (showList || searchActive))
+            if (
+                !managingChatConnectors &&
+                    animateNavigation &&
+                    (showList || returnSearchRoute().isOpen)
+            )
                 rememberWorkspaceSearchPreviews(window)
             else null
         Column(Modifier.fillMaxSize()) {
