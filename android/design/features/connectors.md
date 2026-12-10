@@ -323,7 +323,6 @@ directly to the input, restoring draft, caret and keyboard.
 - Verify light and dark themes, 320dp at 200% font scale, and short and wide
   layouts. Check that long names wrap, the search and menus remain accessible,
   and Apply stays reachable with save feedback.
-
 - From a workflow, open `View connections` and return. Verify the connector
   slides in and reverses on Back, the workflow keeps its position, and focus
   returns to the opening control.

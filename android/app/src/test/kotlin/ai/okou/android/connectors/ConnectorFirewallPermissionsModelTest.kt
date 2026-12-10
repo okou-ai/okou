@@ -96,6 +96,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             val preview = model.await { !it.canEditPermissions }
             assertNotNull(preview.permissions.data)
             assertNull(preview.permissionGrants.data)
+            assertNull(preview.permissionGrants.failure)
             assertTrue(preview.permissionDraft.edits.isEmpty())
         }
     }
@@ -127,5 +128,57 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             assertEquals(2, fixture.firewallWrites.size)
             assertEquals(JsonPrimitive("replace"), fixture.firewallWrites.last()["mode"])
             assertEquals(0, fixture.firewallWrites.last().getValue("grants").jsonArray.size)
+        }
+
+    @Test
+    fun uncertainSaveFailureRetainsDraftWithoutUnsolicitedReadback() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            val readsBefore = fixture.firewallReads.size
+            fixture.firewallWriteStatus = 500
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            model.savePermissions()
+            val failed = model.await { it.permissionSave == ConnectorPermissionSave.Failed }
+            assertEquals(
+                mapOf(CALENDAR_WRITE to ConnectorFirewallChoice.Deny),
+                failed.permissionDraft.edits,
+            )
+            assertNull(failed.permissionGrants.confirmedAt)
+            assertEquals(readsBefore, fixture.firewallReads.size)
+        }
+
+    @Test
+    fun deniedSaveClearsGrantsAndLeavesSaveIdle() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.firewallWriteStatus = 403
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            model.savePermissions()
+            val denied = model.await {
+                it.permissionSave == ConnectorPermissionSave.Idle && !it.canEditPermissions
+            }
+            assertEquals(ConnectorReadFailure.Unavailable, denied.permissionGrants.failure)
+            assertTrue(denied.permissionDraft.edits.isEmpty())
+        }
+
+    @Test
+    fun reopeningFreshPermissionsSilentlyRefreshesGrants() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            model.hidePermissions()
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_READ, "allow")
+            model.showPermissions()
+            assertNotNull(model.uiState.value.permissionGrants.data)
+            val refreshed = model.await {
+                it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
+                    ConnectorFirewallPolicy.Allow
+            }
+            assertEquals(
+                ConnectorFirewallPolicy.Allow,
+                refreshed.permissionGrants.data?.get(CALENDAR_READ)?.policy,
+            )
         }
 }

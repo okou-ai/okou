@@ -82,6 +82,7 @@ internal class ConnectorApiFixture(
     @Volatile var denyPermissionReads = false
     @Volatile var firewallPermissionCategories: JsonObject? = null
     @Volatile var firewallWriteStatus: Int? = null
+    @Volatile var firewallWriteStatusForSlug: ((String) -> Int?)? = null
     @Volatile var firewallWriteGate: CountDownLatch? = null
     val firewallWriteStarted = CountDownLatch(1)
     val firewallReads = CopyOnWriteArrayList<String>()
@@ -462,12 +463,13 @@ internal class ConnectorApiFixture(
         if (targetSlug == null) return rejected(400)
         if (payload != null && payload["target"] != target(targetSlug)) return rejected(400)
         if (!write) firewallReads += targetSlug
-        if (accounts.values.none { it.slug == targetSlug }) return rejected(404)
+        if (synchronized(accounts) { accounts.values.none { it.slug == targetSlug } })
+            return rejected(404)
         if (payload != null) {
             firewallWrites += payload
             firewallWriteStarted.countDown()
             firewallWriteGate?.await()
-            firewallWriteStatus?.let {
+            (firewallWriteStatusForSlug?.invoke(targetSlug) ?: firewallWriteStatus)?.let {
                 return rejected(it)
             }
         }

@@ -127,4 +127,45 @@ class ConnectorFirewallPermissionsDraftTest {
         )
         assertNull(draft.savePlan(catalog, grants, expiry))
     }
+
+    @Test
+    fun pruneDropsRevertedRuleWithoutHidingConcurrentBaselineChange() {
+        val grants =
+            mapOf(
+                "events_read" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null),
+            )
+        val draft =
+            ConnectorFirewallDraft()
+                .stage(listOf("events_read"), ConnectorFirewallChoice.Deny)
+                .stage(listOf("events_write"), ConnectorFirewallChoice.Deny)
+                .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
+                .prune(catalog, grants, now)
+        assertEquals(mapOf("events_write" to ConnectorFirewallChoice.Deny), draft.edits)
+        val updated =
+            mapOf(
+                "events_read" to
+                    ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, now + 1.hours),
+            )
+        assertEquals(
+            ConnectorFirewallRule(ConnectorFirewallPolicy.Allow, now + 1.hours),
+            draft.rule(catalog, updated, "events_read", now),
+        )
+        assertEquals(
+            ConnectorFirewallSavePlan(false, mapOf("events_write" to ConnectorFirewallChoice.Deny)),
+            draft.savePlan(catalog, updated, now),
+        )
+    }
+
+    @Test
+    fun pruneAfterResetRestoresCleanDraftWhenMatchingConfirmedGrants() {
+        val grants =
+            mapOf(
+                "events_write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null),
+            )
+        val draft =
+            ConnectorFirewallDraft(resetPending = true)
+                .stage(listOf("events_write"), ConnectorFirewallChoice.AllowAlways)
+                .prune(catalog, grants, now)
+        assertEquals(ConnectorFirewallDraft(), draft)
+    }
 }

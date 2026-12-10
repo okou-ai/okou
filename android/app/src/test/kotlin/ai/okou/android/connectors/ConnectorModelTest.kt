@@ -233,6 +233,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertTrue(restored.accountsFor(CONNECTOR_CALENDAR).isNotEmpty())
             assertFalse(restored.canChangeAccounts)
             assertTrue(restored.permissions.data?.permissions?.isNotEmpty() == true)
+            assertTrue(restored.permissionGrants.data != null)
 
             clock += 1.minutes
             assertEquals(restored, model.uiState.value)
@@ -250,6 +251,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.hidePermissions()
             model.showPermissions()
             assertNull(model.uiState.value.permissions.data)
+            assertNull(model.uiState.value.permissionGrants.data)
             model.setOpen(false)
             model.setOpen(true)
             val expired = model.uiState.value

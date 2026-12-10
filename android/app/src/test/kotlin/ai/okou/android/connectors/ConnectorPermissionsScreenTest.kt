@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -130,20 +131,78 @@ class ConnectorPermissionsScreenTest {
             compose.onNodeWithTag(entry).assertIsDisplayed()
         }
 
+    @Test
+    fun unconnectedServiceShowsReadOnlyDefaultsWithoutEditControls() =
+        withEditor(slug = "gmail", categorized = false) { fixture, _ ->
+            awaitText("Connect an account to edit these permissions.")
+            compose.onNodeWithText("读取邮件").assertIsDisplayed()
+            compose.onNodeWithText("Other endpoints").assertIsDisplayed()
+            assertTrue(
+                compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
+            )
+            compose.onNodeWithText("Apply").assertDoesNotExist()
+            compose.onNodeWithText("Cancel").assertDoesNotExist()
+            compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+            assertTrue(fixture.firewallReads.isEmpty())
+        }
+
+    @Test
+    fun transientAccountReadFailureShowsLoadFailureWithoutRetryButton() =
+        withEditor(
+            categorized = false,
+            configure = {
+                it.failAccountReads = true
+                it.accountRetryAfterSeconds = 0
+                it.failChatOverview = true
+            },
+        ) { _, _ ->
+            awaitText("Couldn’t load")
+            compose
+                .onNodeWithText("Connect an account to edit these permissions.")
+                .assertDoesNotExist()
+            compose.onNodeWithText("Retry").assertDoesNotExist()
+            compose.onNodeWithText("Apply").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").assertIsEnabled()
+        }
+
+    @Test
+    fun uncategorizedAllPermissionsExcludesOtherEndpointsAndEmptySearchCanClear() =
+        withEditor(categorized = false) { _, model ->
+            awaitText("All permissions")
+            compose.onNodeWithText("All permissions").performClick()
+            compose.onNodeWithText("Allow for 1h").performClick()
+            compose.onNodeWithText("Apply").assertIsEnabled()
+            compose.runOnIdle {
+                assertTrue(OTHER_CONNECTOR_ENDPOINTS !in model.uiState.value.permissionDraft.edits)
+            }
+            compose
+                .onNodeWithContentDescription("Search permissions")
+                .performTextReplacement("no-matching-rule")
+            awaitText("Clear search")
+            compose.onNodeWithText("Clear search").performClick()
+            awaitText("All permissions")
+        }
+
     private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
 
     private fun withEditor(
+        slug: String = CONNECTOR_CALENDAR,
+        categorized: Boolean = true,
         dark: Boolean = false,
         wide: Boolean = false,
         restoration: StateRestorationTester? = null,
+        configure: (ConnectorApiFixture) -> Unit = {},
         verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
         ConnectorApiFixture().use { fixture ->
-            fixture.firewallPermissionCategories =
-                Json.parseToJsonElement(
-                        """{"categories":{"读取日历与日程":"Calendar"},"displayOrder":["Calendar"]}""",
-                    )
-                    .jsonObject
+            if (categorized) {
+                fixture.firewallPermissionCategories =
+                    Json.parseToJsonElement(
+                            """{"categories":{"读取日历与日程":"Calendar"},"displayOrder":["Calendar"]}""",
+                        )
+                        .jsonObject
+            }
+            configure(fixture)
             val store = ViewModelStore()
             val model = compose.runOnIdle {
                 ViewModelProvider.create(
@@ -171,7 +230,7 @@ class ConnectorPermissionsScreenTest {
                         } else {
                             DirectConnectorDetailScreen(
                                 model,
-                                CONNECTOR_CALENDAR,
+                                slug,
                                 initialPermissions = true,
                             ) {}
                         }

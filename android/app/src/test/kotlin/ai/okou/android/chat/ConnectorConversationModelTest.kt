@@ -92,6 +92,91 @@ class ConnectorConversationModelTest {
         }
 
     @Test
+    fun partialBatchApplyFailureIsNotClearedByOwnPermissionInvalidation() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                fixture.authorizeGmail()
+                fixture.firewallWriteStatusForSlug = { if (it == "gmail") 503 else null }
+                val changes =
+                    MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 4)
+                val firstId = "30000000-0000-4000-8000-000000000005"
+                val siblingId = "30000000-0000-4000-8000-000000000006"
+                val calendarPermission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                val gmailPermission = Permission("gmail", "读取邮件")
+                val batchRequest =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(calendarPermission, gmailPermission),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    )
+                val siblingRequest =
+                    ConnectorConversationRequest(
+                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                        null,
+                        ConnectorConversationAction.Permissions(
+                            listOf(calendarPermission),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = false,
+                        ),
+                    )
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = ViewModelStore()
+                try {
+                    val authorization = ConnectorModel(fixture.service, { true }) { throw it }
+                    store.put("authorization", authorization)
+                    val model =
+                        ConnectorConversationModel(
+                            fixture.service,
+                            TestChatComposerService(),
+                            authorization,
+                            {},
+                            { if (it !is ApiFailure.Http || it.status != 503) throw it },
+                            permissionInvalidations = changes,
+                            onPermissionsChanged = {
+                                changes.tryEmit(ConnectorPermissionInvalidation.CardApplied(it))
+                            },
+                        )
+                    store.put("conversation", model)
+                    model.activate(firstId, batchRequest)
+                    model.activate(siblingId, siblingRequest)
+                    val ready =
+                        model.state.first {
+                            it.entries[firstId]?.phase == Phase.Ready &&
+                                it.entries[siblingId]?.phase == Phase.Ready
+                        }
+                    model.confirmPolicy(
+                        firstId,
+                        ready.entries.getValue(firstId),
+                        PermissionDuration.Hour,
+                    )
+                    val settled =
+                        model.state.first {
+                            it.entries[firstId]?.phase == Phase.ApplyFailed &&
+                                it.entries[siblingId]?.let { sibling ->
+                                    sibling.phase == Phase.Ready && !sibling.needsPolicyChange
+                                } == true
+                        }
+                    runCurrent()
+                    assertEquals(Phase.ApplyFailed, model.state.value.entries[firstId]?.phase)
+                    assertEquals(
+                        true,
+                        settled.entries.getValue(siblingId).permissions.single().allowed,
+                    )
+                } finally {
+                    store.clear()
+                    runCurrent()
+                    Dispatchers.resetMain()
+                }
+            }
+        }
+
+    @Test
     fun visibleTimedGrantFallsBackToTheDefaultAtExpiryWithoutSendingOrPolling() =
         runTest(timeout = 5.seconds) {
             val now = Instant.parse("2026-12-10T00:00:00Z")
