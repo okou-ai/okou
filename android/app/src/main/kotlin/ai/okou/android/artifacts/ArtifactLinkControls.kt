@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ConfirmedShareLink
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.ShareLinkCurrentAccess
@@ -9,8 +11,7 @@ import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.copyPlainText
-import ai.okou.android.hasSystemClipboardFeedback
+import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.shareLinkScopeLabel
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -23,15 +24,18 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -40,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 internal class ArtifactLinkActions(
@@ -59,27 +64,25 @@ private enum class LinkPanel {
 
 @Composable
 internal fun ArtifactLinkControls(
+    previewId: String,
     source: ArtifactLinkSource?,
     title: String,
     model: ArtifactCatalogModel,
-    onLinkCopied: (Int) -> Unit,
+    onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     content: @Composable (ArtifactLinkActions?) -> Unit,
 ) {
-    val editor = remember(model, source) { source?.let(model::linkEditor) }
+    val editor = remember(model, previewId, source) { source?.let(model::linkEditor) }
     val state = editor?.state?.collectAsStateWithLifecycle()?.value
-    var panel by remember(editor) { mutableStateOf<LinkPanel?>(null) }
-    val scope = rememberCoroutineScope()
+    val interactive = LocalWorkspacePaneInteractive.current
+    var panel by remember(editor, interactive) { mutableStateOf<LinkPanel?>(null) }
+    val scope = key(editor, interactive) { rememberCoroutineScope() }
     val clipboard = LocalClipboard.current
+    val reportCopyFeedback by rememberUpdatedState(onLinkCopyFeedback)
     fun copy(link: ArtifactLink) {
         scope.launch {
-            clipboard.copyPlainText(link.address.toString())
-            if (!hasSystemClipboardFeedback) {
-                onLinkCopied(
-                    if (link.audience == ArtifactAudience.PRIVATE)
-                        R.string.artifact_private_link_copied
-                    else R.string.artifact_link_copied,
-                )
-            }
+            val notice = clipboard.copyArtifactLink(link)
+            ensureActive()
+            notice?.let(reportCopyFeedback)
         }
     }
 
@@ -109,17 +112,27 @@ internal fun ArtifactLinkControls(
             if (editor.state.value.phase == ArtifactLinkPhase.ReadFailed) editor.refresh()
             onPauseOrDispose {}
         }
-        ArtifactLinkPanel(
-            activePanel,
-            title,
-            state,
-            select = editor::select,
-            save = editor::save,
-            copy = ::copy,
-            dismiss = { panel = null },
-        )
+        key(editor, activePanel) {
+            ArtifactLinkPanel(
+                activePanel,
+                title,
+                state,
+                select = editor::select,
+                save = editor::save,
+                onLinkCopyFeedback = { reportCopyFeedback(it) },
+                dismiss = { panel = null },
+            )
+        }
     }
 }
+
+private suspend fun Clipboard.copyArtifactLink(link: ArtifactLink): CopyFeedbackNotice? =
+    copyPlainTextWithFeedback(
+        link.address.toString(),
+        if (link.audience == ArtifactAudience.PRIVATE) R.string.artifact_private_link_copied
+        else R.string.artifact_link_copied,
+        R.string.artifact_link_copy_failed,
+    )
 
 @Composable
 internal fun ArtifactOverflowMenu(
@@ -230,13 +243,16 @@ private fun ArtifactLinkPanel(
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
     save: () -> Unit,
-    copy: (ArtifactLink) -> Unit,
+    onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     dismiss: () -> Unit,
 ) {
     val confirmed = state.confirmed
     val usable = state.usable
     val context = LocalContext.current
-    var handoffFailed by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboard.current
+    val copyScope = key(usable?.address, usable?.audience) { rememberCoroutineScope() }
+    var copying by remember(usable?.address, usable?.audience) { mutableStateOf(false) }
+    var actionFailure by remember(usable?.address, usable?.audience) { mutableStateOf<Int?>(null) }
     val manage = panel == LinkPanel.Manage
     val privateLink = usable?.audience == ArtifactAudience.PRIVATE
     val normalAction =
@@ -252,19 +268,33 @@ private fun ArtifactLinkPanel(
     val shareTitle = usable?.let { audienceLabel(it.audience, it.organization) }
     val message =
         when {
-            handoffFailed -> R.string.artifact_link_handoff_failed
             state.phase == ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
             state.phase == ArtifactLinkPhase.SaveFailed -> R.string.artifact_link_save_failed
-            else -> null
+            else -> actionFailure
         }
     fun submit() {
         if (manage) {
             save()
         } else if (usable != null) {
             if (privateLink) {
-                copy(usable)
-                dismiss()
+                if (copying) return
+                copying = true
+                actionFailure = null
+                copyScope.launch {
+                    try {
+                        val notice = clipboard.copyArtifactLink(usable)
+                        ensureActive()
+                        if (notice?.isError == true) {
+                            actionFailure = notice.message
+                        } else {
+                            notice?.let(onLinkCopyFeedback)
+                            dismiss()
+                        }
+                    } finally {
+                        copying = false
+                    }
+                }
                 return
             }
             val intent =
@@ -273,16 +303,14 @@ private fun ArtifactLinkPanel(
                     putExtra(Intent.EXTRA_TEXT, usable.address.toString())
                     putExtra(Intent.EXTRA_TITLE, shareTitle)
                 }
-            handoffFailed =
-                try {
-                    context.startActivity(Intent.createChooser(intent, null))
-                    dismiss()
-                    false
-                } catch (_: ActivityNotFoundException) {
-                    true
-                } catch (_: SecurityException) {
-                    true
-                }
+            try {
+                context.startActivity(Intent.createChooser(intent, null))
+                dismiss()
+            } catch (_: ActivityNotFoundException) {
+                actionFailure = R.string.artifact_link_handoff_failed
+            } catch (_: SecurityException) {
+                actionFailure = R.string.artifact_link_handoff_failed
+            }
         }
     }
     SettingsSheet(
@@ -306,8 +334,8 @@ private fun ArtifactLinkPanel(
                     listOf(R.string.artifact_link_loading) +
                         if (manage) listOf(R.string.instructions_save, R.string.settings_saving)
                         else listOf(R.string.artifact_copy_link, R.string.artifact_share_link),
-                enabled = if (manage) state.canSave else usable != null,
-                pending = state.busy || state.phase == ArtifactLinkPhase.Loading,
+                enabled = if (manage) state.canSave else usable != null && !copying,
+                pending = state.busy || state.phase == ArtifactLinkPhase.Loading || copying,
                 status = message,
                 statusLabels =
                     listOf(
@@ -315,6 +343,7 @@ private fun ArtifactLinkPanel(
                         R.string.artifact_link_load_failed,
                         R.string.artifact_link_save_failed,
                         R.string.artifact_link_handoff_failed,
+                        R.string.artifact_link_copy_failed,
                     ),
                 onClick = ::submit,
             )

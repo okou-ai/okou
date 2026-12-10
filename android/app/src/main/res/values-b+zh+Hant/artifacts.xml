@@ -92,6 +92,7 @@
     <string name="artifact_link_workspace">工作區成員</string>
     <string name="artifact_link_public">知道連結的任何人</string>
     <string name="artifact_link_copied">已複製連結</string>
+    <string name="artifact_link_copy_failed">無法複製連結。</string>
     <string name="artifact_private_link_copied">已複製連結，僅你和受邀人員可以開啟。</string>
     <string name="artifact_private_link_hint">僅你和受邀人員可以開啟這個連結。</string>
     <string name="artifact_link_version">版本 %1$d</string>

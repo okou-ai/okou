@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
@@ -284,10 +285,11 @@ internal fun ArtifactSelectionPreview(
             onSource?.invoke(it)
         }
         ArtifactLinkControls(
+            id,
             preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
             preview?.item?.title.orEmpty(),
             model,
-            export.onLinkCopied,
+            export.onLinkCopyFeedback,
         ) { links ->
             if (
                 imagePreview.isImage ||
@@ -424,7 +426,7 @@ internal data class ArtifactExportControls(
     val result: ArtifactSaveResult?,
     val save: (ArtifactSave) -> Unit,
     val share: (() -> Unit)?,
-    val onLinkCopied: (Int) -> Unit,
+    val onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     val onBrowserLaunchFailure: () -> Unit,
     val leavePreview: () -> Unit,
 )
@@ -518,7 +520,10 @@ internal fun rememberArtifactExportControls(
                 }
             },
             share = share,
-            onLinkCopied = { copyResult = FeedbackReceipt(it) },
+            onLinkCopyFeedback = { notice ->
+                val receipt = FeedbackReceipt(notice.message)
+                if (notice.isError) actionFailures.add(receipt) else copyResult = receipt
+            },
             onBrowserLaunchFailure = {
                 actionFailures.add(FeedbackReceipt(R.string.browser_unavailable))
             },

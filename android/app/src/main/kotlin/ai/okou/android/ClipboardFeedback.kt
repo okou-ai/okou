@@ -13,7 +13,7 @@ import kotlinx.coroutines.CancellationException
 internal val hasSystemClipboardFeedback: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-internal suspend fun Clipboard.copyPlainText(text: String) {
+private suspend fun Clipboard.copyPlainText(text: String) {
     setClipEntry(ClipEntry(ClipData.newPlainText(null, text)))
 }
 

@@ -359,6 +359,12 @@ Content load has its own state. In an open menu or panel place failure
 near the action. A direct action failure can use one origin Snackbar.
 In the preview pane, a confirmed export failure takes priority over
 `Saved` and link-copy results.
+If Android rejects a clipboard write, show `Couldn’t copy link.` on all
+supported releases. Keep an open Share link panel and its confirmed link
+visible for retry. For Copy link from the overflow menu, show the failure in
+the originating preview Snackbar. Switching previews retires pending copy
+feedback. On Android 12L and earlier, a successful copy shows the app’s
+confirmation. Android 13 and later show the system clipboard confirmation.
 On downgraded preview-only access, mark `Preview only` and keep permitted
 preview, source and link actions. Disable original-dependent exports
 by capability. System share handoff confirms Android received the
@@ -404,3 +410,9 @@ cancelling system UI restores item, zoom, scroll and focus.
   and 200% font scale. Check all three descriptions and the source workspace
   name, initial selected-row focus, URL wrapping, and stable action and
   status placement during a permission change.
+- Reject Copy link in a private Share link panel, then retry. Verify the
+  address stays visible, the inline error reserves the same action position,
+  and the panel closes after a successful copy. Reject Copy link in the
+  overflow menu and verify the preview Snackbar takes priority over a copy or
+  save confirmation. Switch previews during a copy and check that no result
+  appears on the new preview.

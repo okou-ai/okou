@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,6 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -42,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
@@ -49,11 +53,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35])
     fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
-        if (Build.VERSION.SDK_INT == 32) {
-            // Robolectric does not grant Core's manifest-declared receiver permission on API 32.
-            shadowOf(app)
-                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
-        }
+        grantApi32ReceiverPermission()
         val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = false)
         fixture.install()
         val previous = app.fixture.commandResponse
@@ -118,6 +118,56 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             reads,
         )
         assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test
+    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
+    fun overflowCopyFailurePreemptsConfirmationAndCanBeRetried() {
+        grantApi32ReceiverPermission()
+        val fixture = ArtifactApiFixture(app.fixture).apply { install() }
+        val previous = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.path == "/api/artifacts/${fixture.checklist.id}/visibility") {
+                policy(fixture.checklist.id, "public")
+            } else previous(request)
+        }
+        openArtifact(fixture, fixture.checklist.title)
+        val clipboard = testClipboard()
+        val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
+        val confirmation = compose.onNodeWithText("Link copied")
+        val error =
+            compose.onNode(
+                hasText("Couldn’t copy link.") and
+                    hasAnyAncestor(hasTestTag("artifact_action_feedback")),
+            )
+
+        copyFromOverflow()
+        assertEquals(sharedLink, clipboardText(clipboard))
+        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
+        else confirmation.assertDoesNotExist()
+
+        compose.runOnIdle {
+            clipboard.setPrimaryClip(ClipData.newPlainText(null, "previous"))
+            shadow.rejection = CancellationException("Copy cancelled")
+        }
+        copyFromOverflow()
+        error.assertDoesNotExist()
+        assertEquals("previous", clipboardText(clipboard))
+
+        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
+        copyFromOverflow()
+        error.assertIsDisplayed()
+        confirmation.assertDoesNotExist()
+        assertEquals("previous", clipboardText(clipboard))
+        compose.mainClock.advanceTimeBy(5_500)
+        error.assertDoesNotExist()
+        confirmation.assertDoesNotExist()
+
+        compose.runOnIdle { shadow.rejection = null }
+        copyFromOverflow()
+        assertEquals(sharedLink, clipboardText(clipboard))
+        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
+        else confirmation.assertDoesNotExist()
     }
 
     @Test
@@ -371,6 +421,29 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Manage access")
         compose.onNodeWithText("Manage access").performClick()
         awaitText("Current access · Only me")
+    }
+
+    private fun grantApi32ReceiverPermission() {
+        if (Build.VERSION.SDK_INT == 32) {
+            // Robolectric does not grant Core's manifest-declared receiver permission on API 32.
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+    }
+
+    private fun copyFromOverflow() {
+        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        awaitText("Copy link")
+        compose.onNodeWithText("Copy link").performClick()
+    }
+
+    private fun testClipboard() = compose.runOnIdle {
+        checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+    }
+
+    private fun clipboardText(clipboard: ClipboardManager) = compose.runOnIdle {
+        clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     }
 
     private fun shareFromPanel() {
