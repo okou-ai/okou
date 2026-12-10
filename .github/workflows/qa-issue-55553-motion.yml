@@ -1,0 +1,17 @@
+name: Android P2 motion acceptance
+run-name: API 35 motion acceptance for ${{ github.sha }}
+
+on:
+  push:
+    branches:
+      - qa/issue-55553-motion-device
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    uses: ./.github/workflows/android-screenshots.yml
+    with:
+      commit_sha: ${{ github.sha }}
+      script_path: android/screenshots/issue-55553-motion/run.sh
