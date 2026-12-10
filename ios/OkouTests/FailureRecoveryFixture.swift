@@ -78,6 +78,11 @@ final class FailureRecoveryFixture: Sendable {
     http = ChatHTTPFixture { request in
       let path = request.url!.path
       let threadPath = "/api/chat-threads/\(ModelHTTPFixtures.threadID)"
+      if let response = Self.staticResponse(
+        path: path, method: request.httpMethod, threadPath: threadPath)
+      {
+        return response
+      }
       switch path {
       case "/api/chat-threads/snapshot":
         try requireListSnapshotRead(request)
@@ -87,12 +92,6 @@ final class FailureRecoveryFixture: Sendable {
             """)
       case "/api/chat-threads/events":
         return await Self.threadEventsResponse(request, state: state)
-      case "/api/indicators":
-        return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-      case threadPath + "/event-snapshot":
-        return ChatHTTPResponse(
-          status: 404,
-          body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
       case threadPath + "/event-rows":
         let since =
           URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
@@ -105,8 +104,6 @@ final class FailureRecoveryFixture: Sendable {
               "{\"rows\":[\(value.rows.dropFirst(since).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(id)\",\"lastSeqId\":\(last)},\"hasMore\":false}"
           )
         }
-      case threadPath where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case threadPath + "/composer-draft":
         if request.httpMethod == "PATCH" {
           let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
@@ -115,16 +112,8 @@ final class FailureRecoveryFixture: Sendable {
         }
         return try ChatHTTPResponse(
           json: state.value.withLock { $0.draft })
-      case "/api/web/file-url":
-        return ChatHTTPResponse(body: #"{"url":"https://file.example.invalid/draft"}"#)
-      case "/api/uploads/prepare":
-        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Upload unavailable"}}"#)
       case threadPath + "/mark-read" where request.httpMethod == "POST":
         return await Self.readReceiptResponse(state: state)
-      case threadPath + "/usage" where request.httpMethod == "POST":
-        return ChatHTTPResponse(body: #"{"runs":[]}"#)
-      case threadPath + "/connector-selections":
-        return ChatHTTPResponse(body: #"{"selections":[]}"#)
       case threadPath + "/metadata":
         return await Self.metadataResponse(state: state)
       case threadPath + "/model-selection":
@@ -146,6 +135,31 @@ final class FailureRecoveryFixture: Sendable {
         let response = try ModelHTTPFixtures.response(request)
         return state.value.withLock { $0.modelResponses[path] } ?? response
       }
+    }
+  }
+
+  private static func staticResponse(
+    path: String, method: String?, threadPath: String
+  ) -> ChatHTTPResponse? {
+    switch path {
+    case "/api/indicators":
+      return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+    case threadPath + "/event-snapshot":
+      return ChatHTTPResponse(
+        status: 404,
+        body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+    case threadPath where method == "GET":
+      return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+    case "/api/web/file-url":
+      return ChatHTTPResponse(body: #"{"url":"https://file.example.invalid/draft"}"#)
+    case "/api/uploads/prepare":
+      return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Upload unavailable"}}"#)
+    case threadPath + "/usage" where method == "POST":
+      return ChatHTTPResponse(body: #"{"runs":[]}"#)
+    case threadPath + "/connector-selections":
+      return ChatHTTPResponse(body: #"{"selections":[]}"#)
+    default:
+      return nil
     }
   }
 
