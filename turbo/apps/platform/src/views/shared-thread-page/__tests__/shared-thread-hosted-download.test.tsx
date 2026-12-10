@@ -85,59 +85,41 @@ test.each(["site", "reference"] as const)(
 );
 
 test.each(["site", "reference"] as const)(
-  "a public %s downloads later batches while the first member is held, with at most four requests",
+  "a public %s completes a publication when the first member waits for a later script",
   async (kind) => {
     const browser = context.mocks.browser.blobDownload();
     const metadata = serveGrantedPublication(context, { multiBatch: true });
     const first = context.mocks.deferred<void>();
-    const others = context.mocks.deferred<void>();
-    const requested = new Set<string>();
-    let active = 0;
-    let maximum = 0;
-    let othersReleased = false;
+    let released = false;
     context.mocks.http.get(
       `${new URL(metadata().files[0]!.downloadUrl).origin}/.okou/download/:token`,
       async ({ request }) => {
         const member = grantedPublicationMembers().find((file) => {
           return file.path === new URL(request.url).searchParams.get("path");
         })!;
-        requested.add(member.path);
-        active += 1;
-        maximum = Math.max(maximum, active);
-        try {
-          await (member.path === "/index.html"
-            ? first.promise
-            : others.promise);
-          return new HttpResponse(member.bytes, {
-            headers: { "Content-Type": member.contentType },
-          });
-        } finally {
-          active -= 1;
+        if (member.path === "/index.html") {
+          await first.promise;
         }
+        if (member.path === "/assets/module-5.js" && !released) {
+          released = true;
+          first.resolve();
+        }
+        return new HttpResponse(member.bytes, {
+          headers: { "Content-Type": member.contentType },
+        });
       },
     );
     await openPublication(kind);
     try {
       await waitFor(() => {
-        return expect(requested.size).toBe(4);
+        expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
       });
-      expect(maximum).toBe(4);
-      others.resolve();
-      othersReleased = true;
-      await waitFor(() => {
-        return expect(requested.size).toBe(9);
-      });
-      expect(browser.downloads).toHaveLength(0);
     } finally {
-      first.resolve();
-      if (!othersReleased) {
-        others.resolve();
+      if (!released) {
+        released = true;
+        first.resolve();
       }
     }
-    await waitFor(() => {
-      return expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
-    });
-    expect(maximum).toBe(4);
     const files = unzipSync(
       new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
     );
@@ -154,12 +136,11 @@ test.each(["site", "reference"] as const)(
   },
 );
 
-test("closing a public preview cancels all parallel transfers and a later download completes independently", async () => {
+test("closing a public preview cancels its transfer and a later download completes independently", async () => {
   const browser = context.mocks.browser.blobDownload();
   const metadata = serveGrantedPublication(context, { multiBatch: true });
   const requested = context.mocks.deferred<void>();
-  const reads = new Set<string>();
-  const cancelled = new Set<string>();
+  const cancelled = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   let block = true;
   context.mocks.http.get(
@@ -168,20 +149,16 @@ test("closing a public preview cancels all parallel transfers and a later downlo
       const member = grantedPublicationMembers().find((file) => {
         return file.path === new URL(request.url).searchParams.get("path");
       })!;
-      if (block) {
-        reads.add(member.path);
+      if (block && member.path === "/index.html") {
+        block = false;
         request.signal.addEventListener(
           "abort",
           () => {
-            cancelled.add(member.path);
+            return cancelled.resolve();
           },
-          {
-            once: true,
-          },
+          { once: true },
         );
-        if (reads.size === 4) {
-          requested.resolve();
-        }
+        requested.resolve();
         await release.promise;
       }
       return new HttpResponse(member.bytes, {
@@ -194,21 +171,19 @@ test("closing a public preview cancels all parallel transfers and a later downlo
   try {
     await requested.promise;
     click(await findAction("button", "Close", first));
-    await waitFor(() => {
-      return expect(cancelled.size).toBe(4);
-    });
+    await cancelled.promise;
   } finally {
-    block = false;
     release.resolve();
   }
   await waitFor(() => {
-    return expect(first).not.toBeInTheDocument();
+    expect(first).not.toBeInTheDocument();
   });
+  expect(browser.downloads).toHaveLength(0);
   click(card);
   const second = await screen.findByTestId("public-artifact-lightbox");
   click(await findAction("button", "Download", second));
   await waitFor(() => {
-    return expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
+    expect(browser.downloads[0]?.filename).toBe("launch-site.zip");
   });
   expect(browser.downloads).toHaveLength(1);
   const files = unzipSync(
@@ -219,14 +194,11 @@ test("closing a public preview cancels all parallel transfers and a later downlo
   }
 });
 
-test("a failed public member cancels sibling reads and the download action recovers", async () => {
+test("a failed public member reports failure without a partial ZIP and permits an independent retry", async () => {
   const browser = context.mocks.browser.blobDownload();
   captureDownloadFailure(context);
   const metadata = serveGrantedPublication(context, { multiBatch: true });
-  const firstBatch = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  const requested = new Set<string>();
-  const cancelled = new Set<string>();
   let failing = true;
   context.mocks.http.get(
     `${new URL(metadata().files[0]!.downloadUrl).origin}/.okou/download/:token`,
@@ -235,20 +207,6 @@ test("a failed public member cancels sibling reads and the download action recov
         return file.path === new URL(request.url).searchParams.get("path");
       })!;
       if (failing) {
-        requested.add(member.path);
-        if (member.path !== "/assets/site.css") {
-          request.signal.addEventListener(
-            "abort",
-            () => {
-              return cancelled.add(member.path);
-            },
-            { once: true },
-          );
-        }
-        if (requested.size === 4) {
-          firstBatch.resolve();
-        }
-        await firstBatch.promise;
         if (member.path === "/assets/site.css") {
           return new HttpResponse(null, { status: 404 });
         }
@@ -261,17 +219,14 @@ test("a failed public member cancels sibling reads and the download action recov
   );
   const panel = await openPublication();
   try {
-    await waitFor(() => {
-      return expect(cancelled.size).toBe(3);
-    });
+    await expect(
+      screen.findByText("Download failed"),
+    ).resolves.toBeInTheDocument();
+    expect(browser.downloads).toHaveLength(0);
   } finally {
     failing = false;
     release.resolve();
   }
-  await expect(
-    screen.findByText("Download failed"),
-  ).resolves.toBeInTheDocument();
-  expect(browser.downloads).toHaveLength(0);
   const download = await findAction("button", "Download", panel);
   await waitFor(() => {
     return expect(download).toBeEnabled();

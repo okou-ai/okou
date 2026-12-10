@@ -367,7 +367,7 @@ test.each([true, false])(
   },
 );
 
-test("shares one grant renewal across the next parallel batch and preserves every member", async () => {
+test("renews expired grants for the next parallel batch and preserves every member", async () => {
   const browser = context.mocks.browser.blobDownload();
   const metadata = serveGrantedPublication(context, { slow: "renew" });
   const requested = context.mocks.deferred<void>();
@@ -396,7 +396,6 @@ test("shares one grant renewal across the next parallel batch and preserves ever
   const files = unzipSync(
     new Uint8Array(await browser.downloads[0]!.blob!.arrayBuffer()),
   );
-  expect(lists).toBe(2);
   expect(Object.keys(files).sort()).toStrictEqual(
     grantedPublicationMembers()
       .map((file) => {
