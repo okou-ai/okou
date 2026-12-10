@@ -1,4 +1,3 @@
-import { auditEventPayloadSql } from "./audit-event-sql";
 import { connectorConnectionPrincipalValue } from "./connector-account-mutation.service";
 import { connectEmailFromMailAccount$ } from "./email-connection.service";
 import {
@@ -1186,7 +1185,7 @@ const deleteBuiltinConnectorLocalState$ = command(
     const [row] = parseRawRows(
       object({ result: builtinDeletionSqlResultSchema }),
       await db.execute(sql`SELECT public.delete_builtin_connector_local_state(
-        ${payload}::jsonb || jsonb_build_object('auditEvent', ${auditEventPayloadSql({ ...args.request, type: "connector", action: "account.disconnected", connectorSlug: args.request.connectorSlug })}), ${nowDateSql(sql`NULL::timestamp`)}
+        ${payload}::jsonb, ${nowDateSql(sql`NULL::timestamp`)}
       ) AS result`),
     );
     if (!row) {

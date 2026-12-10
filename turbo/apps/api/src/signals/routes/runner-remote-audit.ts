@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { runnerRemoteAuditContract } from "@okouai/api-contracts/contracts/runner-remote-audit";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { auditEvents } from "@okouai/db/schema/audit-event";
@@ -13,7 +13,6 @@ import {
   notFound,
 } from "../../lib/error";
 import { nowDate } from "../../lib/time";
-import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import type { RouteEntry } from "../route-entry";
 
 const record$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -42,35 +41,11 @@ const record$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return badRequestMessage("Invalid remote operation receipt");
   }
+  // Draining Runners can still submit receipts from a preceding API handoff.
+  // Validate their original authority without recording ordinary operations.
   const rows = await set(writeDb$)
     .select({
       id: agentRuns.id,
-      auditEventId: auditEventSql({
-        orgId: agentRuns.orgId,
-        userId: agentRuns.userId,
-        type: "remote_device",
-        source: "runner.remote",
-        action:
-          event.operation === "vnc.session.start"
-            ? "session.started"
-            : event.operation === "vnc.session.close"
-              ? "session.ended"
-              : "operation.completed",
-        runId: agentRuns.id,
-        threadId: agentRuns.chatThreadId,
-        deviceId: auditEvents.deviceId,
-        connectionId: event.connectionId,
-        connectionKind: event.connectionKind,
-        sessionId: event.sessionId,
-        outcome: event.success ? "success" : "failure",
-        sourceEventId: `${runId}:remote:${event.eventId}`,
-        occurredAt: sql`${event.occurredAt}::timestamptz AT TIME ZONE 'UTC'`,
-        details: auditDetailsSql({
-          displayName: sql`${auditEvents.details}->>'displayName'`,
-          operation: event.operation,
-          exitCode: event.exitCode ?? null,
-        }),
-      }).as("audit_event_id"),
     })
     .from(agentRuns)
     .innerJoin(

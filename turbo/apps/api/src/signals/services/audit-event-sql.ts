@@ -8,7 +8,10 @@ import type {
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { currentAuditContext } from "../../lib/audit-context";
-import { pgTextDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 
 type Value = string | boolean | number | null | undefined | SQLWrapper;
 function valueSql(value: Value) {
@@ -42,7 +45,7 @@ export function auditDetailsSql(
 }
 
 /** Explicitly embedded in the owning mutation's RETURNING/CTE; rolls back with it. */
-export function auditEventPayloadSql(args: {
+function auditEventPayloadSql(args: {
   readonly orgId: string | SQLWrapper;
   readonly userId: string | SQLWrapper;
   readonly type: AuditType;
@@ -105,9 +108,45 @@ export function auditEventPayloadSql(args: {
 export function auditEventSql(
   args: Parameters<typeof auditEventPayloadSql>[0],
 ) {
-  return sql`public.append_audit_event(${auditEventPayloadSql(args)})`.mapWith(
-    pgTextDecoder,
+  const skipped = sql`NULL::uuid`.mapWith(
+    nullableDriverValueDecoder(pgTextDecoder),
   );
+  const append = sql`public.append_audit_event(${auditEventPayloadSql(args)})`;
+  // Only insert branches of account upserts are new accounts. OAuth callbacks
+  // also publish accounts without an authenticated session context.
+  if (typeof args.action !== "string") {
+    return sql`CASE WHEN ${valueSql(args.action)} = 'account.connected' THEN ${append} ELSE NULL::uuid END`.mapWith(
+      nullableDriverValueDecoder(pgTextDecoder),
+    );
+  }
+  if (args.action === "account.connected") {
+    return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
+  }
+  const auth = currentAuditContext()?.auth;
+  if (!auth || auth.runId || args.runId) {
+    return skipped;
+  }
+  const details = args.details ?? sql`'{}'::jsonb`;
+  switch (args.action) {
+    case "permission.changed": {
+      return sql`CASE WHEN EXISTS (
+        SELECT 1 FROM jsonb_array_elements(${details}->'permissions') AS grant_detail
+        WHERE grant_detail->>'action' = 'allow'
+      ) THEN ${append} ELSE NULL::uuid END`.mapWith(
+        nullableDriverValueDecoder(pgTextDecoder),
+      );
+    }
+    case "account.access_changed":
+    case "device.access_changed":
+    case "connection.access_changed": {
+      return sql`CASE WHEN ${details}->'allowed' = 'true'::jsonb THEN ${append} ELSE NULL::uuid END`.mapWith(
+        nullableDriverValueDecoder(pgTextDecoder),
+      );
+    }
+    default: {
+      return skipped;
+    }
+  }
 }
 
 export function sshConnectionAuditSql(action: AuditAction) {

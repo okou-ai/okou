@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -9,7 +11,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { auditEventsRoutes } from "../audit-events";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -41,7 +43,7 @@ async function signIn(owner: ReturnType<typeof actor>) {
 }
 
 describe("member audit history", () => {
-  it("gates history reads while continuing to collect committed activity", async () => {
+  it("gates history reads while continuing to collect newly added accounts", async () => {
     const owner = actor();
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const connected = await accept(
@@ -74,9 +76,10 @@ describe("member audit history", () => {
     await accept(history().list({ headers, query: {} }), [403]);
   });
 
-  it("retains account lifecycle and permission facts after disconnect without exposing credentials", async () => {
+  it("retains new accounts and changed allow grants after disconnect without exposing credentials", async () => {
     const owner = actor();
     await signIn(owner);
+    mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const secret = `private-api-key-${randomUUID()}`;
     const connected = await accept(
       setupApp({ context, routes: builtinConnectorsRoutes })(
@@ -98,6 +101,20 @@ describe("member audit history", () => {
       connectorSlug: "openai" as const,
     };
     await accept(
+      setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorManualGrantContract,
+      ).connect({
+        headers,
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: secret },
+          account: { intent: "reconnect", connectionId },
+        },
+      }),
+      [200],
+    );
+    await accept(
       accounts().rename({
         headers,
         params: { connectionId },
@@ -105,25 +122,29 @@ describe("member audit history", () => {
       }),
       [200],
     );
-    await accept(
-      setupApp({ context, routes: connectorPermissionsRoutes })(
-        connectorPermissionsContract,
-      ).apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [
-            {
-              permission: UNKNOWN_PERMISSION_GRANT,
-              action: "allow",
-              expiresIn: "1h",
-            },
-          ],
-        },
-      }),
-      [200],
-    );
+    for (const action of ["allow", "allow", "deny"] as const) {
+      await accept(
+        setupApp({ context, routes: connectorPermissionsRoutes })(
+          connectorPermissionsContract,
+        ).apply({
+          headers,
+          body: {
+            target,
+            mode: "patch",
+            grants: [
+              action === "allow"
+                ? {
+                    permission: UNKNOWN_PERMISSION_GRANT,
+                    action,
+                    expiresIn: "1h",
+                  }
+                : { permission: UNKNOWN_PERMISSION_GRANT, action },
+            ],
+          },
+        }),
+        [200],
+      );
+    }
     await accept(
       accounts().delete({
         headers,
@@ -136,6 +157,7 @@ describe("member audit history", () => {
       history().list({ headers, query: { type: "connector", limit: 100 } }),
       [200],
     );
+    expect(result.body.events).toHaveLength(2);
     expect(result.body.events).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -144,11 +166,6 @@ describe("member audit history", () => {
           actorType: "user",
           actorUserId: owner.userId,
           details: expect.objectContaining({ displayName: "Work account" }),
-        }),
-        expect.objectContaining({
-          action: "account.renamed",
-          accountId: connectionId,
-          details: expect.objectContaining({ displayName: "Renamed account" }),
         }),
         expect.objectContaining({
           action: "permission.changed",
@@ -163,30 +180,26 @@ describe("member audit history", () => {
             ],
           },
         }),
-        expect.objectContaining({
-          action: "account.disconnected",
-          accountId: connectionId,
-        }),
       ]),
     );
     expect(JSON.stringify(result.body)).not.toContain(secret);
     const first = await accept(
-      history().list({ headers, query: { accountId: connectionId, limit: 1 } }),
+      history().list({ headers, query: { connectorSlug: "openai", limit: 1 } }),
       [200],
     );
-    expect(first.body.events[0]?.action).toBe("account.disconnected");
+    expect(first.body.events[0]?.action).toBe("permission.changed");
     const second = await accept(
       history().list({
         headers,
         query: {
-          accountId: connectionId,
+          connectorSlug: "openai",
           before: first.body.nextCursor ?? undefined,
           limit: 1,
         },
       }),
       [200],
     );
-    expect(second.body.events[0]?.action).toBe("account.renamed");
+    expect(second.body.events[0]?.action).toBe("account.connected");
     await signIn(actor(owner.orgId));
     expect(
       (await accept(history().list({ headers, query: {} }), [200])).body.events,
@@ -197,7 +210,7 @@ describe("member audit history", () => {
     ).toStrictEqual([]);
   });
 
-  it("keeps device and exact connection history when the device is renamed, revoked and deleted", async () => {
+  it("records changed device allowances and retains them after device deletion", async () => {
     const owner = actor();
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
@@ -238,14 +251,17 @@ describe("member audit history", () => {
       }),
       [200],
     );
-    await accept(
-      devices.setAccess({
-        headers,
-        params: { deviceId },
-        body: { mode: "for", hours: 1 },
-      }),
-      [200],
-    );
+    const expiresAt = new Date(now() + 3_600_000).toISOString();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await accept(
+        devices.setAccess({
+          headers,
+          params: { deviceId },
+          body: { mode: "until", expiresAt },
+        }),
+        [200],
+      );
+    }
     await accept(
       devices.setAccess({
         headers,
@@ -259,37 +275,20 @@ describe("member audit history", () => {
       history().list({ headers, query: { type: "remote_device", deviceId } }),
       [200],
     );
-    expect(result.body.events).toStrictEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ action: "device.created", deviceId }),
-        expect.objectContaining({
-          action: "connection.created",
-          deviceId,
-          connectionId,
-          connectionKind: "ssh",
-        }),
-        expect.objectContaining({
-          action: "device.renamed",
-          details: expect.objectContaining({
-            displayName: "Production server",
-          }),
-        }),
-        expect.objectContaining({
-          action: "device.access_changed",
-          details: expect.objectContaining({ allowed: true }),
-        }),
-        expect.objectContaining({
-          action: "device.access_changed",
-          details: expect.objectContaining({ allowed: false }),
-        }),
-        expect.objectContaining({ action: "connection.deleted", connectionId }),
-        expect.objectContaining({
-          action: "device.deleted",
-          deviceId,
-          deviceName: null,
-        }),
-      ]),
-    );
+    expect(result.body.events).toStrictEqual([
+      expect.objectContaining({
+        action: "device.access_changed",
+        deviceId,
+        deviceName: null,
+        actorType: "user",
+        actorUserId: owner.userId,
+        details: {
+          displayName: "Production server",
+          allowed: true,
+          expiresAt,
+        },
+      }),
+    ]);
   });
 
   it("filters by actorType, time bounds, and escaped search terms while resolving live device names", async () => {
@@ -317,6 +316,15 @@ describe("member audit history", () => {
       }),
       [200],
     );
+    for (const body of [
+      { mode: "for", hours: 1 },
+      { mode: "always" },
+    ] as const) {
+      await accept(
+        devices.setAccess({ headers, params: { deviceId }, body }),
+        [200],
+      );
+    }
     const manual = setupApp({ context, routes: builtinConnectorsRoutes })(
       builtinConnectorManualGrantContract,
     );
@@ -396,5 +404,103 @@ describe("member audit history", () => {
       [200],
     );
     expect(peerSearch.body.events).toStrictEqual([]);
+  });
+  it("records account allow transitions and expiry changes once while preserving approval responses", async () => {
+    const owner = actor();
+    await signIn(owner);
+    mockNow(new Date("2026-12-10T08:00:00.000Z"));
+    const target = { kind: "builtin", connectorSlug: "openai" } as const;
+    const connected = await accept(
+      setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorManualGrantContract,
+      ).connect({
+        headers,
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: "account-allow-audit-key" },
+          account: { intent: "add", displayName: "Allow account" },
+        },
+      }),
+      [200],
+    );
+    const connectionId = connected.body.connectionId;
+    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
+      chatConnectorAccessContract,
+    );
+    await accept(
+      access.updateAccountPolicy({
+        headers,
+        params: { connectionId },
+        body: { target, policy: "deny" },
+      }),
+      [200],
+    );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const approved = await accept(
+        access.approveAccount({
+          headers,
+          params: { connectionId },
+          body: { target },
+        }),
+        [200],
+      );
+      expect(approved.body).toStrictEqual({
+        connectionId,
+        allowed: true,
+        enabled: true,
+        expiresAt: "2026-12-10T09:00:00.000Z",
+      });
+    }
+    for (const policy of [
+      "allow-24h",
+      "allow-24h",
+      "allow-always",
+      "allow-always",
+    ] as const) {
+      await accept(
+        access.updateAccountPolicy({
+          headers,
+          params: { connectionId },
+          body: { target, policy },
+        }),
+        [200],
+      );
+    }
+    const permanent = await accept(
+      access.approveAccount({
+        headers,
+        params: { connectionId },
+        body: { target },
+      }),
+      [200],
+    );
+    expect(permanent.body.expiresAt).toBeNull();
+    const result = await accept(
+      history().list({ headers, query: { accountId: connectionId } }),
+      [200],
+    );
+    expect(
+      result.body.events.map((event) => {
+        return {
+          action: event.action,
+          allowed: event.details.allowed,
+          expiresAt: event.details.expiresAt,
+        };
+      }),
+    ).toStrictEqual([
+      { action: "account.access_changed", allowed: true, expiresAt: undefined },
+      {
+        action: "account.access_changed",
+        allowed: true,
+        expiresAt: "2026-12-11T08:00:00.000Z",
+      },
+      {
+        action: "account.access_changed",
+        allowed: true,
+        expiresAt: "2026-12-10T09:00:00.000Z",
+      },
+      { action: "account.connected", allowed: true, expiresAt: undefined },
+    ]);
   });
 });
