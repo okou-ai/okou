@@ -43,6 +43,8 @@ import {
 import {
   rankDirectRunCandidates,
   readDirectRunCandidateSnapshot$,
+  observeDirectRunCandidates,
+  type DirectRunCandidateRows,
   type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
 import { joinAll, safeSync, settleIncludingAbort } from "../utils";
@@ -78,7 +80,7 @@ async function timedPreparation<T>(operation: () => Promise<T>) {
   return { value, startedAt, readyAt: monotonicNow() };
 }
 
-export const prepareDirectRunCandidates$ = command(
+const prepareDirectRunCandidates$ = command(
   async (
     { set },
     input: DirectRunCandidateSnapshotInput,
@@ -89,22 +91,47 @@ export const prepareDirectRunCandidates$ = command(
       return set(readDirectRunCandidateSnapshot$, input, createdAt, signal);
     });
     signal.throwIfAborted();
-    const first = rankDirectRunCandidates(
-      snapshot.value,
-      {
-        predecessorRunId: input.predecessorRunId,
-        createdAt: createdAt ?? snapshot.value.observedAt,
-      },
-      snapshot.value.observedAt,
-    )[0];
-    return {
-      ...snapshot,
-      warmCandidate: first
-        ? warmRunnerDispatchOrigin(first.hostname)
-        : undefined,
-    };
+    return warmDirectRunCandidateSnapshot(
+      snapshot,
+      input.predecessorRunId,
+      createdAt,
+    );
   },
 );
+
+function warmDirectRunCandidateSnapshot(
+  snapshot: {
+    readonly value: ReturnType<typeof observeDirectRunCandidates>;
+    readonly startedAt: number;
+    readonly readyAt: number;
+  },
+  predecessorRunId: string | null,
+  createdAt: Date | null,
+) {
+  const { observedAt } = snapshot.value;
+  const first = rankDirectRunCandidates(
+    snapshot.value,
+    { predecessorRunId, createdAt: createdAt ?? observedAt },
+    observedAt,
+  )[0];
+  return {
+    ...snapshot,
+    warmCandidate: first ? warmRunnerDispatchOrigin(first.hostname) : undefined,
+  };
+}
+
+export function warmCapturedDirectRunCandidates(
+  rows: DirectRunCandidateRows,
+  predecessorRunId: string | null,
+) {
+  const startedAt = monotonicNow();
+  const value = observeDirectRunCandidates(rows);
+  return warmDirectRunCandidateSnapshot(
+    { value, startedAt, readyAt: monotonicNow() },
+    predecessorRunId,
+    null,
+  );
+}
 
 export type DirectRunCandidateSnapshotRead = ReturnType<
   (typeof prepareDirectRunCandidates$)["write"]
