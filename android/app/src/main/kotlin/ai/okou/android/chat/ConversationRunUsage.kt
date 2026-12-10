@@ -144,13 +144,14 @@ internal class ConversationRunUsageStore(
                 fun current() = request === job && authorized()
 
                 try {
-                    val result =
-                        readWithBoundedRetry(::current) { service.read(thread, batch) }
+                    val result = readWithBoundedRetry(::current) { service.read(thread, batch) }
                     ensureActive()
                     if (current()) {
                         val currentRevision = revisionFor(thread)
                         for (run in batch) {
-                            if (terminatedRuns?.contains(run) != true || currentRevision != revision)
+                            if (
+                                terminatedRuns?.contains(run) != true || currentRevision != revision
+                            )
                                 continue
                             val key = RunKey(thread, run)
                             cache.remove(key)

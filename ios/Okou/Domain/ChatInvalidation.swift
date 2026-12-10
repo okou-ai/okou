@@ -62,7 +62,7 @@ enum ChatInvalidation: Hashable, Sendable {
       let prefixes = [
         "chatThreadMessageCreated:",
         "chatThreadDetailChanged:",
-        "chatThreadUsageChanged:",
+        "chatThreadUsageChanged:"
       ]
       guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
       let id = String(notification.dropFirst(prefix.count))
