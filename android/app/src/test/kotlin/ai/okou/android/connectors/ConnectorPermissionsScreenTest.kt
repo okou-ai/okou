@@ -9,7 +9,11 @@ import ai.okou.android.chat.WorkspaceSearchType
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -163,6 +167,26 @@ class ConnectorPermissionsScreenTest {
             compose.onNodeWithText("Retry").assertDoesNotExist()
             compose.onNodeWithText("Apply").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").assertIsEnabled()
+        }
+
+    @Test
+    fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
+        withEditor(categorized = false, configure = { it.denyAccountReads = true }) { _, _ ->
+            awaitText("Couldn’t load permissions.")
+            compose
+                .onNodeWithText("Couldn’t load permissions.")
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            compose
+                .onNodeWithText("Connect an account to edit these permissions.")
+                .assertDoesNotExist()
+            compose.onNodeWithText("读取日历与日程").assertIsDisplayed()
+            compose.onNodeWithText("Apply").assertDoesNotExist()
+            compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
         }
 
     @Test

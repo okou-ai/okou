@@ -831,8 +831,7 @@ internal constructor(
                     }
                 }) { read ->
                     if (missingAccount) {
-                        evictServiceAccounts(slug, callerJob)
-                        chatOptions.discardServiceAccounts(slug)
+                        clearMissingPermissionAccounts(slug, callerJob)
                         return@load
                     } else if (read.failure == ConnectorReadFailure.Unavailable) {
                         forgetPermissionGrants(slug, callerJob)
@@ -901,7 +900,20 @@ internal constructor(
         }
     }
 
-    private fun syncPermissionAccountAccess() {
+    private fun clearMissingPermissionAccounts(slug: String, callerJob: Job? = null) {
+        invalidateReceiptAccountRead(slug, callerJob)
+        invalidateRename(slug)
+        if (connectedJob?.isActive == true) accountsDeniedDuringOverview += slug
+        if (mutableState.value.slug == slug && accountsJob !== callerJob) {
+            accountsJob?.cancel()
+            accountsJob = null
+        }
+        publishAccounts(slug, emptyList(), callerJob)
+        chatOptions.discardServiceAccounts(slug)
+        chatOptions.invalidate(slug)
+    }
+
+    private fun syncPermissionAccountAccess(callerJob: Job? = null) {
         val state = mutableState.value
         val slug = state.slug ?: return
         if (state.selectedAccountContent.isNullOrEmpty()) {
@@ -910,7 +922,7 @@ internal constructor(
                     state.accounts.failure == ConnectorReadFailure.Unavailable ||
                     state.connected.failure == ConnectorReadFailure.Unavailable
             )
-                forgetPermissionGrants(slug)
+                forgetPermissionGrants(slug, callerJob)
         } else {
             refreshPermissionGrants(slug, onlyWhenStale = true)
         }
@@ -1024,10 +1036,7 @@ internal constructor(
                         }
                         refreshCatalog = true
                     }
-                    404 -> {
-                        evictServiceAccounts(slug)
-                        chatOptions.discardServiceAccounts(slug)
-                    }
+                    404 -> clearMissingPermissionAccounts(slug)
                     403 -> forgetPermissionGrants(slug)
                     else ->
                         if (error.hasUncertainResponse()) {
@@ -1706,7 +1715,11 @@ internal constructor(
         if (mutableState.value.slug == slug) syncPermissionAccountAccess()
     }
 
-    private fun publishAccounts(slug: String, accounts: List<ConnectorSavedAccount>) {
+    private fun publishAccounts(
+        slug: String,
+        accounts: List<ConnectorSavedAccount>,
+        callerJob: Job? = null,
+    ) {
         val editor = renameEditor
         if (
             editor != null &&
@@ -1747,8 +1760,8 @@ internal constructor(
                     else state.permissionGrants,
             )
         }
-        if (accounts.isEmpty()) forgetPermissionGrants(slug)
-        if (mutableState.value.slug == slug) syncPermissionAccountAccess()
+        if (accounts.isEmpty()) forgetPermissionGrants(slug, callerJob)
+        if (mutableState.value.slug == slug) syncPermissionAccountAccess(callerJob)
     }
 
     private fun runAction(

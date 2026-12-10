@@ -165,7 +165,9 @@ internal fun ConnectorPermissionsScreen(
                     now,
                     readOnly,
                     grantAccessLost =
-                        state.permissionGrants.failure == ConnectorReadFailure.Unavailable,
+                        state.permissionGrants.failure == ConnectorReadFailure.Unavailable ||
+                            state.accounts.failure == ConnectorReadFailure.Unavailable ||
+                            state.connected.failure == ConnectorReadFailure.Unavailable,
                     editingEnabled = editable && !saving,
                     change = { permissions, choice ->
                         model?.editPermissions(permissions, choice)
@@ -315,7 +317,11 @@ private fun ConnectorPermissionList(
                                         else -> R.string.connector_permissions_scope
                                     },
                                 ),
-                                Modifier.padding(bottom = 12.dp),
+                                Modifier.padding(bottom = 12.dp).let { modifier ->
+                                    if (grantAccessLost) {
+                                        modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    } else modifier
+                                },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium,
                             )

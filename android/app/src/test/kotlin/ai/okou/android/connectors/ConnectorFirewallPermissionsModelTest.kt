@@ -93,14 +93,18 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 refreshed.permissionSavePlan(Clock.System.now())?.grants,
             )
 
+            model.chatOptions.openOverview()
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
             fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
             changes.emit(ConnectorPermissionInvalidation.Refresh)
             val preview = model.await { !it.canEditPermissions }
             assertNotNull(preview.permissions.data)
+            assertEquals(emptyList<ConnectorSavedAccount>(), preview.accounts.data)
+            assertNull(preview.accounts.failure)
             assertNull(preview.permissionGrants.data)
             assertNull(preview.permissionGrants.failure)
             assertTrue(preview.permissionDraft.edits.isEmpty())
+            assertNull(model.chatOptions.state.value.overview.confirmedAt)
         }
     }
 
