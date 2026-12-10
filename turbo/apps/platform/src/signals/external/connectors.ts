@@ -138,27 +138,19 @@ export const builtinConnectorsReloadVersion$ = computed((get) => {
 });
 
 /** Catalog metadata for display, loaded independently of account readiness. */
-export function connectorCatalogStatusBySlug(slugs?: readonly ConnectorSlug[]) {
-  const query = slugs === undefined ? undefined : { slugs: slugs.join(",") };
-  return computed(async (get) => {
-    get(builtinConnectorsReloadVersion$);
-    await get(featureSwitches$);
+export const connectorCatalogStatusBySlug$ = computed(async (get) => {
+  get(builtinConnectorsReloadVersion$);
+  await get(featureSwitches$);
 
-    const createClient = get(apiClient$);
-    const client = createClient(connectorCatalogContract);
-    const result = await accept(
-      client.status(query === undefined ? undefined : { query }),
-      [200],
-    );
-    return new Map(
-      result.body.connectors.map((connector) => {
-        return [connector.slug, withConnectorCompletion(connector)];
-      }),
-    );
-  });
-}
-
-export const connectorCatalogStatusBySlug$ = connectorCatalogStatusBySlug();
+  const createClient = get(apiClient$);
+  const client = createClient(connectorCatalogContract);
+  const result = await accept(client.status(), [200]);
+  return new Map(
+    result.body.connectors.map((connector) => {
+      return [connector.slug, withConnectorCompletion(connector)];
+    }),
+  );
+});
 
 /**
  * Every connector that connects in one browser step, each with what its card

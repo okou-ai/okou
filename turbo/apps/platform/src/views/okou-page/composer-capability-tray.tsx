@@ -36,7 +36,6 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import type {
   HomeCapability,
   HomeExploreKind,
-  HomeTrayKind,
   HomeWorkflowKind,
 } from "../../signals/okou-page/composer-home.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
@@ -67,12 +66,6 @@ import {
   useCreateTabs,
 } from "./composer-capabilities.ts";
 import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
-
-import {
-  QuickActionsBody,
-  QuickActionsToolbar,
-  useQuickActions,
-} from "./composer-quick-actions.tsx";
 
 const PEOPLE_SUGGESTIONS = [
   { id: "customers", Icon: Building2 },
@@ -134,14 +127,9 @@ const SCHEDULED_RECOMMENDATIONS = WORKFLOW_RECOMMENDATIONS.filter((item) => {
   );
 });
 
-type HomeTask = ComposerTask | HomeTrayKind;
+type HomeTask = ComposerTask | HomeExploreKind;
 function capabilityGroup(task: HomeTask): HomeCapability {
-  if (
-    task === "search" ||
-    task === "research" ||
-    task === "quickActions" ||
-    task === "workflow"
-  ) {
+  if (task === "search" || task === "research" || task === "workflow") {
     return task;
   }
   return "create";
@@ -327,7 +315,6 @@ function CapabilityTabsTray({
   const open = useSet(signals.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
   const group = capabilityGroup(selected);
-  const quickActions = useQuickActions(signals, selected === "quickActions");
   // The shared root and panel carry Base UI's tab semantics and keyboard
   // model; the list and its tabs are drawn here because the shared
   // `TabsList`/`TabsTrigger` are the segment-track skin, and these tabs are
@@ -336,9 +323,6 @@ function CapabilityTabsTray({
     <Tabs
       value={group}
       onValueChange={(value: HomeCapability) => {
-        if (value === "quickActions") {
-          quickActions.selectTool(null);
-        }
         detach(open(value, pageSignal), Reason.DomCallback);
       }}
       className={cn(CAPABILITY_TRAY, className)}
@@ -376,16 +360,8 @@ function CapabilityTabsTray({
                 brings the other set of types in with the choices under them,
                 while a type switch keeps the control and hands its selected
                 layer over. */}
-            {selected === "quickActions" ? (
-              <QuickActionsToolbar model={quickActions} />
-            ) : (
-              <CapabilityTabs
-                key={group}
-                signals={signals}
-                selected={selected}
-              />
-            )}
-            <div className="ml-auto flex shrink-0 items-center gap-1">
+            <CapabilityTabs key={group} signals={signals} selected={selected} />
+            <div className="flex shrink-0 items-center gap-1">
               {closeButton}
             </div>
           </div>
@@ -397,11 +373,7 @@ function CapabilityTabsTray({
             headerAction={closeButton}
           />
         ) : (
-          <CapabilityChoices
-            signals={signals}
-            selected={selected}
-            quickActions={quickActions}
-          />
+          <CapabilityChoices signals={signals} selected={selected} />
         )}
       </TabsContent>
     </Tabs>
@@ -427,13 +399,9 @@ function KindTabsTray({
 }: CapabilityTrayProps) {
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
-  const quickActions = useQuickActions(signals, selected === "quickActions");
   const trayClassName = cn(
     CAPABILITY_TRAY,
-    // Quick actions keep their tools in a row above the window.
-    selected === "quickActions"
-      ? "[--capability-tray-body:15.25rem]"
-      : "[--capability-tray-body:18.25rem]",
+    "[--capability-tray-body:18.25rem]",
     className,
   );
   const choices =
@@ -444,16 +412,7 @@ function KindTabsTray({
     ) : selected === "website" ? (
       <ComposerWebsiteExamples signals={signals} />
     ) : (
-      <>
-        {selected === "quickActions" && (
-          <QuickActionsToolbar model={quickActions} />
-        )}
-        <CapabilityChoices
-          signals={signals}
-          selected={selected}
-          quickActions={quickActions}
-        />
-      </>
+      <CapabilityChoices signals={signals} selected={selected} />
     );
   const close = (
     <div className="ml-auto flex h-10 shrink-0 items-center pl-2">
@@ -524,8 +483,8 @@ const WORKFLOW_KIND_ICONS = {
 /**
  * The tray's capability, which names the tray and its kinds' tabs, and the
  * kinds a tray opened as a whole offers as those tabs: Create's types or
- * Workflow's kinds. Explore and Quick actions have none, and Explore's cards
- * already name their own region after the capability.
+ * Workflow's kinds. Explore has none, and its cards already name their own
+ * region after the capability.
  */
 function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const { t } = useTranslation();
@@ -548,9 +507,6 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
   if (selected === "search" || selected === "research") {
     return { label: undefined, tabs: null };
-  }
-  if (selected === "quickActions") {
-    return { label: copy.quickActions.title, tabs: null };
   }
   if (selected === "workflow") {
     return {
@@ -595,11 +551,9 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
 function CapabilityChoices({
   signals,
   selected,
-  quickActions,
 }: {
   readonly signals: ComposerSignals;
   readonly selected: Exclude<HomeTask, HomeExploreKind>;
-  readonly quickActions: ReturnType<typeof useQuickActions>;
 }) {
   const { t } = useTranslation();
   if (selected === "report") {
@@ -612,18 +566,8 @@ function CapabilityChoices({
     );
   }
   return (
-    <CapabilityTrayBody
-      key={
-        selected === "quickActions"
-          ? (quickActions.selected ?? selected)
-          : selected
-      }
-    >
-      {selected === "quickActions" ? (
-        quickActions.selected && (
-          <QuickActionsBody model={quickActions} tool={quickActions.selected} />
-        )
-      ) : selected === "workflow" ? (
+    <CapabilityTrayBody key={selected}>
+      {selected === "workflow" ? (
         <HomeWorkflowSuggestions signals={signals} />
       ) : (
         <ComposerTaskTemplates signals={signals} selected={selected} />

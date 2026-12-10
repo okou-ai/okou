@@ -75,23 +75,6 @@ describe("isFeatureEnabled", () => {
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
     }
   });
-  it("defaults composer quick actions to the pilot account and honors Lab overrides", () => {
-    const key = FeatureSwitchKey.ComposerQuickActions;
-    const pilot = { userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" };
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    const colleague = { userId: "staff-member", orgId };
-    for (const [context, enabled] of [
-      [pilot, true],
-      [{ ...pilot, orgId }, true],
-      [{ ...pilot, overrides: { [key]: false } }, false],
-      [colleague, false],
-      [{ ...colleague, overrides: { [key]: true } }, true],
-      [{ userId: "other-user", orgId: "external-org" }, false],
-    ] as const) {
-      expect(isFeatureEnabled(key, context)).toBe(enabled);
-      expect(getAllFeatureStates(context)[key]).toBe(enabled);
-    }
-  });
   it("rejects ProjectArtifactMentions overrides outside the rollout audience", () => {
     const key = FeatureSwitchKey.ProjectArtifactMentions;
     for (const identity of [

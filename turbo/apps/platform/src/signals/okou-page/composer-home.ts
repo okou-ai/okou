@@ -16,9 +16,7 @@ import type {
 
 export type HomeWorkflowKind = "scheduled" | "triggers" | "advanced";
 export type HomeExploreKind = "search" | "research";
-/** The tray tabs that open without a composer task. */
-export type HomeTrayKind = HomeExploreKind | "quickActions";
-export type HomeCapability = HomeTrayKind | "create" | "workflow";
+export type HomeCapability = HomeExploreKind | "create" | "workflow";
 type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
 
 /**
@@ -121,7 +119,7 @@ function createPrepareWorkflowCommand(actions: WorkflowRecommendationActions) {
 }
 
 function createPrepareExploreCommand(
-  exploreKind$: State<HomeTrayKind | null>,
+  exploreKind$: State<HomeExploreKind | null>,
   selectTask$: Command<void, [ComposerTask | null]>,
   actions: WorkflowRecommendationActions,
 ) {
@@ -287,7 +285,7 @@ function createHomeDiscoverySignals(
   const internalMenuOpen$ = state(false);
   const internalMenuRevision$ = state(0);
   const layout = createCapabilityLayoutSignals();
-  const internalExploreKind$ = state<HomeTrayKind | null>(null);
+  const internalExploreKind$ = state<HomeExploreKind | null>(null);
   const internalWorkflowKind$ = state<HomeWorkflowKind>("scheduled");
   const creationTask = createRememberedCreationTaskSignals(selectedTask$);
   const kindTabs = createKindTabsSignals();
@@ -322,7 +320,7 @@ function createHomeDiscoverySignals(
     set(internalWorkflowKind$, kind);
     set(openTask$, "workflow");
   });
-  const openExplore$ = command(({ set }, kind: HomeTrayKind) => {
+  const openExplore$ = command(({ set }, kind: HomeExploreKind) => {
     set(creationTask.remember$);
     set(selectTask$, null);
     set(internalVisible$, true);
@@ -354,8 +352,7 @@ function createHomeDiscoverySignals(
       });
       switch (target) {
         case "search":
-        case "research":
-        case "quickActions": {
+        case "research": {
           set(openExplore$, target);
           break;
         }

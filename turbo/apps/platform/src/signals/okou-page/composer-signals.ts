@@ -766,7 +766,7 @@ export function createComposerSignals(
     options.connector ?? createComposerConnectorSignals(options.threadId);
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
-  const completion = createConnectorCompletion(connector, workflowComposer);
+  const completion = createConnectorCompletion(connector);
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,

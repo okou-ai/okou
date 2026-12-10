@@ -29,7 +29,6 @@ import {
 import {
   catalogSource,
   connectorCatalogStatusFromSnapshot,
-  connectorCatalogStatusesFromSource,
   connectorCatalogConnectItemsFromSource,
   connectorCatalogListFromSnapshot,
   connectorCatalogDiscoveryFromSnapshot,
@@ -154,21 +153,13 @@ const loadDisplayCatalogSlugs$ = command(
 );
 
 const listConnectorCatalogStatusInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ set }, signal: AbortSignal) => {
     const context = await set(connectorCatalogRequestContext$);
     signal.throwIfAborted();
 
-    const slugs = get(queryOf(connectorCatalogContract.status))?.slugs;
     const featureStates = context.featureStates;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        if (slugs !== undefined) {
-          const source = await set(loadDisplayCatalogSlugs$, slugs.split(","));
-          return connectorCatalogStatusesFromSource({
-            catalog: source,
-            featureStates,
-          });
-        }
         const snapshot = await set(
           loadAcceptedDisplayConnectorCatalogSnapshot$,
         );
