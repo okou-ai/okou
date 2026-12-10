@@ -7376,8 +7376,7 @@
         "onlyMeHelp": "僅你可以存取",
         "ownerHelp": "只有你可以變更存取權限或刪除此工作流程。",
         "sharedHelp": "只有擁有者可以變更存取權限或刪除此工作流程。",
-        "viewerHelp": "成員可以使用和複製",
-        "workspaceRole": "工作區 · {{role}}"
+        "viewerHelp": "成員可以使用和複製"
       },
       "delete": {
         "confirm": "{{title}}及其綁定的所有自動化都會被刪除。",

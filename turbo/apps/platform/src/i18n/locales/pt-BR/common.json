@@ -7499,8 +7499,7 @@
         "onlyMeHelp": "Somente você pode acessar",
         "ownerHelp": "Somente você pode alterar o acesso ou excluir este fluxo de trabalho.",
         "sharedHelp": "Somente o proprietário pode alterar o acesso ou excluir este fluxo de trabalho.",
-        "viewerHelp": "Membros podem usar e copiar",
-        "workspaceRole": "Espaço de trabalho · {{role}}"
+        "viewerHelp": "Membros podem usar e copiar"
       },
       "delete": {
         "confirm": "{{title}} e todas as automações vinculadas serão excluídos.",

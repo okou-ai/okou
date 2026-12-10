@@ -7376,8 +7376,7 @@
         "onlyMeHelp": "仅你可以访问",
         "ownerHelp": "只有你可以更改访问权限或删除此工作流。",
         "sharedHelp": "只有所有者可以更改访问权限或删除此工作流。",
-        "viewerHelp": "成员可以使用和复制",
-        "workspaceRole": "工作区 · {{role}}"
+        "viewerHelp": "成员可以使用和复制"
       },
       "delete": {
         "confirm": "{{title}}及其绑定的所有自动化都会被删除。",

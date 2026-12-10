@@ -7499,8 +7499,7 @@
         "onlyMeHelp": "Solo tu puoi accedere",
         "ownerHelp": "Solo tu puoi modificare l’accesso o eliminare questo workflow.",
         "sharedHelp": "Solo il proprietario può modificare l’accesso o eliminare questo workflow.",
-        "viewerHelp": "I membri possono usare e copiare",
-        "workspaceRole": "Spazio di lavoro · {{role}}"
+        "viewerHelp": "I membri possono usare e copiare"
       },
       "delete": {
         "confirm": "{{title}} e tutte le automazioni associate verranno eliminate.",
