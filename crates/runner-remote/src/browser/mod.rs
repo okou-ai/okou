@@ -255,11 +255,20 @@ impl Run {
             }
         }
         self.retire(ProxyExitReason::Closed).await;
-        if let Err(error) = admission.check(budget) {
+        let started = self.start_proxy(binding, &admission, budget).await;
+        if started.is_err() {
             self.stop_accepting().await;
-            return Err(error);
         }
+        started.map(|()| browser)
+    }
 
+    async fn start_proxy(
+        self: &Arc<Self>,
+        binding: Binding,
+        admission: &Admission<'_>,
+        budget: &Budget<'_>,
+    ) -> Result<(), Failure> {
+        admission.check(budget)?;
         let cancel = self.cancel.child_token();
         let config = ProxyConfig {
             primary_window_id: binding.primary_window_id,
@@ -278,20 +287,14 @@ impl Run {
             match admission.wait(budget, &mut start).await {
                 Ok(Ok(proxy)) => Arc::new(proxy),
                 Ok(Err(error)) => {
-                    let failure = match admission.check(budget) {
-                        Ok(()) => {
-                            tracing::warn!(
-                                run_id = %self.id,
-                                instance_id = %binding.instance_id,
-                                reason = ?error,
-                                "Browser proxy startup failed",
-                            );
-                            unavailable()
-                        }
-                        Err(failure) => failure,
-                    };
-                    self.stop_accepting().await;
-                    return Err(failure);
+                    admission.check(budget)?;
+                    tracing::warn!(
+                        run_id = %self.id,
+                        instance_id = %binding.instance_id,
+                        reason = ?error,
+                        "Browser proxy startup failed",
+                    );
+                    return Err(unavailable());
                 }
                 Err(error) => {
                     // Give startup its own cancellation signal and retain its join.
@@ -300,7 +303,6 @@ impl Run {
                     if let Ok(proxy) = start.await {
                         proxy.close(ProxyExitReason::OwnerCancelled.into()).await;
                     }
-                    self.stop_accepting().await;
                     return Err(error);
                 }
             }
@@ -331,10 +333,9 @@ impl Run {
         };
         if let Err(error) = result {
             proxy.close(ProxyExitReason::Closed.into()).await;
-            self.stop_accepting().await;
             return Err(error);
         }
-        Ok(browser)
+        Ok(())
     }
 
     fn ensure_accepting(self: &Arc<Self>, state: &mut State) -> Result<(), Failure> {
@@ -377,6 +378,11 @@ impl Run {
             }
             let proxy = {
                 let state = owner.state();
+                // disarm() cancels this token under the same state lock, so a
+                // retiring listener cannot dispatch a stale stream to a newer proxy.
+                if cancel.is_cancelled() {
+                    return;
+                }
                 state
                     .active
                     .as_ref()
