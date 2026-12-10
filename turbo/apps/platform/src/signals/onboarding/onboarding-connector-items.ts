@@ -9,6 +9,7 @@ import {
   withBuiltinConnectorDefaults,
 } from "../external/connectors.ts";
 import { searchParams$ } from "../route.ts";
+import { onboardingPrefill$ } from "./onboarding-prefill.ts";
 
 const RECOMMENDED_OAUTH_CONNECTOR_SLUGS = [
   "gmail",
@@ -22,9 +23,11 @@ const RECOMMENDED_OAUTH_CONNECTOR_SLUGS = [
 ] as const satisfies readonly ConnectorSlug[];
 
 const requestedConnectorSlugs$ = computed((get) => {
-  const requested = get(searchParams$).has("handoff")
-    ? get(marketingHandoff$)?.manifest.options.connector
-    : get(searchParams$).get("connector");
+  const requested = get(searchParams$).has("prefill")
+    ? get(onboardingPrefill$)?.manifest?.connector
+    : get(searchParams$).has("handoff")
+      ? get(marketingHandoff$)?.manifest.options.connector
+      : get(searchParams$).get("connector");
   return (requested ?? "").split(",").flatMap((value) => {
     const parsed = connectorSlugSchema.safeParse(value.trim());
     return parsed.success ? [parsed.data] : [];

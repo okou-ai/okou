@@ -36,8 +36,10 @@ import { ROUTES, type RoutePath } from "../route-paths.ts";
 import { detach, Reason } from "../utils.ts";
 import { continueToPromptOrHome$ } from "./onboarding-actions.ts";
 import { trySkipOnboarding$ } from "./onboarding-entry.ts";
-import { setupPrefillReview$ } from "./prefill-review.ts";
-import { setupOnboardingPromptPage$ } from "./onboarding-page-setup.ts";
+import {
+  setupOnboardingPromptPage$,
+  setupOnboardingPrefillPage$,
+} from "./onboarding-page-setup.ts";
 import { watchOnboardingSkillImport$ } from "./onboarding-skill-import.ts";
 import { watchOnboardingRecommendation$ } from "./onboarding-recommendation.ts";
 import {
@@ -210,7 +212,7 @@ export const setupOnboardingEntryPage$ = command(
           return;
         }
       }
-      await set(setupPrefillReview$, signal);
+      await set(setupOnboardingPrefillPage$, signal);
       return;
     }
     if (searchParams.get("handoff") || searchParams.get("prompt")?.trim()) {

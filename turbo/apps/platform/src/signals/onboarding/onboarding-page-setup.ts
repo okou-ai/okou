@@ -10,7 +10,11 @@ import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { updatePage$ } from "../react-router.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
-import { continueToPromptOrHome$ } from "./onboarding-actions.ts";
+import {
+  continueToPromptOrHome$,
+  sendOnboardingPrefillRequest$,
+} from "./onboarding-actions.ts";
+import type { PrefillManifest } from "@okouai/api-contracts/contracts/prefills";
 import { trySkipOnboarding$ } from "./onboarding-entry.ts";
 import { claimSourcesFirstStartEvent$ } from "./onboarding-sources-first-state.ts";
 import {
@@ -20,55 +24,29 @@ import {
 import { capturePaidOnboardingStepViewed$ } from "../bootstrap/paid-funnel-telemetry.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { sendEvent$ } from "../marketing/events.ts";
+import { loadOnboardingPrefill$ } from "./onboarding-prefill.ts";
 
-/**
- * The prompt handoff: a visitor who brings a prompt of their own tries it on
- * a single step instead of the source-first flow's questions.
- */
-export const setupOnboardingPromptPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const searchParams = get(searchParams$);
-
-    const status = await get(onboardingStatus$);
-    signal.throwIfAborted();
-    // Legacy prompt links provision a workspace. Hash handoffs also preserve
-    // an invited member's task while they complete their personal onboarding.
-    if (!status.needsOnboarding) {
-      set(continueToPromptOrHome$, searchParams);
-      return;
-    }
-    if (await set(trySkipOnboarding$, signal)) {
-      return;
-    }
-    if (!status.isAdmin && !searchParams.get("handoff")) {
-      set(continueToPromptOrHome$, searchParams);
-      return;
-    }
-
-    const handoff = await set(loadMarketingHandoff$, signal);
-    signal.throwIfAborted();
-    if (searchParams.get("handoff") && !handoff) {
-      set(detachedNavigateTo$, ROUTES.onboarding, {
-        searchParams: get(searchParams$),
-        replace: true,
-      });
-      return;
-    }
+/** Both content transports render the original prompt step. */
+const showOnboardingPromptPage$ = command(
+  async (
+    { get, set },
+    params: URLSearchParams,
+    manifest: Pick<PrefillManifest, "prompt" | "files"> | undefined,
+    signal: AbortSignal,
+  ): Promise<void> => {
     set(subscribeBuiltinConnectorChanges$, signal);
     if (set(claimSourcesFirstStartEvent$)) {
       set(sendEvent$, "onboarding-start");
     }
-    set(hydrateOnboardingRoute$, searchParams, handoff?.manifest);
+    set(hydrateOnboardingRoute$, params, manifest);
     signal.addEventListener(
       "abort",
       () => {
-        // Route cancellation can precede the next screen's first paint. Release
-        // retained upload Files without blanking the still-visible draft.
+        // Release retained upload Files without blanking the still-visible draft.
         set(clearOnboardingPasteState$);
       },
       { once: true },
     );
-
     const title = i18n.t(
       ($) => {
         return $.onboarding.documentTitles.make;
@@ -79,5 +57,57 @@ export const setupOnboardingPromptPage$ = command(
     set(updateDocumentTitle$, title);
     await set(hideAppSkeleton$, signal);
     set(capturePaidOnboardingStepViewed$);
+  },
+);
+
+/** UUID entry follows the same new-member review / existing-member send journey. */
+export const setupOnboardingPrefillPage$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    const prefill = await set(loadOnboardingPrefill$, signal);
+    if (!prefill?.manifest) {
+      return;
+    }
+    const status = await get(onboardingStatus$);
+    signal.throwIfAborted();
+    if (!status.needsOnboarding) {
+      await set(sendOnboardingPrefillRequest$, prefill.manifest, signal);
+      return;
+    }
+    await set(
+      showOnboardingPromptPage$,
+      new URLSearchParams(),
+      prefill.manifest,
+      signal,
+    );
+  },
+);
+
+/** Legacy prompt and hash links retain their existing entry behavior. */
+export const setupOnboardingPromptPage$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    const params = get(searchParams$);
+    const status = await get(onboardingStatus$);
+    signal.throwIfAborted();
+    if (!status.needsOnboarding) {
+      set(continueToPromptOrHome$, params);
+      return;
+    }
+    if (await set(trySkipOnboarding$, signal)) {
+      return;
+    }
+    if (!status.isAdmin && !params.get("handoff")) {
+      set(continueToPromptOrHome$, params);
+      return;
+    }
+    const handoff = await set(loadMarketingHandoff$, signal);
+    signal.throwIfAborted();
+    if (params.get("handoff") && !handoff) {
+      set(detachedNavigateTo$, ROUTES.onboarding, {
+        searchParams: get(searchParams$),
+        replace: true,
+      });
+      return;
+    }
+    await set(showOnboardingPromptPage$, params, handoff?.manifest, signal);
   },
 );
