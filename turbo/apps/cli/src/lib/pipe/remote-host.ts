@@ -319,6 +319,14 @@ async function finishExecStream(args: {
   }
 }
 
+function execActivityMeta(request: RemoteExecRequest) {
+  return {
+    ...(request.reason ? { reason: request.reason } : {}),
+    ...(request.threadId ? { threadId: request.threadId } : {}),
+    ...(request.threadTitle ? { threadTitle: request.threadTitle } : {}),
+  };
+}
+
 async function runExecRequest(
   stream: PipeStream,
   request: RemoteExecRequest,
@@ -368,9 +376,7 @@ async function runExecRequest(
         id: request.jobId,
         kind: "exec",
         status: "failed",
-        ...(request.reason ? { reason: request.reason } : {}),
-        ...(request.threadId ? { threadId: request.threadId } : {}),
-        ...(request.threadTitle ? { threadTitle: request.threadTitle } : {}),
+        ...execActivityMeta(request),
         command: request.command,
         cwd,
         startedAt,
@@ -401,9 +407,7 @@ async function runExecRequest(
       id: request.jobId,
       kind: "exec",
       status: "running",
-      ...(request.reason ? { reason: request.reason } : {}),
-      ...(request.threadId ? { threadId: request.threadId } : {}),
-      ...(request.threadTitle ? { threadTitle: request.threadTitle } : {}),
+      ...execActivityMeta(request),
       command: request.command,
       cwd,
       pid: child.pid,
