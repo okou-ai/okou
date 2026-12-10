@@ -1499,7 +1499,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
     fun customDirectionSkipDiscardsFailedStagedFileKeepsUploadedSiblingAndRejectsStaleSkip() =
         check(wallMillis = { 10_000L }) { service, store, create ->
             val uploadedId = "12391eff-72d2-4c18-ac1a-acbb18e471c0"
-            val failedKey = "84197d5f-7b0f-47c0-b5eb-50908b868c61"
+            val failedAttachmentId = "84197d5f-7b0f-47c0-b5eb-50908b868c61"
             val uploadedRef =
                 ChatAttachmentReference(
                     uploadedId,
@@ -1519,7 +1519,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
                 )
             val failed =
                 DraftChatAttachment(
-                    failedKey,
+                    failedAttachmentId,
                     "broken.txt",
                     "text/plain",
                     4,
@@ -1529,7 +1529,7 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
             val target = ComposerTarget(suggestionId = "card")
             val directory = store.attachmentDirectory(identity).apply { mkdirs() }
             val uploadedFile = directory.resolve(uploaded.key).apply { writeText("notes") }
-            val failedFile = directory.resolve(failedKey).apply { writeText("fail") }
+            val failedFile = directory.resolve(failedAttachmentId).apply { writeText("fail") }
             store
                 .persist(
                     identity,
