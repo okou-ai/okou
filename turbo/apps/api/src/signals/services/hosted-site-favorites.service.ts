@@ -26,6 +26,18 @@ interface FavoriteTarget {
   readonly policy: FavoriteSitePolicy;
 }
 
+const libraryEnabled$ = command(
+  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
+    const context = await set(
+      loadUserFeatureSwitchContext$,
+      orgId,
+      userId,
+      signal,
+    );
+    return isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context);
+  },
+);
+
 const isWorkspaceMember$ = command(
   async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
     const membership = await set(
@@ -38,43 +50,40 @@ const isWorkspaceMember$ = command(
   },
 );
 
-/** The workspace that collects this viewer's favorite of the site, if any. */
-const favoriteWorkspace$ = command(
+/**
+ * The collection that holds this viewer's favorite of the site, if any. The
+ * switch comes before membership, so a viewer without the library never waits
+ * on a workspace lookup.
+ */
+const favoriteCollection$ = command(
   async ({ set }, { viewer, policy }: FavoriteTarget, signal: AbortSignal) => {
+    const { userId } = viewer;
+    const openOrgId =
+      viewer.orgId && (await set(libraryEnabled$, viewer.orgId, userId, signal))
+        ? viewer.orgId
+        : null;
     // A site shared with its workspace, like the owner's own site, is
     // collected in that workspace by its members.
-    if (
-      (policy.visibility === "organization" ||
-        policy.site.userId === viewer.userId) &&
-      (await set(isWorkspaceMember$, policy.site.orgId, viewer.userId, signal))
-    ) {
-      return policy.site.orgId;
+    if (policy.visibility === "organization" || policy.site.userId === userId) {
+      const siteOrgId = policy.site.orgId;
+      const siteLibrary =
+        siteOrgId === viewer.orgId
+          ? openOrgId !== null
+          : await set(libraryEnabled$, siteOrgId, userId, signal);
+      if (!siteLibrary && !openOrgId) {
+        return null;
+      }
+      if (await set(isWorkspaceMember$, siteOrgId, userId, signal)) {
+        // Its members collect it there or nowhere.
+        return siteLibrary ? { orgId: siteOrgId, userId } : null;
+      }
     }
     // A personal share is collected in the workspace the viewer has open in
     // the App. It comes from the Clerk session rather than a workspace token,
     // so confirm the membership like other indirectly named workspaces.
-    return viewer.orgId &&
-      (await set(isWorkspaceMember$, viewer.orgId, viewer.userId, signal))
-      ? viewer.orgId
-      : null;
-  },
-);
-
-const favoriteCollection$ = command(
-  async ({ set }, target: FavoriteTarget, signal: AbortSignal) => {
-    const orgId = await set(favoriteWorkspace$, target, signal);
-    if (!orgId) {
-      return null;
-    }
-    const { userId } = target.viewer;
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    return isFeatureEnabled(FeatureSwitchKey.ArtifactLibrary, context)
-      ? { orgId, userId }
+    return openOrgId &&
+      (await set(isWorkspaceMember$, openOrgId, userId, signal))
+      ? { orgId: openOrgId, userId }
       : null;
   },
 );

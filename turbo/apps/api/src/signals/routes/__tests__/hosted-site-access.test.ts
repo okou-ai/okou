@@ -825,8 +825,14 @@ describe("hosted site access", () => {
       return favoriteSite(site, favorited, token);
     };
 
+    // Without the library, the site and its favorite route never wait on a
+    // workspace lookup.
+    context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValue(
+      new Error("Clerk is unavailable"),
+    );
     await expect(banner()).resolves.toBeUndefined();
     await accept(favorite(true), [403]);
+    clerkWorkspaces(viewer.userId, [siteWorkspace, openWorkspace]);
 
     // The open workspace does not collect a site shared with another one.
     await enableLibrary(viewer, openWorkspace);
@@ -918,6 +924,36 @@ describe("hosted site access", () => {
     await expect(banner()).resolves.toBeUndefined();
     await accept(favorite(false), [403]);
     await flushWaitUntilForTest();
+  });
+
+  it("hosted-site-access-031 collects the owner's own site in its workspace while another is open", async () => {
+    const storage = host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const siteWorkspace = owner.orgId ?? "";
+    // The owner has another of their workspaces open in the App.
+    const openWorkspace = `org_${randomUUID()}`;
+    const site = await publishSite(owner);
+    clerkWorkspaces(owner.userId, [siteWorkspace, openWorkspace]);
+    const session = await siteSession({ ...owner, orgId: openWorkspace }, site);
+    const banner = () => {
+      return bannerFavorite(storage, site, session);
+    };
+
+    // The open workspace does not collect the owner's own site.
+    await enableLibrary(owner, openWorkspace);
+    await expect(banner()).resolves.toBeUndefined();
+    await accept(favoriteSite(site, true, session), [403]);
+
+    await enableLibrary(owner, siteWorkspace);
+    await expect(banner()).resolves.toStrictEqual({ favorited: false });
+    const added = await accept(favoriteSite(site, true, session), [200]);
+    expect(added.body).toStrictEqual({ favorited: true });
+    await expect(
+      favoritedInWorkspace(owner, siteWorkspace, site),
+    ).resolves.toBeTruthy();
+    await expect(
+      favoritedInWorkspace(owner, openWorkspace, site),
+    ).resolves.toBeFalsy();
   });
 
   it("hosted-site-access-013 stops honoring an issued download grant after the policy revision changes", async () => {
