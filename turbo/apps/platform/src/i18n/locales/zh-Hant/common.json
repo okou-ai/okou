@@ -2391,6 +2391,7 @@
       "sendingDescription": "無法確認是否已傳送，請先在 Outlook 中核實。",
       "sentToast": "郵件已傳送",
       "status": {
+        "bounced": "已退信",
         "deleted": "已刪除",
         "draft": "草稿",
         "queued": "排隊中",

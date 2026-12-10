@@ -2408,6 +2408,7 @@
       "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie Outlook, bevor Sie es erneut versuchen.",
       "sentToast": "E-Mail gesendet",
       "status": {
+        "bounced": "Unzustellbar",
         "deleted": "Gelöscht",
         "draft": "Entwurf",
         "queued": "In Warteschlange",

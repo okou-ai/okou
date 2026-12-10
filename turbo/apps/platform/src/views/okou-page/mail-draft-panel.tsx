@@ -1,4 +1,5 @@
 import {
+  CircleAlert,
   CircleCheck,
   Clock,
   ExternalLink,
@@ -217,6 +218,8 @@ function MailMessageHeader({
 }) {
   const { t } = useTranslation();
   const active = draft.status === "draft";
+  const bounced = Boolean(draft.bounces?.length);
+  const status = bounced ? "bounced" : draft.status;
   const senderName = draft.fromName?.trim() || null;
   const senderInitial = (senderName ?? draft.from).slice(0, 1).toUpperCase();
   return (
@@ -231,14 +234,18 @@ function MailMessageHeader({
           </h1>
           <span
             className={
-              draft.status === "sent"
-                ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
-                : draft.status === "queued"
-                  ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
-                  : "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+              bounced
+                ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive"
+                : draft.status === "sent"
+                  ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                  : draft.status === "queued"
+                    ? "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
+                    : "relative top-0.5 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
             }
           >
-            {draft.status === "sending" ? (
+            {bounced ? (
+              <CircleAlert size={11} />
+            ) : draft.status === "sending" ? (
               <Loader2 size={11} />
             ) : draft.status === "queued" ? (
               <Clock size={11} />
@@ -247,21 +254,9 @@ function MailMessageHeader({
             ) : (
               <CircleCheck size={11} />
             )}
-            {draft.status === "sending"
-              ? t(($) => {
-                  return $.chat.mail.status.sending;
-                })
-              : draft.status === "queued"
-                ? t(($) => {
-                    return $.chat.mail.status.queued;
-                  })
-                : active
-                  ? t(($) => {
-                      return $.chat.mail.status.draft;
-                    })
-                  : t(($) => {
-                      return $.chat.mail.status.sent;
-                    })}
+            {t(($) => {
+              return $.chat.mail.status[status];
+            })}
           </span>
         </div>
         <SidebarCloseButton close={close} />

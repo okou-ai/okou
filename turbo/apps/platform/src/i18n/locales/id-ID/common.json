@@ -2391,6 +2391,7 @@
       "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
+        "bounced": "Dikembalikan",
         "deleted": "Dihapus",
         "draft": "Draf",
         "queued": "Dalam antrean",

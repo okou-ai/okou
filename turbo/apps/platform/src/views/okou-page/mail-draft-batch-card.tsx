@@ -80,11 +80,20 @@ function useBatchCardBadge(
   drafts: number,
   queued: number,
   sent: number,
+  bounced: boolean,
 ): {
   readonly badge: string | null;
-  readonly badgeStatus: "sent" | "queued" | "draft";
+  readonly badgeStatus: "bounced" | "sent" | "queued" | "draft";
 } {
   const { t } = useTranslation();
+  if (bounced && count === 1) {
+    return {
+      badge: t(($) => {
+        return $.chat.mail.status.bounced;
+      }),
+      badgeStatus: "bounced",
+    };
+  }
   if (sent === count) {
     return {
       badge: t(($) => {
@@ -144,10 +153,14 @@ function useBatchCardLabels(
   });
   const title = resolved?.title ?? preview?.title ?? reviewLabel;
   const count = resolved?.mailDraftIds.length ?? preview?.count;
-  const drafts = preview?.drafts ?? 0;
-  const queued = preview?.queued ?? 0;
-  const sent = preview?.sent ?? 0;
-  const { badge, badgeStatus } = useBatchCardBadge(count, drafts, queued, sent);
+  const { drafts = 0, queued = 0, sent = 0, bounced = false } = preview ?? {};
+  const { badge, badgeStatus } = useBatchCardBadge(
+    count,
+    drafts,
+    queued,
+    sent,
+    bounced,
+  );
   const description = [
     count !== undefined &&
       t(
@@ -188,18 +201,27 @@ function MailDraftBatchCardContent({
   readonly resolved: MailDraftBatchSignals | undefined;
   readonly preview: MailDraftBatchCardPreview | undefined;
 }) {
+  const { t } = useTranslation();
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === resolved;
   const { reviewLabel, title, description, badgeStatus, badge } =
     useBatchCardLabels(resolved, preview);
+  const bouncedLabel =
+    preview && preview.count > 1 && preview.bounced
+      ? t(($) => {
+          return $.chat.mail.status.bounced;
+        })
+      : null;
   return (
     <button
       type="button"
       disabled={!resolved && !preview}
       aria-busy={!resolved}
       aria-label={reviewLabel}
-      aria-description={[title, description, badge].filter(Boolean).join(" · ")}
+      aria-description={[title, description, badge, bouncedLabel]
+        .filter(Boolean)
+        .join(" · ")}
       onClick={() => {
         detach(open(link, signal), Reason.DomCallback);
       }}
@@ -250,6 +272,11 @@ function MailDraftBatchCardContent({
         ) : badge ? (
           <MailDraftStatusBadge status={badgeStatus}>
             {badge}
+          </MailDraftStatusBadge>
+        ) : null}
+        {bouncedLabel ? (
+          <MailDraftStatusBadge status="bounced">
+            {bouncedLabel}
           </MailDraftStatusBadge>
         ) : null}
         <ChevronRight size={16} className="shrink-0" />

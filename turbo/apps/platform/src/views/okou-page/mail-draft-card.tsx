@@ -99,7 +99,8 @@ export function MailDraftStatusBadge({
   children,
   className,
 }: {
-  readonly status: MailDraftStatus | "reconnect" | "failed" | "unknown";
+  readonly status:
+    MailDraftStatus | "bounced" | "reconnect" | "failed" | "unknown";
   readonly children: ReactNode;
   readonly className?: string;
 }) {
@@ -112,7 +113,9 @@ export function MailDraftStatusBadge({
         status === "queued" && "bg-sky-500/10 text-sky-700 dark:text-sky-300",
         (status === "draft" || status === "sending") &&
           "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        (status === "reconnect" || status === "failed") &&
+        (status === "bounced" ||
+          status === "reconnect" ||
+          status === "failed") &&
           "bg-destructive/10 text-destructive dark:text-red-300",
         (status === "deleted" || status === "unknown") &&
           "bg-muted text-muted-foreground",
@@ -134,6 +137,7 @@ function MailDraftCardContent({
   readonly reconnecting: boolean;
 }) {
   const { t } = useTranslation();
+  const bounced = Boolean(draft.bounces?.length);
   const deleted = draft.status === "deleted";
   const reconnect = draft.accessStatus === "reconnect";
   return (
@@ -160,16 +164,22 @@ function MailDraftCardContent({
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
-        <MailDraftStatusBadge status={reconnect ? "reconnect" : draft.status}>
-          {reconnecting
+        <MailDraftStatusBadge
+          status={bounced ? "bounced" : reconnect ? "reconnect" : draft.status}
+        >
+          {bounced
             ? t(($) => {
-                return $.chat.mail.reconnecting;
+                return $.chat.mail.status.bounced;
               })
-            : reconnect
+            : reconnecting
               ? t(($) => {
-                  return $.chat.mail.needReconnect;
+                  return $.chat.mail.reconnecting;
                 })
-              : statusLabel(draft.status)}
+              : reconnect
+                ? t(($) => {
+                    return $.chat.mail.needReconnect;
+                  })
+                : statusLabel(draft.status)}
         </MailDraftStatusBadge>
         {!deleted ? <ChevronRight size={16} className="" /> : null}
       </span>

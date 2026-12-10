@@ -2453,6 +2453,7 @@
       "sendingDescription": "No se pudo confirmar el envío. Comprueba Outlook antes de intentarlo de nuevo.",
       "sentToast": "Correo electrónico enviado",
       "status": {
+        "bounced": "Devuelto",
         "deleted": "Eliminado",
         "draft": "Borrador",
         "queued": "En cola",

@@ -2391,6 +2391,7 @@
       "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
       "sentToast": "メールを送信しました",
       "status": {
+        "bounced": "配信失敗",
         "deleted": "削除されました",
         "draft": "草案",
         "queued": "送信待ち",
