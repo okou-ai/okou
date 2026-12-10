@@ -59,6 +59,20 @@ import org.robolectric.shadows.ShadowDialog
 )
 internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun backFromShareSelectionClosesTheSelectionOnRelease() {
+        ConversationShareApiFixture(app.fixture)
+        openShareSelection()
+        val selection = compose.onNodeWithText("Selected: 0").assertIsDisplayed()
+        val bounds = selection.getUnclippedBoundsInRoot()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(bounds, selection.getUnclippedBoundsInRoot())
+        back.commit()
+        selection.assertDoesNotExist()
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+    }
+
+    @Test
     @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
     fun copyingAConversationLinkKeepsThePanelUsableAfterRejection() {
         if (Build.VERSION.SDK_INT == 32) {

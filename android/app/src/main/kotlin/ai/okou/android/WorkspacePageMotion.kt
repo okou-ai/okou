@@ -86,6 +86,7 @@ internal data class WorkspacePageTransition(
 internal data class WorkspacePredictiveBackSpec(
     val previousKey: Any,
     val onBack: () -> Unit,
+    val fadeOnly: Boolean = false,
 )
 
 internal data class WorkspacePredictiveBackCommit(
@@ -93,6 +94,7 @@ internal data class WorkspacePredictiveBackCommit(
     val toKey: Any,
     val startProgress: Float,
     val swipeEdge: Int,
+    val fadeOnly: Boolean,
 )
 
 private class WorkspaceBackRebound(val release: WorkspacePredictiveBackCommit) {
@@ -105,6 +107,7 @@ internal class WorkspacePredictiveBackState(
     val commit: WorkspacePredictiveBackCommit?,
     val progress: () -> Float,
     val swipeEdge: () -> Int,
+    val fadeOnly: Boolean,
 )
 
 internal fun NavigationEventTransitionState.workspaceBackEvent(): NavigationEvent? =
@@ -139,6 +142,7 @@ internal fun rememberWorkspacePredictiveBack(
             spec.previousKey,
             event?.progress?.coerceIn(0f, 1f) ?: 0f,
             event?.swipeEdge ?: NavigationEvent.EDGE_NONE,
+            spec.fadeOnly,
         )
     }
 
@@ -201,6 +205,7 @@ internal fun rememberWorkspacePredictiveBack(
         previousKey = spec?.previousKey?.takeIf { drawingPreview },
         dragging = dragging,
         commit = completion,
+        fadeOnly = spec?.fadeOnly == true,
         // Read the current handoff inside the draw phase. Idle can invalidate a layer
         // before recomposition has installed a modifier for the rebound or the pop.
         progress = {
@@ -238,10 +243,15 @@ private fun Modifier.workspacePredictiveBackLayer(
     rtl: Boolean,
     start: () -> Float,
     edge: () -> Int,
+    fadeOnly: Boolean,
     exit: (() -> Float)? = null,
 ): Modifier = graphicsLayer {
     val drag = OkouMotion.Standard.transform(start())
     val finishing = exit?.let { OkouMotion.Exit.transform(it()) } ?: 0f
+    if (fadeOnly) {
+        alpha = lerp(lerp(1f, 0.55f, drag), 0f, finishing)
+        return@graphicsLayer
+    }
     val draggedScale = lerp(1f, 0.9f, drag)
     val exitScale = 0.86f
     scaleX = lerp(draggedScale, exitScale, finishing)
@@ -306,6 +316,7 @@ internal fun <T : Any> Modifier.workspacePageLayer(
                 rtl,
                 { commit.startProgress },
                 { commit.swipeEdge },
+                fadeOnly = commit.fadeOnly,
                 exit = { segment.progress.value },
             )
         } else this
@@ -549,6 +560,7 @@ internal fun <T : Any> Modifier.workspaceLivePageLayer(
                 LocalLayoutDirection.current == LayoutDirection.Rtl,
                 gesture.progress,
                 gesture.swipeEdge,
+                fadeOnly = gesture.fadeOnly,
             )
             .drawBehind { if (gesture.progress() > 0f) drawRect(background) }
     }
@@ -773,7 +785,7 @@ private class WorkspaceSnapshotState(
         val previousKey = current.liveKey
         val samePage = targetKey == previousKey
         val previous = current.live?.takeIf { it.hasContent }
-        val previousPreview = previous?.takeIf { it.hasBackPreview }
+        val previousPreview = previous?.takeIf { it.captureBackPreview && it.hasBackPreview }
         val underlays =
             when {
                 !retainBackPreviews && retainedKey == null -> emptyMap()

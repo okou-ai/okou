@@ -70,6 +70,28 @@ import org.robolectric.shadows.ShadowDialog
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     @Test
+    fun composerWorkflowSuggestionsTakeBackBeforeTheConversation() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val input = readyInput()
+        input.performClick().performTextInput("/rel")
+        val popup = compose.onNodeWithTag("composer-workflow-popup")
+        compose.waitUntilExactlyOneExists(hasText("/release-check"), 8_000)
+        val conversation = compose.onNodeWithTag("conversation")
+        val bounds = conversation.getUnclippedBoundsInRoot()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
+        popup.assertIsDisplayed()
+        back.commit()
+        popup.assertDoesNotExist()
+        input.assertTextContains("/rel")
+    }
+
+    @Test
     fun composerTouchKeepsSuggestionsAndTranscriptTouchDismissesThem() {
         val app = compose.activity.application as ComposerRootApplication
         ComposerWorkflowApiFixture(app.fixture)

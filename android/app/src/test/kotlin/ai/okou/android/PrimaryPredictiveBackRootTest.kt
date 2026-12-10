@@ -1,8 +1,13 @@
 package ai.okou.android
 
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +31,32 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    @Config(sdk = [32])
+    fun chatActionsMenuTakesBackBeforeTheConversationMoves() {
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        val conversation = compose.onNodeWithTag("conversation")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        val popup = compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+        val bounds = conversation.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle {
+            val window =
+                WindowInspector.getGlobalWindowViews().single {
+                    (it.layoutParams as? WindowManager.LayoutParams)?.type ==
+                        WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
+                }
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                assertTrue(window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
+            }
+        }
+        assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
+        popup.assertDoesNotExist()
+        conversation.assertIsDisplayed()
+    }
+
     @Test
     fun phoneConversationPreviewsTheListAndCommitsToIt() {
         val input = startOnList()
@@ -101,7 +132,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun findKeepsItsExistingBackPriorityOverThePhoneStack() {
+    fun findMatchReturnsToResultsAndAFadeCancellationKeepsTheQuery() {
         app.fixture.historyReply = "Launch checklist"
         val input = startOnList()
         compose.onNodeWithText("Personal chat").performClick()
@@ -109,11 +140,28 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Find messages").performClick()
         val find = compose.onNodeWithTag("conversation_find")
+        val query = compose.onNodeWithTag("conversation_find_query")
+        query.performTextReplacement("checklist")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
+        compose
+            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
+            .performClick()
+        val conversation = compose.onNodeWithTag("conversation")
+        val matchBounds = conversation.getUnclippedBoundsInRoot()
+        drag(input)
+        assertEquals(matchBounds, conversation.getUnclippedBoundsInRoot())
+        compose.runOnIdle { input.backCompleted() }
+        query.assertTextContains("checklist")
+
         val before = find.getUnclippedBoundsInRoot()
         drag(input)
         assertEquals(before, find.getUnclippedBoundsInRoot())
+        compose.runOnIdle { input.backCancelled() }
+        query.assertTextContains("checklist")
+        assertEquals(before, find.getUnclippedBoundsInRoot())
+        drag(input)
         compose.runOnIdle { input.backCompleted() }
-        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        conversation.assertIsDisplayed()
         find.assertDoesNotExist()
     }
 

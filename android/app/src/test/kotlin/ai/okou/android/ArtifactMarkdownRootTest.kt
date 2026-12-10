@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,11 +22,53 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun predictiveBackFromADocumentImageReturnsToTheOpeningOccurrence() {
+        openDocument()
+        val image = hasContentDescription("Launch measurement") and hasClickAction()
+        compose.waitUntilExactlyOneExists(image, 10_000)
+        compose.onNode(image).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        compose.onNode(image).assertDoesNotExist()
+        back.commit()
+        compose.waitUntilExactlyOneExists(image and isFocused(), 10_000)
+        compose.onNode(image).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun expandedImageDialogCollapsesBeforeBackReturnsToTheDocument() {
+        openDocument()
+        val image = hasContentDescription("Launch measurement") and hasClickAction()
+        compose.waitUntilExactlyOneExists(image, 10_000)
+        compose.onNode(image).performClick()
+        val viewer = compose.onNodeWithTag("artifact_image_transform")
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
+        val expand = compose.onNodeWithContentDescription("Expand image viewer")
+        expand.performClick()
+        compose.onNodeWithContentDescription("Collapse image viewer").assertIsDisplayed()
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog)
+                .onBackPressedDispatcher
+                .onBackPressed()
+        }
+        expand.assertIsDisplayed()
+        viewer.assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        back.commit()
+        compose.waitUntilExactlyOneExists(image and isFocused(), 10_000)
+    }
+
     @Test
     fun documentImagesPageInReadingOrderAndReturnToTheOpeningOccurrence() {
         openDocument()

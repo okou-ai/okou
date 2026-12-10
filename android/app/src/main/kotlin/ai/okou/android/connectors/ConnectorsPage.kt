@@ -135,6 +135,7 @@ internal fun DirectConnectorDetailScreen(
     initialAccountId: String? = null,
     ownsVisibility: Boolean = true,
     initialPermissions: Boolean = false,
+    handleSystemBack: Boolean = true,
     close: () -> Unit,
 ) {
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
@@ -165,7 +166,7 @@ internal fun DirectConnectorDetailScreen(
         close()
     }
 
-    BackHandler(onBack = ::closeDetail)
+    BackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
     ConnectorDetailHost(
         model = model,
         state = state,

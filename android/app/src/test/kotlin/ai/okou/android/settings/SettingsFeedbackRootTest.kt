@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
+import ai.okou.android.PredictiveBackGesture
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.SettingsApiFixture
@@ -179,7 +180,9 @@ class SettingsFeedbackRootTest {
             .performClick()
         compose.onNodeWithText("This chat is too long").assertDoesNotExist()
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithContentDescription("Back").performClick()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithTag("message_input"))
+        back.commit()
         compose.waitUntilExactlyOneExists(hasText("This chat is too long"), 10_000)
         compose.onNodeWithTag("message_input").assertTextContains("Source draft")
     }

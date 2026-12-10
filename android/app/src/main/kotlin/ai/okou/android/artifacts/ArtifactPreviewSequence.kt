@@ -179,8 +179,9 @@ internal fun ChatArtifactSequence(
     onBack: () -> Unit,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
+    handleSystemBack: Boolean = true,
 ) {
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = handleSystemBack, onBack = onBack)
     val diagram = visit.entries.singleOrNull()
     val bitmap = diagram?.localBitmap
     if (bitmap != null) {
@@ -474,7 +475,17 @@ internal fun ArtifactPreviewSequence(
         }
     }
     if (visit.imagesOnly) reading(null)
-    else ArtifactDocumentLayers(model, current, wide, expanded.value, export.leavePreview, reading)
+    else
+        ArtifactDocumentLayers(
+            model,
+            current,
+            wide,
+            expanded.value,
+            export.leavePreview,
+            // Mixed galleries can keep a neighbor's WebView or video surface composed.
+            captureDocumentPreview = visit.entries.size == 1,
+            content = reading,
+        )
 }
 
 @Composable
