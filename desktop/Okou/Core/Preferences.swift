@@ -48,3 +48,52 @@ public final class Preferences {
     values = updated
   }
 }
+
+public enum LogsLayout {
+  public static let sidebarWidthKey = "logsSidebarWidth"
+  public static let detailHeightKey = "logsDetailHeight"
+
+  public static let defaultSidebarWidth: Double = 224
+  public static let minSidebarWidth: Double = 170
+  public static let minMainWidth: Double = 460
+
+  public static let defaultDetailHeight: Double = 256
+  public static let minDetailHeight: Double = 160
+  public static let minTableHeight: Double = 180
+
+  public static func persistedSidebarWidth(from preferences: Preferences) -> Double {
+    guard let saved = preferences.number(sidebarWidthKey), saved.isFinite else {
+      return defaultSidebarWidth
+    }
+    return max(minSidebarWidth, saved.rounded())
+  }
+
+  public static func clampedSidebarWidth(_ proposed: Double, containerWidth: Double) -> Double {
+    let target = proposed.isFinite ? proposed : defaultSidebarWidth
+    let maxAllowed: Double
+    if containerWidth.isFinite && containerWidth > 0 {
+      maxAllowed = max(minSidebarWidth, containerWidth - minMainWidth)
+    } else {
+      maxAllowed = max(minSidebarWidth, target)
+    }
+    return min(maxAllowed, max(minSidebarWidth, target)).rounded()
+  }
+
+  public static func persistedDetailHeight(from preferences: Preferences) -> Double {
+    guard let saved = preferences.number(detailHeightKey), saved.isFinite else {
+      return defaultDetailHeight
+    }
+    return max(minDetailHeight, saved.rounded())
+  }
+
+  public static func clampedDetailHeight(_ proposed: Double, containerHeight: Double) -> Double {
+    let target = proposed.isFinite ? proposed : defaultDetailHeight
+    let maxAllowed: Double
+    if containerHeight.isFinite && containerHeight > 0 {
+      maxAllowed = max(minDetailHeight, containerHeight - minTableHeight)
+    } else {
+      maxAllowed = max(minDetailHeight, target)
+    }
+    return min(maxAllowed, max(minDetailHeight, target)).rounded()
+  }
+}

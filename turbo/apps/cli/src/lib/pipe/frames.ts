@@ -116,6 +116,8 @@ export interface OpenRequest {
   readonly service?: PipeServiceKind;
   readonly args?: readonly string[];
   readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
 }
 
 export function encodeOpenRequest(request: OpenRequest): Uint8Array {
@@ -159,6 +161,34 @@ function parseOptionalOpenReason(
   return { ok: true, value: trimmed.length > 0 ? trimmed : undefined };
 }
 
+function parseOpenMetadata(record: Record<string, unknown>):
+  | {
+      readonly ok: true;
+      readonly value: Pick<OpenRequest, "reason" | "threadId" | "threadTitle">;
+    }
+  | { readonly ok: false } {
+  const parsedReason = parseOptionalOpenReason(record.reason);
+  const parsedThreadId = parseOptionalOpenReason(record.threadId);
+  const parsedThreadTitle = parseOptionalOpenReason(record.threadTitle);
+  if (!parsedReason.ok || !parsedThreadId.ok || !parsedThreadTitle.ok) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    value: {
+      ...(parsedReason.value !== undefined
+        ? { reason: parsedReason.value }
+        : {}),
+      ...(parsedThreadId.value !== undefined
+        ? { threadId: parsedThreadId.value }
+        : {}),
+      ...(parsedThreadTitle.value !== undefined
+        ? { threadTitle: parsedThreadTitle.value }
+        : {}),
+    },
+  };
+}
+
 export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   let parsed: unknown;
   try {
@@ -186,14 +216,14 @@ export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   }
   const parsedArgs = parseOptionalOpenArgs(record.args);
   if (!parsedArgs.ok) return null;
-  const parsedReason = parseOptionalOpenReason(record.reason);
-  if (!parsedReason.ok) return null;
+  const parsedMeta = parseOpenMetadata(record);
+  if (!parsedMeta.ok) return null;
   return {
     v: record.v,
     port: record.port,
     ...(service !== undefined ? { service } : {}),
     ...(parsedArgs.value !== undefined ? { args: parsedArgs.value } : {}),
-    ...(parsedReason.value !== undefined ? { reason: parsedReason.value } : {}),
+    ...parsedMeta.value,
   };
 }
 

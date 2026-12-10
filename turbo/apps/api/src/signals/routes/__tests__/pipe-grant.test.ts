@@ -295,6 +295,7 @@ describe("Desktop Shell pipe relay grant route", () => {
       `${memberIdentity.orgId}:${memberIdentity.userId}`,
     );
     expect(first.body.port).toBe(TEST_PORT);
+    expect(first.body.threadId).toBe(authorizedLaunch.threadId);
     expect(first.body.exp).toBe(
       Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
     );

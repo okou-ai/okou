@@ -21,6 +21,10 @@ pub(crate) struct PipeActivityRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
@@ -201,6 +205,8 @@ mod tests {
                 id: "job-1".to_string(),
                 kind: "exec",
                 status: "exited",
+                thread_id: Some("thread-123".to_string()),
+                thread_title: Some("Desktop Logs".to_string()),
                 command: Some("echo hi".to_string()),
                 exit_code: Some(0),
                 started_at: now_iso8601(),
@@ -213,6 +219,8 @@ mod tests {
         let val: serde_json::Value = serde_json::from_str(content.trim()).expect("valid json");
         assert_eq!(val["id"], "job-1");
         assert_eq!(val["kind"], "exec");
+        assert_eq!(val["threadId"], "thread-123");
+        assert_eq!(val["threadTitle"], "Desktop Logs");
         assert_eq!(val["exitCode"], 0);
         assert_eq!(val["stdout"], "hi\n");
     }

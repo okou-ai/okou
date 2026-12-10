@@ -26,6 +26,8 @@ export interface RemoteExecRequest {
   readonly command: string;
   readonly cwd?: string;
   readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
   readonly maxTransferBytes: number;
 }
 
@@ -149,6 +151,32 @@ export class ExecMessageDecoder {
 
 const JOB_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+function parseOptionalBoundedString(
+  raw: unknown,
+  maxLength: number,
+): { readonly ok: true; readonly value?: string } | { readonly ok: false } {
+  if (raw === undefined) return { ok: true };
+  if (typeof raw !== "string" || raw.length > maxLength) {
+    return { ok: false };
+  }
+  const trimmed = raw.trim();
+  return { ok: true, value: trimmed.length > 0 ? trimmed : undefined };
+}
+
+function isValidExecCoreFields(record: Record<string, unknown>): boolean {
+  return (
+    typeof record.jobId === "string" &&
+    JOB_ID_PATTERN.test(record.jobId) &&
+    typeof record.command === "string" &&
+    record.command.length > 0 &&
+    typeof record.maxTransferBytes === "number" &&
+    Number.isInteger(record.maxTransferBytes) &&
+    record.maxTransferBytes >= 0 &&
+    (record.cwd === undefined ||
+      (typeof record.cwd === "string" && record.cwd.length > 0))
+  );
+}
+
 export function parseRemoteExecRequest(raw: string): RemoteExecRequest | null {
   let parsed: unknown;
   try {
@@ -158,38 +186,24 @@ export function parseRemoteExecRequest(raw: string): RemoteExecRequest | null {
   }
   if (typeof parsed !== "object" || parsed === null) return null;
   const record = parsed as Record<string, unknown>;
-  if (
-    typeof record.jobId !== "string" ||
-    !JOB_ID_PATTERN.test(record.jobId) ||
-    typeof record.command !== "string" ||
-    record.command.length === 0 ||
-    typeof record.maxTransferBytes !== "number" ||
-    !Number.isInteger(record.maxTransferBytes) ||
-    record.maxTransferBytes < 0
-  ) {
+  if (!isValidExecCoreFields(record)) {
     return null;
   }
-  if (
-    record.cwd !== undefined &&
-    (typeof record.cwd !== "string" || record.cwd.length === 0)
-  ) {
+  const reason = parseOptionalBoundedString(record.reason, 512);
+  const threadId = parseOptionalBoundedString(record.threadId, 256);
+  const threadTitle = parseOptionalBoundedString(record.threadTitle, 512);
+  if (!reason.ok || !threadId.ok || !threadTitle.ok) {
     return null;
-  }
-  let reason: string | undefined;
-  if (record.reason !== undefined) {
-    if (typeof record.reason !== "string" || record.reason.length > 512) {
-      return null;
-    }
-    const trimmed = record.reason.trim();
-    if (trimmed.length > 0) {
-      reason = trimmed;
-    }
   }
   return {
-    jobId: record.jobId,
-    command: record.command,
-    ...(record.cwd !== undefined ? { cwd: record.cwd } : {}),
-    ...(reason !== undefined ? { reason } : {}),
-    maxTransferBytes: record.maxTransferBytes,
+    jobId: record.jobId as string,
+    command: record.command as string,
+    ...(record.cwd !== undefined ? { cwd: record.cwd as string } : {}),
+    ...(reason.value !== undefined ? { reason: reason.value } : {}),
+    ...(threadId.value !== undefined ? { threadId: threadId.value } : {}),
+    ...(threadTitle.value !== undefined
+      ? { threadTitle: threadTitle.value }
+      : {}),
+    maxTransferBytes: record.maxTransferBytes as number,
   };
 }
