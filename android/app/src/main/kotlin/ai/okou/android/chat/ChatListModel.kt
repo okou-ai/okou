@@ -407,7 +407,6 @@ internal sealed interface ThreadResolution {
     data object ReadFailed : ThreadResolution
 }
 
-/** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
 internal sealed interface ConnectorPermissionInvalidation {
     data object Refresh : ConnectorPermissionInvalidation
 
@@ -416,6 +415,7 @@ internal sealed interface ConnectorPermissionInvalidation {
     data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
 }
 
+/** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
 class ChatListModel(
     private val service: ChatListService,
     cacheStore: ChatCacheStore,

@@ -255,20 +255,13 @@ class ConnectorPermissionsScreenTest {
             compose.onNodeWithText("创建和更新日程").performClick()
             compose.onNode(hasText("Deny") and hasAnyAncestor(isPopup())).performClick()
             compose.onNodeWithText("Apply").assertIsEnabled().performClick()
-            compose.waitUntil(10_000) {
-                fixture.firewallWrites.size == 1 &&
-                    model.uiState.value.permissionSave == ConnectorPermissionSave.Idle
-            }
+            awaitPermissionSave(fixture, model, 1, "patch")
             compose.onNodeWithText("Apply").assertIsNotEnabled()
 
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.onNodeWithText("Reset to defaults").assertIsEnabled().performClick()
             compose.onNodeWithText("Apply").assertIsEnabled().performClick()
-            compose.waitUntil(10_000) {
-                fixture.firewallWrites.size == 2 &&
-                    model.uiState.value.permissionSave == ConnectorPermissionSave.Idle
-            }
-            assertEquals(JsonPrimitive("replace"), fixture.firewallWrites.last()["mode"])
+            awaitPermissionSave(fixture, model, 2, "replace")
             compose.onNodeWithText("Apply").assertIsNotEnabled()
             assertTrue(
                 compose
@@ -299,6 +292,22 @@ class ConnectorPermissionsScreenTest {
         }
 
     private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
+
+    private fun awaitPermissionSave(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        writeCount: Int,
+        mode: String,
+    ) {
+        compose.waitUntil("$mode save settled", 10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            fixture.firewallWrites.size >= writeCount &&
+                model.uiState.value.permissionSave != ConnectorPermissionSave.Saving
+        }
+        assertEquals(ConnectorPermissionSave.Idle, model.uiState.value.permissionSave)
+        assertEquals(writeCount, fixture.firewallWrites.size)
+        assertEquals(JsonPrimitive(mode), fixture.firewallWrites.last()["mode"])
+    }
 
     private fun withEditor(
         slug: String = CONNECTOR_CALENDAR,

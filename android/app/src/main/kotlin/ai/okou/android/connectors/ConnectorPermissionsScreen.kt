@@ -95,8 +95,7 @@ internal fun ConnectorPermissionsScreen(
     val draft = state.permissionDraft
     val canApply = state.permissionSavePlan(now) != null
     val editable = actionsEnabled && model != null && ready && !readOnly
-    val canReset =
-        editable && catalog != null && confirmed != null && draft.canReset(catalog, confirmed, now)
+    val canReset = editable && confirmed != null && draft.canReset(catalog, confirmed, now)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
     LaunchedEffect(pendingExit, catalog, canApply) {
@@ -138,7 +137,7 @@ internal fun ConnectorPermissionsScreen(
                                             enabled = canReset,
                                         ) {
                                             dismiss()
-                                            model?.resetPermissions()
+                                            model.resetPermissions()
                                         },
                                     ),
                                     close = dismiss,
@@ -155,7 +154,7 @@ internal fun ConnectorPermissionsScreen(
                     }),
         )
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            if (ready && catalog != null) {
+            if (ready) {
                 ConnectorPermissionList(
                     catalog,
                     draft,
@@ -176,7 +175,7 @@ internal fun ConnectorPermissionsScreen(
                                     state.permissionSave,
                                     canApply,
                                     ::close,
-                                    { model?.savePermissions() },
+                                    { model.savePermissions() },
                                 )
                             }),
                 )
