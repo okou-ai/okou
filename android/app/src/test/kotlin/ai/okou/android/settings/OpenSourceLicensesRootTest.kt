@@ -6,13 +6,9 @@ import ai.okou.android.PendingWorkspaceApplication
 import ai.okou.android.R
 import ai.okou.android.UnscopedSettingsColdStartApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
-import ai.okou.android.preferences.languageTag
-import android.content.res.Configuration
-import android.os.LocaleList
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -80,24 +76,6 @@ class OpenSourceLicensesRootTest {
         } finally {
             PackagedOpenSourceLicenses.setCachedForTest(null)
             runBlocking { app.chatCache.close() }
-        }
-    }
-
-    @Test
-    fun failureTitleOmitsSentencePunctuationInEverySupportedLocale() {
-        val context = compose.activity.application
-        for (locale in UserPreferencesLocale.entries) {
-            val tag = locale.languageTag()
-            val configuration =
-                Configuration(context.resources.configuration).apply {
-                    setLocales(LocaleList.forLanguageTags(tag))
-                }
-            val title =
-                context
-                    .createConfigurationContext(configuration)
-                    .getString(R.string.settings_licenses_unavailable)
-                    .trimEnd()
-            assertTrue("$tag: $title", title.isNotEmpty() && title.last() !in ".。।")
         }
     }
 

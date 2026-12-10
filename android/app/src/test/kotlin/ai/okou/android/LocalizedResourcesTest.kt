@@ -1,8 +1,10 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
 import ai.okou.android.connectors.formatConnectorPolicyDuration
+import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
@@ -170,22 +172,10 @@ class LocalizedResourcesTest {
 
     @Test
     fun shortTitlesAndFullSentenceConnectorFeedbackUseLocalePunctuation() {
-        val locales =
-            listOf(
-                "en-US",
-                "de-DE",
-                "es-ES",
-                "fr-FR",
-                "hi-IN",
-                "id-ID",
-                "it-IT",
-                "ja-JP",
-                "ko-KR",
-                "pt-BR",
-                "zh-Hans",
-                "zh-Hant",
-            )
+        val locales = UserPreferencesLocale.entries.map { it.languageTag() }
         val punctuation = setOf('.', '。', '।')
+        val english = resourcesFor("en-US")
+        val englishLicensesUnavailable = english.getString(R.string.settings_licenses_unavailable)
         for (locale in locales) {
             val copy = resourcesFor(locale)
             val sentence = copy.getString(R.string.connector_load_failed)
@@ -197,13 +187,29 @@ class LocalizedResourcesTest {
             )
             assertTrue(locale, copy.getString(R.string.auth_update_required).last() !in punctuation)
             assertTrue(locale, copy.getString(R.string.history_empty).last() !in punctuation)
+            val licensesUnavailable = copy.getString(R.string.settings_licenses_unavailable)
+            assertTrue(
+                "$locale: $licensesUnavailable",
+                licensesUnavailable.isNotEmpty() &&
+                    licensesUnavailable == licensesUnavailable.trim() &&
+                    licensesUnavailable.last() !in punctuation,
+            )
+            if (locale != "en-US") {
+                assertTrue(
+                    "$locale: $licensesUnavailable",
+                    licensesUnavailable != englishLicensesUnavailable,
+                )
+            }
         }
-        val english = resourcesFor("en-US")
         assertEquals("No messages yet", english.getString(R.string.history_empty))
         assertEquals("Update Okou to continue", english.getString(R.string.auth_update_required))
         assertEquals(
             "Couldn’t load connectors",
             english.getString(R.string.connector_load_failed_title),
+        )
+        assertEquals(
+            "Couldn’t read the bundled licenses",
+            englishLicensesUnavailable,
         )
         assertEquals(
             "Couldn’t refresh feature switches. Showing the last loaded feature switches.",
