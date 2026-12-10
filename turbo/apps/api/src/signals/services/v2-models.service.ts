@@ -129,6 +129,7 @@ function buildSubscriptionV2Model(
   return {
     id: row.model,
     name: row.displayName,
+    shortName: row.shortName,
     provider: subscriptionTypeToV2ModelProvider(subscription.type),
     ...(availability !== undefined ? { availability } : {}),
     ...(narrowedEfforts.length > 0 ? { efforts: [...narrowedEfforts] } : {}),
@@ -201,6 +202,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       const auto: V2ModelItem = {
         id: AUTO_SELECTED_MODEL,
         name: "Okou",
+        shortName: catalog.systemDefault.shortName,
         provider: "built-in",
       };
       const { updatedAt, ...memberPreference } = preference;

@@ -263,6 +263,19 @@ export function userModelDisplayName(
   return findUserModel(data, model)?.name ?? model;
 }
 
+export function userModelShortName(
+  data: V2ModelsResponse | null | undefined,
+  model: string | null | undefined,
+): string {
+  if (model === null || model === undefined || isAutoSelectedModel(model)) {
+    return i18n.t(($) => {
+      return $.settings.models.picker.auto;
+    });
+  }
+  const entry = findUserModel(data, model);
+  return entry?.shortName ?? entry?.name ?? model;
+}
+
 export function v2ModelProviderIconType(
   provider: V2ModelProvider,
 ): ModelProviderType {

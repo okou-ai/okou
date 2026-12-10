@@ -30,6 +30,7 @@ export function isAntigravityModel(model: string): boolean {
 type CatalogModel = Readonly<{
   model: string;
   displayName: string;
+  shortName: string;
   replacedBy: string | null;
   /** Restricted (free) plans may run the model on Built-in routes. */
   builtInOnRestrictedPlans: boolean;
@@ -542,6 +543,7 @@ async function queryOrderedModelCatalog(
       .select({
         model: runModelCatalog.model,
         displayName: runModelCatalog.displayName,
+        shortName: runModelCatalog.shortName,
         sortOrder: runModelCatalog.sortOrder,
         replacedBy: runModelCatalog.replacedBy,
         builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,

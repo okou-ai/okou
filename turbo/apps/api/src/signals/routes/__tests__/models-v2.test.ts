@@ -47,6 +47,7 @@ describe("GET /api/v2/models", () => {
         {
           id: "auto",
           name: "Okou",
+          shortName: "Okou",
           provider: "built-in",
         },
       ],
@@ -75,6 +76,9 @@ describe("GET /api/v2/models", () => {
       throw new Error("Expected a connected Claude subscription model");
     }
     expect(claudeModel.availability).toBe("plan_restricted");
+    expect(claudeModel.shortName).toBe(
+      claudeModel.name.replace(/^Claude /u, ""),
+    );
     expect(claudeModel.efforts).toBeDefined();
     expect(claudeModel.efforts).not.toContain("ultracode");
     expect(claudeModel.defaultEffort).toBeDefined();

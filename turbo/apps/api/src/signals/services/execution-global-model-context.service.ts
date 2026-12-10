@@ -41,6 +41,7 @@ function selectAutoPricingProvider(builder: QueryBuilder) {
 const models = Object.freeze({
   model: runModelCatalog.model,
   displayName: runModelCatalog.displayName,
+  shortName: runModelCatalog.shortName,
   replacedBy: runModelCatalog.replacedBy,
   builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
 });

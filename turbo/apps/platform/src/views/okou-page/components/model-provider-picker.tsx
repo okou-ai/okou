@@ -34,6 +34,7 @@ import {
   userModelAllowedForPlan,
   userModelDisplayName,
   userModelIconType,
+  userModelShortName,
   userModels$,
   v2ModelProviderIconType,
 } from "../../../signals/external/user-models.ts";
@@ -156,6 +157,14 @@ export function selectedModelDisplayName(
   return userModelDisplayName(models, model);
 }
 
+/** The short display name of a selected model; falls back to full display name. */
+function selectedModelShortName(
+  models: V2ModelsResponse | null | undefined,
+  model: string | null,
+): string {
+  return userModelShortName(models, model);
+}
+
 function selectionAllowedValue(
   value: ModelProviderSelection | null,
   models: readonly V2ModelItem[],
@@ -179,11 +188,13 @@ export function ModelFirstTriggerLabel({
   placeholder,
   mobileIcon,
   iconOnly = false,
+  short = false,
 }: {
   selection: ModelProviderSelection | null;
   placeholder: string;
   mobileIcon: boolean;
   iconOnly?: boolean;
+  short?: boolean;
 }) {
   const models = useLastResolved(userModels$);
   if (!selection) {
@@ -197,16 +208,15 @@ export function ModelFirstTriggerLabel({
     );
   }
   const iconType = userModelIconType(models, selection.selectedModel);
+  const labelText = short
+    ? selectedModelShortName(models, selection.selectedModel)
+    : selectedModelDisplayName(models, selection.selectedModel);
   return (
     <ResponsiveTriggerContent
       mobileIcon={mobileIcon}
       iconOnly={iconOnly}
       iconType={iconType}
-      label={
-        <span className="min-w-0 truncate">
-          {selectedModelDisplayName(models, selection.selectedModel)}
-        </span>
-      }
+      label={<span className="min-w-0 truncate">{labelText}</span>}
     />
   );
 }

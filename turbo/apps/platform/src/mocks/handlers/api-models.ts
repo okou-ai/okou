@@ -19,7 +19,10 @@ import {
 } from "@okouai/core/auto-run-model";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { mockApi } from "../msw-contract.ts";
-import { getMockModelCatalog } from "./api-model-catalog.ts";
+import {
+  getMockModelCatalog,
+  mockModelShortName,
+} from "./api-model-catalog.ts";
 import { getMockAvailableRunModelsResponse } from "./api-run-models.ts";
 import { getMockUserModelPreference } from "./api-user-model-preference.ts";
 
@@ -88,6 +91,7 @@ function projectMockRunModel(
     return {
       id: AUTO_SELECTED_MODEL,
       name: "Okou",
+      shortName: "Okou",
       provider: "built-in",
     };
   }
@@ -128,9 +132,11 @@ function projectMockRunModel(
       ? undefined
       : runModel.memberEffective.availability;
 
+  const name = catalogEntry?.displayName ?? runModel.modelLabel;
   return {
     id: runModel.model,
-    name: catalogEntry?.displayName ?? runModel.modelLabel,
+    name,
+    shortName: mockModelShortName(runModel.model) ?? name,
     provider: subscriptionTypeToV2ModelProvider(providerType),
     ...(availability !== undefined ? { availability } : {}),
     ...(efforts.length > 0 ? { efforts: [...efforts] } : {}),

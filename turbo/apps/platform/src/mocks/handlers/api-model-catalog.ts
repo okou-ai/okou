@@ -169,6 +169,44 @@ export function getMockModelCatalog(): ModelCatalogResponse {
   return mockModelCatalog;
 }
 
+const MOCK_MODEL_SHORT_NAMES: Readonly<Record<string, string>> = {
+  auto: "Okou",
+  "okou-1.0": "Okou",
+  "claude-fable-5-2": "Fable 5.2",
+  "claude-fable-5-1": "Fable 5.1",
+  "claude-fable-5": "Fable 5",
+  "claude-opus-5-5": "Opus 5.5",
+  "claude-opus-5": "Opus 5",
+  "claude-opus-4-8": "Opus 4.8",
+  "claude-sonnet-5-5": "Sonnet 5.5",
+  "claude-sonnet-5": "Sonnet 5",
+  "claude-haiku-5-5": "Haiku 5.5",
+  "claude-sonnet-4-6": "Sonnet 4.6",
+  "gpt-6.2-astra": "6.2 Astra",
+  "gpt-6.2-sol": "6.2 Sol",
+  "gpt-6-astra": "6 Astra",
+  "gpt-6.1-sol": "6.1 Sol",
+  "gpt-6.1-terra": "6.1 Terra",
+  "gpt-6-sol": "6 Sol",
+  "gpt-6-luna": "6 Luna",
+  "gpt-5.6-sol": "5.6 Sol",
+  "gpt-5.6-luna": "5.6 Luna",
+  "gpt-5.5": "5.5",
+  "deepseek-v4.1-flash": "V4.1 Flash",
+  "deepseek-v4-pro": "V4 Pro",
+  "deepseek-v4-flash": "V4 Flash",
+  "gpt-5.6-terra": "5.6 Terra",
+  "okou-1.0-pro": "Okou Pro",
+  "okou-1.0-max": "Okou Max",
+  "gemini-4-neon": "Neon",
+  "gemini-4-carbon": "Carbon",
+  "gemini-4-hydrogen": "Hydrogen",
+};
+
+export function mockModelShortName(model: string): string | undefined {
+  return MOCK_MODEL_SHORT_NAMES[model];
+}
+
 export function mockCatalogHasModel(model: string | null | undefined) {
   return mockModelCatalog.models.some((entry) => {
     return entry.model === model;

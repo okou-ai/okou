@@ -526,6 +526,7 @@ function ComposerModelPanelTriggerLabel({
         selection={value}
         placeholder={placeholder}
         mobileIcon
+        short
       />
       {effort !== undefined && (
         <span className="hidden shrink-0 composer-wide:inline">

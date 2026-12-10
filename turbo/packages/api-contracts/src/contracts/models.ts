@@ -40,6 +40,8 @@ export const v2ModelItemSchema = object({
   id: runModelIdSchema,
   name: string(),
   provider: v2ModelProviderSchema,
+  /** Short display label for compact controls such as the composer trigger. */
+  shortName: string().optional(),
   /** Defaults to "available" when omitted. */
   availability: v2ModelAvailabilitySchema.optional(),
   /** Final selectable reasoning efforts for the caller's execution route. */
