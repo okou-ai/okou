@@ -43,4 +43,13 @@
         <item quantity="many">%d correos</item>
         <item quantity="other">%d correos</item>
     </plurals>
+    <string name="mail_review_sent_email">Correo enviado</string>
+    <string name="mail_review_deleting">Eliminando…</string>
+    <string name="mail_review_sent_detail_unavailable">Los detalles del correo no están disponibles.</string>
+    <string name="mail_review_open_provider">Abrir en %1$s</string>
+    <string name="mail_review_previous_page">Anterior</string>
+    <string name="mail_review_next_page">Siguiente</string>
+    <string name="mail_review_batch_page">Página %1$d de %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>

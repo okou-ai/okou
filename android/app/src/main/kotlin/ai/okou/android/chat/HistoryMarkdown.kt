@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -234,14 +233,9 @@ internal fun HistoryMarkdown(
     ) {
         val mailModel = LocalMailDrafts.current
         if (
-            mailModel != null &&
-                actionContext?.mailBatchEnabled != null &&
-                source.contains(MailDraftBatchPath)
+            mailModel != null && actionContext?.mail != null && source.contains(MailDraftBatchPath)
         ) {
-            DisposableEffect(mailModel) {
-                mailModel.observeBatch()
-                onDispose { mailModel.stopObservingBatch() }
-            }
+            ObserveMailBatchSwitch(mailModel)
         }
         val inlineImages = artifacts?.images != null
         val showCards = artifacts != null && !compactReply
@@ -1635,11 +1629,9 @@ private fun Node.historyMarkdownBlock(
             val text =
                 if (this is Paragraph) rendered
                 else rendered.subSequence(0, rendered.text.trimEnd('\n').length)
-            if (
-                this is Paragraph && parent is Document && actionContext?.mailBatchEnabled != null
-            ) {
+            if (this is Paragraph && parent is Document && actionContext?.mail != null) {
                 standaloneMailDestination(requireUrlTerminator)?.let { destination ->
-                    mailReviewLink(destination, actionContext.mailBatchEnabled)?.let { review ->
+                    actionContext.mail.reviewLink(destination)?.let { review ->
                         actions?.add(
                             MarkdownAction(
                                 0,

@@ -16,7 +16,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,7 +131,7 @@ class MailDraftConcurrencyTest {
             // suspends on holdSecondRead.
             runCurrent()
             assertEquals(1, switchReads)
-            assertFalse(model.batchEnabled.value)
+            assertNull(model.batchSwitch.value.enabled)
 
             // Resync arrives while the retry is in flight after advancing into attempt 2.
             testScheduler.advanceTimeBy(10_000)
@@ -143,7 +143,7 @@ class MailDraftConcurrencyTest {
             advanceUntilIdle()
 
             assertEquals(3, switchReads)
-            assertTrue(model.batchEnabled.value)
+            assertEquals(true, model.batchSwitch.value.enabled)
         } finally {
             store.clear()
             Dispatchers.resetMain()

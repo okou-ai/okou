@@ -39,4 +39,13 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">%d 封郵件</item>
     </plurals>
+    <string name="mail_review_sent_email">已傳送的郵件</string>
+    <string name="mail_review_deleting">正在刪除…</string>
+    <string name="mail_review_sent_detail_unavailable">郵件詳細資料無法使用。</string>
+    <string name="mail_review_open_provider">在 %1$s 中開啟</string>
+    <string name="mail_review_previous_page">上一頁</string>
+    <string name="mail_review_next_page">下一頁</string>
+    <string name="mail_review_batch_page">第 %1$d 頁，共 %2$d 頁</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>

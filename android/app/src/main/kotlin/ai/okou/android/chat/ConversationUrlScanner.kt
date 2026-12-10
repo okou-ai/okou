@@ -17,8 +17,18 @@ internal data class ConversationActionContext(
     val threadId: String,
     val orgId: String? = null,
     val userId: String? = null,
-    val mailBatchEnabled: Boolean? = null,
+    val mail: MailLinkPresentation? = null,
 )
+
+internal data class MailLinkPresentation(
+    val batchEnabled: Boolean?,
+    val unavailableBatches: Set<String> = emptySet(),
+) {
+    fun reviewLink(value: String): MailReviewLink? =
+        mailReviewLink(value, batchEnabled != false)?.takeUnless {
+            it is MailReviewLink.Batch && it.id in unavailableBatches
+        }
+}
 
 internal sealed interface ConversationActionBlock {
     data class Handoff(

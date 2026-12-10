@@ -39,4 +39,13 @@
     <string name="mail_review_delete_description">这会从你的邮箱账号中删除该草稿。</string>
     <string name="mail_review_detail_unavailable">草稿详情不可用。</string>
     <string name="mail_review_inline_image">邮件图片</string>
+    <string name="mail_review_sent_email">已发送的邮件</string>
+    <string name="mail_review_deleting">正在删除…</string>
+    <string name="mail_review_sent_detail_unavailable">邮件详情不可用。</string>
+    <string name="mail_review_open_provider">在 %1$s 中打开</string>
+    <string name="mail_review_previous_page">上一页</string>
+    <string name="mail_review_next_page">下一页</string>
+    <string name="mail_review_batch_page">第 %1$d 页，共 %2$d 页</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>

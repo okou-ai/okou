@@ -104,6 +104,64 @@ class ConversationFindTest {
         assertEquals(event.id, visit.results?.single()?.id)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun openFindVisitUpdatesWhenABatchChangesBetweenACardAndALink() = runTest {
+        val row = HistoryEvent.decode(historyEventWire())
+        val body =
+            """
+            /mail/drafts/$firstMailId
+
+            /mail/drafts/batch?batch=$mailBatchId
+
+            Read the [inline draft](/mail/drafts/$firstMailId).
+        """
+                .trimIndent()
+        val message =
+            HistoryMessage(
+                row.id,
+                row.runId,
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, body)),
+            )
+        val transcript =
+            projectHistory(
+                HistoryCheckpoint(row.threadId, listOf(row), HistoryCursor(row.id, row.seqId)),
+            )
+        val visit =
+            ConversationFindVisit(
+                transcript.copy(messages = listOf(message)),
+                listOf(row),
+                artifactCards = false,
+                restoreActionsFocus = false,
+            )
+        val linkPresentation = MutableStateFlow(MailLinkPresentation(batchEnabled = null))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        visit.commitQuery("mail/drafts")
+        backgroundScope.launch(dispatcher) {
+            visit.search(dispatcher = dispatcher, mailLinks = linkPresentation)
+        }
+        runCurrent()
+        assertEquals(emptyList<FindResult>(), visit.results)
+
+        linkPresentation.value = MailLinkPresentation(batchEnabled = false)
+        runCurrent()
+        assertEquals(1, visit.results?.single()?.passage?.index)
+        assertTrue(checkNotNull(visit.results?.single()?.text).contains(mailBatchId))
+
+        linkPresentation.value = MailLinkPresentation(batchEnabled = true)
+        runCurrent()
+        assertEquals(emptyList<FindResult>(), visit.results)
+
+        linkPresentation.value = MailLinkPresentation(true, setOf(mailBatchId))
+        runCurrent()
+        assertEquals(1, visit.results?.single()?.passage?.index)
+
+        Snapshot.withMutableSnapshot { visit.commitQuery("inline draft") }
+        runCurrent()
+        assertEquals(2, visit.results?.single()?.passage?.index)
+    }
+
     @Test
     fun matchesUseTheirOwnEventTimeAndKeepUndatedMessages() = runTest {
         val replyTime = "2026-11-14T00:01:00Z"

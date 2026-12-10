@@ -1172,10 +1172,19 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
             status: true,
             detailAvailable: true,
             attachments: true,
+            gmailDraftId: true,
+            gmailThreadId: true,
             gmailMessageId: true,
           })
-          .partial({ gmailMessageId: true })
-          .extend({ provider: mailProviderSchema }),
+          .partial({
+            gmailDraftId: true,
+            gmailThreadId: true,
+            gmailMessageId: true,
+          })
+          .extend({
+            provider: mailProviderSchema,
+            outlookWebLink: mailDraftSchema.options[1].shape.outlookWebLink,
+          }),
       }),
     direction: "output",
   },

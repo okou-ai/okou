@@ -43,4 +43,13 @@
         <item quantity="many">%d d’e-mails</item>
         <item quantity="other">%d e-mails</item>
     </plurals>
+    <string name="mail_review_sent_email">E-mail envoyé</string>
+    <string name="mail_review_deleting">Suppression…</string>
+    <string name="mail_review_sent_detail_unavailable">Les détails de l’e-mail sont indisponibles.</string>
+    <string name="mail_review_open_provider">Ouvrir dans %1$s</string>
+    <string name="mail_review_previous_page">Précédent</string>
+    <string name="mail_review_next_page">Suivant</string>
+    <string name="mail_review_batch_page">Page %1$d sur %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>

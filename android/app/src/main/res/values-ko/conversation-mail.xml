@@ -39,4 +39,13 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">이메일 %d개</item>
     </plurals>
+    <string name="mail_review_sent_email">보낸 이메일</string>
+    <string name="mail_review_deleting">삭제 중…</string>
+    <string name="mail_review_sent_detail_unavailable">이메일 세부정보를 확인할 수 없습니다.</string>
+    <string name="mail_review_open_provider">%1$s에서 열기</string>
+    <string name="mail_review_previous_page">이전</string>
+    <string name="mail_review_next_page">다음</string>
+    <string name="mail_review_batch_page">%1$d / %2$d페이지</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
 </resources>
