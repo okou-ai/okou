@@ -8,7 +8,6 @@ struct MessageAttachmentsView: View {
   let attachments: [ChatMessageAttachment]
   let viewer: MessageAttachmentStore
   let loadsThumbnail: Bool
-  var stacksImages = false
   var omitsVoiceRecordings = false
 
   var body: some View {
@@ -21,7 +20,7 @@ struct MessageAttachmentsView: View {
     while index < attachments.endIndex {
       let start = index
       index += 1
-      if stacksImages && attachments[start].isStackImage {
+      if attachments[start].isStackImage {
         while index < attachments.endIndex && attachments[index].isStackImage { index += 1 }
       }
       if !omitsVoiceRecordings || !attachments[start].isVoiceRecording {

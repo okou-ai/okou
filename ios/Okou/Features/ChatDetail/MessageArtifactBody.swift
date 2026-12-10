@@ -92,7 +92,7 @@ enum MessageArtifactBody {
 
   /// Deliver the visible prose and actionable results in the reply's reading order.
   static func forEachReplyPart(
-    in content: AttributedString, stacksImages: Bool, resolve: (String) -> ChatArtifact?,
+    in content: AttributedString, resolve: (String) -> ChatArtifact?,
     markdown: (AttributedString) -> Void, card: (Card) -> Void
   ) {
     let blocks = blocks(content, resolve: resolve)
@@ -113,7 +113,7 @@ enum MessageArtifactBody {
       seen.removeAll(keepingCapacity: true)
     }
     func result(_ resource: ChatArtifact, label: String, destination: URL?) {
-      if stacksImages, resource.kind == .image, destination == nil {
+      if resource.kind == .image, destination == nil {
         if images.isEmpty { firstLabel = label }
         if seen.insert(resource.id).inserted { images.append(resource) }
       } else {

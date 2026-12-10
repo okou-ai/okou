@@ -13,26 +13,20 @@ struct ConversationRowProjection {
   let isSending: Bool
   /// The model selection's graph value for this render, which ChatDetailView also resolves.
   let models: ChatModelSelectionStore.Presentation?
-  var stacksImages = false
   var timeline = ConversationTimeline()
   private var history: ChatHistory { transcript.history ?? .empty }
 
   var rows: [ConversationCollectionRow] {
     let rows = timeline.rows(contents, items: window.items, latestRunID: history.latestRunID)
-    guard stacksImages else { return rows }
     var result: [ConversationCollectionRow] = []
     var previousImage: ChatMessage?
-    for var row in rows {
+    for row in rows {
       let image = Self.imageOnlyMessage(in: row)
       if let image, let previousImage,
         timeline.calendar.isDate(image.createdAt, inSameDayAs: previousImage.createdAt)
       {
         result[result.count - 1].imageContinuations.append(image)
-        result[result.count - 1].stacksImages = true
       } else {
-        row.stacksImages =
-          (row.message?.attachments.count ?? 0) > 1
-          || row.message?.role == .assistant || row.isShareSelection
         result.append(row)
       }
       previousImage = image
