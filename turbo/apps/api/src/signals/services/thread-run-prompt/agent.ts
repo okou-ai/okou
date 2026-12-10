@@ -9,6 +9,7 @@ import {
   buildAgentToolsPromptInputs,
 } from "../agent-tools-prompt.service";
 import type { RunPrompt } from "../run-prompt-and-skills";
+import type { PickedThreadInputEvent } from "./types";
 
 function buildExecutionTimeLimitPrompt(): string {
   const executionHours = AGENT_EXECUTION_TIMEOUT_SECONDS / (60 * 60);
@@ -26,13 +27,16 @@ export function createAgentPrompt(
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
   plan$: Computed<Promise<ExecutionOrgPlan | null>>,
+  contextType$: Computed<Promise<PickedThreadInputEvent["contextType"]>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const [featureSwitchContext, disabledPaidTools, plan] = await Promise.all([
-      get(featureSwitches$),
-      get(disabledPaidTools$),
-      get(plan$),
-    ]);
+    const [featureSwitchContext, disabledPaidTools, plan, contextType] =
+      await Promise.all([
+        get(featureSwitches$),
+        get(disabledPaidTools$),
+        get(plan$),
+        get(contextType$),
+      ]);
     const presentationLimitApplies = plan?.planKey === "limited-free-1";
     return {
       systemPromptVariables: {
@@ -43,6 +47,7 @@ export function createAgentPrompt(
             buildAgentToolsPromptInputs({
               featureSwitchContext,
               disabledPaidTools,
+              dataRouterEnabled: contextType !== "proactive",
             }),
           ),
           ...(presentationLimitApplies

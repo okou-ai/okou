@@ -36,6 +36,7 @@ type RunAdmissionFailure =
   | ReturnType<typeof badRequestMessage>;
 
 export interface OrgCreditAvailability {
+  readonly planKey: OrgPlanCapabilities["planKey"];
   readonly status: OrgPlanCapabilities["status"];
   readonly restrictedBuiltInModels: boolean;
   readonly spendableCredits: number;
@@ -101,6 +102,7 @@ export const resolveOrgCreditAvailability$ = command(
       at,
     });
     return {
+      planKey: capabilities.planKey,
       status: capabilities.status,
       restrictedBuiltInModels: capabilities.restrictedBuiltInModels,
       spendableCredits,

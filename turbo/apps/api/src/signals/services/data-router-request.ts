@@ -9,11 +9,13 @@ export function fetchDataRouter(
   endpoint: string,
   token: string,
   message: DataRouterMessage,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const request = dataRouterRequest(message, randomUUID());
   return fetch(endpoint, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, ...request.headers },
     body: request.body,
+    ...(signal ? { signal } : {}),
   });
 }

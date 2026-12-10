@@ -57,6 +57,9 @@ export function createOkouTokenInputSignals(
       featureOverrides: features.overrides,
       options: {
         personalExecution: true,
+        ...(event.contextType === "proactive"
+          ? { dataSearchEnabled: false }
+          : {}),
         ...(phoneGrant
           ? {
               phoneUseDeviceId: phoneGrant.deviceId,

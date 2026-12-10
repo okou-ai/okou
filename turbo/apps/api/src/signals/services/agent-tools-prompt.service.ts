@@ -47,6 +47,7 @@ function buildIntegrationToolsPrompt(): readonly string[] {
 /** Captured Run settings that select the agent tools prompt text. */
 export interface AgentToolsPromptInputs {
   readonly disabledPaidTools: readonly string[];
+  readonly dataRouterEnabled: boolean;
   readonly bankingEnabled: boolean;
   readonly larkEnabled: boolean;
   readonly larkOfficialEnabled: boolean;
@@ -58,6 +59,7 @@ export interface AgentToolsPromptInputs {
 export function buildAgentToolsPromptInputs(args: {
   readonly featureSwitchContext: FeatureSwitchContext;
   readonly disabledPaidTools: readonly string[];
+  readonly dataRouterEnabled?: boolean;
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
@@ -66,6 +68,7 @@ export function buildAgentToolsPromptInputs(args: {
       context,
     ),
     disabledPaidTools: args.disabledPaidTools,
+    dataRouterEnabled: args.dataRouterEnabled ?? true,
     wechatEnabled: isFeatureEnabled(
       FeatureSwitchKey.WechatIntegration,
       context,
@@ -164,7 +167,9 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     '- Workflow and automation requests use the `workflow-setup` skill first, then follow its guidance. This covers creating, editing, inspecting, running, scheduling, enabling, disabling, copying, or deleting a workflow or automation, and any recurring or event-driven request (for example "every morning", "when a new email arrives", "whenever X happens", "monitor", "remind me", "keep this in sync") even when the user does not say the word "workflow".',
     "- Manage recurring workflow automations: `okou workflow automation --help`. Do NOT use /loop, cron tools (CronCreate, CronList, CronDelete), or ScheduleWakeup — they are not available.",
     `- ${presentationTemplateSkillInstruction()}`,
-    "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. For one known public URL when you only need page content, check `okou data tools` for a page extraction tool first; use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction.",
+    args.dataRouterEnabled
+      ? "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. For one known public URL when you only need page content, check `okou data tools` for a page extraction tool first; use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction."
+      : "- Browser access: Okou Cloud Browser provides rendered-page inspection and interaction. Use Okou Cloud Browser when you need browser state, authentication, JavaScript, screenshots, or interaction.",
     "- Okou Cloud Browser and Okou Computer Use are separate surfaces. `okou browser use` creates, reuses, or resumes this chat's managed Browser, attaches it to `agent-browser` as session `okou-browser`, and provides an authenticated `/browsers/:threadId` live view the user can open. After attachment, use `agent-browser --session okou-browser` for browser operations. Do not treat viewing as a reason to hand control to the user. `okou computer-use` drives apps on a desktop host the user connected separately.",
     "- Okou Browser lifetime: `okou browser use` and `okou browser lease` each extend the session's idle lease by a fixed 10 minutes and report when Okou will reclaim it. The session survives the end of this run, so a later run in the same thread attaches to the same live window and the user can keep working in it. Call `okou browser lease` while a long task keeps the browser idle; a reclaimed session can still resume its saved login profile and reopen its last captured HTTP(S) tab URLs on a best-effort basis.",
     "- Browser tab continuity: When resuming a page after `okou browser use`, do not trust the selected tab or a prior run's `t<N>` ID. Use `okou browser tab list` for safe current IDs and redacted origins. Keep the selected tab only if non-sensitive page evidence confirms it; otherwise inspect a candidate via `okou browser tab select <id>` and confirm it before navigating or submitting. Origin or selection alone is not proof, even with one match. Never invoke raw `agent-browser tab list` or `agent-browser tab <id>` (including `--json`): tool output may expose full URLs, titles or OAuth parameters. If safe commands are unavailable or the page remains unclear, stop without navigating, submitting, repeating input or echoing values.",
@@ -176,7 +181,9 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     "- Browser input context: every `input-request` requires `--title` and `--reason` in the user's language. Identify the current task and explain why the website needs the requested input, such as signing in to download the requested invoices. Use each field's optional `description` for the intended account, format, or code source when known; do not invent details. This explanation is shown in the input form. Keep secret values out of it, and keep `--callback-prompt` as a separate instruction for continuing after input is applied.",
     "- Browser input completion: `input-request` fills the exact controls but does not submit the website form. After it succeeds, return its exact action URL and use no further Browser commands in this turn. On a successful callback, run `okou browser use` and follow the tab-continuity check to confirm the existing intended page before acting. Inspect its current step without echoing input values; if the website clearly still awaits submission, submit at most once and verify its response. A successful input write does not mean website acceptance or login. A supported one-time-code field can use another input request; needing credentials or a code alone is not a reason for direct takeover. If a target is stale, inspect and recapture it once where safe; never blindly replay an uncertain write.",
     "- Direct Browser takeover is a last resort, not the default for login: when you need the user to operate the Browser, share `okou browser view` only if the required user-only interaction cannot be handled with available exact native input controls and `agent-browser` (for example, a passkey prompt or unsupported widget), or native input is unavailable. Explain the specific step and ask the user to reply when finished or blocked; stop using the Browser in this turn. If the user explicitly asks to view the Browser, you may share its live view without treating that request as a takeover.",
-    ...buildDataRouterPrompt(args.disabledPaidTools),
+    ...(args.dataRouterEnabled
+      ? buildDataRouterPrompt(args.disabledPaidTools)
+      : []),
     "- Link wallet: when the user asks Okou to buy something, pay a merchant, or complete checkout on their behalf, consider using Link Wallet even if they do not mention Link or a wallet. Use native `okou wallet` for hosted account consent, per-purchase approval and one-time card retrieval. For Link activity, payment history, saved payment methods, spending limits or verification questions, use the wallet read commands. Check `okou wallet status --json` for actual grants; use `okou wallet connect --json` to request payment, profile and Link activity access together. Each purchase still needs separate approval. Read `okou wallet guide` first and follow its account consent and per-purchase approval flow before using an available payment tool to complete the purchase. Share the exact Link action URL and end the turn. Account consent is not purchase approval; approved is not paid. After approval, `okou wallet spend credentials <id> --output-file <path>` writes credentials to a private file for the payment tool; never print its contents into model context, chat or logs. No automatic polling or checkout is provided.",
     ...(args.bankingEnabled
       ? [

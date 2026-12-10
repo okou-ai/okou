@@ -146,6 +146,7 @@ import {
   type CurrentCustomConnectorAuthRef,
 } from "./custom-connector-firewall-credentials.service";
 
+import { readDataRouterRunCredits$ } from "./data-router-billing.service";
 import { resolveOrgCreditAvailability$ } from "./run-admission.service";
 
 type AccessSecretSource = SecretConnectorMetadata["sourceType"];
@@ -155,6 +156,9 @@ const NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS = 30;
 const LOW_BILLABLE_FIREWALL_LEASE_SECONDS = 5;
 const BUILTIN_MCP_AUTH_LEASE_SECONDS = 30;
 const LOW_BILLABLE_FIREWALL_CREDIT_THRESHOLD = 1000;
+const FREE_DATA_ROUTER_PLAN_KEY = "limited-free-1";
+const FREE_DATA_ROUTER_RUN_CREDIT_LIMIT = 1000;
+const FREE_DATA_ROUTER_RUN_LIMIT_MESSAGE = `Free plan limit reached: up to ${FREE_DATA_ROUTER_RUN_CREDIT_LIMIT} Data Router credits per run. Deliver the results already gathered and do not retry. Upgrade to Pro for higher limits.`;
 const REFRESH_TIMEOUT_ERROR_CODE = "oauth_refresh_timeout";
 const ACTIVE_FIREWALL_AUTH_RUN_STATUSES = ["pending", "running"] as const;
 
@@ -395,8 +399,7 @@ interface ResolveResult {
   };
 }
 
-type ResolveFirewallAuthResult =
-  | ResolveResult
+type ResolveFirewallAuthErrorResult =
   | ReturnType<typeof badRequestMessage>
   | {
       readonly status: 402 | 403 | 424 | 502;
@@ -409,6 +412,8 @@ type ResolveFirewallAuthResult =
         };
       };
     };
+
+type ResolveFirewallAuthResult = ResolveResult | ResolveFirewallAuthErrorResult;
 
 type FirewallAuthTimingActionType =
   "firewall_auth_prepare" | "firewall_auth_resolve" | "firewall_auth_admit";
@@ -453,7 +458,7 @@ function forbiddenModelProviderOwner(): ResolveFirewallAuthResult {
   };
 }
 
-function forbiddenTerminalRun(): ResolveFirewallAuthResult {
+function forbiddenTerminalRun(): ResolveFirewallAuthErrorResult {
   return {
     status: 403,
     body: {
@@ -463,6 +468,43 @@ function forbiddenTerminalRun(): ResolveFirewallAuthResult {
       },
     },
   };
+}
+
+function forbiddenProactiveDataRouter(): ResolveFirewallAuthErrorResult {
+  return {
+    status: 403,
+    body: {
+      error: {
+        message: "Data Router is disabled for proactive runs",
+        code: "FORBIDDEN",
+      },
+    },
+  };
+}
+
+function dataRouterBillingUnavailable(): ResolveFirewallAuthErrorResult {
+  return {
+    status: 502,
+    body: {
+      error: {
+        message: "Data Router credit balance check failed. Try again shortly.",
+        code: "TOKEN_ACCESS_RESOLUTION_FAILED",
+        failureReason: "upstream_provider",
+      },
+    },
+  };
+}
+
+function isDataRouterSecretRequest(
+  body: FirewallAuthBody,
+  referenced: ReferencedAuthKeys,
+): boolean {
+  return (
+    referenced.secrets.has("OKOU_DATA_TOKEN") &&
+    body.matchedFirewall === undefined &&
+    !Object.hasOwn(body.secretConnectorMap ?? {}, "OKOU_DATA_TOKEN") &&
+    !Object.hasOwn(body.secretConnectorMetadataMap ?? {}, "OKOU_DATA_TOKEN")
+  );
 }
 
 function tokenRefreshFailed(
@@ -534,27 +576,25 @@ function mergeExpiresAt(
 }
 
 type BillableFirewallCacheExpiry =
-  | { readonly expiresAt?: number }
-  | ReturnType<typeof insufficientCredits>
-  | ReturnType<typeof badRequestMessage>
-  | ReturnType<typeof forbiddenTerminalRun>;
+  { readonly expiresAt?: number } | ResolveFirewallAuthErrorResult;
 
 export const resolveBillableFirewallCacheExpiry$ = command(
   async (
     { set },
     params: {
       readonly auth: FirewallAuth;
-      readonly firewallBillable: boolean | undefined;
+      readonly body: FirewallAuthBody;
     },
     signal: AbortSignal,
   ): Promise<BillableFirewallCacheExpiry> => {
-    if (params.firewallBillable !== true) {
+    if (params.body.firewallBillable !== true) {
       return {};
     }
     const db = set(writeDb$);
     const [run] = await db
       .select({
         status: agentRuns.status,
+        triggerSource: agentRuns.triggerSource,
       })
       .from(agentRuns)
       .where(
@@ -572,6 +612,18 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     if (!firewallAuthRunIsActive(run.status)) {
       return forbiddenTerminalRun();
     }
+    const isDataRouterRequest = isDataRouterSecretRequest(
+      params.body,
+      collectReferencedKeys(
+        params.body.authHeaders,
+        params.body.authBase,
+        params.body.authQuery,
+        params.body.authAwsSigv4,
+      ),
+    );
+    if (isDataRouterRequest && run.triggerSource === "proactive") {
+      return forbiddenProactiveDataRouter();
+    }
     const availability = await set(resolveOrgCreditAvailability$, {
       orgId: params.auth.orgId,
       userId: params.auth.userId,
@@ -580,13 +632,32 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     if (!availability || availability.status !== "active") {
       return insufficientCredits();
     }
+    const isFreeDataRouterRun =
+      isDataRouterRequest && availability.planKey === FREE_DATA_ROUTER_PLAN_KEY;
+    if (isFreeDataRouterRun) {
+      const spent = await settleIncludingAbort(
+        set(readDataRouterRunCredits$, params.auth.runId, signal),
+      );
+      signal.throwIfAborted();
+      if (!spent.ok) {
+        L.warn(
+          `[${params.auth.runId}] Failed to verify free-plan Data Router spend`,
+          { error: spent.error },
+        );
+        return dataRouterBillingUnavailable();
+      }
+      if (spent.value >= FREE_DATA_ROUTER_RUN_CREDIT_LIMIT) {
+        return insufficientCredits(FREE_DATA_ROUTER_RUN_LIMIT_MESSAGE);
+      }
+    }
     if (
       (await set(platformPaidRunCreditAccess$, params.auth, signal)) === "free"
     ) {
+      const leaseSeconds = isFreeDataRouterRun
+        ? LOW_BILLABLE_FIREWALL_LEASE_SECONDS
+        : NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS;
       return {
-        expiresAt:
-          Math.floor(nowDate().getTime() / 1000) +
-          NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS,
+        expiresAt: Math.floor(nowDate().getTime() / 1000) + leaseSeconds,
       };
     }
     const spendableCredits =
@@ -596,6 +667,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
       return insufficientCredits();
     }
     const leaseSeconds =
+      isFreeDataRouterRun ||
       spendableCredits <= LOW_BILLABLE_FIREWALL_CREDIT_THRESHOLD
         ? LOW_BILLABLE_FIREWALL_LEASE_SECONDS
         : NORMAL_BILLABLE_FIREWALL_LEASE_SECONDS;
@@ -3604,12 +3676,7 @@ const prepareNonCustomFirewallSecrets$ = command(
       }
       secrets[managedSecretName] = key.apiKey;
     }
-    if (
-      referenced.secrets.has("OKOU_DATA_TOKEN") &&
-      body.matchedFirewall === undefined &&
-      !Object.hasOwn(body.secretConnectorMap ?? {}, "OKOU_DATA_TOKEN") &&
-      !Object.hasOwn(body.secretConnectorMetadataMap ?? {}, "OKOU_DATA_TOKEN")
-    ) {
+    if (isDataRouterSecretRequest(body, referenced)) {
       const url = env("OKOU_DATA_ROUTER_URL");
       const token = env("OKOU_DATA_TOKEN");
       if (!url || !token) {
@@ -5154,6 +5221,30 @@ function matchedConnectorSourceConflicts(args: {
   });
 }
 
+function rejectInvalidFirewallAuthRequest(
+  triggerSource: typeof agentRuns.$inferSelect.triggerSource,
+  body: FirewallAuthBody,
+  referenced: ReferencedAuthKeys,
+): ResolveFirewallAuthErrorResult | null {
+  if (
+    isDataRouterSecretRequest(body, referenced) &&
+    triggerSource === "proactive"
+  ) {
+    return forbiddenProactiveDataRouter();
+  }
+  if (
+    matchedConnectorSourceConflicts({
+      body,
+      referencedSecretKeys: referenced.secrets,
+    })
+  ) {
+    return badRequestMessage(
+      "Matched connector source does not match secret metadata",
+    );
+  }
+  return null;
+}
+
 const prepareFirewallAuthRequest$ = command(
   async function prepareFirewallAuthRequest(
     { get, set },
@@ -5169,6 +5260,7 @@ const prepareFirewallAuthRequest$ = command(
         .select({
           orgId: agentRuns.orgId,
           status: agentRuns.status,
+          triggerSource: agentRuns.triggerSource,
           modelProvider: agentRuns.modelProvider,
           modelProviderId: agentRuns.modelProviderId,
         })
@@ -5197,18 +5289,13 @@ const prepareFirewallAuthRequest$ = command(
       body.authQuery,
       body.authAwsSigv4,
     );
-    if (
-      matchedConnectorSourceConflicts({
-        body,
-        referencedSecretKeys: referenced.secrets,
-      })
-    ) {
-      return {
-        ok: false,
-        response: badRequestMessage(
-          "Matched connector source does not match secret metadata",
-        ),
-      };
+    const rejection = rejectInvalidFirewallAuthRequest(
+      run.triggerSource,
+      body,
+      referenced,
+    );
+    if (rejection) {
+      return { ok: false, response: rejection };
     }
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;
     if (referenced.secrets.has(ANTIGRAVITY_FIREWALL_SECRET)) {
