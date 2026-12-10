@@ -4579,6 +4579,13 @@
       "when": 1796894075873,
       "tag": "1732_nano_banana_3_usage_pricing",
       "breakpoints": true
+    },
+    {
+      "idx": 1733,
+      "version": "7",
+      "when": 1796901636792,
+      "tag": "1733_drop_projects_connection_fk",
+      "breakpoints": true
     }
   ]
 }
