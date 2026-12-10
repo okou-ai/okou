@@ -1,3 +1,4 @@
+import { imageModelPreferenceTransforms } from "@okouai/api-contracts/client-transforms/image-model-preference";
 import { isMemberRunModelConfigurable } from "@okouai/api-contracts/contracts/member-run-model";
 import type { AvailableRunModel } from "@okouai/api-contracts/contracts/model-providers";
 import type { ModelSettingsPatch } from "@okouai/api-contracts/contracts/model-reasoning-effort";
@@ -262,6 +263,7 @@ const updateUserModelPreferenceInner$ = command(
 export const userModelPreferenceRoutes: readonly RouteEntry[] = [
   {
     route: userModelPreferenceContract.get,
+    responseTransforms: imageModelPreferenceTransforms,
     handler: authRoute(
       { requireOrganization: true, missingOrganizationStatus: 401 },
       getUserModelPreferenceInner$,
@@ -269,6 +271,7 @@ export const userModelPreferenceRoutes: readonly RouteEntry[] = [
   },
   {
     route: userModelPreferenceContract.update,
+    responseTransforms: imageModelPreferenceTransforms,
     handler: authRoute(
       { requireOrganization: true, missingOrganizationStatus: 401 },
       updateUserModelPreferenceInner$,
@@ -276,6 +279,7 @@ export const userModelPreferenceRoutes: readonly RouteEntry[] = [
   },
   {
     route: userModelPreferenceContract.updateImageModel,
+    responseTransforms: imageModelPreferenceTransforms,
     handler: authRoute(
       { requireOrganization: true, missingOrganizationStatus: 401 },
       command(async ({ get, set }, signal: AbortSignal): Promise<unknown> => {
