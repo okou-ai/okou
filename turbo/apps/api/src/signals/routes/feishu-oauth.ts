@@ -357,7 +357,7 @@ type PersistFeishuOAuthConnectionResult =
       readonly connected: true;
       readonly connectionId: string;
       readonly shouldNotify: boolean;
-      readonly marketingRewardEventId: string;
+      readonly rewardEventId: string;
     };
 
 type PreparedFeishuTokens = Awaited<ReturnType<typeof prepareFeishuTokens>>;
@@ -373,14 +373,14 @@ const persistFeishuOAuthConnection$ = command(
   ): Promise<PersistFeishuOAuthConnectionResult> {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const marketingRewardEventId = randomUUID();
+    const rewardEventId = randomUUID();
     const [result] = parseRawRows(
       feishuOAuthPublicationRow,
       await db.execute(
         feishuOAuthPublicationSql(
           args,
           prepared.ok ? prepared.value : null,
-          marketingRewardEventId,
+          rewardEventId,
         ),
       ),
     );
@@ -402,7 +402,7 @@ const persistFeishuOAuthConnection$ = command(
       );
     }
     return result.member
-      ? { connected: true, ...result.member, marketingRewardEventId }
+      ? { connected: true, ...result.member, rewardEventId }
       : { connected: false };
   },
 );
@@ -467,7 +467,7 @@ const finishFeishuOAuthConnection$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly result: FeishuConnectionCompletionResult;
-    readonly marketingRewardEventId: string | null;
+    readonly rewardEventId: string | null;
   }> => {
     const db = set(writeDb$);
     if (
@@ -480,21 +480,21 @@ const finishFeishuOAuthConnection$ = command(
         )
       ).kind !== "member"
     ) {
-      return { result: "not_member", marketingRewardEventId: null };
+      return { result: "not_member", rewardEventId: null };
     }
     if (args.expectedOpenId && args.expectedOpenId !== args.userInfo.openId) {
-      return { result: "identity_mismatch", marketingRewardEventId: null };
+      return { result: "identity_mismatch", rewardEventId: null };
     }
     if (
       args.installation.tenantKey &&
       args.userInfo.tenantKey &&
       args.installation.tenantKey !== args.userInfo.tenantKey
     ) {
-      return { result: "tenant_mismatch", marketingRewardEventId: null };
+      return { result: "tenant_mismatch", rewardEventId: null };
     }
     const officialError = await set(validateOfficialLarkTenant$, args, signal);
     if (officialError) {
-      return { result: officialError, marketingRewardEventId: null };
+      return { result: officialError, rewardEventId: null };
     }
     const prepared = await prepareFeishuTokens(args);
     signal.throwIfAborted();
@@ -520,7 +520,7 @@ const finishFeishuOAuthConnection$ = command(
     })();
     signal.throwIfAborted();
     if (!connection.connected) {
-      return { result: "account_in_use", marketingRewardEventId: null };
+      return { result: "account_in_use", rewardEventId: null };
     }
 
     await (async () => {
@@ -565,7 +565,7 @@ const finishFeishuOAuthConnection$ = command(
     }
     return {
       result: "connected",
-      marketingRewardEventId: connection.marketingRewardEventId,
+      rewardEventId: connection.rewardEventId,
     };
   },
 );
@@ -916,10 +916,8 @@ const completeLegacyFeishuOAuth$ = command(
       },
       signal,
     );
-    if (completed.marketingRewardEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, completed.marketingRewardEventId, signal),
-      );
+    if (completed.rewardEventId) {
+      waitUntil(set(refreshGetStartedTask$, completed.rewardEventId, signal));
     }
     return feishuConnectionCompletionResponse(
       completed.result,
@@ -1240,10 +1238,8 @@ const completeClaimedCustomFeishuOAuth$ = command(
       },
       signal,
     );
-    if (completed.marketingRewardEventId) {
-      waitUntil(
-        set(refreshGetStartedTask$, completed.marketingRewardEventId, signal),
-      );
+    if (completed.rewardEventId) {
+      waitUntil(set(refreshGetStartedTask$, completed.rewardEventId, signal));
     }
     return feishuConnectionCompletionResponse(
       completed.result,
