@@ -114,13 +114,14 @@ class MailReviewPanelTest {
         try {
             Settings.Global.putFloat(resolver, setting, 1f)
             content(fixture)
-            compose.waitUntilAtLeastOneExists(hasText("Release campaign"), 10_000)
-            compose.onNodeWithText("Release campaign").performClick()
-            val row =
-                compose.onNode(
-                    hasTestTag("mail-review-batch-row") and hasText("Quarterly follow-up"),
-                )
-            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
+            val batchCard =
+                hasTestTag("mail-review-card") and hasText("Release campaign") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(batchCard, 10_000)
+            compose.onNode(batchCard).performClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            val draftRow = hasTestTag("mail-review-batch-row") and hasText("Quarterly follow-up")
+            compose.waitUntilAtLeastOneExists(draftRow, 10_000)
+            val row = compose.onNode(draftRow)
             row.performScrollTo().assertIsDisplayed()
             row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val rowBounds = row.getUnclippedBoundsInRoot()
