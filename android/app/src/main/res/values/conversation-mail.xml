@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(No subject)</string>
     <string name="mail_review_loading">Loading email draft…</string>
     <string name="mail_review_draft_status">Draft</string>
+    <string name="mail_review_queued">Queued</string>
+    <string name="mail_review_queued_detail">Queued to send shortly. Status updates automatically once sent.</string>
     <string name="mail_review_sending">Sending…</string>
     <string name="mail_review_sent">Sent</string>
     <string name="mail_review_deleted">Deleted</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">Your email provider is limiting requests. Try again later.</string>
     <string name="mail_review_write_rejected">Couldn’t complete the action. Check the draft and try again.</string>
     <string name="mail_review_changed">This draft changed. Review the latest version before continuing.</string>
-    <string name="mail_review_send_unconfirmed">Send could not be confirmed. Check the status before taking any further action.</string>
-    <string name="mail_review_delete_unconfirmed">Delete could not be confirmed. Check the draft status.</string>
+    <string name="mail_review_send_unconfirmed">Couldn’t confirm whether this email was sent. Check status before taking further action.</string>
+    <string name="mail_review_delete_unconfirmed">Couldn’t confirm whether this draft was deleted. Check status before taking further action.</string>
     <string name="mail_review_reconnect_required">Reconnect required</string>
     <string name="mail_review_reconnect">Reconnect</string>
     <string name="mail_review_no_recipients">No recipients</string>

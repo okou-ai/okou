@@ -902,20 +902,39 @@ accessed.
 Use the resource-card surface with a 1dp OutlineVariant border, 16dp corners,
 60dp minimum height, and 12dp horizontal and 8dp vertical padding. Use a mail
 symbol or provider mark, a wrapping subject or batch title, and a separate
-status row. Use the shared static skeleton for unknown details after the
-first-read delay. Keep known information during a refresh. A deleted single
-card stays visible and has no open action.
+status row. Tint the trailing chevron `OnSurfaceVariant`. Use the shared
+static skeleton for unknown details after the first-read delay. Keep known
+information during a refresh. A deleted single card stays visible and has no
+open action.
 
-Open native review in the shared adaptive panel. A batch lists the unique
-drafts in stored order, with a sent count and individual statuses. Load draft
-details when the review opens. Keep the position of unavailable members and
-show them without actions. Back from a draft returns to the same batch row
-and reading position. Dismiss exits to
-the source in the conversation. Use the shared compact top app bar in a short
-window. Allow addresses, subjects, actions and errors to wrap at 320dp and
-200% font scale in light and dark modes.
+Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+A batch lists the unique drafts in stored order, with a sent count and
+individual statuses. Open and act on one draft at a time. Multi-select and
+bulk sending remain deferred while batch sending is in beta. Load draft
+details on review entry. Keep unavailable batch members in their original
+positions as readable rows.
+
+Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
+element spacing for two-line batch and attachment rows. Use `bodyLarge`
+titles and `bodyMedium` supporting text in `OnSurfaceVariant`. Interactive
+rows have a keyboard focus outline and a 24dp `OnSurfaceVariant` end
+chevron. Unavailable rows omit the activation action and chevron.
+
+Keep header Back available, including in the compact top app bar in a short
+window. Focus Back on keyboard entry into a draft. Header and system Back
+return from a batch draft to the same batch scroll position and restore
+keyboard focus to the originating row. Back at the batch root or in
+single-draft review closes the panel. A bottom-sheet drag,
+outside-scrim tap or keyboard Escape in a modal window dismisses directly to
+the conversation source. Between a batch and a draft, use compact horizontal
+shared-axis motion (200ms, 20dp, with 72ms exit and 128ms entry). Mirror the
+motion in RTL and update directly with reduced motion. Allow addresses,
+subjects, actions and errors to wrap at 320dp and 200% font scale in light and
+dark modes.
 
 Show the provider, From, recipients, subject, body and available attachments.
+Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
+for draft metadata.
 Render safe text formatting natively and load CID images only from the
 authenticated draft part route. Keep remote images inert. Open attachments
 with the native preview and an explicit viewer handoff when applicable.
@@ -926,13 +945,24 @@ pending inline image loads.
 Reconnect the affected account when the server reports that access is
 missing. Refresh mounted drafts on foreground and matching realtime changes.
 
-Send starts only on explicit user action. Delete requires confirmation.
+The pinned write footer presents a secondary `Delete` text button before
+the filled `Send` button, with 8dp gaps on both axes. Show the footer for
+drafts eligible for write actions and keep the shared short-window scrolling
+fallback. Send starts only on explicit user action. Delete requires confirmation.
 Re-read the draft before a write and show any changed details for review
 before another action. Treat a replacement Gmail message as a changed draft.
 Keep both write controls unavailable while a write is in progress or its
-outcome is unknown. For an unconfirmed send or delete, or a draft reported as
-sending, keep the panel open and offer `Check status` for the original draft.
-Show sent or deleted state when the canonical result establishes it.
+outcome is unknown. Show `Queued` on a single-draft card, batch row and
+draft detail for a server-queued send. Show `Sending…` once sending is in
+progress. If an updated batch shows a queued or sending draft, keep that
+status and lock writes while refreshing older draft details. Queued details
+say `Queued to send shortly. Status updates automatically once sent.`
+For queued or sending drafts and unconfirmed send or delete results,
+keep the panel open and offer `Check status` for
+the original draft. Show sent or deleted state when the canonical result
+establishes it. Present inline status and error notices in `bodyMedium`
+and announce changes politely. Use `OnSurfaceVariant` for pending and
+unconfirmed outcomes, and `Error` for confirmed failures.
 After Outlook acknowledges a delete, check the original draft before showing
 it as deleted. If Outlook requires reconnection, retain the draft and offer
 to reconnect its account.
@@ -1102,9 +1132,21 @@ again. Keep the original follow-up text when retrying the same input.
 - Hold a first read. The placeholder stays hidden for the first 250ms and
   then shows one static, accessibly labeled bar in the reserved slot. Repeat
   with reduced motion enabled. A refresh with usable data retains the data.
+- Open a queued draft from a conversation card and from a batch. Verify
+  `Queued`, the queued explanation in the detail, `Check status`, and
+  unavailable write actions. Verify `Sent` after a manual check or a
+  matching realtime update. Compare with a draft whose status is `Sending…`.
+- Tab to a batch member and open its detail. Check the compact transition,
+  row typography, touch targets, end chevrons and keyboard outlines on both
+  batch and attachment rows. Press Back and verify the batch retains its
+  scroll position and keyboard focus. Open the member again and dismiss
+  from inside the detail. Verify the conversation source is restored
+  directly. Repeat Back in a short window and repeat with reduced motion.
 - Lose the response to a mail draft deletion. Verify that `Check status`
   can still read the draft and both writes stay unavailable after reopening
-  the panel until the server confirms the outcome.
+  the panel until the server confirms the outcome. Verify an announcement
+  beginning `Couldn’t confirm whether this draft was deleted.` Repeat with
+  an unconfirmed send and the corresponding email copy.
 - Acknowledge an Outlook deletion and return a draft that requires
   reconnection on the next read. Verify the review offers `Reconnect`.
 - Replace a Gmail draft attachment with the same name and size. Verify that

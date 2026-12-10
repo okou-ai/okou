@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(Sin asunto)</string>
     <string name="mail_review_loading">Cargando borrador…</string>
     <string name="mail_review_draft_status">Borrador</string>
+    <string name="mail_review_queued">En cola</string>
+    <string name="mail_review_queued_detail">En cola para enviarse pronto. El estado se actualizará automáticamente al enviarse.</string>
     <string name="mail_review_sending">Enviando…</string>
     <string name="mail_review_sent">Enviado</string>
     <string name="mail_review_deleted">Eliminado</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">Tu proveedor de correo está limitando las solicitudes. Inténtalo de nuevo más tarde.</string>
     <string name="mail_review_write_rejected">No se pudo completar la acción. Revisa el borrador e inténtalo de nuevo.</string>
     <string name="mail_review_changed">El borrador ha cambiado. Revisa la última versión antes de continuar.</string>
-    <string name="mail_review_send_unconfirmed">No se pudo confirmar el envío. Comprueba el estado antes de continuar.</string>
-    <string name="mail_review_delete_unconfirmed">No se pudo confirmar la eliminación. Comprueba el estado del borrador.</string>
+    <string name="mail_review_send_unconfirmed">No hemos podido confirmar si se envió este correo. Comprueba el estado antes de continuar.</string>
+    <string name="mail_review_delete_unconfirmed">No hemos podido confirmar si se eliminó este borrador. Comprueba el estado antes de continuar.</string>
     <string name="mail_review_reconnect_required">Es necesario volver a conectar</string>
     <string name="mail_review_reconnect">Volver a conectar</string>
     <string name="mail_review_no_recipients">Sin destinatarios</string>

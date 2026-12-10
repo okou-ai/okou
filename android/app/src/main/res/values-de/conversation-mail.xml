@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(Kein Betreff)</string>
     <string name="mail_review_loading">E-Mail-Entwurf wird geladen…</string>
     <string name="mail_review_draft_status">Entwurf</string>
+    <string name="mail_review_queued">In Warteschlange</string>
+    <string name="mail_review_queued_detail">In der Versandwarteschlange. Der Status wird nach dem Versand automatisch aktualisiert.</string>
     <string name="mail_review_sending">Wird gesendet…</string>
     <string name="mail_review_sent">Gesendet</string>
     <string name="mail_review_deleted">Gelöscht</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">Ihr E-Mail-Anbieter begrenzt derzeit Anfragen. Versuchen Sie es später erneut.</string>
     <string name="mail_review_write_rejected">Die Aktion konnte nicht abgeschlossen werden. Prüfe den Entwurf und versuche es erneut.</string>
     <string name="mail_review_changed">Der Entwurf wurde geändert. Prüfe vor dem Fortfahren die neueste Version.</string>
-    <string name="mail_review_send_unconfirmed">Der Versand konnte nicht bestätigt werden. Prüfe zuerst den Status.</string>
-    <string name="mail_review_delete_unconfirmed">Das Löschen konnte nicht bestätigt werden. Prüfe den Status des Entwurfs.</string>
+    <string name="mail_review_send_unconfirmed">Wir konnten nicht bestätigen, ob diese E-Mail gesendet wurde. Prüfe zuerst den Status.</string>
+    <string name="mail_review_delete_unconfirmed">Wir konnten nicht bestätigen, ob dieser Entwurf gelöscht wurde. Prüfe zuerst den Status.</string>
     <string name="mail_review_reconnect_required">Erneute Verbindung erforderlich</string>
     <string name="mail_review_reconnect">Erneut verbinden</string>
     <string name="mail_review_no_recipients">Keine Empfänger</string>

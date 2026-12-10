@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">（无主题）</string>
     <string name="mail_review_loading">正在加载邮件草稿…</string>
     <string name="mail_review_draft_status">草稿</string>
+    <string name="mail_review_queued">排队中</string>
+    <string name="mail_review_queued_detail">已加入发送队列，稍后会自动发送并更新状态。</string>
     <string name="mail_review_sending">正在发送…</string>
     <string name="mail_review_sent">已发送</string>
     <string name="mail_review_deleted">已删除</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">邮件服务暂时限制请求。请稍后重试。</string>
     <string name="mail_review_write_rejected">操作未完成。请检查草稿后重试。</string>
     <string name="mail_review_changed">草稿已更改。请审阅最新内容后继续。</string>
-    <string name="mail_review_send_unconfirmed">无法确认是否已发送。请先检查状态。</string>
-    <string name="mail_review_delete_unconfirmed">无法确认是否已删除。请检查草稿状态。</string>
+    <string name="mail_review_send_unconfirmed">无法确认这封邮件是否已发送。请先检查状态，再进行其他操作。</string>
+    <string name="mail_review_delete_unconfirmed">无法确认此草稿是否已删除。请先检查状态，再进行其他操作。</string>
     <string name="mail_review_reconnect_required">需要重新连接</string>
     <string name="mail_review_reconnect">重新连接</string>
     <string name="mail_review_no_recipients">无收件人</string>

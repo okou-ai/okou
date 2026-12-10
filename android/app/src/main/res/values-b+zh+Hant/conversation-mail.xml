@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">（無主旨）</string>
     <string name="mail_review_loading">正在載入郵件草稿…</string>
     <string name="mail_review_draft_status">草稿</string>
+    <string name="mail_review_queued">排隊中</string>
+    <string name="mail_review_queued_detail">已加入傳送佇列，稍後會自動傳送並更新狀態。</string>
     <string name="mail_review_sending">正在傳送…</string>
     <string name="mail_review_sent">已傳送</string>
     <string name="mail_review_deleted">已刪除</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">郵件服務暫時限制請求。請稍後再試。</string>
     <string name="mail_review_write_rejected">操作未完成。請檢查草稿後再試一次。</string>
     <string name="mail_review_changed">草稿已變更。請先檢閱最新版本。</string>
-    <string name="mail_review_send_unconfirmed">無法確認郵件是否已傳送。請先檢查狀態。</string>
-    <string name="mail_review_delete_unconfirmed">無法確認草稿是否已刪除。請檢查草稿狀態。</string>
+    <string name="mail_review_send_unconfirmed">無法確認這封郵件是否已傳送。請先檢查狀態，再進行其他操作。</string>
+    <string name="mail_review_delete_unconfirmed">無法確認這份草稿是否已刪除。請先檢查狀態，再進行其他操作。</string>
     <string name="mail_review_reconnect_required">需要重新連結</string>
     <string name="mail_review_reconnect">重新連結</string>
     <string name="mail_review_no_recipients">沒有收件者</string>

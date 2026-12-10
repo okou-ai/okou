@@ -46,7 +46,13 @@ internal val MailDraftBatchDraftsItemStatus.isTerminal: Boolean
 
 internal fun MailDraftBatchDraftsItem?.effectiveStatus(draft: MailDraft?): MailDraftStatus? {
     val stored = this?.draftStatus
-    return stored?.takeIf { it.isTerminal } ?: draft?.status ?: stored
+    val detail = draft?.status
+    return when {
+        stored?.isTerminal == true -> stored
+        // The batch can learn about a send while the previous editable details are still visible.
+        stored?.isInFlight == true && detail == MailDraftStatus.DRAFT -> stored
+        else -> detail ?: stored
+    }
 }
 
 internal val MailDraft.needsReconnect: Boolean

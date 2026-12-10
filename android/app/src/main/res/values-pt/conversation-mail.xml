@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(Sem assunto)</string>
     <string name="mail_review_loading">Carregando rascunho…</string>
     <string name="mail_review_draft_status">Rascunho</string>
+    <string name="mail_review_queued">Na fila</string>
+    <string name="mail_review_queued_detail">Na fila para envio em breve. O status será atualizado automaticamente após o envio.</string>
     <string name="mail_review_sending">Enviando…</string>
     <string name="mail_review_sent">Enviado</string>
     <string name="mail_review_deleted">Excluído</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">Seu provedor de e-mail está limitando as solicitações. Tente novamente mais tarde.</string>
     <string name="mail_review_write_rejected">Não foi possível concluir a ação. Confira o rascunho e tente novamente.</string>
     <string name="mail_review_changed">O rascunho mudou. Confira a versão mais recente antes de continuar.</string>
-    <string name="mail_review_send_unconfirmed">Não foi possível confirmar o envio. Verifique o status antes de continuar.</string>
-    <string name="mail_review_delete_unconfirmed">Não foi possível confirmar a exclusão. Verifique o status do rascunho.</string>
+    <string name="mail_review_send_unconfirmed">Não foi possível confirmar se este e-mail foi enviado. Verifique o status antes de continuar.</string>
+    <string name="mail_review_delete_unconfirmed">Não foi possível confirmar se este rascunho foi excluído. Verifique o status antes de continuar.</string>
     <string name="mail_review_reconnect_required">É preciso reconectar</string>
     <string name="mail_review_reconnect">Reconectar</string>
     <string name="mail_review_no_recipients">Sem destinatários</string>
