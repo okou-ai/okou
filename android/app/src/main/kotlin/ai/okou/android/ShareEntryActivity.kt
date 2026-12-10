@@ -41,12 +41,16 @@ class ShareEntryActivity : Activity() {
         // the URI read permissions held by this activity.
         val grantable =
             share.uris.filter { uri ->
-                checkUriPermission(
-                    uri,
-                    Process.myPid(),
-                    Process.myUid(),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                ) == PackageManager.PERMISSION_GRANTED
+                try {
+                    checkUriPermission(
+                        uri,
+                        Process.myPid(),
+                        Process.myUid(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                } catch (_: SecurityException) {
+                    false
+                }
             }
         try {
             startActivity(buildMainShareForwardIntent(this, share.copy(uris = grantable)))

@@ -710,19 +710,34 @@ internal fun ConversationRoute(
                 if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
             }
         }
-        if (onNotificationRunUnavailable != null) {
+        if (onNotificationRunUnavailable != null && linkTarget != null) {
             // Share selection and deferred layout can omit rows from the conversation history.
             val timelineHistory = if (controls == null) state else controls.confirmed
-            val runUnavailable =
-                visible &&
-                    thread != null &&
-                    linkTarget != null &&
-                    readingTarget === linkTarget &&
-                    targetMessageId == null &&
-                    timelineHistory?.phase == HistoryPhase.Ready &&
-                    timelineHistory.source == ChatListSource.Network
-            LaunchedEffect(linkTarget, runUnavailable) {
-                if (runUnavailable) onNotificationRunUnavailable()
+            val latestTimelineHistory = rememberUpdatedState(timelineHistory)
+            val latestMissing = rememberUpdatedState(missing)
+            val latestReadingTarget = rememberUpdatedState(readingTarget)
+            val latestTargetMessageId = rememberUpdatedState(targetMessageId)
+            val latestOnNotificationRunUnavailable =
+                rememberUpdatedState(onNotificationRunUnavailable)
+            LaunchedEffect(model, thread?.id, linkTarget, visible) {
+                if (!visible || thread == null) return@LaunchedEffect
+                val confirmed = model.awaitConfirmedHistory(threadId) ?: return@LaunchedEffect
+                val hasRun = snapshotFlow {
+                    val history = latestTimelineHistory.value
+                    when {
+                        latestMissing.value -> true
+                        latestReadingTarget.value !== linkTarget -> null
+                        history?.generation == confirmed.generation &&
+                            (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
+                            history.phase == HistoryPhase.Ready &&
+                            history.source == ChatListSource.Network ->
+                            latestTargetMessageId.value != null
+                        else -> null
+                    }
+                }
+                    .filterNotNull()
+                    .first()
+                if (!hasRun) latestOnNotificationRunUnavailable.value()
             }
         }
         val awaitingFindPosition = foundIndex >= 0 && pendingFind != null

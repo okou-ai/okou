@@ -356,7 +356,13 @@ internal fun SessionRoot(
                 SessionEntryScreen(state, retry, chooseWorkspace, signOut, openWorkspaceSetup)
             }
         }
-        if (notificationSwitchFailureId != null && !state.signingOut) {
+        if (
+            notificationSwitchFailureId != null &&
+                !state.signingOut &&
+                state.stage != SessionStage.SignIn &&
+                state.stage != SessionStage.UpdateRequired &&
+                state.stage != SessionStage.AccessRemoved
+        ) {
             val snackbar = remember { SnackbarHostState() }
             PaneFeedbackFailure(
                 snackbar,

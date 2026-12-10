@@ -456,7 +456,9 @@ class SessionModel(
             state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
         if (activeWorkspaceId == pending.workspaceId) return
         if (notificationSwitchId == pending.id) {
-            if (notificationSwitchJob?.isActive != true) taps.clearIfId(pending.id)
+            if (notificationSwitchJob?.isActive != true && taps.consume(pending.id) != null) {
+                mutableNotificationSwitchFailureId.value = pending.id
+            }
             return
         }
         if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
@@ -470,11 +472,14 @@ class SessionModel(
         notificationSwitchId = pending.id
         notificationSwitchJob = viewModelScope.launch {
             fun reportFailure() {
-                if (
-                    authentication.state.value.session.sameSignIn(session) &&
-                        taps.consume(pending.id) != null
-                ) {
-                    mutableNotificationSwitchFailureId.value = pending.id
+                val current = authentication.state.value
+                if (current.session.sameSignIn(session) && taps.consume(pending.id) != null) {
+                    if (
+                        !current.failed &&
+                            (current.complete || current.session?.choosingWorkspace == true)
+                    ) {
+                        mutableNotificationSwitchFailureId.value = pending.id
+                    }
                 }
             }
 
@@ -621,6 +626,9 @@ class SessionModel(
                     mutableNotificationSwitchFailureId.value = null
                     if (session == null) notificationTaps?.clear()
                     else notificationTaps?.clearUnlessUser(session.userId)
+                } else {
+                    if (snapshot.failed || session?.active != true) cancelNotificationSwitch()
+                    mutableNotificationSwitchFailureId.value = null
                 }
                 instructionsDrafts.forgetSession(
                     apiOrigin,
@@ -639,6 +647,15 @@ class SessionModel(
                     instructionsDrafts::forgetWorkspace,
                 )
             }
+        }
+        if (
+            session != null &&
+                snapshot.complete &&
+                session.active &&
+                session.workspaceId != null &&
+                session.workspaceId != previousSession?.workspaceId
+        ) {
+            mutableNotificationSwitchFailureId.value = null
         }
         observed = snapshot
         retire(
@@ -1610,6 +1627,7 @@ class SessionModel(
         if (stage == SessionStage.AccessRemoved) {
             incomingShares?.clear()
             cancelNotificationSwitch()
+            mutableNotificationSwitchFailureId.value = null
             notificationTaps?.clear()
         }
         retire(reauthorizing = stage == SessionStage.Unavailable)

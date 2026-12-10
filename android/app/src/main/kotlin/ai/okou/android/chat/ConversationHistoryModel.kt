@@ -13,6 +13,7 @@ import ai.okou.android.markContentReadStart
 import android.util.Log
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -185,13 +186,18 @@ class ConversationHistoryModel(
 
     private var invalidationEpoch = 0L
     private var pendingHistory: HistoryInvalidation? = null
+    private var pendingCatchUp: CompletableDeferred<Unit>? = null
     private var resyncRevision = 0L
     private val invalidations = Channel<Unit>(Channel.CONFLATED)
     private val invalidationJob = scope.launch {
         for (ignored in invalidations) {
-            val request = pendingHistory ?: continue
-            pendingHistory = null
-            catchUp(request)
+            while (true) {
+                val request = pendingHistory ?: break
+                pendingHistory = null
+                catchUp(request)
+            }
+            pendingCatchUp?.complete(Unit)
+            pendingCatchUp = null
         }
     }
     private val detailInvalidations = Channel<DetailInvalidation>(Channel.CONFLATED)
@@ -225,6 +231,9 @@ class ConversationHistoryModel(
             return
         }
         generation++
+        pendingHistory = null
+        pendingCatchUp?.complete(Unit)
+        pendingCatchUp = null
         job?.cancel()
         detailJob?.cancel()
         visit?.close()
@@ -573,6 +582,8 @@ class ConversationHistoryModel(
     private fun missing(threadId: String, ticket: Long, error: Exception) {
         invalidationEpoch++
         pendingHistory = null
+        pendingCatchUp?.complete(Unit)
+        pendingCatchUp = null
         job?.cancel()
         detailJob?.cancel()
         readQueues[threadId]?.stop()
@@ -649,6 +660,9 @@ class ConversationHistoryModel(
                 invalidationEpoch,
                 visit.takeIf { live && !pendingOrdinary },
             )
+        if (pendingCatchUp == null || pendingCatchUp?.isCompleted == true) {
+            pendingCatchUp = CompletableDeferred()
+        }
         invalidations.trySend(Unit)
     }
 
@@ -670,6 +684,45 @@ class ConversationHistoryModel(
                 } == true
             refreshHistory(request.liveVisit.takeUnless { ordinaryQueued })
             job?.join()
+        }
+    }
+
+    internal suspend fun awaitConfirmedHistory(threadId: String): HistoryConfirmation? {
+        val selected = mutable.value
+        if (selected.thread?.id != threadId) return null
+        val ticket = generation
+        while (true) {
+            val activeJob = job
+            val catchUp = pendingCatchUp
+            if (activeJob?.isActive == true) {
+                activeJob.join()
+                requireCurrent(ticket)
+                continue
+            }
+            if (catchUp != null && !catchUp.isCompleted) {
+                catchUp.await()
+                requireCurrent(ticket)
+                continue
+            }
+            val current = mutable.value
+            if (current.thread?.id != threadId || current.phase == HistoryPhase.Missing) {
+                return null
+            }
+            if (
+                current.phase == HistoryPhase.Ready &&
+                    current.source == ChatListSource.Network &&
+                    current.confirmation != null
+            ) {
+                return current.confirmation
+            }
+            mutable.first {
+                it.generation != ticket ||
+                    it.phase == HistoryPhase.Missing ||
+                    (it.phase == HistoryPhase.Ready &&
+                        it.source == ChatListSource.Network &&
+                        it.confirmation != null)
+            }
+            requireCurrent(ticket)
         }
     }
 
@@ -711,9 +764,14 @@ class ConversationHistoryModel(
         invalidationJob.cancel()
         invalidations.close()
         pendingHistory = null
+        pendingCatchUp?.complete(Unit)
+        pendingCatchUp = null
         detailInvalidationJob.cancel()
         detailInvalidations.close()
         generation++
+        pendingHistory = null
+        pendingCatchUp?.complete(Unit)
+        pendingCatchUp = null
         job?.cancel()
         detailJob?.cancel()
         visit?.close()

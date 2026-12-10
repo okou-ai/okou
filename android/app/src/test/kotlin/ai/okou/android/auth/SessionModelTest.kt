@@ -943,6 +943,81 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals(SessionEntryFailure.Selection, recovered.entryFailure)
         }
     }
+
+    @Test
+    fun notificationSwitchFailureClearsOnWorkspaceSwitchAndSessionRetirement() {
+        val auth = TestAuthentication()
+        val taps = NotificationTapInbox()
+        var failOrganization = false
+        check(
+            auth = auth,
+            notificationTaps = taps,
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    if (failOrganization) throw ApiFailure.Http(403, "FORBIDDEN", null, null)
+                    testOrganization(resource.identity.workspaceId)
+                }
+            },
+        ) { model, _ ->
+            runCurrent()
+            val unauthorized =
+                NotificationDestination(
+                    id = "tap-unauthorized-1",
+                    userId = "user-a",
+                    workspaceId = "org-missing",
+                    threadId = "11111111-1111-4111-8111-111111111111",
+                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    notificationId = "run-1",
+                )
+            taps.submit(unauthorized)
+            runCurrent()
+            assertEquals("tap-unauthorized-1", model.notificationSwitchFailureId.value)
+
+            val validSwitch = unauthorized.copy(id = "tap-org-b", workspaceId = "org-b")
+            taps.submit(validSwitch)
+            runCurrent()
+            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+            assertNull(model.notificationSwitchFailureId.value)
+
+            val unauthorizedAgain = unauthorized.copy(id = "tap-unauthorized-2")
+            taps.submit(unauthorizedAgain)
+            runCurrent()
+            assertEquals("tap-unauthorized-2", model.notificationSwitchFailureId.value)
+
+            auth.state.value =
+                AuthenticationState(
+                    initialized = true,
+                    session =
+                        NativeSession(
+                            userId = "user-a",
+                            sessionId = "session-a",
+                            workspaceId = null,
+                            active = false,
+                            choosingWorkspace = false,
+                        ),
+                    complete = false,
+                )
+            runCurrent()
+            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            assertNull(model.notificationSwitchFailureId.value)
+
+            auth.state.value = testAuthenticationState(workspace = "org-a")
+            runCurrent()
+            val unauthorizedBeforeRemoval = unauthorized.copy(id = "tap-unauthorized-3")
+            taps.submit(unauthorizedBeforeRemoval)
+            runCurrent()
+            assertEquals("tap-unauthorized-3", model.notificationSwitchFailureId.value)
+
+            failOrganization = true
+            auth.state.value =
+                auth.state.value.copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                )
+            runCurrent()
+            assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

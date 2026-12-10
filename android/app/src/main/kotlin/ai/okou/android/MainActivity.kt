@@ -296,7 +296,10 @@ class MainActivity : AppCompatActivity() {
                             notificationTaps.takeUnless {
                                 updateRequired || sessionState.signingOut
                             },
-                        notificationSwitchFailureId = notificationSwitchFailureId,
+                        notificationSwitchFailureId =
+                            notificationSwitchFailureId.takeUnless {
+                                updateRequired || sessionState.signingOut
+                            },
                         dismissNotificationSwitchFailure =
                             authentication::dismissNotificationSwitchFailure,
                         dismissHostOverlays = {

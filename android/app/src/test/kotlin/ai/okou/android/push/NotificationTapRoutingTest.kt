@@ -652,6 +652,131 @@ class NotificationTapRoutingTest {
     }
 
     @Test
+    fun sameThreadNotificationTapWaitsForFollowUpHistoryReadBeforeReportingMissingRun() {
+        val firstReadEntered = CompletableDeferred<Unit>()
+        val releaseFirstRead = CompletableDeferred<Unit>()
+        val secondReadEntered = CompletableDeferred<Unit>()
+        val releaseSecondRead = CompletableDeferred<Unit>()
+        var historyCalls = 0
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    object : TestChatService() {
+                        override suspend fun chatEvents(since: Long?): ChatEvents =
+                            if ((since ?: 0L) >= 1L) {
+                                Json.decodeFromString("""{"events":[],"hasMore":false}""")
+                            } else {
+                                Json.decodeFromString(
+                                    """{"events":[${
+                                        chatEventWire(
+                                            id = "10000000-0000-4000-8000-000000000001",
+                                            seq = 1L,
+                                            thread = THREAD_A,
+                                            kind = "created",
+                                            title = "Thread A",
+                                        )
+                                    }],"hasMore":false}""",
+                                )
+                            }
+
+                        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                        override suspend fun markRead(
+                            threadId: String,
+                            throughEventId: String?,
+                        ): ReadState = ReadState("2026-11-13T01:00:00Z")
+
+                        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                        override suspend fun historyRows(
+                            threadId: String,
+                            cursor: HistoryCursor,
+                        ): HistoryPage {
+                            val call = ++historyCalls
+                            if (call == 1) {
+                                firstReadEntered.complete(Unit)
+                                releaseFirstRead.await()
+                                val event =
+                                    HistoryEvent.decode(
+                                        historyEventWire(
+                                            id = "88888888-8888-4888-8888-888888888881",
+                                            seq = 10L,
+                                            thread = threadId,
+                                            run = RUN_A,
+                                            payload = """{"content":"First reply"}""",
+                                        ),
+                                    )
+                                return HistoryPage(
+                                    listOf(event),
+                                    HistoryCursor("88888888-8888-4888-8888-888888888881", 10L),
+                                    false,
+                                )
+                            }
+                            if (call == 2) {
+                                // Confirm the cold read tail so the first read finishes before the
+                                // queued follow-up refresh starts.
+                                return HistoryPage(emptyList(), cursor, false)
+                            }
+                            if (call == 3) {
+                                secondReadEntered.complete(Unit)
+                                releaseSecondRead.await()
+                                val event =
+                                    HistoryEvent.decode(
+                                        historyEventWire(
+                                            id = "88888888-8888-4888-8888-888888888882",
+                                            seq = 20L,
+                                            thread = threadId,
+                                            run = RUN_B,
+                                            payload = """{"content":"Second reply"}""",
+                                        ),
+                                    )
+                                return HistoryPage(
+                                    listOf(event),
+                                    HistoryCursor("88888888-8888-4888-8888-888888888882", 20L),
+                                    false,
+                                )
+                            }
+                            return HistoryPage(emptyList(), cursor, false)
+                        }
+                    },
+            )
+        val controller =
+            Robolectric.buildActivity(MainActivity::class.java, notificationTapIntent())
+        val missingRun = app.getString(R.string.chat_search_message_unavailable)
+        try {
+            controller.setup()
+            waitUntilIdle { firstReadEntered.isCompleted }
+
+            controller.newIntent(notificationTapIntent(runId = RUN_B))
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+
+            releaseFirstRead.complete(Unit)
+            waitUntilIdle {
+                secondReadEntered.isCompleted &&
+                    compose
+                        .onAllNodes(hasText("First reply", substring = true))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+            }
+            compose.onNodeWithText(missingRun).assertDoesNotExist()
+
+            releaseSecondRead.complete(Unit)
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Second reply", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithText(missingRun).assertDoesNotExist()
+        } finally {
+            releaseFirstRead.complete(Unit)
+            releaseSecondRead.complete(Unit)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun notificationSwitchFailureIsVisibleOnTheInitialWorkspacePicker() {
         val auth = app.authentication as TestAuthentication
         auth.state.value =

@@ -38,8 +38,11 @@ import org.robolectric.shadows.ShadowContextImpl
 class ShareUriPermissionsShadow : ShadowContextImpl() {
     @Implementation
     protected fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int): Int =
-        if (uri.lastPathSegment == "granted.pdf") PackageManager.PERMISSION_GRANTED
-        else PackageManager.PERMISSION_DENIED
+        when (uri.lastPathSegment) {
+            "granted.pdf" -> PackageManager.PERMISSION_GRANTED
+            "cross-user.pdf" -> throw SecurityException("Permission Denial: interact across users")
+            else -> PackageManager.PERMISSION_DENIED
+        }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -254,6 +257,31 @@ class IncomingShareTest {
             assertEquals(granted, forwarded.clipData?.getItemAt(0)?.uri)
         } finally {
             observation.cancel()
+            controller.destroy()
+        }
+    }
+
+    @Test
+    @Config(shadows = [ShareUriPermissionsShadow::class])
+    fun shareEntryTreatsSecurityExceptionFromUriPermissionCheckAsUngrantable() {
+        val granted = Uri.parse("content://com.external.docs/granted.pdf")
+        val crossUser = Uri.parse("content://10@com.external.docs/cross-user.pdf")
+        val incoming =
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "application/pdf"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(granted, crossUser))
+            }
+        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, incoming)
+        try {
+            controller.create()
+            val activity = controller.get()
+            assertTrue(activity.isFinishing)
+            assertEquals(listOf(granted, crossUser), app.incomingShares.pending.value?.uris)
+            val forwarded = shadowOf(activity).nextStartedActivity
+            assertNotNull(forwarded)
+            assertEquals(1, forwarded.clipData?.itemCount)
+            assertEquals(granted, forwarded.clipData?.getItemAt(0)?.uri)
+        } finally {
             controller.destroy()
         }
     }
