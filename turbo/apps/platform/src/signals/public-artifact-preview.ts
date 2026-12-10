@@ -80,9 +80,10 @@ const downloadStoredArtifact$ = command(
     }
     return await downloadAttachmentUrl(
       source.kind === "managed" ? source.downloadUrl : source.resourceUrl,
-      signal,
       preview.filename,
       source.kind === "managed" ? "native" : "blob",
+      undefined,
+      signal,
     );
   },
 );

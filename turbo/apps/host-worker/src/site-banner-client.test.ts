@@ -180,6 +180,7 @@ function mockPublication(selected = members) {
           return {
             path: member.path,
             contentType: member.contentType,
+            size: member.bytes.length,
             downloadUrl: url.href,
           };
         }),
@@ -221,12 +222,44 @@ function captureDownloads() {
   return downloads;
 }
 
-it("downloads every publication member as a ZIP without leaving the Site", async () => {
+it("downloads publication members concurrently with a busy button and saves the complete ZIP", async () => {
   mockPublication();
+  const release = Promise.withResolvers<void>();
+  const requested = new Set<string>();
+  server.use(
+    http.get(
+      new URL("/.okou/download", location.origin).href,
+      async ({ request }) => {
+        const path = new URL(request.url).searchParams.get("path")!;
+        requested.add(path);
+        const member = members.find((member) => {
+          return member.path === path;
+        })!;
+        if (path === "/index.html") await release.promise;
+        return HttpResponse.arrayBuffer(new Uint8Array(member.bytes).buffer);
+      },
+    ),
+  );
   const downloads = captureDownloads();
   const { download } = controls();
   const before = location.href;
   download.click();
+  try {
+    await vi.waitFor(() => {
+      expect(requested).toEqual(
+        new Set(
+          members.map((member) => {
+            return member.path;
+          }),
+        ),
+      );
+    });
+    expect(download.disabled).toBe(true);
+    expect(download.getAttribute("aria-busy")).toBe("true");
+    download.click();
+  } finally {
+    release.resolve();
+  }
   await vi.waitFor(() => {
     return expect(downloads).toHaveLength(1);
   });
@@ -242,6 +275,7 @@ it("downloads every publication member as a ZIP without leaving the Site", async
     expect(archive[member.path.slice(1)]).toStrictEqual(member.bytes);
   }
   expect(download.disabled).toBe(false);
+  expect(download.hasAttribute("aria-busy")).toBe(false);
   expect(location.href).toBe(before);
 });
 
@@ -256,6 +290,62 @@ it("downloads a single-file Site as its original HTML file", async () => {
   const bytes = await downloads[0]!.blob.arrayBuffer();
   expect(new Uint8Array(bytes)).toStrictEqual(members[0]!.bytes);
 });
+
+it.each(["single", "directory"])(
+  "reports streaming download progress for a %s Site",
+  async (mode) => {
+    const selected = mode === "single" ? members.slice(0, 1) : members;
+    mockPublication(selected);
+    const release = Promise.withResolvers<void>();
+    const first = selected[0]!;
+    const split = Math.floor(first.bytes.length / 2);
+    server.use(
+      http.get(
+        new URL("/.okou/download", location.origin).href,
+        ({ request }) => {
+          const member = selected.find((file) => {
+            return file.path === new URL(request.url).searchParams.get("path");
+          })!;
+          return member === first
+            ? new HttpResponse(
+                new ReadableStream<Uint8Array>({
+                  async start(controller) {
+                    controller.enqueue(first.bytes.slice(0, split));
+                    await release.promise;
+                    controller.enqueue(first.bytes.slice(split));
+                    controller.close();
+                  },
+                }),
+              )
+            : HttpResponse.arrayBuffer(new Uint8Array(member.bytes).buffer);
+        },
+      ),
+    );
+    const downloads = captureDownloads();
+    const { download } = controls();
+    const ring = download.querySelector('[role="progressbar"]')!;
+    download.click();
+    try {
+      const total = selected.reduce((sum, member) => {
+        return sum + member.bytes.length;
+      }, 0);
+      const received = total - first.bytes.length + split;
+      await vi.waitFor(() => {
+        return expect(ring.getAttribute("aria-valuenow")).toBe(
+          String(Math.floor((received / total) * 100)),
+        );
+      });
+      expect(downloads).toHaveLength(0);
+    } finally {
+      release.resolve();
+    }
+    await vi.waitFor(() => {
+      return expect(downloads).toHaveLength(1);
+    });
+    expect(download.disabled).toBe(false);
+    expect(download.hasAttribute("aria-busy")).toBe(false);
+  },
+);
 
 it.each(["listing", "member"])(
   "shows download failure without saving partial bytes when a %s is unavailable",

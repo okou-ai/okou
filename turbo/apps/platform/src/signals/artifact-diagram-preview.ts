@@ -90,9 +90,10 @@ export function createArtifactDiagramPreviewSignals() {
       const signal = set(resetDownload$, parentSignal);
       await downloadAttachmentUrl(
         current.url,
-        signal,
         current.filename,
         "native",
+        undefined,
+        signal,
       );
     }
   });
