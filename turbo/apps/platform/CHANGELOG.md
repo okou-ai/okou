@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1253.1](https://github.com/okou-ai/okou/compare/app-v0.1253.0...app-v0.1253.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **platform:** replace recharts with lightweight stacked bar chart ([#55395](https://github.com/okou-ai/okou/issues/55395)) ([1995a0c](https://github.com/okou-ai/okou/commit/1995a0c9961df35375449d00af27eb3bc1675a82))
+
 ## [0.1253.0](https://github.com/okou-ai/okou/compare/app-v0.1252.2...app-v0.1253.0) (2026-12-10)
 
 

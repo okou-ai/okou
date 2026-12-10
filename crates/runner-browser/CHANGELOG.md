@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/okou-ai/okou/compare/runner-browser-v0.2.0...runner-browser-v0.2.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **runner-browser:** harden cdp policy and disarm idle vsock listener ([#55381](https://github.com/okou-ai/okou/issues/55381)) ([5485303](https://github.com/okou-ai/okou/commit/54853037a56916f5fc026fb56a9a4d029a97a781))
+
 ## [0.2.0](https://github.com/okou-ai/okou/compare/runner-browser-v0.1.0...runner-browser-v0.2.0) (2026-12-09)
 
 
