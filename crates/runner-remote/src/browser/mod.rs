@@ -236,6 +236,7 @@ impl Run {
                 // The API uses 404 for an assignment that no longer belongs to
                 // this Runner. Retire any prior connection when admission denies it.
                 if matches!(&error, Failure::Business(error) if error.denies_authority()) {
+                    self.stop_accepting().await;
                     self.retire(ProxyExitReason::OwnerCancelled).await;
                 }
                 return Err(error);
@@ -254,8 +255,20 @@ impl Run {
             }
         }
         self.retire(ProxyExitReason::Closed).await;
-        admission.check(budget)?;
+        let started = self.start_proxy(binding, &admission, budget).await;
+        if started.is_err() {
+            self.stop_accepting().await;
+        }
+        started.map(|()| browser)
+    }
 
+    async fn start_proxy(
+        self: &Arc<Self>,
+        binding: Binding,
+        admission: &Admission<'_>,
+        budget: &Budget<'_>,
+    ) -> Result<(), Failure> {
+        admission.check(budget)?;
         let cancel = self.cancel.child_token();
         let config = ProxyConfig {
             primary_window_id: binding.primary_window_id,
@@ -322,17 +335,19 @@ impl Run {
             proxy.close(ProxyExitReason::Closed.into()).await;
             return Err(error);
         }
-        Ok(browser)
+        Ok(())
     }
 
     fn ensure_accepting(self: &Arc<Self>, state: &mut State) -> Result<(), Failure> {
         if state
             .listener
             .as_ref()
-            .is_some_and(|listener| !listener.task.is_finished())
+            .is_some_and(|listener| !listener.cancel.is_cancelled() && !listener.task.is_finished())
         {
             return Ok(());
         }
+        self.disarm(state);
+        state.listener = None;
         let acceptor = self.endpoint.arm().map_err(|_| {
             tracing::warn!(run_id = %self.id, "Browser CDP listener arm failed");
             unavailable()
@@ -358,13 +373,24 @@ impl Run {
                 },
             };
             let Some(owner) = owner.upgrade() else { return };
-            if accepted.sandbox_id == owner.sandbox_id
-                && let Some(active) = &owner.state().active
-                && !active.cancel.is_cancelled()
-            {
-                active
-                    .proxy
-                    .serve_stream(accepted.stream, accepted.cancelled);
+            if accepted.sandbox_id != owner.sandbox_id {
+                continue;
+            }
+            let proxy = {
+                let state = owner.state();
+                // disarm() cancels this token under the same state lock, so a
+                // retiring listener cannot dispatch a stale stream to a newer proxy.
+                if cancel.is_cancelled() {
+                    return;
+                }
+                state
+                    .active
+                    .as_ref()
+                    .filter(|active| !active.cancel.is_cancelled())
+                    .map(|active| Arc::clone(&active.proxy))
+            };
+            if let Some(proxy) = proxy {
+                proxy.serve_stream(accepted.stream, accepted.cancelled);
             }
         }
     }
@@ -374,7 +400,7 @@ impl Run {
         let run = Arc::downgrade(self);
         self.watchers.spawn(async move {
             let exit = proxy.wait_closed().await;
-            if let Some(run) = run.upgrade() {
+            let listener = run.upgrade().and_then(|run| {
                 let mut state = run.state();
                 state.record(generation, instance_id, exit);
                 if state
@@ -383,7 +409,14 @@ impl Run {
                     .is_some_and(|active| active.generation == generation)
                 {
                     state.active = None;
+                    run.disarm(&state);
+                    state.listener.take()
+                } else {
+                    None
                 }
+            });
+            if let Some(listener) = listener {
+                let _ = listener.task.await;
             }
         });
     }

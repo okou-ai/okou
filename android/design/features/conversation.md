@@ -362,7 +362,7 @@ matching the activity text and the
 [Okou completion mark](#completion-and-follow-ups).
 The accessible name is `Stop task`. Show Stop only in the activity row
 and let it scroll and clip with the message. Retain the row and 48dp end slot
-while a stop is being submitted. [Stop results](composer.md#send-and-queue)
+while a stop is being submitted. [Stop results](composer.md#queue-and-stop)
 govern confirmed and failed transitions.
 
 ### Summary and timeline
@@ -645,17 +645,20 @@ Show a confirmed zero.
 
 Reserve the action slot on a cold eligible read and show a
 `SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
-account and workspace's process memory while refreshing a newer hint.
+account and workspace's [process-memory cache](../shared/state-and-feedback.md#data-patterns)
+while refreshing a newer hint.
 Clear it when access is lost. Use the shared bounded automatic retries. On
 exhaustion without settled usage, remove the placeholder silently.
 
 Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with the title Credit usage and a Total credits row. Use locale-formatted
-tabular numbers. Combine Auto and presets under Okou, use the server name for
-recorded run models when available, identify generation models by product name,
-and merge managed capabilities such as Data Search. Stack label and value on
-narrow windows or with large fonts. Return keyboard focus to the usage action
-when the panel closes.
+tabular numbers. Group entries with the legacy ledger keys `auto` or
+`okou-1.0`, or with preset keys matching `@preset/*`, under `Okou`. Use the
+server name for recorded run models when available, identify generation models
+by product name, and merge managed capabilities such as Data Search. Stack
+label and value on narrow windows or at large font sizes using the
+[shared read-only stacking rule](settings.md#settings-layout). Return keyboard
+focus to the usage action when the panel closes.
 
 ### Reply action acceptance
 
@@ -717,6 +720,10 @@ Keep the preview, selection, and audience on recoverable failures. If the
 selection is too large, let Back return to edit it. Present the confirmed link
 and its scope, with Copy link and Manage access. For a link that others can
 view, Share link opens the Android chooser with the confirmed address.
+If Android rejects Copy link, show `Couldn’t copy link.` in the Link created
+panel and keep the confirmed address available for retry. Successful copying
+clears the prior error. Show `Link copied` on Android 12L and earlier and let
+Android 13 and later show the system clipboard confirmation.
 Scope edits retain the same link and take effect in the UI after server
 confirmation. A failed scope save keeps the draft and restores Save under the
 shared write rules. If the link becomes unavailable, clear its actions and keep the
@@ -740,6 +747,9 @@ operation or the link result returns to the original chat.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
+- Reject a clipboard write in Link created. Verify the inline error keeps the
+  address and action positions stable. Retry and verify the error clears on
+  both Android 12L and Android 13 or later.
 - Open Manage access, remove the link from another client, and try to save.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
@@ -816,6 +826,27 @@ earlier occurrence in the same reply. Use a type icon with missing art. Play
 media on user action. Recovery cards use their own controls and 8dp spacing.
 Keep cached details available within access scope.
 
+### Conversation resource cards
+
+Artifact, mail draft and Cloud Browser preview cards use a `Surface` with
+16dp corners, a 1dp `OutlineVariant` border, and zero elevation. Fill the
+reply width, with a 480dp maximum for cards containing a screenshot or diagram
+frame, consistent with [Mermaid previews](#code-and-diagrams). Actionable cards
+use one native clickable target with ripple and the shared 2dp keyboard focus
+outline.
+
+The header is at least 60dp high with 12dp horizontal padding, 8dp vertical
+padding, and 8dp gaps between elements. Use a 20dp leading symbol or a
+32 × 32dp thumbnail with 8dp corners on `SurfaceContainerHigh`. Use a wrapping
+`bodyMedium` SemiBold (600) title with a 2dp gap to wrapping `bodySmall`
+supporting text. Use a 24dp `chevron_right` for in-app navigation or a 20dp
+`open_in_new` for browser handoff, both tinted `OnSurfaceVariant`.
+
+Follow the [shared color roles](../shared/components.md#theme-and-color).
+Use `OnSurfaceVariant` for supporting text, stopped states and temporary
+read failures, `Primary` for live status, and `Error` for actionable account
+or authorization problems. Describe the status in text.
+
 ### Conversation action cards
 
 Use the [failure feedback card](#failed-replies-and-recovery) container
@@ -854,14 +885,10 @@ Promote a trusted `/browsers/<chat-id>` link for the current conversation to
 a native resource card, including bare and Markdown links. Keep malformed and
 other-chat browser links as ordinary links. Table links remain in the table.
 
-Use a `Surface` with a 1dp `OutlineVariant` border, 16dp corners and no
-elevation and a 480dp maximum width within the reply column. The whole card is one
-native clickable target with ripple and the shared 2dp keyboard-focus outline.
-Its header has 12dp horizontal and 8dp vertical padding, a 20dp `language`
-symbol, a wrapping `bodyMedium` semibold title, a separate `bodySmall` status
-and a 20dp `open_in_new` symbol, with 8dp gaps. Use `Primary` for `Live`,
-`OnSurfaceVariant` for `Stopped`, and `Error` for `Authorization required` or
-a first-read failure. Describe status in text, not only color.
+Use the [conversation resource card](#conversation-resource-cards) with its
+media width cap, a leading `language` symbol, and an `open_in_new` trailing
+symbol. Use `Primary` for `Live`, `Error` for `Authorization required`, and
+`OnSurfaceVariant` for `Stopped` and `Couldn’t load browser details.`.
 
 Reserve a 16:10 `SurfaceContainerHigh` screenshot frame below the header in
 every state. While the first summary is pending, use the shared 250ms delayed
@@ -883,12 +910,14 @@ the session is stopped or requires authorization. Preserve keyboard focus
 across the browser handoff. If Android cannot open it, show the conversation's
 `Couldn’t open a browser.` Snackbar.
 
-Acceptance: verify Live with and without a screenshot, Stopped,
-authorization-required and failed reads; refresh during an in-flight read;
-duplicate mounted links; foreground return; a different chat's realtime event;
-and replacing the workspace owner. Capture light/dark, 320dp at 200% font scale
-and a short window. Header text wraps while the screenshot keeps its ratio;
-keyboard activation and reduced motion preserve the same content and target.
+Verify Live with and without a screenshot, Stopped, Authorization required,
+and failed first reads. Check that each status uses the specified color.
+Exercise refresh during an in-flight read, duplicate mounted links, foreground
+return, a different chat's realtime event, and workspace owner replacement.
+Capture light and dark themes, 320dp at 200% font scale, and a short window.
+In a wide reply column, verify the 480dp cap. Header text wraps while the
+screenshot keeps its ratio. Keyboard activation and reduced motion preserve
+the same content and target.
 
 ### Mail draft review
 
@@ -899,13 +928,12 @@ batch's title, ordered membership, providers, and statuses together. Use an
 ordinary link when batch review is disabled or the batch cannot be found or
 accessed.
 
-Use the resource-card surface with a 1dp OutlineVariant border, 16dp corners,
-60dp minimum height, and 12dp horizontal and 8dp vertical padding. Use a mail
-symbol or provider mark, a wrapping subject or batch title, and a separate
-status row. Tint the trailing chevron `OnSurfaceVariant`. Use the shared
-static skeleton for unknown details after the first-read delay. Keep known
-information during a refresh. A deleted single card stays visible and has no
-open action.
+Use the [conversation resource card](#conversation-resource-cards) with a
+mail symbol or provider mark and the draft subject or batch title. Show
+recipients and status for a single draft, or the email count and sent progress
+for a batch. Use the shared static skeleton for unknown details after the
+first-read delay. Keep known information during a refresh. A deleted single
+card stays visible without an open action or trailing chevron.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with a sent count and
@@ -1053,6 +1081,54 @@ reconcile and resend with shared automatic backoff while active. Recheck the
 original receipt and verify the same connection or current policy on retry
 and after reopening or returning to the foreground.
 Keep ordinary links inside Markdown tables.
+
+### Personal banking access
+
+Valid personal banking requests for the current chat use the shared outlined
+action card. Show **Personal banking access**, the requested purpose verbatim,
+and **Read-only access · Automation runs off**. Malformed or cross-chat links
+remain unavailable; links in tables remain ordinary links. A first read uses
+the shared 250ms static skeleton. Retain usable content during refresh. Show a
+local load failure and refresh on reopening, foreground return, or an access
+update; a disabled banking feature is unavailable and does not sign out the
+workspace.
+
+Connect bank opens Mastercard Data Connect in Chrome Custom Tabs. Never embed
+bank credentials. A returned connection URL is consumed once. On return to the
+foreground or an access update, refresh canonical status. Pending connections
+show **Waiting for bank connection…**. Connect bank remains available to start
+a new session when the previous browser visit was abandoned. Institution repair
+uses the same browser handoff. Healthy accounts remain usable while other
+institutions need repair.
+
+Select accounts / Manage opens the shared adaptive `SettingsSheet`, with pinned
+form actions and full-screen presentation below 480dp height. Show the purpose,
+read-only scope, repair notices and healthy account checkbox rows. Account names
+and institution/type/last four digits wrap. Use the shared policy menu row for
+**1 hour**, **24 hours**, **7 days** (default), and **30 days**. Selection and
+duration are ephemeral; live refresh prunes unavailable accounts without losing
+manual choices. Cancel and Back return focus to the originating card action.
+
+Allow access waits for confirmation before showing the active account count
+and local expiry. Changing access preserves the draft on failure. Revoke uses
+the shared destructive confirmation dialog explaining the workspace scope.
+Ambiguous save, connect or revoke results show **Check status** and prevent
+blind write replay. A canonical read must establish the result before another
+write. Authentication recovery retains only opaque operation IDs and unresolved
+operation flags and irreversible comparison commitments, never account details
+or connection URLs. Reauthorization uses the same before/after proof to settle
+a successful save without replaying it.
+
+After verified matching access, **Continue** explicitly sends the requested
+follow-up; allowing access never sends it automatically. Recheck access and
+the existing event receipt before sending. The same card reuses its event
+identities across reopening and process recreation. Show **Follow-up sent**
+after a receipt and **Check status** for an uncertain send.
+
+Acceptance: exercise connect/pending, healthy selection and duration, repair,
+active access/change/revoke, load failure, feature unavailable, response loss,
+repeated Continue, and foreground/realtime updates. Verify light/dark, 320dp at
+200% font scale, and a compact-height sheet with every action reachable.
 
 ### Cloud Browser authorization and usage resets
 

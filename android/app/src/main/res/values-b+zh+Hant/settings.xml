@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">開放原始碼授權</string>
     <string name="settings_licenses_search">搜尋授權</string>
     <string name="settings_licenses_empty">找不到符合的授權</string>
-    <string name="settings_licenses_unavailable">無法讀取應用程式內的授權。</string>
+    <string name="settings_licenses_unavailable">無法讀取應用程式內的授權</string>
     <string name="settings_license_name">授權</string>
     <string name="settings_license_copyright">著作權</string>
     <string name="settings_license_artifacts">構件</string>

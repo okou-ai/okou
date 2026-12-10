@@ -139,13 +139,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
       callbackVerifiedAt: nowDate(),
       setupCompletedAt: nowDate(),
     })
-    .onConflictDoNothing({
-      target: [
-        feishuOrgInstallations.orgId,
-        feishuOrgInstallations.platform,
-        feishuOrgInstallations.installationType,
-      ],
-    });
+    .onConflictDoNothing();
   signal.throwIfAborted();
   const [installation] = await db
     .select()

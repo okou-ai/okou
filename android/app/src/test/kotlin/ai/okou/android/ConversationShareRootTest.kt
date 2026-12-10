@@ -3,6 +3,9 @@ package ai.okou.android
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.chat.conversationShareUrl
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -30,13 +33,16 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -45,6 +51,52 @@ import org.robolectric.annotation.Config
     application = ChatListDraftApplication::class,
 )
 internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
+    fun copyingAConversationLinkKeepsThePanelUsableAfterRejection() {
+        if (Build.VERSION.SDK_INT == 32) {
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+        val sharing = ConversationShareApiFixture(app.fixture)
+        openConversation()
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        awaitText("Create link")
+        compose.onNodeWithText("Create link").performClick()
+        awaitText("Link created")
+        val url = conversationShareUrl(checkNotNull(sharing.creates.single().id)).toString()
+        val clipboard = compose.runOnIdle {
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
+                setPrimaryClip(ClipData.newPlainText(null, "previous"))
+            }
+        }
+        val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
+        val copy = panelAction("Copy link").performScrollTo()
+        val error = compose.onNodeWithText("Couldn’t copy link.")
+        val done = panelAction("Done")
+        val doneBounds = done.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle { shadow.rejection = CancellationException("Copy cancelled") }
+        copy.performClick()
+        error.assertDoesNotExist()
+        compose.onNodeWithText(url).assertIsDisplayed()
+
+        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
+        copy.performClick()
+        error.assertIsDisplayed()
+        compose.onNodeWithText(url).assertIsDisplayed()
+        assertEquals(doneBounds, done.getUnclippedBoundsInRoot())
+        assertEquals("previous", compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+
+        compose.runOnIdle { shadow.rejection = null }
+        copy.performClick()
+        error.assertDoesNotExist()
+        assertEquals(url, compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+        val confirmation = compose.onNodeWithText("Link copied")
+        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
+        else confirmation.assertDoesNotExist()
+    }
+
     @Test
     fun shareReplyUsesTheSamePreviewAndReturnsToTheOriginalChat() {
         val sharing = ConversationShareApiFixture(app.fixture)

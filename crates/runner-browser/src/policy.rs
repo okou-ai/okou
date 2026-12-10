@@ -108,7 +108,10 @@ pub(crate) fn is_chrome_extension_url(mut url: &str) -> bool {
         if normalized.clone().eq(b"chrome-extension".iter().copied()) {
             return true;
         }
-        if normalized.eq(b"view-source".iter().copied()) {
+        if normalized.clone().eq(b"view-source".iter().copied())
+            || normalized.clone().eq(b"blob".iter().copied())
+            || normalized.eq(b"filesystem".iter().copied())
+        {
             url = rest;
             continue;
         }
@@ -121,7 +124,7 @@ pub(crate) fn blocked_command(method: &str, params: &Object) -> Option<ProtocolE
         "Target.openDevTools" => {
             "Opening DevTools is not supported by this chat's Browser connection"
         }
-        "Browser.close" | "Browser.crash" => {
+        "Browser.close" | "Browser.crash" | "Browser.crashGpuProcess" => {
             "This chat's Browser window must remain open; close individual tabs instead"
         }
         "Network.getAllCookies"
@@ -132,8 +135,10 @@ pub(crate) fn blocked_command(method: &str, params: &Object) -> Option<ProtocolE
         | "Storage.clearDataForOrigin"
         | "Storage.clearDataForStorageKey"
         | "Page.getNavigationHistory"
+        | "Page.setDownloadBehavior"
         | "Browser.setDownloadBehavior"
         | "Browser.cancelDownload"
+        | "Browser.getBrowserCommandLine"
         | "Browser.grantPermissions"
         | "Browser.resetPermissions"
         | "Browser.setPermission"
@@ -141,7 +146,8 @@ pub(crate) fn blocked_command(method: &str, params: &Object) -> Option<ProtocolE
         | "Browser.executeBrowserCommand"
         | "Target.createBrowserContext"
         | "Target.disposeBrowserContext"
-        | "Target.exposeDevToolsProtocol" => {
+        | "Target.exposeDevToolsProtocol"
+        | "Target.setRemoteLocations" => {
             "This command is unavailable in the scoped Browser connection"
         }
         method if method.starts_with("Extensions.") => {

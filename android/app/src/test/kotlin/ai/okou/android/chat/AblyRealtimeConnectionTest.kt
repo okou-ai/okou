@@ -267,6 +267,7 @@ class AblyRealtimeConnectionTest {
                         topics.forEach { remote.message("user-org:user-a:org-a", it) }
                         remote.message("user:user-a", "connectorAccountAccessChanged")
                         remote.message("user:user-a", "runModelsChanged")
+                        remote.message("user:user-a", "bankingAccessChanged")
                         remote.output(
                             "user:user-a",
                             "connector:changed",
@@ -277,7 +278,7 @@ class AblyRealtimeConnectionTest {
                             "browserSessionChanged",
                             """{"threadId":"$first"}""",
                         )
-                        val revision = baseline + topics.size + 4
+                        val revision = baseline + topics.size + 5
                         sdk.state.first { it.revision >= revision }
                         assertEquals(
                             ChatChanges(
@@ -291,6 +292,7 @@ class AblyRealtimeConnectionTest {
                                 mailDraftIds = setOf(first, second),
                                 mailConnectorSlugs = setOf("gmail"),
                                 browserSessionThreads = setOf(first),
+                                bankingAccess = true,
                             ),
                             sdk.takeObservation().changes,
                         )

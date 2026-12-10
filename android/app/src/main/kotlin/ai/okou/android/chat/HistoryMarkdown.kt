@@ -17,11 +17,9 @@ import ai.okou.android.artifacts.label
 import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +31,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,7 +62,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -616,6 +612,12 @@ private fun HistoryMarkdownContent(
                             )
                         is ConversationActionBlock.BrowserSession ->
                             BrowserSessionCard(insert.block, Modifier.conversationFrame())
+                        is ConversationActionBlock.Banking ->
+                            BankingActionCard(
+                                insert.block,
+                                imageScope.messageBlock,
+                                Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.Mail ->
                             MailReviewCard(
                                 insert.block,
@@ -696,7 +698,6 @@ internal fun MessageArtifactCard(
         if (gallery == null) "$turnKey/artifact/${link.hashCode()}" else checkNotNull(imageKey)
     val restoreFocus = actions.restored.takeIf { actions.restoreKey == focusKey }
     val kind = messageArtifactKind(link)
-    val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val restore =
@@ -705,71 +706,52 @@ internal fun MessageArtifactCard(
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) restoreFocus()
             }
-    Surface(
+    ConversationResourceCard(
         Modifier.conversationFrame(),
-        shape = shape,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .focusProperties { canFocus = true }
-                .then(restore)
-                .heightIn(min = 60.dp)
-                .clip(shape)
-                .workspaceSearchFocusOutline(shape)
-                .clickable(role = Role.Button) { (gallery ?: actions.open)(link, focusKey) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val visualCard = kind == ArtifactKind.Image || kind == ArtifactKind.Video
-            val leading =
-                if (visualCard)
-                    Modifier.size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceContainerHigh)
-                else Modifier.size(20.dp)
-            val thumbnail =
-                if (visualCard && actions.images != null) {
-                    val thumbnailSource = remember(link) { inlineImageSource(link) ?: link }
-                    remember(actions.images, actions.threadId, thumbnailSource) {
-                            actions.images.observeThumbnail(actions.threadId, thumbnailSource)
-                        }
-                        .collectAsStateWithLifecycle(
-                            actions.images.thumbnail(actions.threadId, thumbnailSource),
+        contentModifier = Modifier.focusProperties { canFocus = true }.then(restore),
+        onClick = { (gallery ?: actions.open)(link, focusKey) },
+    ) { cardContent ->
+        ConversationResourceCardHeader(
+            modifier = cardContent,
+            leading = {
+                val visualCard = kind == ArtifactKind.Image || kind == ArtifactKind.Video
+                val leading =
+                    if (visualCard)
+                        Modifier.size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceContainerHigh)
+                    else Modifier.size(20.dp)
+                val thumbnail =
+                    if (visualCard && actions.images != null) {
+                        val thumbnailSource = remember(link) { inlineImageSource(link) ?: link }
+                        remember(actions.images, actions.threadId, thumbnailSource) {
+                                actions.images.observeThumbnail(actions.threadId, thumbnailSource)
+                            }
+                            .collectAsStateWithLifecycle(
+                                actions.images.thumbnail(actions.threadId, thumbnailSource),
+                            )
+                            .value
+                    } else null
+                Box(leading, contentAlignment = Alignment.Center) {
+                    if (thumbnail != null) {
+                        ComposeImage(
+                            remember(thumbnail) { thumbnail.asImageBitmap() },
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
                         )
-                        .value
-                } else null
-            Box(leading, contentAlignment = Alignment.Center) {
-                if (thumbnail != null) {
-                    ComposeImage(
-                        remember(thumbnail) { thumbnail.asImageBitmap() },
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(painterResource(kind.icon()), null, Modifier.size(20.dp))
+                    } else {
+                        Icon(painterResource(kind.icon()), null, Modifier.size(20.dp))
+                    }
                 }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    title,
-                    style =
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                )
-                Text(
-                    stringResource(kind.label()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
+            },
+            trailing = { ConversationResourceCardTrailingIcon(R.drawable.ic_chevron_right) },
+        ) {
+            ConversationResourceCardTitle(title)
+            Text(
+                stringResource(kind.label()),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
             )
         }
     }

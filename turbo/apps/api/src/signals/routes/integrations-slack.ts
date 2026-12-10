@@ -15,10 +15,8 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { request$ } from "../context/hono";
-import {
-  slackOrgStatus,
-  slackUserInstallation,
-} from "../services/slack-data.service";
+import { slackOrgStatus } from "../services/slack-data.service";
+import { resolveSlackReadInstallation$ } from "../services/slack-read-access.service";
 import { publishSlackAdminSignal$ } from "../services/slack-connect.service";
 import {
   getFileInfo,
@@ -377,23 +375,36 @@ function slackFileFetchErrorResponse(error: unknown): Response | null {
   return null;
 }
 
-const slackDownloadInstallationInput$ = computed(
-  (
-    get,
-  ): {
-    readonly orgId: string;
-    readonly userId: string;
-  } => {
-    const auth = get(organizationAuthContext$);
-    return { orgId: auth.orgId, userId: auth.userId };
+const slackDownloadInstallation$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    const result = await settle(
+      set(resolveSlackReadInstallation$, {}, signal),
+      signal,
+    );
+    if (!result.ok) {
+      const response = slackApiErrorResponse(result.error);
+      if (response) {
+        return response;
+      }
+      throw result.error;
+    }
+    const installation = result.value;
+    if ("status" in installation) {
+      return installation;
+    }
+    if (installation.kind !== "connected") {
+      return jsonErrorResponse(
+        404,
+        "No Slack installation found for this org",
+        "NOT_FOUND",
+      );
+    }
+    return installation;
   },
-);
-const slackDownloadInstallation$ = slackUserInstallation(
-  slackDownloadInstallationInput$,
 );
 
 const getSlackDownloadFileInner$ = command(
-  async ({ get }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     get(organizationAuthContext$);
     const query = get(queryOf(integrationsSlackDownloadFileContract.download));
     const fileId = query.file_id;
@@ -406,16 +417,11 @@ const getSlackDownloadFileInner$ = command(
       );
     }
 
-    const installation = await get(slackDownloadInstallation$);
+    const installation = await set(slackDownloadInstallation$, signal);
     signal.throwIfAborted();
-    if (installation.kind !== "connected") {
-      return jsonErrorResponse(
-        404,
-        "No Slack installation found for this org",
-        "NOT_FOUND",
-      );
+    if ("status" in installation) {
+      return installation;
     }
-
     const fileInfoResult = await settle(
       getFileInfo(installation.botToken, fileId, signal),
       signal,
@@ -441,6 +447,7 @@ const getSlackDownloadFileInner$ = command(
         installation.slackUserId,
         fileInfo,
         signal,
+        installation.source,
       ),
       signal,
     );

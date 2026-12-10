@@ -23,6 +23,29 @@ import retrofit2.http.QueryMap
 import retrofit2.http.Streaming
 
 internal interface CanonicalApi {
+    @GET("/api/banking/access-requests/current")
+    suspend fun `bankingStatus`(
+        @Header("Authorization") token: String,
+    ): Response<BankingWorkspaceStatus>
+
+    @POST("/api/banking/workspace/connect-sessions")
+    suspend fun `createBankingConnectSession`(
+        @Header("Authorization") token: String,
+        @Body body: CreateBankingConnectSessionRequest,
+    ): Response<BankingConnectSession>
+
+    @POST("/api/banking/workspace/grant")
+    suspend fun `saveBankingGrant`(
+        @Header("Authorization") token: String,
+        @Body body: SaveBankingGrantRequest,
+    ): Response<BankingWorkspaceStatus>
+
+    @POST("/api/banking/workspace/grant/revoke")
+    suspend fun `revokeBankingGrant`(
+        @Header("Authorization") token: String,
+        @Body body: RevokeBankingGrantRequest,
+    ): Response<BankingWorkspaceStatus>
+
     @GET("/api/mail/drafts/{mailDraftId}")
     suspend fun `mailDraft`(
         @Header("Authorization") token: String,

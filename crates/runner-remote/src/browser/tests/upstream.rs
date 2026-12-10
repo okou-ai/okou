@@ -149,13 +149,18 @@ async fn discovery_preserves_path_and_query_and_redials_the_validated_websocket_
                 line,
                 "GET /api/session/json/version?auth=synthetic HTTP/1.1\r\n"
             );
+            let mut accept_encoding_identity = false;
             loop {
                 line.clear();
                 assert!(reader.read_line(&mut line).await.unwrap() > 0);
                 if line == "\r\n" {
                     break;
                 }
+                if line.eq_ignore_ascii_case("Accept-Encoding: identity\r\n") {
+                    accept_encoding_identity = true;
+                }
             }
+            assert!(accept_encoding_identity);
             let body =
                 format!(r#"{{"webSocketDebuggerUrl":"wss://{HOST}:8443/devtools/browser"}}"#);
             let wire = match framing {

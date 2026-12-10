@@ -98,6 +98,7 @@ import {
   browserSessionSchema,
 } from "../contracts/browser";
 import { walletUserContract } from "../contracts/wallet";
+import { bankingWorkspaceContract } from "../contracts/banking";
 import {
   mailContract,
   mailDraftSchema,
@@ -353,6 +354,29 @@ const connectorBindings = [
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
+  {
+    name: "bankingStatus",
+    response: "BankingWorkspaceStatus",
+    route: bankingWorkspaceContract.accessRequestStatus,
+  },
+  {
+    name: "createBankingConnectSession",
+    request: "CreateBankingConnectSessionRequest",
+    response: "BankingConnectSession",
+    route: bankingWorkspaceContract.createConnectSession,
+  },
+  {
+    name: "saveBankingGrant",
+    request: "SaveBankingGrantRequest",
+    response: "BankingWorkspaceStatus",
+    route: bankingWorkspaceContract.saveGrant,
+  },
+  {
+    name: "revokeBankingGrant",
+    request: "RevokeBankingGrantRequest",
+    response: "BankingWorkspaceStatus",
+    route: bankingWorkspaceContract.revokeGrant,
+  },
   {
     name: "mailDraft",
     response: "MailDraftResponse",
@@ -1020,6 +1044,31 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "BankingWorkspaceStatus",
+    schema: bankingWorkspaceContract.accessRequestStatus.responses[200],
+    direction: "output",
+  },
+  {
+    name: "CreateBankingConnectSessionRequest",
+    schema: bankingWorkspaceContract.createConnectSession.body,
+    direction: "input",
+  },
+  {
+    name: "BankingConnectSession",
+    schema: bankingWorkspaceContract.createConnectSession.responses[200],
+    direction: "output",
+  },
+  {
+    name: "SaveBankingGrantRequest",
+    schema: bankingWorkspaceContract.saveGrant.body,
+    direction: "input",
+  },
+  {
+    name: "RevokeBankingGrantRequest",
+    schema: bankingWorkspaceContract.revokeGrant.body,
+    direction: "input",
+  },
   {
     name: "BrowserSessionResponse",
     schema: browserContract.get.responses[200],

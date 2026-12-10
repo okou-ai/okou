@@ -23,7 +23,11 @@ pub(super) async fn websocket_url(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     endpoint: &ProviderUrl,
 ) -> Result<Zeroizing<String>, ()> {
-    let mut request = Zeroizing::new(String::with_capacity(endpoint.url.as_str().len() + 128));
+    // Pre-size past host duplication and fixed headers so the Zeroizing buffer
+    // never reallocates and leaves the request query string in freed memory.
+    let mut request = Zeroizing::new(String::with_capacity(
+        endpoint.url.as_str().len() + endpoint.host.len() + 160,
+    ));
     let path = endpoint.url.path();
     let path = path.strip_suffix('/').unwrap_or(path);
     write!(request, "GET {path}/json/version").map_err(|_| ())?;
@@ -34,7 +38,9 @@ pub(super) async fn websocket_url(
     if endpoint.port != 443 {
         write!(request, ":{}", endpoint.port).map_err(|_| ())?;
     }
-    request.push_str("\r\nAccept: application/json\r\nConnection: close\r\n\r\n");
+    request.push_str(
+        "\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+    );
     stream.write_all(request.as_bytes()).await.map_err(|_| ())?;
     stream.flush().await.map_err(|_| ())?;
     let body = read_body(&mut BufReader::new(stream)).await?;

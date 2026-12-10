@@ -178,7 +178,7 @@
     <string name="settings_open_source_licenses">Open source licenses</string>
     <string name="settings_licenses_search">Search licenses</string>
     <string name="settings_licenses_empty">No matching licenses</string>
-    <string name="settings_licenses_unavailable">Couldn’t read the bundled licenses.</string>
+    <string name="settings_licenses_unavailable">Couldn’t read the bundled licenses</string>
     <string name="settings_license_name">License</string>
     <string name="settings_license_copyright">Copyright</string>
     <string name="settings_license_artifacts">Artifacts</string>

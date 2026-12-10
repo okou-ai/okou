@@ -12,19 +12,13 @@ import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,10 +52,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -166,111 +157,92 @@ internal fun MailReviewCard(
         }
     }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
     val provider = if (batchLink == null) entry?.draft?.provider else batch?.commonProvider
     val icons by model.icons.collectAsStateWithLifecycle()
     val icon = icons[provider]
     val title =
         if (batchLink != null) batch?.title ?: stringResource(R.string.mail_review_batch)
         else entry?.draft?.subjectLabel() ?: stringResource(R.string.mail_review_draft)
-    Surface(modifier, shape = shape, border = BorderStroke(1.dp, colors.outlineVariant)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = 60.dp)
-                .clip(shape)
-                .workspaceSearchFocusOutline(shape)
-                .focusRequester(focus)
-                .then(
-                    if (enabled)
-                        Modifier.clickable(role = Role.Button) {
-                            checkNotNull(links).open(checkNotNull(action), focusKey)
-                        }
-                    else Modifier.focusable(),
-                )
-                .testTag("mail-review-card")
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    ConversationResourceCard(
+        modifier,
+        contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
+        onClick =
+            if (enabled) {
+                { checkNotNull(links).open(checkNotNull(action), focusKey) }
+            } else null,
+    ) { cardContent ->
+        ConversationResourceCardHeader(
+            modifier = cardContent,
+            leading = {
+                if (icon == null)
+                    Icon(painterResource(R.drawable.ic_mail), null, Modifier.size(20.dp))
+                else ConnectorMark(icon, 20.dp)
+            },
+            trailing = {
+                if (enabled) ConversationResourceCardTrailingIcon(R.drawable.ic_chevron_right)
+            },
         ) {
-            if (icon == null) Icon(painterResource(R.drawable.ic_mail), null, Modifier.size(20.dp))
-            else ConnectorMark(icon, 20.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (batchEntry == null && entry == null) {
-                    ConversationActionSkeleton(block.review, "mail-review-skeleton")
-                } else {
+            if (batchEntry == null && entry == null) {
+                ConversationActionSkeleton(block.review, "mail-review-skeleton")
+            } else {
+                ConversationResourceCardTitle(title)
+                if (batch != null) {
+                    val count = batch.drafts.size
+                    val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
                     Text(
-                        title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        pluralStringResource(R.plurals.mail_review_email_count, count, count),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
                     )
-                    if (batch != null) {
-                        val count = batch.drafts.size
-                        val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
-                        Text(
-                            pluralStringResource(R.plurals.mail_review_email_count, count, count),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        Text(
-                            pluralStringResource(R.plurals.mail_review_progress, sent, sent, count),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else if (batchLink != null) {
-                        Text(
-                            stringResource(R.string.chat_list_first_load_failed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else {
-                        entry?.draft?.let { draft ->
-                            val label =
-                                when (draft.to.size) {
-                                    0 ->
-                                        if (
-                                            draft.detailAvailable &&
-                                                !draft.needsReconnect &&
-                                                draft.cc.isEmpty() &&
-                                                draft.bcc.isEmpty()
-                                        )
-                                            stringResource(R.string.mail_review_no_recipients)
-                                        else null
-                                    1 ->
-                                        stringResource(
-                                            R.string.mail_review_to_summary,
-                                            draft.to[0],
-                                        )
-                                    else ->
-                                        stringResource(
-                                            R.string.mail_review_to_more,
-                                            draft.to[0],
-                                            draft.to.size - 1,
-                                        )
-                                }
-                            if (label != null)
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                        }
-                        val status = mailDraftStatusLabel(entry)
-                        Text(
-                            stringResource(status),
-                            style = MaterialTheme.typography.bodySmall,
-                            color =
-                                if (status == R.string.mail_review_reconnect_required) colors.error
-                                else colors.onSurfaceVariant,
-                        )
+                    Text(
+                        pluralStringResource(R.plurals.mail_review_progress, sent, sent, count),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                } else if (batchLink != null) {
+                    Text(
+                        stringResource(R.string.chat_list_first_load_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                } else {
+                    entry?.draft?.let { draft ->
+                        val label =
+                            when (draft.to.size) {
+                                0 ->
+                                    if (
+                                        draft.detailAvailable &&
+                                            !draft.needsReconnect &&
+                                            draft.cc.isEmpty() &&
+                                            draft.bcc.isEmpty()
+                                    )
+                                        stringResource(R.string.mail_review_no_recipients)
+                                    else null
+                                1 -> stringResource(R.string.mail_review_to_summary, draft.to[0])
+                                else ->
+                                    stringResource(
+                                        R.string.mail_review_to_more,
+                                        draft.to[0],
+                                        draft.to.size - 1,
+                                    )
+                            }
+                        if (label != null)
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                     }
+                    val status = mailDraftStatusLabel(entry)
+                    Text(
+                        stringResource(status),
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            if (status == R.string.mail_review_reconnect_required) colors.error
+                            else colors.onSurfaceVariant,
+                    )
                 }
             }
-            if (enabled)
-                Icon(
-                    painterResource(R.drawable.ic_chevron_right),
-                    null,
-                    tint = colors.onSurfaceVariant,
-                )
         }
     }
 }

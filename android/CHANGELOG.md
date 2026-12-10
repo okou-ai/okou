@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.118.0](https://github.com/okou-ai/okou/compare/android-v0.117.0...android-v0.118.0) (2026-12-10)
+
+
+### Features
+
+* **android:** add personal banking access cards and account review ([#55352](https://github.com/okou-ai/okou/issues/55352)) ([a039b46](https://github.com/okou-ai/okou/commit/a039b46d7ba463c42cbd4d0230d0f934ddc8054b))
+
+
+### Bug Fixes
+
+* **android:** report conversation clipboard failures ([#55347](https://github.com/okou-ai/okou/issues/55347)) ([6ba972b](https://github.com/okou-ai/okou/commit/6ba972be4dd6837e038624e31d8ea93ac0cc8289))
+
 ## [0.117.0](https://github.com/okou-ai/okou/compare/android-v0.116.0...android-v0.117.0) (2026-12-09)
 
 
