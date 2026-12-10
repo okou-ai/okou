@@ -11,8 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -78,6 +80,18 @@ internal class ConnectorApiFixture(
     @Volatile var denyAccountReads = false
     @Volatile var failPermissionReads = false
     @Volatile var denyPermissionReads = false
+    @Volatile var firewallPermissionCategories: JsonObject? = null
+    @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
+    @Volatile var firewallCatalogGate: CountDownLatch? = null
+    @Volatile var firewallCatalogStarted: CountDownLatch? = null
+    @Volatile var firewallWriteStatus: Int? = null
+    @Volatile var firewallWriteRetryAfterSeconds: Long? = null
+    @Volatile var firewallWriteStatusForSlug: ((String) -> Int?)? = null
+    @Volatile var firewallWriteGate: CountDownLatch? = null
+    val firewallWriteStarted = CountDownLatch(1)
+    val firewallReads = CopyOnWriteArrayList<String>()
+    val firewallWrites = CopyOnWriteArrayList<JsonObject>()
+    private val firewallRules = mutableMapOf<String, MutableMap<String, JsonObject>>()
     @Volatile var denyPolicyReads = false
     @Volatile var rejectPolicyReadStatus: Int? = null
     @Volatile var rejectOverviewStatus: Int? = null
@@ -256,6 +270,22 @@ internal class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-accounts/connections")
                         accountsReplyGate?.await()
+                    if (
+                        request.method == "GET" &&
+                            url.pathSegments.getOrNull(1) == "connector-catalog" &&
+                            url.pathSegments.getOrNull(3) == "permissions"
+                    ) {
+                        val gate = firewallCatalogGate
+                        firewallCatalogStarted?.countDown()
+                        gate?.await()
+                    }
+                    if (
+                        request.method == "PUT" && url.encodedPath == "/api/connector-permissions"
+                    ) {
+                        val gate = firewallWriteGate
+                        firewallWriteStarted.countDown()
+                        gate?.await()
+                    }
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
                         discoveryRequested.countDown()
@@ -425,6 +455,85 @@ internal class ConnectorApiFixture(
         synchronized(accounts) { accounts.remove(id) }
     }
 
+    fun setFirewallGrant(
+        slug: String,
+        permission: String,
+        action: String,
+        expiresAt: Instant? = null,
+    ) {
+        synchronized(firewallRules) {
+            firewallRules.getOrPut(slug, ::mutableMapOf)[permission] =
+                firewallRule(permission, action, expiresAt)
+        }
+    }
+
+    private fun firewallRule(permission: String, action: String, expiresAt: Instant?): JsonObject =
+        buildJsonObject {
+            put("permission", permission)
+            put("action", action)
+            put("expiresAt", expiresAt?.toString())
+        }
+
+    private fun firewallGrants(request: RecordedRequest, slug: String?): MockResponse {
+        val write = request.method == "PUT"
+        val payload = if (write) body(request) else null
+        val targetSlug =
+            if (payload == null) slug
+            else payload["target"]?.jsonObject?.get("connectorSlug")?.jsonPrimitive?.contentOrNull
+        if (targetSlug == null) return rejected(400)
+        if (payload != null && payload["target"] != target(targetSlug)) return rejected(400)
+        if (!write) firewallReads += targetSlug
+        if (accounts.values.none { it.slug == targetSlug }) return rejected(404)
+        if (payload != null) {
+            firewallWrites += payload
+            (firewallWriteStatusForSlug?.invoke(targetSlug) ?: firewallWriteStatus)?.let {
+                val response = rejected(it)
+                firewallWriteRetryAfterSeconds?.let { seconds ->
+                    response.setHeader("Retry-After", seconds)
+                }
+                return response
+            }
+        }
+        return synchronized(firewallRules) {
+            val now = Clock.System.now()
+            val grants = firewallRules.getOrPut(targetSlug, ::mutableMapOf)
+            grants.values.removeAll { rule ->
+                rule["expiresAt"]?.jsonPrimitive?.contentOrNull?.let(Instant::parse)?.let {
+                    it <= now
+                } == true
+            }
+            if (payload != null) {
+                if (payload["mode"] == JsonPrimitive("replace")) grants.clear()
+                for (item in payload.getValue("grants").jsonArray) {
+                    val rule = item.jsonObject
+                    val name = rule.getValue("permission").jsonPrimitive.content
+                    val action = rule.getValue("action").jsonPrimitive.content
+                    val expiresAt =
+                        when (rule["expiresIn"]?.jsonPrimitive?.contentOrNull) {
+                            "1h" -> now + 1.hours
+                            "24h" -> now + 24.hours
+                            "7d" -> now + 168.hours
+                            null ->
+                                grants[name]
+                                    ?.get("expiresAt")
+                                    ?.jsonPrimitive
+                                    ?.contentOrNull
+                                    ?.let(Instant::parse)
+                                    .takeIf { action == "allow" }
+                            else -> null
+                        }
+                    grants[name] = firewallRule(name, action, expiresAt)
+                }
+            }
+            json(
+                buildJsonObject {
+                    put("target", target(targetSlug))
+                    put("grants", JsonArray(grants.values.toList()))
+                },
+            )
+        }
+    }
+
     fun setAccountName(id: String, name: String) {
         synchronized(accounts) { accounts.getValue(id).name = name }
     }
@@ -513,10 +622,21 @@ internal class ConnectorApiFixture(
                 if (parts.getOrNull(3) == "permissions") {
                     if (denyPermissionReads) return rejected(403)
                     if (failPermissionReads) return rejected(503).setHeader("Retry-After", 0)
-                    val (read, write) =
-                        if (slug == "gmail") "读取邮件" to "起草与发送邮件" else "读取日历与日程" to "创建和更新日程"
+                    val customNames = firewallCatalogNamesForSlug?.invoke(entry.slug)
+                    val items =
+                        if (customNames != null) {
+                            customNames.joinToString(",") {
+                                """{"name":"$it","description":"Permission $it"}"""
+                            }
+                        } else {
+                            val (read, write) =
+                                if (slug == "gmail") "读取邮件" to "起草与发送邮件" else "读取日历与日程" to "创建和更新日程"
+                            """{"name":"$read","description":"Read saved items"},{"name":"$write","description":"Manage saved items"}"""
+                        }
+                    val count = customNames?.size ?: 2
+                    val categories = firewallPermissionCategories ?: JsonNull
                     jsonResponse(
-                        """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":2,"permissions":[{"name":"$read"},{"name":"$write"}],"categories":null,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
+                        """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
                     )
                 } else if (denyCatalogDetail) rejected(403)
                 else {
@@ -537,6 +657,7 @@ internal class ConnectorApiFixture(
                     )
                 }
             }
+            path == "/api/connector-permissions" -> firewallGrants(request, querySlug)
             path == "/api/connector-accounts/inspect" -> {
                 val selected = body(request).getValue("selections").jsonArray
                 json(
@@ -847,6 +968,8 @@ internal class ConnectorApiFixture(
     }
 
     override fun close() {
+        firewallCatalogGate?.countDown()
+        firewallWriteGate?.countDown()
         discoveryGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()

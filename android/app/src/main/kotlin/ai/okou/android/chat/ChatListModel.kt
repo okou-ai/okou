@@ -407,6 +407,14 @@ internal sealed interface ThreadResolution {
     data object ReadFailed : ThreadResolution
 }
 
+internal sealed interface ConnectorPermissionInvalidation {
+    data object Refresh : ConnectorPermissionInvalidation
+
+    data object EditorSaved : ConnectorPermissionInvalidation
+
+    data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
+}
+
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
 class ChatListModel(
     private val service: ChatListService,
@@ -439,6 +447,19 @@ class ChatListModel(
     internal val bankingInvalidations = bankingChanges.asSharedFlow()
     private val actionCardChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
     internal val actionCardInvalidations = actionCardChanges.asSharedFlow()
+    private val connectorPermissionChanges =
+        MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 1)
+    internal val connectorPermissionInvalidations = connectorPermissionChanges.asSharedFlow()
+
+    internal fun notifyConnectorPermissionsChanged(
+        change: ConnectorPermissionInvalidation = ConnectorPermissionInvalidation.Refresh,
+    ) {
+        if (!current()) return
+        if (!connectorPermissionChanges.tryEmit(change)) {
+            viewModelScope.launch { connectorPermissionChanges.emit(change) }
+        }
+    }
+
     private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
     internal val mailDraftInvalidations = mailChanges.asSharedFlow()
     private val browserChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
@@ -713,6 +734,8 @@ class ChatListModel(
                     }
                 }
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
+                if (changes.resync || changes.connectorPermissions)
+                    notifyConnectorPermissionsChanged()
                 if (changes.resync || changes.messageThreads.isNotEmpty()) {
                     if (!elicitationChanges.tryEmit(changes)) {
                         viewModelScope.launch { elicitationChanges.emit(changes) }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 internal data class ChatConnectorSummary(
     val entry: ConnectorEntry,
     val accounts: List<ConnectorOverviewItemAccountsItem>,
+    val hasPermissions: Boolean,
 ) {
     fun hasSameAccountDetails(previous: ChatConnectorSummary): Boolean =
         accounts.size == previous.accounts.size &&

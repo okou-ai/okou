@@ -59,6 +59,8 @@ internal constructor(
     invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
+    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+    private val onPermissionsChanged: (String) -> Unit = {},
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -164,6 +166,17 @@ internal constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            permissionInvalidations.collect { change ->
+                if (change == ConnectorPermissionInvalidation.Refresh) return@collect
+                val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
+                for (id in visible.keys) {
+                    if (id == sourceCardId) continue
+                    val entry = mutable.value.entries[id] ?: continue
+                    if (entry.request.action is Permissions) prepare(id, entry.request)
+                }
+            }
+        }
         if (history != null) {
             viewModelScope.launch {
                 history.collect {
@@ -241,7 +254,8 @@ internal constructor(
             Phase.Initial,
             Phase.ReadFailed,
             Phase.Ready -> Unit
-            Phase.ApplyFailed -> if (request.action !is Permissions) return
+            Phase.ApplyFailed,
+            Phase.Unavailable -> if (request.action !is Permissions) return
             else -> return
         }
         put(id, entry.copy(phase = Phase.Reading))
@@ -274,13 +288,17 @@ internal constructor(
                                 }
                                 is MemberApproval,
                                 is Permissions ->
-                                    readPolicyReview(entry)
-                                        ?.copy(
+                                    readPolicyReview(entry)?.let { review ->
+                                        review.copy(
                                             phase =
-                                                if (entry.phase == Phase.ApplyFailed)
+                                                if (
+                                                    entry.phase == Phase.ApplyFailed &&
+                                                        review.needsPolicyChange
+                                                )
                                                     Phase.ApplyFailed
                                                 else Phase.Ready,
-                                        ) ?: entry.copy(phase = Phase.Unavailable)
+                                        )
+                                    } ?: entry.copy(phase = Phase.Unavailable)
                                 is ConnectorConversationAction.Browser ->
                                     entry.copy(phase = Phase.Unavailable)
                             }
@@ -504,7 +522,11 @@ internal constructor(
                 )
                 report(error)
             } finally {
-                drainRefresh(id, entry.request)
+                if (mutable.value.entries[id]?.phase == Phase.ApplyFailed) {
+                    refreshAgain.remove(id)
+                } else {
+                    drainRefresh(id, entry.request)
+                }
             }
         }
     }
@@ -518,6 +540,7 @@ internal constructor(
         for ((slug, items) in pending.groupBy { it.slug }) {
             val permissions = items.map { it.name }
             val rules = actions.patch(slug, permissions, allow, duration)
+            onPermissionsChanged(id)
             if (!permissions.all { rules[it]?.allowed == allow }) {
                 throw ApiFailure.IncompatibleResponse()
             }

@@ -26,6 +26,7 @@ import ai.okou.android.connectors.ConnectorCatalogBody
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorFilterButton
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.state.ArtifactPageState
@@ -148,6 +149,11 @@ internal fun WorkspaceHubPane(
     val resolvedWorkflowState = workflowState ?: remember { WorkflowState() }
     val workflowEditing = resolvedWorkflowState.editing != null
     val workflowWriting = resolvedWorkflowState.writing
+    val hubWriting =
+        workflowWriting ||
+            (connectorSelectedSlug != null &&
+                connectorState.permissionsOpen &&
+                connectorState.permissionSave == ConnectorPermissionSave.Saving)
     val artifactQuery = ArtifactQuery(artifactPage.filter, searchState.keyword)
     val artifactFilterFocus = remember { FocusRequester() }
     val workflowFilterFocus = remember { FocusRequester() }
@@ -170,7 +176,7 @@ internal fun WorkspaceHubPane(
                         onFilter = onSelectArtifactFilter,
                         onMenuOpened = onMenuOpened,
                         focusRequester = artifactFilterFocus,
-                        enabled = !workflowWriting,
+                        enabled = !hubWriting,
                     )
                 }
             }
@@ -181,7 +187,7 @@ internal fun WorkspaceHubPane(
                         onScope = onSelectWorkflowScope,
                         onMenuOpened = onMenuOpened,
                         focusRequester = workflowFilterFocus,
-                        enabled = !workflowEditing && !workflowWriting,
+                        enabled = !workflowEditing && !hubWriting,
                     )
                 }
             }
@@ -195,7 +201,7 @@ internal fun WorkspaceHubPane(
                         setCategory = onSelectConnectorCategory,
                         onMenuOpened = onMenuOpened,
                         focusRequester = connectorFilterFocus,
-                        enabled = !workflowWriting,
+                        enabled = !hubWriting,
                     )
                 }
             }
@@ -228,7 +234,7 @@ internal fun WorkspaceHubPane(
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
         workflowCount = workflowState?.catalog?.size,
         connectedServiceCount = connectorState.connected.data?.size,
-        typesEnabled = !workflowWriting,
+        typesEnabled = !hubWriting,
         onSelectType = onSelectType,
         guardResultNavigation = guardResultNavigation,
         actionErrors = actionErrors,

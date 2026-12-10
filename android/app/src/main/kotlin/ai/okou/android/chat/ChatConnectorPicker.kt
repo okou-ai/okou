@@ -87,8 +87,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -131,6 +133,8 @@ internal fun ChatConnectorOptionsButton(
     onRestoreEditor: () -> Unit,
     openModelFromRecovery: Boolean = false,
     onRecoveryModelOpened: () -> Unit = {},
+    openConnectorPermissions: ((String) -> Unit)? = null,
+    restoreConnectorPermissionFocus: (() -> Unit)? = null,
 ) {
     var presentation by rememberComposerOptions(target.key)
     val entryFocus = remember { FocusRequester() }
@@ -138,14 +142,17 @@ internal fun ChatConnectorOptionsButton(
     val modelBackFocus = remember { FocusRequester() }
     val workflowFocus = remember { FocusRequester() }
     val accountFocus = remember { FocusRequester() }
+    val permissionsFocus = remember { FocusRequester() }
     val manageFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     var restoreTrigger by remember { mutableStateOf(false) }
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
     var restoredAccount by remember { mutableStateOf<String?>(null) }
     val overviewScroll = rememberScrollState()
+    val accountsScroll = key(presentation.connectorSlug) { rememberScrollState() }
     val readAnnouncements = remember(options, target.key) { PaneReadAnnouncements() }
     val connectorSnackbar = remember(options, target.key) { SnackbarHostState() }
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
@@ -286,6 +293,8 @@ internal fun ChatConnectorOptionsButton(
     val detail = state?.details?.get(slug)
     val reading = detail?.accounts
     val rows = reading?.data
+    val showPermissions =
+        summary?.hasPermissions == true && !rows.isNullOrEmpty() && openConnectorPermissions != null
     val hasReadContent =
         showingOverview && overviewData != null ||
             showingAccounts && summary != null && rows != null
@@ -346,12 +355,17 @@ internal fun ChatConnectorOptionsButton(
     }
 
     fun returnToConnectorOverview() {
+        restoreConnectorPermissionFocus?.invoke()
         restoreEntry = ComposerOptionsPage.ConnectorAccounts
         presentation =
-            presentation.copy(page = ComposerOptionsPage.Connectors, returnAccount = null)
+            presentation.copy(
+                page = ComposerOptionsPage.Connectors,
+                returnAccount = null,
+            )
     }
 
     fun close() {
+        restoreConnectorPermissionFocus?.invoke()
         restoreEntry = null
         restoreTrigger = !presentation.fromRecovery
         presentation =
@@ -404,6 +418,14 @@ internal fun ChatConnectorOptionsButton(
     }
     LaunchedEffect(showingAccounts, overviewData, slug) {
         if (showingAccounts && overviewData != null && summary == null) returnToConnectorOverview()
+    }
+    LaunchedEffect(showingAccounts, rows, showPermissions, restoreConnectorPermissionFocus) {
+        if (
+            restoreConnectorPermissionFocus != null &&
+                (!showingAccounts || (rows != null && !showPermissions))
+        ) {
+            restoreConnectorPermissionFocus()
+        }
     }
     LaunchedEffect(showingOverview, overviewData, restoreEntry, returnAccount) {
         val returning =
@@ -759,6 +781,30 @@ internal fun ChatConnectorOptionsButton(
             }
             if (policies.failure != null)
                 ConnectorOptionFeedback(R.string.chat_connector_policies_failed)
+            if (showPermissions) {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                val returnFocus =
+                    if (restoreConnectorPermissionFocus != null) {
+                        Modifier.onGloballyPositioned { coordinates ->
+                            if (
+                                coordinates.isAttached &&
+                                    (inputMode.inputMode != InputMode.Keyboard ||
+                                        permissionsFocus.requestFocus())
+                            ) {
+                                restoreConnectorPermissionFocus()
+                            }
+                        }
+                    } else Modifier
+                ConnectorNavigationRow(
+                    onClick = { openConnectorPermissions?.invoke(serviceSlug) },
+                    modifier =
+                        Modifier.focusRequester(permissionsFocus)
+                            .then(returnFocus)
+                            .testTag("chat-connector-permissions"),
+                ) {
+                    Text(stringResource(R.string.connector_permissions))
+                }
+            }
         }
     }
 
@@ -772,6 +818,7 @@ internal fun ChatConnectorOptionsButton(
         retainedScroll =
             when {
                 showingOverview -> overviewScroll
+                showingAccounts -> accountsScroll
                 !showingSubpage -> optionsScroll
                 else -> null
             },

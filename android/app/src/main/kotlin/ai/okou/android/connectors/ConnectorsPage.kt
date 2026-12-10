@@ -9,16 +9,21 @@ import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.WorkspacePageHost
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.ChatSkeletonBlock
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -43,12 +48,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -56,8 +63,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -125,6 +134,7 @@ internal fun DirectConnectorDetailScreen(
     startupRecovery: (@Composable () -> Unit)? = null,
     initialAccountId: String? = null,
     ownsVisibility: Boolean = true,
+    initialPermissions: Boolean = false,
     close: () -> Unit,
 ) {
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
@@ -167,6 +177,7 @@ internal fun DirectConnectorDetailScreen(
         actionsEnabled = actionsEnabled,
         startupRecovery = startupRecovery,
         initialAccountId = initialAccountId,
+        initialPermissions = initialPermissions,
         onBack = ::closeDetail,
         onCloseInitialAccount = ::closeDetail,
         modifier =
@@ -192,23 +203,20 @@ internal fun ConnectorDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     initialAccountId: String? = null,
     onCloseInitialAccount: () -> Unit = onBack,
+    initialPermissions: Boolean = false,
+    pendingPermissionExit: (() -> Unit)? = null,
+    dismissPermissionExit: () -> Unit = {},
 ) {
     SideEffect {
         detailAnnouncements.retain(
             listOfNotNull(
                 state.detail.failureRound,
                 state.accounts.failureRound,
-                state.permissions.failureRound,
             ),
         )
     }
     if (selected != null) {
-        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (!wide)
-                WorkspaceDetailTopBar(
-                    title = stringResource(R.string.connector_title),
-                    onBack = onBack,
-                )
+        key(selected) {
             val matchingState = state.takeIf { it.slug == selected }
             val entry =
                 remember(
@@ -232,18 +240,87 @@ internal fun ConnectorDetailHost(
                         catalog?.copy(icon = connected.icon) ?: connected
                     } else catalog ?: connected
                 }
-            key(selected) {
-                ConnectorDetails(
-                    model,
-                    matchingState ?: ConnectorUiState(),
-                    entry ?: matchingState?.selectedPreview,
-                    wide,
-                    detailAnnouncements,
-                    actionsEnabled = actionsEnabled,
-                    startupRecovery = startupRecovery,
-                    initialAccountId = initialAccountId,
-                    onCloseInitialAccount = onCloseInitialAccount,
-                )
+            var permissionsOpen by rememberConnectorPermissionsOpen(selected)
+            val showPermissions = permissionsOpen || initialPermissions
+            val permissionsFocus = remember { FocusRequester() }
+            val detailScroll = rememberScrollState()
+            var restorePermissionsFocus by remember { mutableStateOf(false) }
+            if (showPermissions && model != null && matchingState != null) {
+                DisposableEffect(model, selected) {
+                    model.showPermissions()
+                    onDispose { model.hidePermissions(selected, discardDraft = false) }
+                }
+            }
+            val detailResolved =
+                matchingState?.detail?.data != null || matchingState?.detail?.failure != null
+            val showsEntry = matchingState?.detail?.data?.hasPermissions == true
+            LaunchedEffect(model, selected, showPermissions, matchingState?.permissionSave) {
+                if (
+                    !showPermissions &&
+                        matchingState != null &&
+                        matchingState.permissionSave != ConnectorPermissionSave.Saving
+                ) {
+                    model?.hidePermissions(selected)
+                }
+            }
+            LaunchedEffect(showPermissions, showsEntry, detailResolved, restorePermissionsFocus) {
+                if (!showPermissions && restorePermissionsFocus && detailResolved) {
+                    if (showsEntry) {
+                        withFrameNanos {}
+                        permissionsFocus.requestFocus()
+                    }
+                    restorePermissionsFocus = false
+                }
+            }
+            WorkspacePageHost(
+                target = showPermissions,
+                viewport = currentWindowSizeDp(),
+                modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                enabled = !initialPermissions,
+                direction = { _, opening ->
+                    if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                },
+            ) {
+                val current = matchingState ?: ConnectorUiState()
+                if (showPermissions) {
+                    ConnectorPermissionsScreen(
+                        model,
+                        current,
+                        actionsEnabled,
+                        onClose = {
+                            model?.hidePermissions(selected)
+                            if (initialPermissions) onBack()
+                            else {
+                                permissionsOpen = false
+                                restorePermissionsFocus = true
+                            }
+                        },
+                        pendingExit = pendingPermissionExit,
+                        onDismissPendingExit = dismissPermissionExit,
+                    )
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        if (!wide)
+                            WorkspaceDetailTopBar(
+                                title = stringResource(R.string.connector_title),
+                                onBack = onBack,
+                            )
+                        ConnectorDetails(
+                            model,
+                            current,
+                            entry ?: current.selectedPreview,
+                            wide,
+                            detailAnnouncements,
+                            actionsEnabled = actionsEnabled,
+                            startupRecovery = startupRecovery,
+                            initialAccountId = initialAccountId,
+                            onCloseInitialAccount = onCloseInitialAccount,
+                            scroll = detailScroll,
+                            permissionsFocus = permissionsFocus,
+                            onOpenPermissions = { permissionsOpen = true },
+                        )
+                    }
+                }
             }
         }
     } else if (wide) {
@@ -795,8 +872,34 @@ internal fun ConnectorNavigationRow(
     leadingContent: @Composable (() -> Unit)? = null,
     supportingContent: @Composable (() -> Unit)? = null,
     trailingContent: @Composable () -> Unit = { ConnectorChevron() },
+    segmented: SegmentedRowPosition? = null,
     content: @Composable () -> Unit,
 ) {
+    if (segmented != null) {
+        val shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count)
+        val colors = workspaceSegmentedListItemColors()
+        SegmentedListItem(
+            selected = false,
+            onClick = onClick,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .semantics { role = Role.Button }
+                    .updateFocusOutline(
+                        shapes.focusedShape,
+                        colors.contentColor,
+                        keyboardOnly = true,
+                    ),
+            enabled = enabled,
+            leadingContent = leadingContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            shapes = shapes,
+            colors = colors,
+            content = content,
+        )
+        return
+    }
     val shapes = workspaceToolListItemShapes()
     val colors =
         ListItemDefaults.colors(
