@@ -82,6 +82,11 @@ fn message_type_wire_values_are_stable() {
             MSG_RUN_ACTIVITY_SNAPSHOT_RESULT,
             0x29,
         ),
+        (
+            "MSG_GUEST_STORAGE_MANIFEST_NEXT",
+            MSG_GUEST_STORAGE_MANIFEST_NEXT,
+            0x2A,
+        ),
     ];
 
     for (name, actual, expected) in message_types {

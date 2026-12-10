@@ -23,6 +23,7 @@ use guest_contracts::runtime_paths::STORAGE_MANIFEST_PATH;
 use runner_types::storage_manifest::StorageManifest;
 
 mod memory;
+mod pipeline;
 
 struct DeliveryFixture {
     root: tempfile::TempDir,

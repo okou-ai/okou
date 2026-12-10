@@ -94,5 +94,5 @@ pub use types::{
     ProcessControlAck, ProcessControlFailureKind, ProcessControlGuestStatus, ProcessControlOutcome,
     ProcessControlWriteState, ProcessExit, ProcessOutputChunk, ProcessOutputMode,
     ProcessOutputReceiver, StartAgentProcessRequest, StartProcessRequest, StorageManifestPayload,
-    StorageManifestRequest, WriteFileEntry,
+    StorageManifestPipelineOutcome, StorageManifestRequest, WriteFileEntry,
 };

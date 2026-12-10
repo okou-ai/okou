@@ -1010,6 +1010,102 @@ impl FirecrackerSandbox {
         .await
     }
 
+    async fn apply_storage_manifest_pipeline_observed(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        timings: &mut [sandbox::StorageManifestTiming],
+    ) -> Vec<sandbox::StorageManifestPipelineOutcome> {
+        for timing in timings.iter_mut() {
+            *timing = sandbox::StorageManifestTiming::default();
+        }
+        if requests.is_empty() {
+            return Vec::new();
+        }
+        let operation = SandboxOperation::Exec;
+        let pipeline_started = Instant::now();
+        let mut request_timings =
+            vec![sandbox::StorageManifestRequestTiming::default(); requests.len()];
+        let mut admission: Option<Duration> = None;
+        let pipeline_result = self
+            .run_bounded_guest_operation_with_validation(
+                operation,
+                Some(&mut admission),
+                || {
+                    for request in requests {
+                        validate_exec_capture_timeout(request.timeout_ms())
+                            .map_err(|error| Self::operation_error(operation, error, false))?;
+                    }
+                    Ok(())
+                },
+                |guest| {
+                    let request_timings = &mut request_timings;
+                    async move {
+                        let pipeline_requests: Vec<_> = requests
+                            .iter()
+                            .map(|request| {
+                                let timeout_ms = request.timeout_ms();
+                                guest_control_client::GuestStorageManifestPipelineRequest {
+                                    payload: request.payload,
+                                    run_id: request.run_id,
+                                    runtime_dir: request.runtime_dir,
+                                    process_timeout_ms: timeout_ms,
+                                    request_timeout: Duration::from_millis(
+                                        u64::from(timeout_ms) + 5_000,
+                                    ),
+                                }
+                            })
+                            .collect();
+                        Ok(guest
+                            .guest_storage_manifest_pipeline(&pipeline_requests, request_timings)
+                            .await)
+                    }
+                },
+            )
+            .await;
+
+        if let Some(first_timing) = timings.first_mut() {
+            first_timing.admission = admission;
+        }
+
+        let raw_outcomes = match pipeline_result {
+            Ok(outcomes) => outcomes,
+            Err(error) => {
+                return vec![sandbox::StorageManifestPipelineOutcome {
+                    result: Err(error),
+                    duration: pipeline_started.elapsed(),
+                }];
+            }
+        };
+
+        let mut outcomes = Vec::with_capacity(raw_outcomes.len());
+        for (idx, raw) in raw_outcomes.into_iter().enumerate() {
+            if let (Some(timing), Some(req_timing)) =
+                (timings.get_mut(idx), request_timings.get(idx))
+            {
+                timing.request = *req_timing;
+            }
+            let result = match raw.result {
+                Ok(result) => {
+                    let log_started = timings.get(idx).map(|_| Instant::now());
+                    result.log_resources(&self.id);
+                    if let (Some(timing), Some(started)) = (timings.get_mut(idx), log_started) {
+                        timing.resource_log = Some(started.elapsed());
+                    }
+                    Ok(storage_manifest_exec_result(result))
+                }
+                Err(error) => {
+                    let backend_crashed = self.has_backend_crashed();
+                    Err(Self::operation_error(operation, error, backend_crashed))
+                }
+            };
+            outcomes.push(sandbox::StorageManifestPipelineOutcome {
+                result,
+                duration: raw.duration,
+            });
+        }
+        outcomes
+    }
+
     async fn write_files_observed(
         &self,
         files: &[WriteFileEntry<'_>],
@@ -3136,6 +3232,15 @@ impl Sandbox for FirecrackerSandbox {
     ) -> sandbox::Result<ExecResult> {
         *timing = sandbox::StorageManifestTiming::default();
         self.apply_storage_manifest_observed(request, Some(timing))
+            .await
+    }
+
+    async fn apply_storage_manifest_pipeline_with_timing(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        timings: &mut [sandbox::StorageManifestTiming],
+    ) -> Vec<sandbox::StorageManifestPipelineOutcome> {
+        self.apply_storage_manifest_pipeline_observed(requests, timings)
             .await
     }
 
