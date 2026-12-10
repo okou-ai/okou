@@ -67,6 +67,7 @@ import {
   mockBase44OAuthProvider,
   mockCustomConnectorOAuth2Provider,
   mockDatadogConnectorOAuth,
+  mockExpensifyConnectorOAuth,
   mockGitHubConnectorOAuth,
   mockSlackConnectorOAuth,
   mockSlockOAuthProvider,
@@ -2021,6 +2022,73 @@ describe("connectors BDD", () => {
       isDefault: false,
       displayName: "Personal",
     });
+  });
+
+  it("keeps Expensify grants separate and reconnects only the selected local account", async () => {
+    mockExpensifyConnectorOAuth();
+    const member = bdd.user({ orgRole: "org:member" });
+    async function authorize(
+      code: string,
+      intent?: ConnectorAccountMutationIntent,
+    ) {
+      const start = await connectors.startOauth(
+        member,
+        "expensify",
+        "oauth",
+        intent,
+      );
+      const result = await connectors.completeOauthCallback("expensify", {
+        code,
+        state: oauthStateFromUrl(start.authorizationUrl),
+      });
+      expect(redirectLocationUrl(result.headers).pathname).toBe(
+        "/connectors/expensify/callback/success",
+      );
+    }
+    await authorize("first");
+    const first = await connectors.readDefaultBuiltinAccount(
+      member,
+      "expensify",
+    );
+    expect(first).toMatchObject({
+      externalId: null,
+      oauthScopes: ["integrations:api"],
+    });
+    await authorize("second", { intent: "add", displayName: "Second" });
+    const accounts = await connectors.listBuiltinConnectorAccounts(
+      member,
+      "expensify",
+    );
+    expect(accounts).toHaveLength(2);
+    const second = accounts.find((account) => {
+      return account.displayName === "Second";
+    });
+    if (!second) {
+      throw new Error("Missing second Expensify connection");
+    }
+    expect(second).toMatchObject({ isDefault: false, externalId: null });
+    await authorize("reconnect", {
+      intent: "reconnect",
+      connectionId: second.id,
+    });
+    const after = await connectors.listBuiltinConnectorAccounts(
+      member,
+      "expensify",
+    );
+    expect(after).toHaveLength(2);
+    expect(
+      after.find((account) => {
+        return account.id === first.id;
+      })?.tokenExpiresAt,
+    ).toBe(first.tokenExpiresAt);
+    const reconnected = after.find((account) => {
+      return account.id === second.id;
+    });
+    expect(reconnected).toMatchObject({
+      displayName: "Second",
+      externalId: null,
+    });
+    expect(reconnected?.tokenExpiresAt).not.toBe(second.tokenExpiresAt);
   });
 
   it("connectors.bdd-006 persists the callback-selected Datadog site through the public OAuth flow", async () => {

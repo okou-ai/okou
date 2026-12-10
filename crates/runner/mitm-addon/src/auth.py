@@ -21,6 +21,7 @@ from mitmproxy import http
 import aws_sigv4_body_admission
 import aws_sigv4_flow
 import aws_sigv4_hash_executor
+import expensify
 import firewall_auth_config
 import flow_metadata
 import flow_metadata_keys as metadata_keys
@@ -1537,6 +1538,26 @@ async def _apply_url_rewrite(
     # auth is applied only after that fresh-request boundary is established.
     req_headers = _merge_auth_headers(client_representation_headers, headers)
     req_body = flow.request.raw_content if flow.request.raw_content is not None else None
+
+    try:
+        req_headers, req_body = expensify.prepare_request(
+            firewall_name=allow.name,
+            firewall_base=firewall_base,
+            url=new_url,
+            method=flow.request.method,
+            headers=req_headers,
+            body=req_body,
+        )
+    except ValueError, RecursionError:
+        _set_matched_firewall_failure_response(
+            flow,
+            status=400,
+            action="DENY",
+            error_code="expensify_request_invalid",
+            message="Request does not match an authorized Expensify operation",
+            permission=allow.name,
+        )
+        return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
     try:
         admission = take_forward_request_admission_from_flow(flow)

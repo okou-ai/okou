@@ -974,6 +974,21 @@ export function mockGitHubConnectorOAuth(
   );
 }
 
+export function mockExpensifyConnectorOAuth(): void {
+  mockOptionalEnv("EXPENSIFY_OAUTH_CLIENT_ID", "test-client");
+  mockOptionalEnv("EXPENSIFY_OAUTH_CLIENT_SECRET", "test-secret");
+  server.use(
+    http.post("https://www.expensify.com/oauth/token", async ({ request }) => {
+      const code = (await request.formData()).get("code");
+      return HttpResponse.json({
+        access_token: `test-access-${code}`,
+        refresh_token: `test-refresh-${code}`,
+        expires_in: code === "reconnect" ? 3600 : 7200,
+      });
+    }),
+  );
+}
+
 interface DatadogOAuthProviderRecorder {
   readonly tokenBodies: URLSearchParams[];
 }

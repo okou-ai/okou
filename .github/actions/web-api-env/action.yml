@@ -480,6 +480,10 @@ runs:
           add_oauth_client_config "$prefix"
         done
 
+        # Partner credentials may be provisioned after this API prerequisite.
+        add_doppler_config EXPENSIFY_OAUTH_CLIENT_ID
+        add_doppler_config EXPENSIFY_OAUTH_CLIENT_SECRET
+
         # Optional until each environment is configured for the staff rollout.
         add_doppler_config LINKEDIN_OAUTH_CLIENT_ID
         add_doppler_config LINKEDIN_OAUTH_CLIENT_SECRET
