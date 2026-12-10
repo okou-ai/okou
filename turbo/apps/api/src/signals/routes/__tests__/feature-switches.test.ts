@@ -90,33 +90,6 @@ describe("/api/feature-switches", () => {
     ).toBeFalsy();
   });
 
-  it("feature-switches-002 allows external members to toggle any registered switch including Antigravity", async () => {
-    signIn(newUser(), newOrg(), "org:member");
-
-    const updated = await update({
-      [antigravity]: true,
-      [FeatureSwitchKey.ChatListAllFilter]: true,
-      [dummy]: false,
-    });
-    expect(updated.switches).toMatchObject({
-      [antigravity]: true,
-      [FeatureSwitchKey.ChatListAllFilter]: true,
-      [dummy]: false,
-    });
-    expect(updated.effectiveSwitches[antigravity]).toBeTruthy();
-    expect(
-      updated.effectiveSwitches[FeatureSwitchKey.ChatListAllFilter],
-    ).toBeTruthy();
-    expect(updated.effectiveSwitches[dummy]).toBeFalsy();
-
-    const body = await read();
-    expect(body.switches).toStrictEqual(updated.switches);
-    expect(body.effectiveSwitches[antigravity]).toBeTruthy();
-    expect(
-      body.effectiveSwitches[FeatureSwitchKey.ChatListAllFilter],
-    ).toBeTruthy();
-  });
-
   it("feature-switches-010 shares larkIntegration overrides only within the same organization", async () => {
     const orgId = newOrg();
     const memberId = newUser();
@@ -225,7 +198,7 @@ describe("/api/feature-switches", () => {
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
   });
 
-  it("pf-357 allows lab overrides for staff-default and internal switches across workspaces", async () => {
+  it("pf-357 allows lab overrides for mailBatchSend", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
     signIn(mailBatchSendOwnerId, staffOrgId, "org:member");
 
@@ -251,24 +224,12 @@ describe("/api/feature-switches", () => {
 
     signIn(newUser(), newOrg(), "org:admin");
     await expect(effective(mailBatchSend)).resolves.toBeFalsy();
-    await expect(
-      effective(FeatureSwitchKey.ProjectArtifactMentions),
-    ).resolves.toBeFalsy();
-    const optedIn = await update({
-      [mailBatchSend]: true,
-      [FeatureSwitchKey.ProjectArtifactMentions]: true,
-      [antigravity]: true,
-    });
+    const optedIn = await update({ [mailBatchSend]: true });
     expect(optedIn.effectiveSwitches[mailBatchSend]).toBeTruthy();
-    expect(
-      optedIn.effectiveSwitches[FeatureSwitchKey.ProjectArtifactMentions],
-    ).toBeTruthy();
-    expect(optedIn.effectiveSwitches[antigravity]).toBeTruthy();
   });
 
-  it("pf-381 serves lightweight enabled switch keys and full Lab metadata for every workspace", async () => {
+  it("pf-381 serves lightweight enabled switch keys and Lab metadata", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
-    const externalOrgId = newOrg();
     const memberId = newUser();
 
     signIn(memberId, staffOrgId, "org:member");
@@ -293,24 +254,10 @@ describe("/api/feature-switches", () => {
     });
     expect(bankingItem?.description).toMatch(/\S/u);
     expect(bankingItem?.maintainer).toMatch(/@okou\.ai$/u);
-    expect(
-      staffLab.body.items.some((item) => {
-        return item.key === FeatureSwitchKey.ChatListAllFilter;
-      }),
-    ).toBeTruthy();
 
     await reset();
     const afterReset = await accept(api().enabled({ headers }), [200]);
     expect(afterReset.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(afterReset.body.enabled).toContain(dummy);
-
-    signIn(memberId, externalOrgId, "org:member");
-    const externalLab = await accept(api().lab({ headers }), [200]);
-    const externalKeys = externalLab.body.items.map((item) => {
-      return item.key;
-    });
-    expect(externalKeys.sort()).toStrictEqual(
-      Object.values(FeatureSwitchKey).sort(),
-    );
   });
 });

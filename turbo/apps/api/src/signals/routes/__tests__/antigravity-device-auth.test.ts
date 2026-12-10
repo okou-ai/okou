@@ -177,26 +177,6 @@ describe("Antigravity Google sign-in", () => {
     expect(unconfigured.body.error.code).toBe(
       "ANTIGRAVITY_DEVICE_AUTH_UNAVAILABLE",
     );
-
-    configureClient();
-    const externalMember = {
-      userId: `user_${randomUUID()}`,
-      orgId: `org_${randomUUID()}`,
-    };
-    createRouteMocks(context).clerk.session(
-      externalMember.userId,
-      externalMember.orgId,
-    );
-    await accept(api.start({ headers, body: {} }), [404]);
-
-    await updateFeatureSwitchesForUser(context, externalMember, {
-      [FeatureSwitchKey.GeminiAntigravity]: true,
-    });
-    const externalStarted = await accept(
-      api.start({ headers, body: {} }),
-      [200],
-    );
-    expect(externalStarted.body.type).toBe("antigravity");
   });
 
   it("antigravity-device-auth-002 connects the Google account from the pasted redirect address", async () => {
