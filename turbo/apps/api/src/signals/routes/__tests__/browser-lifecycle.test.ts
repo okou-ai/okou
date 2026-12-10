@@ -31,6 +31,7 @@ import {
   MINUTE,
   PROVIDER_URL,
   START,
+  runnerBrowserRequest,
 } from "./helpers/browser-fixture";
 import { installBrowserWindowContentCommands } from "./helpers/browser-native-window";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
@@ -405,21 +406,11 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
 
       const [resA, resB] = await Promise.all([
         accept(
-          browserClient().use({
-            headers: {
-              authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
-            },
-            body: {},
-          }),
+          browserFixtures.runner.use(runnerBrowserRequest(chatA)),
           [200, 409],
         ),
         accept(
-          browserClient().use({
-            headers: {
-              authorization: `Bearer ${okouTokenFromExecution(chatB.execution)}`,
-            },
-            body: {},
-          }),
+          browserFixtures.runner.use(runnerBrowserRequest(chatB)),
           [200, 409],
         ),
       ]);
@@ -542,12 +533,11 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       const { start, provider } = await browserFixtures.fixture();
       const chat = await start();
 
+      const request = runnerBrowserRequest(chat);
       const created = await accept(
-        browserClient().create({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-          },
-          body: { name: "Research browser" },
+        browserFixtures.runner.create({
+          ...request,
+          body: { ...request.body, name: "Research browser" },
         }),
         [201],
       );
@@ -579,12 +569,8 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       const tokenA = {
         authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
       };
-      const tokenB = {
-        authorization: `Bearer ${okouTokenFromExecution(chatB.execution)}`,
-      };
-
       const useA1 = await accept(
-        browserClient().use({ headers: tokenA, body: {} }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [200],
       );
       const windowA = requireActiveWindow(useA1.body.browser);
@@ -608,7 +594,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       expect(requireActiveWindow(resizedA.body.browser)).toStrictEqual(windowA);
 
       const useB = await accept(
-        browserClient().use({ headers: tokenB, body: {} }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatB)),
         [200],
       );
       const windowB = requireActiveWindow(useB.body.browser);
@@ -618,7 +604,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       expect(windowB.primaryWindowId).not.toBe(windowA.primaryWindowId);
 
       const useA2 = await accept(
-        browserClient().use({ headers: tokenA, body: {} }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [200],
       );
       expect(requireActiveWindow(useA2.body.browser)).toStrictEqual(windowA);
@@ -822,12 +808,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       const chat = await start();
 
       const pendingUse = accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chat)),
         [409],
       );
 
@@ -891,12 +872,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       );
 
       const secondUse = await accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chat2.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chat2)),
         [502],
       );
       expect(secondUse.body.error.code).toBe("BROWSER_USE_INVALID_RESPONSE");
@@ -1471,12 +1447,11 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       const chatA = await start();
       const chatB = await start();
       await browserFixtures.open(chatA);
+      const request = runnerBrowserRequest(chatB);
       const created = await accept(
-        browserClient().create({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chatB.execution)}`,
-          },
-          body: { name: "Travel research" },
+        browserFixtures.runner.create({
+          ...request,
+          body: { ...request.body, name: "Travel research" },
         }),
         [201],
       );
@@ -1582,12 +1557,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       );
 
       const failedUse = await accept(
-        browserClient().use({
-          headers: {
-            authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
-          },
-          body: {},
-        }),
+        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [502],
       );
       const requestsAfterFailure = provider.sessionRequests.length;

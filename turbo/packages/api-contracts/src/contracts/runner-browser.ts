@@ -47,6 +47,10 @@ const runnerBrowserConnectionSchema = object({
   extension: browserExtensionSchema,
 }).strict();
 
+export type RunnerBrowserConnection = zInfer<
+  typeof runnerBrowserConnectionSchema
+>;
+
 const browserErrorResponses = {
   400: apiErrorSchema,
   401: apiErrorSchema,

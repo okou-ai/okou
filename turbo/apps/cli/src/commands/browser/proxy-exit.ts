@@ -1,13 +1,6 @@
-import {
-  enum as zEnum,
-  iso,
-  number,
-  strictObject,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { enum as zEnum, iso, number, strictObject, uuid } from "zod";
 
-const proxyExitSchema = strictObject({
+export const proxyExitRecordSchema = strictObject({
   reason: zEnum([
     "owner-cancelled",
     "upstream-socket-closed",
@@ -23,12 +16,6 @@ const proxyExitSchema = strictObject({
     "closed",
   ]),
   closeCode: number().int().min(1000).max(4999).optional(),
-});
-
-export const proxyExitRecordSchema = proxyExitSchema.extend({
   instanceId: uuid(),
   closedAt: iso.datetime(),
 });
-
-export type ProxyExit = zInfer<typeof proxyExitSchema>;
-export type TimedProxyExit = ProxyExit & { readonly closedAt: string };
