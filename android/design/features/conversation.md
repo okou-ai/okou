@@ -1031,8 +1031,9 @@ Connect bank opens Mastercard Data Connect in Chrome Custom Tabs. Never embed
 bank credentials. A returned connection URL is consumed once. On return to the
 foreground or an access update, refresh canonical status. Pending connections
 show **Waiting for bank connection…**. Connect bank remains available to start
-a new session when the previous browser visit was abandoned. Institution repair uses the same browser
-handoff. Healthy accounts remain usable while other institutions need repair.
+a new session when the previous browser visit was abandoned. Institution repair
+uses the same browser handoff. Healthy accounts remain usable while other
+institutions need repair.
 
 Select accounts / Manage opens the shared adaptive `SettingsSheet`, with pinned
 form actions and full-screen presentation below 480dp height. Show the purpose,

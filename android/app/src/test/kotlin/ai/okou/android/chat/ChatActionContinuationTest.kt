@@ -57,4 +57,50 @@ class ChatActionContinuationTest {
             assertTrue(api.inputs.isEmpty())
         }
     }
+
+    @Test
+    fun automaticRetryPreservesSeparateSortEventId() = runTest {
+        ComposerApiFixture().use { api ->
+            val continuation = ChatActionContinuation(api.service)
+            val visible = VisibleConversationCards<String>()
+            visible.enter("card")
+            val id = "33333333-3333-4333-8333-333333333333"
+            val sort = "44444444-4444-4444-8444-444444444444"
+            val previous = api.chats.commandResponse
+            var posts = 0
+            api.chats.commandResponse = { request ->
+                if (
+                    request.method == "POST" &&
+                        request.requestUrl?.encodedPath == "/api/chat/events" &&
+                        ++posts == 1
+                ) {
+                    ai.okou.android
+                        .jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Retry"}}""")
+                        .setResponseCode(503)
+                } else {
+                    previous(request)
+                }
+            }
+            assertEquals(
+                FollowupDelivery.Sent,
+                continuation.sendAutomatically(
+                    CHAT_PERSONAL,
+                    id,
+                    "Continue",
+                    visible,
+                    "card",
+                    recheck = true,
+                    sortEventId = sort,
+                ) {
+                    true
+                },
+            )
+            assertEquals(2, posts)
+            assertEquals(
+                sort,
+                api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
+            )
+            assertEquals(1, api.inputs.size)
+        }
+    }
 }

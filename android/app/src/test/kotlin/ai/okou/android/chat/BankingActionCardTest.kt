@@ -3,12 +3,15 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -16,6 +19,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -178,6 +182,14 @@ class BankingActionCardTest {
                     "https://connect.finicity.com/fixture",
                     shadowOf(compose.activity).nextStartedActivity.dataString,
                 )
+                val connectBody =
+                    api.requests
+                        .single { it.path == "/api/banking/workspace/connect-sessions" }
+                        .body
+                        .clone()
+                        .readUtf8()
+                assertTrue(connectBody.contains("\"connect\""))
+                assertFalse(connectBody.contains("institutionLoginId"))
                 assertNull(shadowOf(compose.activity).nextStartedActivity)
                 compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                 api.readStatus = 400
@@ -433,6 +445,95 @@ class BankingActionCardTest {
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                 compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
                 compose.onNodeWithText("Allow access").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun bankingLinksStayInlineInTablesAndPromoteInProse() {
+        BankingApiFixture().use { api ->
+            val store = ViewModelStore()
+            val opened = mutableListOf<ConversationLink>()
+            val validUrl = bankingBlock.originalUrl
+            val crossThreadUrl = validUrl.replace(bankingRequest.threadId, BANK_ACCOUNT)
+            val source =
+                """
+                | Valid | Invalid |
+                | --- | --- |
+                | [Open bank]($validUrl) | [Other chat]($crossThreadUrl) |
+
+                $validUrl
+                """
+                    .trimIndent()
+            try {
+                val owner =
+                    object : ViewModelStoreOwner {
+                        override val viewModelStore = store
+                    }
+                compose.setContent {
+                    val model =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            BankingActionModel(
+                                api.service,
+                                api.composer.service,
+                                emptyFlow(),
+                                {},
+                                { throw it },
+                            )
+                        }
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalBankingActions provides model) {
+                            HistoryMarkdown(
+                                source = source,
+                                style = MaterialTheme.typography.bodyLarge,
+                                artifacts = null,
+                                messageId = "table-banking",
+                                artifactTurnKey = "table-banking",
+                                links =
+                                    ConversationLinkActions(
+                                        open = { link, _ -> opened += link },
+                                        restoreKey = null,
+                                        restored = {},
+                                    ),
+                                actionContext = ConversationActionContext(bankingRequest.threadId),
+                            )
+                        }
+                    }
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                assertEquals(
+                    1,
+                    compose
+                        .onAllNodes(hasTestTag("banking-action-card"))
+                        .fetchSemanticsNodes()
+                        .size,
+                )
+                assertEquals(
+                    0,
+                    compose
+                        .onAllNodes(hasTestTag("conversation_unavailable_action_card"))
+                        .fetchSemanticsNodes()
+                        .size,
+                )
+                compose.onNodeWithText("Open bank").assertIsDisplayed().performFirstLinkClick()
+                assertEquals(1, opened.size)
+                assertTrue(opened.single() is ConversationLink.Web)
+                compose.onNodeWithText("Other chat").assertIsDisplayed()
+                assertEquals(
+                    0,
+                    compose
+                        .onNodeWithText("Other chat")
+                        .fetchSemanticsNode()
+                        .config
+                        .getOrElse(SemanticsProperties.Text, ::emptyList)
+                        .sumOf { text ->
+                            text.getLinkAnnotations(0, text.length).size
+                        },
+                )
             } finally {
                 compose.runOnIdle { store.clear() }
             }
