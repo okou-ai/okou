@@ -11,7 +11,7 @@ import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorResult
-import ai.okou.android.isShortWindowHeight
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -51,12 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -304,6 +300,7 @@ internal fun MailReviewPanel(
     val backFocus = remember { FocusRequester() }
     var selected by remember(review) { mutableStateOf((review as? MailReviewLink.Single)?.id) }
     var returnRow by remember(review) { mutableStateOf<String?>(null) }
+    var focusedBatchOpen by remember(review) { mutableStateOf(false) }
     val id = selected
     val member = batch?.drafts?.firstOrNull { it.mailDraftId == id }
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
@@ -346,6 +343,13 @@ internal fun MailReviewPanel(
 
     // Give the outgoing page its own content during the shared-axis exit.
     fun pageContent(): @Composable ColumnScope.() -> Unit = {
+        if (batchLink != null && !focusedBatchOpen && LocalWorkspacePaneInteractive.current) {
+            val inputMode = LocalInputModeManager.current
+            LaunchedEffect(review) {
+                focusedBatchOpen = true
+                if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+            }
+        }
         if (id != null) {
             if (LocalWorkspacePaneInteractive.current) {
                 val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -363,9 +367,23 @@ internal fun MailReviewPanel(
                 openAttachment = { attachment = it },
             )
         } else if (batch != null) {
+            val pendingReturn = returnRow
+            if (
+                pendingReturn != null &&
+                    LocalWorkspacePaneInteractive.current &&
+                    batch.drafts.none { it.mailDraftId == pendingReturn }
+            ) {
+                val inputMode = LocalInputModeManager.current
+                LaunchedEffect(pendingReturn) {
+                    if (inputMode.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+                    returnRow = null
+                }
+            }
             val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
             Text(
                 pluralStringResource(R.plurals.mail_review_progress, sent, sent, batch.drafts.size),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             for (member in batch.drafts) {
                 val mailId = member.mailDraftId
@@ -380,21 +398,31 @@ internal fun MailReviewPanel(
                             returnRow = null
                         }
                     }
+                    val rowStatus = mailDraftStatusLabel(item, member)
                     SettingsRow(
                         title =
                             item?.draft?.subjectLabel()
                                 ?: stringResource(R.string.mail_review_draft),
                         leading = {},
-                        supportingText = stringResource(mailDraftStatusLabel(item, member)),
+                        supportingText = stringResource(rowStatus),
+                        supportingTextColor =
+                            if (rowStatus == R.string.mail_review_reconnect_required)
+                                MaterialTheme.colorScheme.error
+                            else Color.Unspecified,
                         modifier =
                             Modifier.clip(MailPanelRowShape)
                                 .testTag("mail-review-batch-row")
                                 .then(
                                     if (member.available) Modifier.focusRequester(rowFocus)
                                     else
-                                        Modifier.workspaceSearchFocusOutline(MailPanelRowShape)
+                                        Modifier.updateFocusOutline(
+                                                MailPanelRowShape,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                keyboardOnly = true,
+                                            )
                                             .focusRequester(rowFocus)
-                                            .focusable(),
+                                            .focusable()
+                                            .semantics(mergeDescendants = true) {},
                                 ),
                         onClick =
                             if (member.available) {
@@ -407,29 +435,19 @@ internal fun MailReviewPanel(
                 }
             }
         } else if (batchEntry?.failed == true) {
-            Text(
-                stringResource(
-                    if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
-                    else R.string.chat_list_first_load_failed,
-                ),
+            MailReviewNotice(
+                if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
+                else R.string.chat_list_first_load_failed,
+                isError = !batchEntry.unavailable,
             )
         } else {
             ConversationActionSkeleton(review, "mail-review-batch-skeleton")
         }
     }
-    val escapeDismiss =
-        if (isShortWindowHeight()) Modifier
-        else
-            Modifier.onPreviewKeyEvent { event ->
-                if (event.key == Key.Escape && event.type == KeyEventType.KeyUp) {
-                    dismiss()
-                    true
-                } else false
-            }
     SettingsSheet(
         title = title,
         onDismiss = dismiss,
-        modifier = Modifier.testTag("mail-review-panel").then(escapeDismiss),
+        modifier = Modifier.testTag("mail-review-panel"),
         actions = writeActions,
         pinActions = true,
         retainedScroll = batchScroll.takeIf { id == null },
@@ -536,11 +554,17 @@ private fun MailDraftDetails(
             null -> null
         }
     val effectiveStatus = member.effectiveStatus(draft)
+    val reconnectRequired = member.needsReconnect(draft)
     val unconfirmed = problem == Error.SendUnconfirmed || problem == Error.DeleteUnconfirmed
     if (error != null && (!unavailable || unconfirmed)) {
         MailReviewNotice(error, isError = !unconfirmed && problem != Error.ReviewChanged)
     }
-    if (!unavailable && effectiveStatus == MailDraftStatus.QUEUED && !unconfirmed) {
+    if (
+        !unavailable &&
+            effectiveStatus == MailDraftStatus.QUEUED &&
+            !unconfirmed &&
+            !reconnectRequired
+    ) {
         MailReviewNotice(R.string.mail_review_queued_detail)
     }
     if (unconfirmed || (!unavailable && effectiveStatus?.isInFlight == true)) {
@@ -548,9 +572,11 @@ private fun MailDraftDetails(
             Text(stringResource(R.string.mail_review_check_status))
         }
     }
-    if (entry == null) ConversationActionSkeleton(id, "mail-review-detail-skeleton")
+    if (entry == null && effectiveStatus != MailDraftStatus.DELETED) {
+        ConversationActionSkeleton(id, "mail-review-detail-skeleton")
+    }
     if (draft == null || effectiveStatus == MailDraftStatus.DELETED) return
-    if (draft.needsReconnect && model.authorization != null) {
+    if (reconnectRequired && model.authorization != null) {
         Button(onClick = { reconnect(draft) }) {
             Text(stringResource(R.string.mail_review_reconnect))
         }
@@ -568,19 +594,24 @@ private fun MailDraftDetails(
     if (draft.bcc.isNotEmpty())
         MailDetailField(R.string.mail_review_bcc, draft.bcc.joinToString(", "))
     MailDetailField(R.string.mail_review_subject, draft.subjectLabel())
-    if (!draft.detailAvailable || draft.needsReconnect) {
+    if (!draft.detailAvailable || reconnectRequired) {
         MailReviewNotice(R.string.mail_review_detail_unavailable)
         return
     }
     HorizontalDivider()
     MailDraftBody(model, id, draft)
     for (part in draft.attachments) {
+        val clickable = part.partId != null
         SettingsRow(
             title = part.filename,
             leading = { Icon(painterResource(attachmentIcon(part.contentType)), null) },
             supportingText = attachmentSummary(part.contentType, part.size),
-            modifier = Modifier.clip(MailPanelRowShape),
-            onClick = if (part.partId != null) ({ openAttachment(part) }) else null,
+            modifier =
+                Modifier.clip(MailPanelRowShape)
+                    .then(
+                        if (clickable) Modifier else Modifier.semantics(mergeDescendants = true) {},
+                    ),
+            onClick = if (clickable) ({ openAttachment(part) }) else null,
         )
     }
 }
@@ -596,8 +627,7 @@ private fun mailDraftStatusLabel(entry: Entry?, member: MailDraftBatchDraftsItem
         entry?.unavailable == true || member?.available == false -> R.string.mail_review_unavailable
         status == null ->
             if (entry == null) R.string.mail_review_loading else R.string.mail_review_read_failed
-        !status.isInFlight && status != MailDraftStatus.DELETED && draft?.needsReconnect == true ->
-            R.string.mail_review_reconnect_required
+        member.needsReconnect(draft) -> R.string.mail_review_reconnect_required
         else ->
             when (status) {
                 MailDraftStatus.DRAFT -> R.string.mail_review_draft_status

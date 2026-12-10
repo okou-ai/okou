@@ -79,9 +79,10 @@ class MailReviewPanelTest {
             }
             compose.onNodeWithText("Release campaign").performClick()
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").assertIsFocused()
             compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
             compose
-                .onNodeWithText("Email draft unavailable")
+                .onNode(hasTestTag("mail-review-batch-row") and hasText("Email draft unavailable"))
                 .assertIsDisplayed()
                 .assert(!hasClickAction())
             compose.runOnIdle {
@@ -96,6 +97,9 @@ class MailReviewPanelTest {
                 pressKey(Key.Escape)
             }
             compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            compose
+                .onNode(hasTestTag("mail-review-card") and hasText("Release campaign"))
+                .assertIsFocused()
             compose.onNodeWithText("Read the inline draft here.").performFirstLinkClick()
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
         } finally {
@@ -415,6 +419,120 @@ class MailReviewPanelTest {
     }
 
     @Test
+    fun queuedDraftRequiringReconnectShowsReconnectInsteadOfQueuedDetail() {
+        ConnectorApiFixture().use { connectors ->
+            connectors.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            val authorization =
+                ConnectorModel(
+                    connectors.service,
+                    authorized = { true },
+                    sessionFailure = { throw it },
+                )
+            val reconnectQueued =
+                mailDraft()
+                    .copy(
+                        status = MailDraftStatus.QUEUED,
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
+                        detailAvailable = false,
+                    )
+            val fixture =
+                Fixture(
+                    batchEnabled = true,
+                    draft = reconnectQueued,
+                    authorization = authorization,
+                )
+            try {
+                content(fixture)
+                val reconnectCard = hasTestTag("mail-review-card") and hasText("Reconnect required")
+                compose.waitUntilAtLeastOneExists(reconnectCard, 10_000)
+                compose.onNode(reconnectCard).assertIsDisplayed()
+                openBatch()
+                val reconnectRow =
+                    hasTestTag("mail-review-batch-row") and hasText("Reconnect required")
+                compose.onNode(reconnectRow).assertIsDisplayed().performClick()
+                val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
+                compose.onNode(hasText("Reconnect required") and inPanel).assertIsDisplayed()
+                compose.onNodeWithText("Reconnect").assertIsDisplayed()
+                compose.onNodeWithText("Check status").assertIsDisplayed()
+                compose
+                    .onNodeWithText("Draft details are unavailable.")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                compose
+                    .onNodeWithText(
+                        "Queued to send shortly. Status updates automatically once sent.",
+                    )
+                    .assertDoesNotExist()
+                compose.onNodeWithText("Send").assertDoesNotExist()
+                compose.onNodeWithText("Delete").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { fixture.close() }
+            }
+        }
+    }
+
+    @Test
+    fun staleReconnectDraftDoesNotOverrideQueuedBatchStatusWhileRefreshing() {
+        ConnectorApiFixture().use { connectors ->
+            connectors.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            val authorization =
+                ConnectorModel(
+                    connectors.service,
+                    authorized = { true },
+                    sessionFailure = { throw it },
+                )
+            val staleReconnect =
+                mailDraft()
+                    .copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
+                        detailAvailable = false,
+                    )
+            val fixture =
+                Fixture(
+                    batchEnabled = true,
+                    draft = staleReconnect,
+                    authorization = authorization,
+                )
+            val release = CompletableDeferred<Unit>()
+            try {
+                content(fixture)
+                openBatch()
+                val row = hasTestTag("mail-review-batch-row") and hasText("Reconnect required")
+                compose.waitUntilAtLeastOneExists(row, 10_000)
+                compose.onNode(row).performClick()
+                compose.onNodeWithText("Reconnect").assertIsDisplayed()
+                compose.runOnIdle {
+                    fixture.firstDraftReadGate = release
+                    fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
+                    fixture.invalidateFirstDraft()
+                }
+                val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
+                compose.waitUntilAtLeastOneExists(hasText("Queued") and inPanel, 10_000)
+                compose
+                    .onNodeWithText(
+                        "Queued to send shortly. Status updates automatically once sent.",
+                    )
+                    .assertIsDisplayed()
+                compose.onNodeWithText("Check status").assertIsDisplayed()
+                compose.onNodeWithText("Reconnect").assertDoesNotExist()
+                compose.onNodeWithText("Send").assertDoesNotExist()
+                release.complete(Unit)
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Review this email before sending."),
+                    10_000,
+                )
+                compose.onNode(hasText("Queued") and inPanel).assertIsDisplayed()
+                compose.onNodeWithText("Send").assertDoesNotExist()
+            } finally {
+                release.complete(Unit)
+                compose.runOnIdle { fixture.close() }
+            }
+        }
+    }
+
+    @Test
     fun unconfirmedSendAnnouncesTheStatusAndChecksTheOriginalDraft() {
         val draft = mailDraft()
         val fixture =
@@ -560,7 +678,8 @@ class MailReviewPanelTest {
         compose.setContent {
             OkouTheme(dark = false) {
                 val enabled by fixture.model.batchEnabled.collectAsStateWithLifecycle()
-                var open by remember { mutableStateOf<MailReviewLink?>(null) }
+                var open by remember { mutableStateOf<Pair<MailReviewLink, String>?>(null) }
+                var restoreKey by remember { mutableStateOf<String?>(null) }
                 CompositionLocalProvider(
                     LocalMailDrafts provides fixture.model,
                     LocalInputModeManager provides
@@ -585,22 +704,29 @@ class MailReviewPanelTest {
                             artifactTurnKey = "reply-1",
                             links =
                                 ConversationLinkActions(
-                                    open = { link, _ ->
+                                    open = { link, focusKey ->
                                         val url = (link as ConversationLink.Web).url.toString()
                                         open =
-                                            mailReviewLink(url, enabled)?.takeUnless {
-                                                it is MailReviewLink.Batch &&
-                                                    fixture.model.batches.value[it.id]
-                                                        ?.unavailable == true
-                                            }
+                                            mailReviewLink(url, enabled)
+                                                ?.takeUnless {
+                                                    it is MailReviewLink.Batch &&
+                                                        fixture.model.batches.value[it.id]
+                                                            ?.unavailable == true
+                                                }
+                                                ?.let { it to focusKey }
                                     },
-                                    restoreKey = null,
-                                    restored = {},
+                                    restoreKey = restoreKey,
+                                    restored = { restoreKey = null },
                                 ),
                             actionContext =
                                 ConversationActionContext("thread", mailBatchEnabled = enabled),
                         )
-                        open?.let { MailReviewPanel(fixture.model, it) { open = null } }
+                        open?.let { (review, focusKey) ->
+                            MailReviewPanel(fixture.model, review) {
+                                open = null
+                                restoreKey = focusKey
+                            }
+                        }
                     }
                 }
             }

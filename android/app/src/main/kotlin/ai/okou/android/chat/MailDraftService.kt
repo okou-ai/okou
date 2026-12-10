@@ -55,6 +55,14 @@ internal fun MailDraftBatchDraftsItem?.effectiveStatus(draft: MailDraft?): MailD
     }
 }
 
+internal fun MailDraftBatchDraftsItem?.needsReconnect(draft: MailDraft?): Boolean {
+    val status = effectiveStatus(draft)
+    return status != null &&
+        status != MailDraftStatus.DELETED &&
+        draft?.status == status &&
+        draft.needsReconnect
+}
+
 internal val MailDraft.needsReconnect: Boolean
     get() = accessStatus == MailDraftResponseMailDraftAccessStatus.RECONNECT
 

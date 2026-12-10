@@ -50,6 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -153,11 +158,32 @@ internal fun SettingsModal(
     } else {
         val allowDismiss by rememberUpdatedState(dismissible)
         val confirm by rememberUpdatedState(confirmDismiss)
+        var escapePressed by remember { mutableStateOf(false) }
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             // Keep the content viewport stable as the sheet moves below the status bar.
             modifier =
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .onKeyEvent { event ->
+                        if (event.key != Key.Escape) return@onKeyEvent false
+                        when (event.type) {
+                            KeyEventType.KeyDown -> {
+                                if (!allowDismiss) return@onKeyEvent false
+                                if (event.nativeKeyEvent.repeatCount == 0) escapePressed = true
+                                true
+                            }
+                            KeyEventType.KeyUp -> {
+                                val dismissSheet =
+                                    escapePressed &&
+                                        allowDismiss &&
+                                        !event.nativeKeyEvent.isCanceled
+                                escapePressed = false
+                                if (dismissSheet && confirm?.invoke() != false) onDismiss()
+                                dismissSheet
+                            }
+                            else -> false
+                        }
+                    },
             sheetState =
                 rememberBottomSheetState(
                     initialValue = SheetValue.Hidden,

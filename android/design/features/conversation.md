@@ -921,8 +921,8 @@ rows have a keyboard focus outline and a 24dp `OnSurfaceVariant` end
 chevron. Unavailable rows omit the activation action and chevron.
 
 Keep header Back available, including in the compact top app bar in a short
-window. Focus Back on keyboard entry into a draft. Header and system Back
-return from a batch draft to the same batch scroll position and restore
+window. Focus Back on keyboard entry into the panel or a draft. Header and
+system Back return from a batch draft to the same batch scroll position and restore
 keyboard focus to the originating row. Back at the batch root or in
 single-draft review closes the panel. A bottom-sheet drag,
 outside-scrim tap or keyboard Escape in a modal window dismisses directly to

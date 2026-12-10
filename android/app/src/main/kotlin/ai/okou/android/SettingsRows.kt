@@ -153,6 +153,7 @@ internal fun SettingsRow(
     valueLeading: (@Composable () -> Unit)? = null,
     supportingText: String? = null,
     supportingTextStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    supportingTextColor: Color = Color.Unspecified,
     valueMaxWidth: Dp = 144.dp,
     reserveValueSpace: Boolean = false,
     valueBelowTitle: Boolean = settingsDetailsStacked(),
@@ -187,7 +188,10 @@ internal fun SettingsRow(
                     Text(
                         supportingText,
                         Modifier.padding(top = 2.dp),
-                        color = muted,
+                        color =
+                            if (!enabled) foreground
+                            else if (supportingTextColor != Color.Unspecified) supportingTextColor
+                            else muted,
                         style = supportingTextStyle,
                     )
                 }
