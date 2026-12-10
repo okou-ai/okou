@@ -151,6 +151,24 @@ export function failedDeliveryStatusRecipients(
     });
 }
 
+/** True once every recipient of the sent email has a recorded bounce. */
+export function everyRecipientBounced(
+  recipients: readonly string[],
+  bounces: readonly MailBounce[],
+): boolean {
+  const bounced = new Set(
+    bounces.map((bounce) => {
+      return bounce.recipient.toLowerCase();
+    }),
+  );
+  return (
+    recipients.length > 0 &&
+    recipients.every((recipient) => {
+      return bounced.has(recipient.toLowerCase());
+    })
+  );
+}
+
 /** Appends recipients not recorded yet; null when nothing is new. */
 export function mergeMailBounces(
   existing: readonly MailBounce[],

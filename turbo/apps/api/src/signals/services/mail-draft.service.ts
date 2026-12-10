@@ -96,6 +96,7 @@ import {
   type OutlookMailValue,
 } from "./outlook-mail";
 import {
+  everyRecipientBounced,
   failedDeliveryStatusRecipients,
   isDeliveryStatusReport,
   mergeMailBounces,
@@ -3759,6 +3760,12 @@ interface DueMailBounceCheck {
   readonly sentAt: Date | null;
 }
 
+interface SentThreadBounces {
+  /** Lowercase addresses from the sent email's To, Cc and Bcc. */
+  readonly recipients: readonly string[];
+  readonly bounces: readonly MailBounce[];
+}
+
 const gmailThreadMetadataSchema = object({
   messages: array(
     object({
@@ -3878,7 +3885,7 @@ async function gmailSentThreadBounces(
     readonly sentAt: Date;
   },
   signal: AbortSignal,
-): Promise<MailBounce[] | null> {
+): Promise<SentThreadBounces | null> {
   const thread = await gmailGetThreadMetadata(args, signal);
   signal.throwIfAborted();
   const sent = thread?.messages.find((message) => {
@@ -3938,7 +3945,7 @@ async function gmailSentThreadBounces(
       }
     }
   }
-  return bounces;
+  return { recipients: [...recipients.keys()], bounces };
 }
 
 const loadDueMailBounceChecks$ = command(
@@ -4012,12 +4019,20 @@ const stopMailBounceChecks$ = command(
 const writeMailBounces$ = command(
   async (
     { set },
-    args: { readonly mailDraftId: string; readonly bounces: MailBounce[] },
+    args: {
+      readonly mailDraftId: string;
+      readonly bounces: MailBounce[];
+      readonly lastCheck: boolean;
+    },
     signal: AbortSignal,
   ) => {
     await set(writeDb$)
       .update(mailDrafts)
-      .set({ bounces: args.bounces, updatedAt: nowDate() })
+      .set({
+        bounces: args.bounces,
+        updatedAt: nowDate(),
+        ...(args.lastCheck ? { bounceCheckAt: null } : {}),
+      })
       .where(eq(mailDrafts.id, args.mailDraftId));
     signal.throwIfAborted();
   },
@@ -4025,7 +4040,7 @@ const writeMailBounces$ = command(
 
 type MailBounceCheckOutcome = "checked" | "bounced" | "skipped" | "failed";
 
-/** Bounce checks follow the batch-send rollout. */
+/** Bounce checks run only for owners with the bounce status switch. */
 const mailBounceChecksEnabled$ = command(
   async (
     { set },
@@ -4046,7 +4061,10 @@ const mailBounceChecksEnabled$ = command(
       args.item.userId,
       signal,
     );
-    const enabled = isFeatureEnabled(FeatureSwitchKey.MailBatchSend, features);
+    const enabled = isFeatureEnabled(
+      FeatureSwitchKey.MailBounceStatus,
+      features,
+    );
     args.enabledCache.set(key, enabled);
     return enabled;
   },
@@ -4145,11 +4163,20 @@ const checkMailDraftBounces$ = command(
       return "skipped";
     }
 
-    const bounces = mergeMailBounces(row.bounces ?? [], found.value);
+    const bounces = mergeMailBounces(row.bounces ?? [], found.value.bounces);
     if (!bounces) {
       return "checked";
     }
-    await set(writeMailBounces$, { mailDraftId: row.id, bounces }, signal);
+    await set(
+      writeMailBounces$,
+      {
+        mailDraftId: row.id,
+        bounces,
+        // Once every recipient has bounced, later checks cannot find more.
+        lastCheck: everyRecipientBounced(found.value.recipients, bounces),
+      },
+      signal,
+    );
     await publishMailDraftChangedSafely(
       { orgId: item.orgId, userId: item.userId },
       row.id,

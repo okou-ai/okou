@@ -19,6 +19,7 @@ export enum FeatureSwitchKey {
   PrivateNetworkSettings = "privateNetworkSettings",
   PrivateNetworkDialog = "privateNetworkDialog",
   MailBatchSend = "mailBatchSend",
+  MailBounceStatus = "mailBounceStatus",
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   ChatThreadFork = "chatThreadFork",

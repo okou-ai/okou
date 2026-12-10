@@ -3509,7 +3509,7 @@ describe("mail bounce checks", () => {
     await expect(checkBounces()).resolves.toStrictEqual(checked({}));
   });
 
-  it("mail-085 leaves emails unchecked while batch send is off and stops when the sent thread is gone", async () => {
+  it("mail-085 leaves emails unchecked while bounce status is off and stops when the sent thread is gone", async () => {
     // The cron reads due emails across every account.
     const cron = (
       await setupApp({
@@ -3527,7 +3527,7 @@ describe("mail bounce checks", () => {
     mockGmail(gmail.token, { "plain-draft": gmailJson("plain-draft") });
     const plain = await linked(actor, thread.id, "plain-draft");
     expect((await send(actor, plain.mailDraftId)).status).toBe(200);
-    // Without batch send the first check ends the schedule without reading Gmail.
+    // Without the bounce switch the first check ends the schedule without reading Gmail.
     mockNow(start + 2 * MINUTE);
     await expect(checkBounces()).resolves.toStrictEqual(
       checked({ due: 1, skipped: 1 }),
@@ -3640,5 +3640,85 @@ describe("mail bounce checks", () => {
     );
     expect(new Set(reads)).toStrictEqual(new Set(["thread-1", "thread-2"]));
     expect(reads).toHaveLength(2);
+  });
+  it("mail-087 stops checking once every recipient has bounced", async () => {
+    // The cron reads due emails across every account.
+    const cron = (
+      await setupApp({
+        context,
+        routes: cronCheckMailBouncesRoutes,
+        isolatePg: true,
+      })
+    )(cronCheckMailBouncesContract);
+    const checkBounces = () => {
+      return bounceCheck(cron.check({ headers: CRON_HEADERS }));
+    };
+    const start = Date.parse("2026-12-09T11:00:00.000Z");
+    mockNow(start);
+    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const gmail = await connectGmail(actor);
+    const thread = await chats.createThread(actor, { model: null });
+    mockGmail(gmail.token, { "all-draft": gmailJson("all-draft") }, () => {
+      return HttpResponse.json({ id: "all-sent", threadId: "all-thread" });
+    });
+    const { mailDraftId } = await linked(actor, thread.id, "all-draft");
+    expect((await send(actor, mailDraftId)).status).toBe(200);
+    const reads: string[] = [];
+    server.use(
+      http.get(`${GMAIL}/threads/all-thread`, () => {
+        reads.push("all-thread");
+        return HttpResponse.json({
+          id: "all-thread",
+          messages: [
+            threadMessage("all-sent", ["SENT"], start, {
+              "Content-Type": "text/plain",
+              To: "ada@example.com",
+              Cc: "Bob <BOB@example.com>",
+            }),
+            threadMessage("dsn-all", ["INBOX"], start + 5000, {
+              "Content-Type": REPORT_TYPE,
+            }),
+          ],
+        });
+      }),
+      http.get(`${GMAIL}/messages/dsn-all`, () => {
+        return HttpResponse.json(
+          bounceReport("dsn-all", {
+            data: base64Url(
+              deliveryStatus(
+                [
+                  "Final-Recipient: rfc822; ada@example.com",
+                  "Action: failed",
+                  "Status: 5.1.1",
+                ],
+                [
+                  "Final-Recipient: rfc822; bob@example.com",
+                  "Action: failed",
+                  "Status: 5.1.1",
+                ],
+              ),
+            ),
+          }),
+        );
+      }),
+    );
+
+    mockNow(start + MINUTE + 1000);
+    await expect(checkBounces()).resolves.toStrictEqual(
+      checked({ due: 1, bounced: 1 }),
+    );
+    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+      bounces: [
+        { recipient: "ada@example.com", reason: "address_not_found" },
+        { recipient: "BOB@example.com", reason: "address_not_found" },
+      ],
+    });
+
+    // Nothing is left to find, so the later checks never run.
+    for (const offset of [10 * MINUTE, HOUR, 6 * HOUR, 24 * HOUR]) {
+      mockNow(start + offset + 1000);
+      await expect(checkBounces()).resolves.toStrictEqual(checked({}));
+    }
+    expect(reads).toStrictEqual(["all-thread"]);
   });
 });
