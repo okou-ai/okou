@@ -32,6 +32,7 @@ struct CapturedSend: Decodable, Sendable {
 }
 
 struct CapturedControl: Decodable, Sendable {
+  let threadId: String
   let revokesEventId: String?
   let interruptsRunId: String?
 }

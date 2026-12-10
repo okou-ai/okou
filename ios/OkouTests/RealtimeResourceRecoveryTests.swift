@@ -381,10 +381,11 @@ private final class RealtimeResourceHarness {
     http = ChatHTTPFixture(
       onUnhandledRequest: { XCTFail($0) },
       handler: { request in
-        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        guard var result = ModelHTTPFixtures.authenticatedWorkspaceRead(request) else {
+          throw URLError(.unsupportedURL)
+        }
         let path = request.url!.path
         metadata.requests.withLock { $0[path, default: 0] += 1 }
-        var result = try ModelHTTPFixtures.response(request)
         if path == "/api/feature-switches/enabled" {
           let onRequest = metadata.nextFeatureSwitchRequest.withLock { handler in
             defer { handler = nil }

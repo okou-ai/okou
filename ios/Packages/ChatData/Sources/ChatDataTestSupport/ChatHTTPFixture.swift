@@ -225,14 +225,17 @@ public func followupRequestEventID(_ request: URLRequest, threadID: String) thro
     let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
     body.count == 1, let id = body["userEventId"]
   else { throw URLError(.unsupportedURL) }
-  let value = id.lowercased()
-  guard
-    value == "00000000-0000-0000-0000-000000000000"
-      || value == "ffffffff-ffff-ffff-ffff-ffffffffffff"
-      || value.wholeMatch(
-        of: #/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/#) != nil
-  else { throw URLError(.unsupportedURL) }
+  guard isAPIUUID(id) else { throw URLError(.unsupportedURL) }
   return id
+}
+
+/// The API accepts RFC UUIDs, including the nil and max UUIDs.
+public func isAPIUUID(_ id: String) -> Bool {
+  let value = id.lowercased()
+  return value == "00000000-0000-0000-0000-000000000000"
+    || value == "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    || value.wholeMatch(
+      of: #/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/#) != nil
 }
 
 public func unavailableFollowupResponse(_ request: URLRequest, threadID: String) throws

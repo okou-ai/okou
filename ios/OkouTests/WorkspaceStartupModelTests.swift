@@ -200,7 +200,7 @@ final class WorkspaceStartupFixture: Sendable {
       additional: { request in
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url!.path
-        if var response = ModelHTTPFixtures.matchingResponse(request) {
+        if var response = ModelHTTPFixtures.authenticatedWorkspaceRead(request) {
           var switchRequest: WorkspaceStartupState.SwitchRequest?
           if path == "/api/feature-switches/enabled" {
             switchRequest = state.nextFeatureSwitchRequest.withLock { next in

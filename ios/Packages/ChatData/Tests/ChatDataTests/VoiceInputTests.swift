@@ -58,10 +58,11 @@ final class VoiceInputTests: XCTestCase {
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Type"), "iOS")
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer local-test-session")
-      switch request.url?.path {
-      case "/api/voice-io/quota":
+      guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
+      switch (request.httpMethod, url.path) {
+      case ("GET", "/api/voice-io/quota"):
         return ChatHTTPResponse(body: #"{"allowed":true,"count":0,"limit":60}"#)
-      case "/api/voice-io/transcribe/segment":
+      case ("POST", "/api/voice-io/transcribe/segment"):
         let number = state.withLock { value in
           value.requests += 1
           return value.requests
@@ -92,7 +93,7 @@ final class VoiceInputTests: XCTestCase {
             body: #"{"error":{"code":"PROVIDER_UNAVAILABLE","message":"Try again"}}"#)
         }
         return ChatHTTPResponse(body: #"{"transcript":"Second sentence.","language":"en"}"#)
-      case "/api/voice-io/polish/segments":
+      case ("POST", "/api/voice-io/polish/segments"):
         let body = try JSONDecoder().decode(PolishRequest.self, from: chatRequestBody(request))
         XCTAssertEqual(body.segments, ["First sentence.", "Second sentence."])
         return ChatHTTPResponse(body: #"{"text":"First sentence. Second sentence."}"#)
@@ -132,7 +133,10 @@ final class VoiceInputTests: XCTestCase {
       before: String(repeating: "🌷", count: 800), selected: "中英 mixed",
       after: String(repeating: "😀", count: 800))
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/voice-io/transcribe/segment")
+      guard matchesChatRequest(request, method: "POST", path: "/api/voice-io/transcribe/segment")
+      else {
+        throw URLError(.unsupportedURL)
+      }
       let sent = try JSONDecoder().decode(
         VoiceEditorContext.self, from: voicePart("editorContext", request: request))
       XCTAssertLessThanOrEqual(sent.before.utf16.count, 1_000)
@@ -150,10 +154,11 @@ final class VoiceInputTests: XCTestCase {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let fixture = ChatHTTPFixture { request in
-      switch request.url?.path {
-      case "/api/voice-io/transcribe/segment":
+      guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
+      switch (request.httpMethod, url.path) {
+      case ("POST", "/api/voice-io/transcribe/segment"):
         return ChatHTTPResponse(body: #"{"transcript":"Owner speech","language":"en"}"#)
-      case "/api/voice-io/polish/segments":
+      case ("POST", "/api/voice-io/polish/segments"):
         return ChatHTTPResponse(body: #"{"text":"Owner speech"}"#)
       default: throw URLError(.unsupportedURL)
       }
@@ -235,12 +240,13 @@ private struct PolishRequest: Decodable { let segments: [String] }
 
 private func voiceRecoveryHTTPFixture() -> ChatHTTPFixture {
   ChatHTTPFixture { request in
-    switch request.url?.path {
-    case "/api/voice-io/transcribe/segment":
+    guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
+    switch (request.httpMethod, url.path) {
+    case ("POST", "/api/voice-io/transcribe/segment"):
       let wav = try voicePart("file", request: request)
       XCTAssertEqual(wav.count, 44 + 32_000)
       return ChatHTTPResponse(body: #"{"transcript":"Recovered speech","language":"en"}"#)
-    case "/api/voice-io/polish/segments":
+    case ("POST", "/api/voice-io/polish/segments"):
       return ChatHTTPResponse(body: #"{"text":"Recovered speech"}"#)
     default: throw URLError(.unsupportedURL)
     }

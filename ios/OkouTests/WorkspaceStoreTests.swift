@@ -23,13 +23,12 @@ final class WorkspaceStoreTests: XCTestCase {
       case "/api/chat-thread-drafts":
         return ChatHTTPResponse(body: #"{"draftThreadIds":["\#(storeThreadID)","\#(otherID)"]}"#)
       case "/api/chat-drafts/composer", "/api/chat-threads/\(storeThreadID)/composer-draft":
+        guard request.httpMethod == "GET", request.url?.query == nil else {
+          throw URLError(.unsupportedURL)
+        }
         return ChatHTTPResponse(body: #"{"draftUserMessage":null,"draftAttachments":null}"#)
       case "/api/chat-threads/\(storeThreadID)/event-snapshot": return missingHistorySnapshot()
-      case "/api/chat-threads/\(storeThreadID)/event-rows":
-        let rows = [
-          historyEvent(sequence: 1, type: "output.message", payload: #"{"content":"Answer"}"#)
-        ]
-        return historyPage(rows: rows, lastSequence: 1)
+      case "/api/chat-threads/\(storeThreadID)/event-rows": return try answerHistoryPage(request)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: throw URLError(.unsupportedURL)
@@ -525,24 +524,18 @@ final class WorkspaceRefreshTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       case "/api/chat-thread-drafts":
         return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
-      case "/api/chat-drafts/composer":
+      case "/api/chat-drafts/composer"
+      where request.httpMethod == "GET" && request.url?.query == nil:
         return ChatHTTPResponse(body: "{\"draftUserMessage\":null,\"draftAttachments\":null}")
-      case "/api/chat-threads/\(storeThreadID)/composer-draft":
+      case "/api/chat-threads/\(storeThreadID)/composer-draft"
+      where request.httpMethod == "GET" && request.url?.query == nil:
         return ChatHTTPResponse(
           body: """
             {"draftUserMessage":{"version":1,"parts":[{"type":"text",\
             "text":"\(remoteDraft.withLock { $0 })"}]},"draftAttachments":null}
             """)
       case "/api/chat-threads/\(storeThreadID)/event-snapshot": return missingHistorySnapshot()
-      case "/api/chat-threads/\(storeThreadID)/event-rows":
-        let after = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-          .queryItems?.first { $0.name == "sinceSeqId" }?.value
-        let rows =
-          after == "0"
-          ? [
-            historyEvent(sequence: 1, type: "output.message", payload: "{\"content\":\"Answer\"}")
-          ] : []
-        return historyPage(rows: rows, lastSequence: 1)
+      case "/api/chat-threads/\(storeThreadID)/event-rows": return try answerHistoryPage(request)
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)

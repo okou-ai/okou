@@ -47,6 +47,15 @@ func historyPage(rows: [String], lastSequence: Int) -> ChatHTTPResponse {
       """)
 }
 
+/// A chat with one durable answer serves only the rows following the caller's validated cursor.
+func answerHistoryPage(_ request: URLRequest) throws -> ChatHTTPResponse {
+  let page = try requireChatEventRowsRequest(request, threadID: storeThreadID) {
+    $0 == 1 ? storeEventID(1) : nil
+  }
+  let answer = historyEvent(sequence: 1, type: "output.message", payload: #"{"content":"Answer"}"#)
+  return historyPage(rows: page.after == 0 ? [answer] : [], lastSequence: 1)
+}
+
 func storeEventID(_ sequence: Int) -> String {
   String(format: "50000000-0000-4000-8000-%012d", sequence)
 }
