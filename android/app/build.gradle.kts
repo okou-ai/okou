@@ -170,13 +170,24 @@ tasks.withType<Test>().configureEach {
             require(shardIndex != null && shardCount != null && shardIndex in 0 until shardCount) {
                 "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
             }
+            val shardOverrides =
+                if (shardCount == 3) {
+                    // CI reports show these two Compose suites together add about 135 seconds
+                    // of test work to shard 1, the busiest shard under the class-name hash.
+                    mapOf(
+                        "ai.okou.android.OkouAppTest" to 0,
+                        "ai.okou.android.chat.ConversationRouteTest" to 0,
+                    )
+                } else {
+                    emptyMap()
+                }
             exclude { candidate ->
                 val path = candidate.path
                 // Keep test classes and their nested classes on the same shard.
                 val className = path.removeSuffix(".class").substringBefore('$').replace('/', '.')
-                !candidate.isDirectory &&
-                    path.endsWith(".class") &&
-                    Math.floorMod(className.hashCode(), shardCount) != shardIndex
+                val assignedShard =
+                    shardOverrides[className] ?: Math.floorMod(className.hashCode(), shardCount)
+                !candidate.isDirectory && path.endsWith(".class") && assignedShard != shardIndex
             }
         }
     }

@@ -1,3 +1,4 @@
+import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
@@ -6,6 +7,7 @@ import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { computed, type Computed } from "ccstate";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { array, boolean, object, record, string } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
@@ -102,6 +104,47 @@ const installerOverridesDecoder = zodDriverValueDecoder(
   array(object({ userId: string(), switches: record(string(), boolean()) })),
 );
 
+function feishuInstallerOverrideRows(
+  args: { readonly orgId: string; readonly userId: string },
+  excludeActor: boolean,
+) {
+  const ownerId = feishuOrgInstallations.ownerUserId;
+  return contextJsonRows(
+    new QueryBuilder()
+      .select({
+        payload: contextJsonProjection({
+          userId: userFeatureSwitches.userId,
+          switches: userFeatureSwitches.switches,
+        }).as("payload"),
+      })
+      .from(userFeatureSwitches)
+      .where(
+        and(
+          eq(userFeatureSwitches.orgId, feishuOrgInstallations.orgId),
+          isNotNull(ownerId),
+          or(
+            eq(feishuOrgInstallations.platform, "lark"),
+            eq(feishuOrgInstallations.installationType, "official"),
+          ),
+          or(
+            ne(feishuOrgInstallations.installationType, "official"),
+            isNotNull(feishuOrgInstallations.setupCompletedAt),
+          ),
+          excludeActor
+            ? or(
+                ne(ownerId, args.userId),
+                ne(feishuOrgInstallations.orgId, args.orgId),
+              )
+            : undefined,
+          or(
+            eq(userFeatureSwitches.userId, ownerId),
+            eq(userFeatureSwitches.userId, ORG_SENTINEL_USER_ID),
+          ),
+        ),
+      ),
+  );
+}
+
 function createFeishuStoredLaunchContext(
   source: FeishuLaunchInput,
   purpose: "launch" | "recovery",
@@ -113,38 +156,9 @@ function createFeishuStoredLaunchContext(
       return undefined;
     }
     const db = get(db$);
-    const ownerId = feishuOrgInstallations.ownerUserId;
     const installerOverrides =
       purpose === "launch"
-        ? contextJsonRows(
-            db
-              .select({
-                payload: contextJsonProjection({
-                  userId: userFeatureSwitches.userId,
-                  switches: userFeatureSwitches.switches,
-                }).as("payload"),
-              })
-              .from(userFeatureSwitches)
-              .where(
-                and(
-                  eq(userFeatureSwitches.orgId, args.orgId),
-                  isNotNull(ownerId),
-                  or(
-                    eq(feishuOrgInstallations.platform, "lark"),
-                    eq(feishuOrgInstallations.installationType, "official"),
-                  ),
-                  or(
-                    ne(feishuOrgInstallations.installationType, "official"),
-                    isNotNull(feishuOrgInstallations.setupCompletedAt),
-                  ),
-                  actorFeatureSwitches$ ? ne(ownerId, args.userId) : undefined,
-                  or(
-                    eq(userFeatureSwitches.userId, ownerId),
-                    eq(userFeatureSwitches.userId, ORG_SENTINEL_USER_ID),
-                  ),
-                ),
-              ),
-          )
+        ? feishuInstallerOverrideRows(args, Boolean(actorFeatureSwitches$))
         : sql`'[]'::jsonb`;
     const [row] = await db
       .select({
@@ -154,8 +168,10 @@ function createFeishuStoredLaunchContext(
         chatType: chatFeishuContext.chatType,
         tenantKey: feishuOrgInstallations.feishuTenantKey,
         platform: feishuOrgInstallations.platform,
+        installationOrgId: feishuOrgInstallations.orgId,
         installationType: feishuOrgInstallations.installationType,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
         ownerUserId: feishuOrgInstallations.ownerUserId,
         chatId: chatFeishuContext.chatId,
         messageId: chatFeishuContext.messageId,
@@ -207,7 +223,7 @@ function createFeishuStoredLaunchContext(
         feishuOrgInstallations,
         and(
           eq(feishuOrgInstallations.id, chatFeishuContext.installationId),
-          eq(feishuOrgInstallations.orgId, args.orgId),
+          feishuAccountOwnerCondition(args),
         ),
       )
       .where(
@@ -250,12 +266,16 @@ export function createFeishuLaunchContext(
     const { row, args } = stored;
     const availability = feishuInstallationAvailabilityReadPlan({
       ...row,
-      orgId: args.orgId,
+      orgId: row.installationOrgId,
     });
     if (availability.kind === "resolved") {
       return availability.enabled ? requiredFeishuLaunchContext(row) : null;
     }
-    if (actorFeatureSwitches$ && availability.scope.userId === args.userId) {
+    if (
+      actorFeatureSwitches$ &&
+      row.installationOrgId === args.orgId &&
+      availability.scope.userId === args.userId
+    ) {
       const enabled = isFeishuInstallationFeatureEnabled(
         availability.scope.installationType,
         await get(actorFeatureSwitches$),

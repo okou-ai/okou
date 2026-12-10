@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.35.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.0...runner-remote-v0.35.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **runner-browser:** harden cdp policy and disarm idle vsock listener ([#55381](https://github.com/okou-ai/okou/issues/55381)) ([5485303](https://github.com/okou-ai/okou/commit/54853037a56916f5fc026fb56a9a4d029a97a781))
+
+## [0.35.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.34.3...runner-remote-v0.35.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** wire browser cdp proxy into guest rpc ([#55367](https://github.com/okou-ai/okou/issues/55367)) ([5c44748](https://github.com/okou-ai/okou/commit/5c447489462faf363dd42a9fc72e6a2cbe1fb3ad))
+
 ## [0.34.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.34.2...runner-remote-v0.34.3) (2026-12-10)
 
 ## [0.34.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.34.1...runner-remote-v0.34.2) (2026-12-09)

@@ -66,7 +66,6 @@ type FeishuConnectResult =
   | { readonly kind: "invalid" }
   | { readonly kind: "installation_not_found" }
   | { readonly kind: "setup_incomplete" }
-  | { readonly kind: "wrong_organization" }
   | {
       readonly kind: "success";
       readonly authorizationUrl: string;
@@ -100,6 +99,7 @@ const startFeishuAccountOAuth$ = command(
         ownerUserId: feishuOrgInstallations.ownerUserId,
         botName: feishuOrgInstallations.botName,
         setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(eq(feishuOrgInstallations.id, args.installationId))
@@ -107,9 +107,6 @@ const startFeishuAccountOAuth$ = command(
     signal.throwIfAborted();
     if (!installation) {
       return { kind: "installation_not_found" };
-    }
-    if (args.orgId !== installation.orgId) {
-      return { kind: "wrong_organization" };
     }
     if (
       !(await (async () => {
@@ -144,13 +141,14 @@ const startFeishuAccountOAuth$ = command(
       return { kind: "installation_not_found" };
     }
     const accountPlan = feishuConnectorAccountMutationReadPlan({
+      orgId: args.orgId,
       installationId: args.installationId,
       userId: args.userId,
     });
     const account = feishuConnectorAccountMutationFromRows(
       await db
         .select(accountPlan.columns)
-        .from(feishuOrgConnections)
+        .from(accountPlan.from)
         .where(accountPlan.condition)
         .limit(2),
     );
@@ -200,11 +198,6 @@ function legacyConnectResult(result: FeishuConnectResult): Response {
         feishuError: "Finish setting up this bot before connecting",
       });
     }
-    case "wrong_organization": {
-      return worksRedirect({
-        feishuError: "Switch to the organization connected to this bot",
-      });
-    }
     case "success": {
       return redirect(result.authorizationUrl);
     }
@@ -226,7 +219,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (!auth.orgId) {
     return worksRedirect({
-      feishuError: "Switch to the organization connected to this bot",
+      feishuError: "Select an organization for this connection",
     });
   }
   const result = await set(
@@ -275,17 +268,6 @@ const connectFromApp$ = command(async ({ get, set }, signal: AbortSignal) => {
     case "setup_incomplete": {
       return badRequestMessage("Finish setting up this bot before connecting");
     }
-    case "wrong_organization": {
-      return {
-        status: 403 as const,
-        body: {
-          error: {
-            message: "Switch to the organization connected to this bot",
-            code: "FORBIDDEN" as const,
-          },
-        },
-      };
-    }
     case "success": {
       return {
         status: 200 as const,
@@ -318,6 +300,7 @@ function browserInstallationReadPlan(installationId: string) {
       platform: feishuOrgInstallations.platform,
       installationType: feishuOrgInstallations.installationType,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+      removedAt: feishuOrgInstallations.removedAt,
       ownerUserId: feishuOrgInstallations.ownerUserId,
       appId: feishuOrgInstallations.appId,
       botName: feishuOrgInstallations.botName,
@@ -333,24 +316,13 @@ function browserMemberReadPlan(query: {
   return {
     columns: {
       userId: feishuOrgConnections.userId,
+      orgId: feishuOrgConnections.orgId,
       connectorId: feishuOrgConnections.connectorId,
     },
     condition: and(
       eq(feishuOrgConnections.installationId, query.installationId),
       eq(feishuOrgConnections.feishuOpenId, query.openId),
     ),
-  };
-}
-
-function wrongFeishuOrganization() {
-  return {
-    status: 403 as const,
-    body: {
-      error: {
-        message: "Switch to the organization connected to this bot",
-        code: "FORBIDDEN" as const,
-      },
-    },
   };
 }
 
@@ -369,6 +341,17 @@ function feishuBrowserStatus(
       openUrl: feishuBotOpenUrl(installation.appId, installation.platform),
     },
   };
+}
+
+function isFeishuBrowserMemberOwner(
+  connection: { readonly orgId: string | null; readonly userId: string },
+  auth: { readonly orgId: string; readonly userId: string },
+  installationOrgId: string,
+) {
+  return (
+    connection.userId === auth.userId &&
+    (connection.orgId ?? installationOrgId) === auth.orgId
+  );
 }
 
 const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -412,9 +395,6 @@ const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return notFound("Bot integration is unavailable");
   }
-  if (installation.orgId !== auth.orgId) {
-    return wrongFeishuOrganization();
-  }
   const connectionPlan = browserMemberReadPlan(query);
   const [connection] = await db
     .select(connectionPlan.columns)
@@ -422,7 +402,10 @@ const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(connectionPlan.condition)
     .limit(1);
   signal.throwIfAborted();
-  if (connection && connection.userId !== auth.userId) {
+  if (
+    connection &&
+    !isFeishuBrowserMemberOwner(connection, auth, installation.orgId)
+  ) {
     return conflict("This account is already connected");
   }
   const isConnected =

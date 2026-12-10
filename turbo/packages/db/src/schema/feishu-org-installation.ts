@@ -19,11 +19,9 @@ export const feishuOrgInstallations = pgTable(
         sql`${table.installationType} IN ('custom', 'official') AND (${table.installationType} = 'custom' OR ${table.platform} = 'lark')`,
       ),
       index("idx_feishu_org_installations_org").on(table.orgId),
-      uniqueIndex("idx_feishu_org_installations_org_platform").on(
-        table.orgId,
-        table.platform,
-        table.installationType,
-      ),
+      uniqueIndex("idx_feishu_org_installations_org_platform")
+        .on(table.orgId, table.platform, table.installationType)
+        .where(sql`${table.removedAt} IS NULL`),
       uniqueIndex("idx_feishu_org_installations_custom_connector").on(
         table.customConnectorId,
       ),

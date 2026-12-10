@@ -46,6 +46,8 @@ export function projectList(owner: ProjectOwner) {
           sortOrder: row.sortOrder,
           archived: row.archived,
           lastArchivedAt: row.lastArchivedAt?.toISOString() ?? null,
+          connectionId: row.connectionId,
+          path: row.path,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         };
@@ -72,6 +74,8 @@ export function projectById(owner: ProjectOwner, id: string) {
           sortOrder: row.sortOrder,
           archived: row.archived,
           lastArchivedAt: row.lastArchivedAt?.toISOString() ?? null,
+          connectionId: row.connectionId,
+          path: row.path,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         }
@@ -114,6 +118,8 @@ type ProjectMutation = {
   readonly archived?: boolean;
   readonly recallAt?: Date;
   readonly fromThreadId?: string;
+  readonly connectionId?: string;
+  readonly path?: string;
   readonly targetId?: string;
   readonly side?: "before" | "after";
 };
@@ -137,6 +143,7 @@ export function reserveProjectEventsSql(
 export function captureProjectOrder(
   owner: ProjectOwner,
   threadGate: SQL = sql`true`,
+  connectionGate: SQL = sql`true`,
 ) {
   return computed(async (get) => {
     const [captured] = parseRawRows(
@@ -144,16 +151,19 @@ export function captureProjectOrder(
         projects: array(projectSchema),
         seq: number(),
         validThread: boolean(),
+        validConnection: boolean(),
       }),
       await get(rawSqlReadDb$).execute(sql`
         SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
           'id',p.id,'name',p.name,'sortOrder',p.sort_order,
+          'connectionId',p.connection_id,'path',p.path,
           'createdAt',to_char(p.created_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'updatedAt',to_char(p.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
           FROM projects p WHERE ${scopeSql(owner)}),'[]'::jsonb) AS projects,
         COALESCE((SELECT last_seq_id::float8 FROM project_event_sequences
           WHERE user_id=${owner.userId} AND org_id=${owner.orgId}),0) AS seq,
-        ${threadGate} AS "validThread"`),
+        ${threadGate} AS "validThread",
+        ${connectionGate} AS "validConnection"`),
     );
     if (!captured) {
       throw new Error("Project ordering capture is missing");
@@ -165,7 +175,9 @@ export function captureProjectOrder(
 function validProjectMutation(input: ProjectMutation) {
   return (
     isFreshProjectOperation(input.eventId, now()) &&
-    (input.kind !== "created" || input.id === input.eventId)
+    (input.kind !== "created" ||
+      (input.id === input.eventId &&
+        (input.connectionId === undefined) === (input.path === undefined)))
   );
 }
 
@@ -182,6 +194,9 @@ function receiptMatches(
     receipt.fromThreadId === (input.fromThreadId ?? null) &&
     receipt.reorderTargetId === (input.targetId ?? null) &&
     receipt.reorderSide === (input.side ?? null) &&
+    (input.kind !== "created" ||
+      (receipt.connectionId === (input.connectionId ?? null) &&
+        receipt.path === (input.path ?? null))) &&
     (input.kind === "deleted" ||
       input.kind === "sort_updated" ||
       (input.archived === undefined
@@ -190,15 +205,20 @@ function receiptMatches(
   );
 }
 
+interface ProjectMutationGates {
+  readonly threadGate: SQL;
+  readonly connectionGate: SQL;
+}
+
 function projectChangeSql(
   owner: ProjectOwner,
   input: ProjectMutation,
   ranks: readonly { projectId: string; sortOrder: string }[],
   tail: string | null,
-  threadGate: SQL,
+  gates: ProjectMutationGates,
 ) {
   return input.kind === "created"
-    ? sql`INSERT INTO projects (id,user_id,org_id,name,sort_order) SELECT ${input.id}::uuid,${owner.userId},${owner.orgId},${input.name},${tail} FROM reserved WHERE ${threadGate} AND (${input.fromThreadId ?? null}::uuid IS NULL OR EXISTS(SELECT 1 FROM detached)) RETURNING id,name,sort_order,last_archived_at`
+    ? sql`INSERT INTO projects (id,user_id,org_id,name,sort_order,connection_id,path) SELECT ${input.id}::uuid,${owner.userId},${owner.orgId},${input.name},${tail},${input.connectionId ?? null}::uuid,${input.path ?? null}::text FROM reserved WHERE ${gates.threadGate} AND ${gates.connectionGate} AND (${input.fromThreadId ?? null}::uuid IS NULL OR EXISTS(SELECT 1 FROM detached)) RETURNING id,name,sort_order,last_archived_at,connection_id,path`
     : input.kind === "renamed"
       ? sql`UPDATE projects p SET name=COALESCE(${input.name ?? null},p.name),
           archived=COALESCE(${input.archived ?? null},p.archived),
@@ -207,22 +227,22 @@ function projectChangeSql(
         WHERE p.id=${input.id}::uuid AND ${scopeSql(owner)}
           AND EXISTS(SELECT 1 FROM reserved)
           ${input.recallAt ? sql`AND p.archived AND p.last_archived_at < ${input.recallAt.toISOString()}::timestamp` : sql.empty()}
-        RETURNING id,name,sort_order,last_archived_at`
+        RETURNING id,name,sort_order,last_archived_at,NULL::uuid AS connection_id,NULL::text AS path`
       : input.kind === "deleted"
-        ? sql`DELETE FROM projects p WHERE p.id=${input.id}::uuid AND ${scopeSql(owner)} AND EXISTS(SELECT 1 FROM reserved) AND (SELECT count(*) FROM detached)>=0 RETURNING id,name,sort_order,last_archived_at`
+        ? sql`DELETE FROM projects p WHERE p.id=${input.id}::uuid AND ${scopeSql(owner)} AND EXISTS(SELECT 1 FROM reserved) AND (SELECT count(*) FROM detached)>=0 RETURNING id,name,sort_order,last_archived_at,NULL::uuid AS connection_id,NULL::text AS path`
         : sql`UPDATE projects p SET sort_order=v.sort_order,updated_at=timezone('UTC',now()) FROM (VALUES ${sql.join(
             ranks.map((rank) => {
               return sql`(${rank.projectId}::uuid,${rank.sortOrder}::text)`;
             }),
             sql`,`,
-          )}) AS v(id,sort_order) WHERE p.id=v.id AND ${scopeSql(owner)} AND EXISTS(SELECT 1 FROM reserved) RETURNING p.id,p.name,p.sort_order,p.last_archived_at`;
+          )}) AS v(id,sort_order) WHERE p.id=v.id AND ${scopeSql(owner)} AND EXISTS(SELECT 1 FROM reserved) RETURNING p.id,p.name,p.sort_order,p.last_archived_at,NULL::uuid AS connection_id,NULL::text AS path`;
 }
 
 function projectMutationStatement(
   owner: ProjectOwner,
   input: ProjectMutation,
   captured: { projects: Project[]; seq: number },
-  threadGate: SQL,
+  gates: ProjectMutationGates,
 ) {
   const ranks =
     input.kind === "sort_updated" && input.targetId && input.side
@@ -251,11 +271,11 @@ function projectMutationStatement(
     captured.seq,
     Math.max(1, ranks.length),
   );
-  const change = projectChangeSql(owner, input, ranks, tail, threadGate);
+  const change = projectChangeSql(owner, input, ranks, tail, gates);
   const detach =
     input.kind === "deleted"
       ? sql`UPDATE chat_threads t SET project_id=NULL,updated_at=timezone('UTC',now()) WHERE t.project_id=${input.id}::uuid AND EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND ${scopeSql(owner)}) AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`
-      : sql`UPDATE chat_threads t SET project_id=${input.id}::uuid,updated_at=timezone('UTC',now()) WHERE t.id=${input.fromThreadId ?? null}::uuid AND t.user_id=${owner.userId} AND ${threadGate} AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`;
+      : sql`UPDATE chat_threads t SET project_id=${input.id}::uuid,updated_at=timezone('UTC',now()) WHERE t.id=${input.fromThreadId ?? null}::uuid AND t.user_id=${owner.userId} AND ${gates.threadGate} AND ${gates.connectionGate} AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`;
   const threadEventId =
     input.kind === "created"
       ? sql`${input.eventId}::uuid`
@@ -273,21 +293,42 @@ function projectMutationStatement(
       thread_published AS (INSERT INTO chat_thread_events(id,user_id,org_id,seq_id,chat_thread_id,kind,project_id)
         SELECT ${threadEventId},${owner.userId},${owner.orgId},r.last_seq_id-(SELECT count(*) FROM detached)+row_number() OVER(ORDER BY d.id),d.id,'project_updated',${membership}
         FROM detached d CROSS JOIN thread_reserved r RETURNING id),
-      published AS (INSERT INTO project_events(id,user_id,org_id,seq_id,project_id,kind,name,sort_order,archived,last_archived_at,from_thread_id,reorder_target_id,reorder_side)
+      published AS (INSERT INTO project_events(id,user_id,org_id,seq_id,project_id,kind,name,sort_order,archived,last_archived_at,connection_id,path,from_thread_id,reorder_target_id,reorder_side)
         SELECT CASE WHEN c.id=${input.id}::uuid THEN ${input.eventId}::uuid ELSE gen_random_uuid() END,
           ${owner.userId},${owner.orgId},r.last_seq_id-${Math.max(1, ranks.length)}+row_number() OVER(ORDER BY (c.id<>${input.id}::uuid),c.id),
-          c.id,${input.kind}::project_event_kind,c.name,c.sort_order,${input.archived ?? null}::boolean,c.last_archived_at,${input.fromThreadId ?? null}::uuid,
+          c.id,${input.kind}::project_event_kind,c.name,c.sort_order,${input.archived ?? null}::boolean,c.last_archived_at,c.connection_id,c.path,${input.fromThreadId ?? null}::uuid,
           ${input.targetId ?? null}::uuid,${input.side ?? null}::text
         FROM changed c CROSS JOIN reserved r RETURNING project_id)
       SELECT EXISTS(SELECT 1 FROM published) AS written, EXISTS(SELECT 1 FROM reserved) AS reserved`;
 }
 
+function projectMutationGates(
+  owner: ProjectOwner,
+  input: ProjectMutation,
+): ProjectMutationGates {
+  return {
+    threadGate:
+      input.fromThreadId === undefined
+        ? sql`true`
+        : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`,
+    connectionGate:
+      input.kind === "created" && input.connectionId !== undefined
+        ? sql`EXISTS (SELECT 1 FROM computer_use_hosts h WHERE h.id=${input.connectionId}::uuid AND h.user_id=${owner.userId} AND h.org_id=${owner.orgId} AND h.revoked_at IS NULL)`
+        : sql`true`,
+  };
+}
+
 function projectMutationAvailability(
   input: ProjectMutation,
-  captured: { validThread: boolean; projects: Project[] },
-): "missing" | "conflict" | null {
+  captured: {
+    validThread: boolean;
+    validConnection: boolean;
+    projects: Project[];
+  },
+): "missing" | "conflict" | "duplicate_folder" | null {
   if (
     !captured.validThread ||
+    !captured.validConnection ||
     (input.kind !== "created" &&
       !captured.projects.some((project) => {
         return project.id === input.id;
@@ -299,11 +340,66 @@ function projectMutationAvailability(
   ) {
     return "missing";
   }
+  if (
+    input.kind === "created" &&
+    input.connectionId !== undefined &&
+    input.path !== undefined &&
+    captured.projects.some((project) => {
+      return (
+        project.connectionId === input.connectionId &&
+        project.path === input.path
+      );
+    })
+  ) {
+    return "duplicate_folder";
+  }
   return input.kind === "sort_updated" &&
     (input.targetId === input.id || !input.targetId || !input.side)
     ? "conflict"
     : null;
 }
+
+const resolvePostConflictOutcome$ = command(
+  async (
+    { get },
+    owner: ProjectOwner,
+    input: ProjectMutation,
+    signal: AbortSignal,
+  ): Promise<"written" | "conflict" | "duplicate_folder"> => {
+    const read = get(db$);
+    const [accepted] = await read
+      .select()
+      .from(projectEvents)
+      .where(eq(projectEvents.id, input.eventId));
+    signal.throwIfAborted();
+    if (accepted) {
+      return receiptMatches(owner, input, accepted) ? "written" : "conflict";
+    }
+    if (
+      input.kind === "created" &&
+      input.connectionId !== undefined &&
+      input.path !== undefined
+    ) {
+      const [duplicate] = await read
+        .select({ id: projects.id })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.orgId, owner.orgId),
+            eq(projects.userId, owner.userId),
+            eq(projects.connectionId, input.connectionId),
+            eq(projects.path, input.path),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (duplicate) {
+        return "duplicate_folder";
+      }
+    }
+    return "conflict";
+  },
+);
 
 /** Receipt insertion has no conflict-ignore: a raced duplicate rolls back every CTE. */
 export const mutateProject$ = command(
@@ -312,12 +408,11 @@ export const mutateProject$ = command(
     owner: ProjectOwner,
     input: ProjectMutation,
     signal: AbortSignal,
-  ): Promise<"written" | "missing" | "conflict"> => {
+  ): Promise<"written" | "missing" | "conflict" | "duplicate_folder"> => {
     if (!validProjectMutation(input)) {
       return "conflict";
     }
-    const read = get(db$);
-    const existing = await read
+    const existing = await get(db$)
       .select()
       .from(projectEvents)
       .where(eq(projectEvents.id, input.eventId));
@@ -326,13 +421,12 @@ export const mutateProject$ = command(
     if (receipt) {
       return receiptMatches(owner, input, receipt) ? "written" : "conflict";
     }
-    const threadGate =
-      input.fromThreadId === undefined
-        ? sql`true`
-        : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`;
+    const gates = projectMutationGates(owner, input);
     // Capture the ordering and its event fence together. The existing owner
     // sequence arbitrates publication; stale calculations never mutate rows.
-    const captured = await get(captureProjectOrder(owner, threadGate));
+    const captured = await get(
+      captureProjectOrder(owner, gates.threadGate, gates.connectionGate),
+    );
     signal.throwIfAborted();
     const unavailable = projectMutationAvailability(input, captured);
     if (unavailable) {
@@ -343,7 +437,7 @@ export const mutateProject$ = command(
         return parseRawRows(
           object({ written: boolean(), reserved: boolean() }),
           await set(writeDb$).execute(
-            projectMutationStatement(owner, input, captured, threadGate),
+            projectMutationStatement(owner, input, captured, gates),
           ),
         );
       })(),
@@ -368,14 +462,7 @@ export const mutateProject$ = command(
         throw error;
       }
     }
-    const [accepted] = await read
-      .select()
-      .from(projectEvents)
-      .where(eq(projectEvents.id, input.eventId));
-    signal.throwIfAborted();
-    return accepted && receiptMatches(owner, input, accepted)
-      ? "written"
-      : "conflict";
+    return await set(resolvePostConflictOutcome$, owner, input, signal);
   },
 );
 

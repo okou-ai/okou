@@ -28,6 +28,7 @@ import {
   webhookStoragesPrepareContract,
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { array, looseObject, string, type infer as zInfer } from "zod";
@@ -67,6 +68,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { memoryArchive } from "./helpers/public-runner-memory";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -1344,6 +1346,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           modelProvider: "claude-code-oauth-token",
           selectedModel: CLAUDE_MODEL,
           promptPreview: promptPreviewExpected,
+          debugRun: false,
         }),
       );
       const memory = launched.execution.startupInputs.memory;
@@ -1600,6 +1603,29 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(runAfterLateFailure.status).toBe("completed");
       expect(runAfterLateFailure.failureReason).toBeUndefined();
+
+      if (!setup.actor.orgId) {
+        throw new Error("Expected a workspace actor");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: setup.actor.userId,
+          orgId: setup.actor.orgId,
+          orgRole: setup.actor.orgRole,
+        },
+        { [FeatureSwitchKey.OkouDebug]: true },
+      );
+      const debugLaunched = await setup.launchChatRun({
+        prompt: "Record debugRun in dispatch snapshot",
+        model: CLAUDE_MODEL,
+      });
+      expect(ingest.context(debugLaunched.runId)).toContainEqual(
+        expect.objectContaining({
+          recordType: "run-dispatch",
+          debugRun: true,
+        }),
+      );
     },
   );
 

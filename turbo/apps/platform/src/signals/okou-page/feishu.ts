@@ -108,6 +108,7 @@ interface FeishuWorkspaceStatus {
 
 export interface FeishuBotInstallation extends Pick<
   FeishuInstallationStatus,
+  | "canManage"
   | "isConnected"
   | "connectedUserName"
   | "appId"
@@ -130,6 +131,7 @@ function toFeishuBotInstallation(
   data: FeishuBotInstallation,
 ): FeishuBotInstallation {
   return {
+    canManage: data.canManage,
     id: data.id,
     isConnected: data.isConnected,
     connectedUserName: data.connectedUserName ?? null,

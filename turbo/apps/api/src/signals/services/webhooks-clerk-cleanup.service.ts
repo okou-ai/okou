@@ -1,3 +1,4 @@
+import { deleteFeishuOwnerAccounts$ } from "./feishu-account-cleanup.service";
 import { eraseOnboardingDrafts$ } from "./onboarding-draft.service";
 import { deletePersonalInstructions$ } from "./personal-instructions.service";
 import { deleteMarketingContentGrants$ } from "./marketing-handoff.service";
@@ -243,6 +244,7 @@ export const cleanupClerkDeletedOrg$ = command(
   async ({ set }, orgId: string, signal: AbortSignal): Promise<void> => {
     const owner = { kind: "organization", orgId } as const;
     await set(deleteTeamsOwnerAccounts$, owner, signal);
+    await set(deleteFeishuOwnerAccounts$, owner, signal);
     await set(deleteWechatOwnerData$, owner, signal);
     await set(deleteEmailOwnerData$, owner, signal);
     await set(stopClerkDeletedOwnerSchedules$, owner, signal);
@@ -268,6 +270,7 @@ export const cleanupClerkDeletedUser$ = command(
     await set(deleteFeatureGuideReceipts$, userId, signal);
     await set(deleteMarketingContentGrants$, userId, signal);
     await set(deleteTeamsOwnerAccounts$, owner, signal);
+    await set(deleteFeishuOwnerAccounts$, owner, signal);
     await set(deleteWechatOwnerData$, owner, signal);
     await set(deleteEmailOwnerData$, owner, signal);
     await set(stopClerkDeletedOwnerSchedules$, owner, signal);

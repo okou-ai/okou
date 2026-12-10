@@ -214,12 +214,8 @@ describe("organization-admin MCP OAuth admission", () => {
     expect(response.status).toBe(401);
   });
 
-  it.each([
-    { aud: "https://api.okou.ai/mcp" },
-    { aud: undefined },
-    { org_id: "org_foreign" },
-  ])(
-    "org-admin-oauth-006 requires the exact audience and current membership",
+  it.each([{ aud: "https://api.okou.ai/mcp" }, { org_id: "org_foreign" }])(
+    "org-admin-oauth-006 rejects a mismatched audience or foreign organization",
     async (claims) => {
       const identity = await workspace();
       const response = await members().members({

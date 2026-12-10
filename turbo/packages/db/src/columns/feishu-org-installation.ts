@@ -35,6 +35,7 @@ export function feishuOrgInstallationColumns() {
     callbackVerifiedAt: timestamp("callback_verified_at"),
     setupCompletedAt: timestamp("setup_completed_at"),
     messageReceivedAt: timestamp("message_received_at"),
+    removedAt: timestamp("removed_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   };

@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.118.2](https://github.com/okou-ai/okou/compare/android-v0.118.1...android-v0.118.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **android:** standardize multi-step settings sheet motion ([#55400](https://github.com/okou-ai/okou/issues/55400)) ([957d15d](https://github.com/okou-ai/okou/commit/957d15dad18a0e70f135247b96964cf21d42aea7))
+
+## [0.118.1](https://github.com/okou-ai/okou/compare/android-v0.118.0...android-v0.118.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **android:** report link clipboard failures ([#55385](https://github.com/okou-ai/okou/issues/55385)) ([9a6b66d](https://github.com/okou-ai/okou/commit/9a6b66d4339086cef291706081b6fb2a54cc8c42))
+* **android:** resolve minor license failure punctuation and design spec mismatches ([#55404](https://github.com/okou-ai/okou/issues/55404)) ([df11add](https://github.com/okou-ai/okou/commit/df11add49b12ae1397205205728a35c4ad6b6492))
+* **android:** unify conversation resource card spec, trailing tint, and browser read-failure color ([#55399](https://github.com/okou-ai/okou/issues/55399)) ([fcdbeee](https://github.com/okou-ai/okou/commit/fcdbeeedfe6716d153fa6a6752ff337f4098cf6a))
+
+
+### CI
+
+* **android:** rebalance debug jvm test shards ([#55387](https://github.com/okou-ai/okou/issues/55387)) ([01274a8](https://github.com/okou-ai/okou/commit/01274a88e521e180a03bed3f861e222697dbcc7f))
+
+
+### Documentation
+
+* **android:** update state-and-feedback data patterns and write-reconciliation rules ([#55389](https://github.com/okou-ai/okou/issues/55389)) ([1a4d61c](https://github.com/okou-ai/okou/commit/1a4d61c5e2d9abe1a9e71df82b927396e143baf0))
+
+## [0.118.0](https://github.com/okou-ai/okou/compare/android-v0.117.0...android-v0.118.0) (2026-12-10)
+
+
+### Features
+
+* **android:** add personal banking access cards and account review ([#55352](https://github.com/okou-ai/okou/issues/55352)) ([a039b46](https://github.com/okou-ai/okou/commit/a039b46d7ba463c42cbd4d0230d0f934ddc8054b))
+
+
+### Bug Fixes
+
+* **android:** report conversation clipboard failures ([#55347](https://github.com/okou-ai/okou/issues/55347)) ([6ba972b](https://github.com/okou-ai/okou/commit/6ba972be4dd6837e038624e31d8ea93ac0cc8289))
+
 ## [0.117.0](https://github.com/okou-ai/okou/compare/android-v0.116.0...android-v0.117.0) (2026-12-09)
 
 

@@ -15,6 +15,8 @@ import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
+import { createStore } from "ccstate";
+import { seedOrgMembership$ } from "./org-membership";
 import { HttpResponse, http } from "msw";
 import { expect } from "vitest";
 import { boolean, object, string } from "zod";
@@ -124,6 +126,7 @@ async function installArtifactFeishuWithClients(
     }[];
   } = {},
 ) {
+  const memberships = createStore();
   const appId = `cli_${randomUUID()}`;
   const ownerOpenId = `ou_${randomUUID()}`;
   const tenantKey = `tenant_${randomUUID()}`;
@@ -321,6 +324,18 @@ async function installArtifactFeishuWithClients(
     return messageId;
   }
   async function prepareBind(user: ApiTestUser, memberOpenId: string) {
+    if (!user.orgId) {
+      throw new Error("Connecting a Feishu account requires an execution org");
+    }
+    await memberships.set(
+      seedOrgMembership$,
+      {
+        ...user,
+        orgId: user.orgId,
+        role: user.orgRole === "org:member" ? "member" : "admin",
+      },
+      context.signal,
+    );
     actorsById.set(user.userId, user);
     const messageId = await message(memberOpenId, "connect artifact viewer");
     return { user, memberOpenId, messageId };
@@ -368,19 +383,24 @@ async function installArtifactFeishuWithClients(
     if (!state) {
       throw new Error("Expected the public Feishu OAuth state");
     }
-    return { memberOpenId: prepared.memberOpenId, state };
+    return { memberOpenId: prepared.memberOpenId, user: prepared.user, state };
   }
   async function finishBindOauth(started: {
+    readonly user: ApiTestUser;
     readonly memberOpenId: string;
     readonly state: string;
   }) {
     const code = `annotation-${randomUUID()}`;
     openIdByCode.set(code, started.memberOpenId);
-    await accept(
+    const completed = await accept(
       clients.oauth.callback({
+        extraHeaders: { cookie: `__session=${started.user.userId}` },
         query: { code, responseMode: "json", state: started.state },
       }),
       [200],
+    );
+    expect(completed.body.redirectUrl).toContain(
+      `https://applink.${platform === "lark" ? "larksuite.com" : "feishu.cn"}`,
     );
   }
   async function bind(user: ApiTestUser, memberOpenId: string) {
@@ -389,6 +409,11 @@ async function installArtifactFeishuWithClients(
     const started = await startBindOauth(prepared);
     await finishBindOauth(started);
   }
+  await memberships.set(
+    seedOrgMembership$,
+    { ...actor, role: "admin" },
+    context.signal,
+  );
   const membersToBind = [
     ...(options.bindOwner === false
       ? []
@@ -430,6 +455,31 @@ async function installArtifactFeishuWithClients(
       installClerkSessionRouter(context, actor, actorsById);
       await accept(
         client.remove({ headers: { authorization: "Bearer clerk-session" } }),
+        [200, 404],
+      );
+      await flushWaitUntilForTest();
+    },
+    async restore() {
+      installClerkSessionRouter(context, actor, actorsById);
+      const restored = await accept(
+        client.setup({
+          headers: { authorization: "Bearer clerk-session" },
+          body: {
+            appId,
+            appSecret: "annotation-feishu-secret",
+            verificationToken,
+            encryptKey,
+          },
+        }),
+        [200],
+      );
+      expect(restored.body.installationId).toBe(installationId);
+      await accept(
+        client.updateInstallation({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { installationId },
+          body: { setupCompleted: true },
+        }),
         [200],
       );
       await flushWaitUntilForTest();

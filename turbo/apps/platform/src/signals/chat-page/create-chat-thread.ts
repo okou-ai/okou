@@ -198,7 +198,6 @@ import {
   type ChatForwardComposerFactory,
 } from "./chat-thread-feedback.ts";
 import { createForwardChatComposerSignals } from "../okou-page/workspace-composer-signals.ts";
-import { createThreadWorkspaceSignals } from "../okou-page/thread-workspace.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
@@ -3717,13 +3716,8 @@ function createChatThreadComposerSignals(
       };
     },
   );
-  const workspace =
-    options.forward !== undefined || options.inPlace
-      ? undefined
-      : createThreadWorkspaceSignals(options.chatEvents.threadId);
   return createComposerSignals({
     connector: options.connector,
-    ...(workspace ? { workspace } : {}),
     draft: {
       signals: options.draft,
       load$: options.forward ? noOpComposerDraftAction$ : options.loadDraft$,

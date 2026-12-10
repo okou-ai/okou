@@ -11,6 +11,48 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.12.1](https://github.com/okou-ai/okou/compare/api-v3.12.0...api-v3.12.1) (2026-12-10)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.932.4
+    * @okouai/db bumped to 3.5.5
+    * @okouai/pi-agent-runtime bumped to 1.54.11
+
+## [3.12.0](https://github.com/okou-ai/okou/compare/api-v3.11.0...api-v3.12.0) (2026-12-10)
+
+
+### Features
+
+* **api:** authorize slack reads in the run source conversation ([#55383](https://github.com/okou-ai/okou/issues/55383)) ([94047ed](https://github.com/okou-ai/okou/commit/94047eda4257feceb319f92d2d8a2fa9f29b9df0))
+* **api:** record debugRun in run-dispatch Axiom context snapshot ([#55398](https://github.com/okou-ai/okou/issues/55398)) ([1c4c1b6](https://github.com/okou-ai/okou/commit/1c4c1b6e15db18cd836b8258cf64da1b2d619816))
+
+
+### Bug Fixes
+
+* **api:** allow clerk oauth tokens without aud claim ([#55406](https://github.com/okou-ai/okou/issues/55406)) ([0a0a678](https://github.com/okou-ai/okou/commit/0a0a67831f424798878500c276627d98d8972461))
+* **api:** avoid pinning lark installs to a full unique index ([#55393](https://github.com/okou-ai/okou/issues/55393)) ([fdfb50b](https://github.com/okou-ai/okou/commit/fdfb50b0891b38e2f260ee9517d5b4fc2c4bf5a0))
+
+## [3.11.0](https://github.com/okou-ai/okou/compare/api-v3.10.2...api-v3.11.0) (2026-12-10)
+
+
+### Features
+
+* **app:** add audit history page with task journey and split views ([#55327](https://github.com/okou-ai/okou/issues/55327)) ([dd2919f](https://github.com/okou-ai/okou/commit/dd2919f6020606f38159655ab27aa4f786a19e73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.10.0
+    * @okouai/core bumped to 8.932.3
+    * @okouai/db bumped to 3.5.4
+    * @okouai/pi-agent-runtime bumped to 1.54.10
+
 ## [3.10.2](https://github.com/okou-ai/okou/compare/api-v3.10.1...api-v3.10.2) (2026-12-10)
 
 

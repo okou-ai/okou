@@ -1508,7 +1508,10 @@ function FeishuBotList({
       {bots.map((bot, index) => {
         return (
           <div key={bot.id ?? bot.appId}>
-            <FeishuBotRow bot={bot} isAdmin={isAdmin} />
+            <FeishuBotRow
+              bot={bot}
+              isAdmin={isAdmin && bot.canManage !== false}
+            />
             {index < bots.length - 1 ? (
               <div className="mx-5 border-b border-border/50" />
             ) : null}
@@ -1549,7 +1552,11 @@ function FeishuBotsCard({
             { provider },
           )}
         </h2>
-        {customEnabled && isAdmin && bots.length === 0 ? (
+        {customEnabled &&
+        isAdmin &&
+        !bots.some((bot) => {
+          return bot.canManage !== false;
+        }) ? (
           <Link
             pathname={
               platform === "lark"

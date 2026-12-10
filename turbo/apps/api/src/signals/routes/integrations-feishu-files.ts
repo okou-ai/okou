@@ -1,3 +1,4 @@
+import { feishuRunSource } from "../services/feishu-run-source.service";
 import { defaultFeishuInstallationFilter } from "../services/feishu-installation-selection";
 import { feishuRequestPlatform$ } from "../context/feishu-platform";
 import {
@@ -110,10 +111,19 @@ const resolveInstallation$ = command(
     args: {
       readonly platform?: FeishuPlatform;
       readonly orgId: string;
+      readonly userId: string;
+      readonly runId?: string;
+      readonly chat?: string;
+      readonly user?: string;
       readonly installationId: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<InstallationResolution> => {
+    const source = await get(feishuRunSource(args));
+    signal.throwIfAborted();
+    if (source) {
+      return { kind: "resolved", id: source.id };
+    }
     const installations = await get(db$)
       .select({ id: feishuOrgInstallations.id })
       .from(feishuOrgInstallations)
@@ -266,6 +276,7 @@ const authorizeFileDelivery$ = command(
     args: {
       orgId: string;
       userId: string;
+      runId?: string;
       installationId: string;
       body: FeishuUploadCompleteBody;
     },
@@ -277,6 +288,7 @@ const authorizeFileDelivery$ = command(
         {
           orgId: args.orgId,
           userId: args.userId,
+          runId: args.runId,
           installationId: args.installationId,
           user: args.body.user,
           chat: args.body.chat,
@@ -354,6 +366,8 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
     resolveInstallation$,
     {
       orgId: auth.orgId,
+      userId: auth.userId,
+      runId: "runId" in auth ? auth.runId : undefined,
       installationId: target.installationId,
       platform: get(feishuRequestPlatform$),
     },
@@ -373,6 +387,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
       {
         orgId: auth.orgId,
         userId: auth.userId,
+        runId: "runId" in auth ? auth.runId : undefined,
         installationId: installation.id,
         messageId: target.messageId,
         write: false,
@@ -447,7 +462,10 @@ const initUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     signal.throwIfAborted();
-    if (!isFeatureEnabled(FeatureSwitchKey.LarkIntegration, context)) {
+    if (
+      !isFeatureEnabled(FeatureSwitchKey.LarkIntegration, context) &&
+      !isFeatureEnabled(FeatureSwitchKey.LarkOfficialBot, context)
+    ) {
       return apiError(403, "FORBIDDEN", "Lark integration is not enabled");
     }
   }
@@ -588,6 +606,10 @@ const completeUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
     resolveInstallation$,
     {
       orgId: auth.orgId,
+      userId: auth.userId,
+      runId,
+      chat: body.chat,
+      user: body.user,
       installationId: body.installationId,
       platform: get(feishuRequestPlatform$),
     },
@@ -604,6 +626,7 @@ const completeUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
   const accessArgs = {
     orgId: auth.orgId,
     userId: auth.userId,
+    runId,
     installationId: installation.id,
     body,
   };

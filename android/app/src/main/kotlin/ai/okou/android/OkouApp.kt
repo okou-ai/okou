@@ -882,6 +882,7 @@ internal fun OkouApp(
     val developerOptionsPosition = rememberScrollState()
     settingsVisibility(settings.takeUnless { showingDirectConnector || showingDirectWorkflow })
     val conversations = rememberConversationUiState()
+    val copyFeedback = remember(chats) { ConversationCopyFeedback() }
     val conversationNavigationErrors =
         remember(chats) {
             mutableStateListOf<ConversationNavigationError>()
@@ -2483,15 +2484,19 @@ internal fun OkouApp(
     LaunchedEffect(suspendedReadVisit) {
         suspendedReadVisit?.showRunActivity(null)
     }
+    val copyFeedbackThreadId =
+        visibleConversationId ?: provisionalId?.takeIf { detailPaneVisible && !conversationMissing }
     if (visibleConversationId != null) {
-        DisposableEffect(codeReading, visibleConversationId) {
-            codeReading.showFeedbackFor(visibleConversationId)
+        DisposableEffect(visibleConversationId) {
             onDispose {
                 // The destination can already have its own navigation error.
                 conversationNavigationErrors.removeAll { it.threadId == visibleConversationId }
-                codeReading.showFeedbackFor(null)
             }
         }
+    }
+    DisposableEffect(copyFeedback, copyFeedbackThreadId) {
+        copyFeedback.showFor(copyFeedbackThreadId)
+        onDispose { copyFeedback.showFor(null) }
     }
     DisposableEffect(controls, visibleConversationId) {
         controls?.showActionFeedbackFor(visibleConversationId)
@@ -2575,9 +2580,8 @@ internal fun OkouApp(
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
             runControls = runActions,
-            copyFeedback =
-                codeReading.copyFeedback.takeIf { visibleConversationId != null }.orEmpty(),
-            dismissCopyFeedback = codeReading::dismissFeedback,
+            copyFeedback = copyFeedback.noticesFor(copyFeedbackThreadId),
+            dismissCopyFeedback = copyFeedback::dismiss,
             visibleWorkflowId =
                 workflowRoute.id.takeIf { showingDirectWorkflow || hubSelectedWorkflowId != null },
             confirmingProjectDelete = confirmingProjectDelete,
@@ -4083,6 +4087,9 @@ internal fun OkouApp(
                                                     onLink = ::openMessageLink,
                                                     onBrowserUnavailable =
                                                         ::reportBrowserUnavailable,
+                                                    onCopyFeedback = {
+                                                        copyFeedback.report(target.id, it)
+                                                    },
                                                     canOpenTriggerLink = ::canOpenTriggerLink,
                                                     linkFocusKey = linkFocusKey,
                                                     onLinkFocusRestored = {
@@ -4237,6 +4244,12 @@ internal fun OkouApp(
                                                             usageAuthorized = workspaceReady,
                                                             onBrowserUnavailable =
                                                                 ::reportBrowserUnavailable,
+                                                            onCopyFeedback = {
+                                                                copyFeedback.report(
+                                                                    provisionalId,
+                                                                    it,
+                                                                )
+                                                            },
                                                             workflowOverlay = workflowOverlay,
                                                             feedback =
                                                                 conversationSnackbar.takeIf {

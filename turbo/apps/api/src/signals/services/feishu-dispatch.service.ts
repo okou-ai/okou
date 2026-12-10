@@ -68,6 +68,7 @@ export interface FeishuDispatchInstallation {
 }
 
 export interface FeishuDispatchConnection {
+  readonly orgId: string;
   readonly id: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -462,7 +463,7 @@ const handleDisconnectCommand$ = command(async function handleDisconnectCommand(
   signal.throwIfAborted();
   await db.execute(
     feishuCommandDisconnectSql({
-      orgId: args.installation.orgId,
+      orgId: args.connection.orgId,
       userId: args.connection.userId,
       installationId: args.message.installationId,
       memberId: args.connection.id,

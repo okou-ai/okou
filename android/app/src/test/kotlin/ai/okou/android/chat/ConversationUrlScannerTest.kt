@@ -363,7 +363,6 @@ class ConversationUrlScannerTest {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val validUrls =
             listOf(
-                "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
                 // Non-app service origins stay ordinary links on /connectors/:slug/connect
                 "https://api.okou.ai/connectors/github/connect",

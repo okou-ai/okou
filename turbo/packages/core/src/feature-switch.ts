@@ -53,6 +53,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description: "Let workflow owners share with workspace viewers or editors.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
@@ -376,6 +377,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Offer Ultrafast on supported personal Codex routes.",
     enabled: false,
+  },
+  [FeatureSwitchKey.SubscriptionModelAvailability]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Filter personal subscription models and speeds by the current account's permissions.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",

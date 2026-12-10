@@ -1,0 +1,1 @@
+ALTER TABLE "feishu_org_connections" ADD COLUMN "org_id" text;

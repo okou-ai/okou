@@ -22,7 +22,7 @@ export function listAvailableRunModels(
 ) {
   const switchContext$ = createUserFeatureSwitchContext(identity$);
   const member$ = memberModelRouteContext(identity$);
-  const subscriptions$ = memberSubscriptionModels(member$);
+  const subscriptions$ = memberSubscriptionModels(member$, switchContext$);
   return command(
     async (
       { get, set },

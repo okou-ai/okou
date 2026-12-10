@@ -1,7 +1,4 @@
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -47,66 +44,52 @@ import {
 
 const context = testContext();
 
-const WORKSPACE_CONNECTION_ID = "58000000-0000-4000-8000-000000000028";
+test("A member can replay early configuration after leaving the retired agent URL", async () => {
+  const record = chatListThread(8, "Prepared conversation", {
+    selectedModel: "deepseek-v4-flash",
+  });
+  installChatListRunModels(context);
+  installActiveChatBoundaries(context, {
+    metadata: record,
+  });
+  installChatListStream(context, {
+    caseId: 286,
+    snapshot: [],
+    events: [
+      chatListEvent(286, 2, "model_selection_updated", record.id, {
+        selectedModel: "gpt-5.6-sol",
+      }),
+      chatListEvent(286, 3, "service_tier_updated", record.id, {
+        serviceTier: "priority",
+      }),
+      chatListEvent(286, 4, "created", record.id, {
+        title: record.title,
+        selectedModel: record.selectedModel,
+        createdAt: record.createdAt,
+      }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
+  });
+  const browse = await findFastControl("link", "Browse workflows");
+  expect(browse).toHaveAttribute("href", "/workflows");
+  expect(screen.queryByText(record.title!)).toBeNull();
+  click(
+    await findFastControl("link", "Back to home", screen.getByRole("main")),
+  );
+  const sidebar = within(await screen.findByTestId("chat-list-column"));
+  click(await sidebar.findByText("Prepared conversation"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(`/chats/${record.id}`);
+    expect(
+      queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
+    ).toBeInTheDocument();
+  });
+});
 
-test.each([
-  { path: "/Users/demo/okou-alpha", label: "okou-alpha" },
-  { path: "/Users/demo/okou-beta", label: "okou-beta" },
-] as const)(
-  "A member can replay early configuration selecting workspace $label after leaving the retired agent URL",
-  async ({ path, label }) => {
-    const record = chatListThread(8, "Prepared workspace", {
-      selectedModel: "deepseek-v4-flash",
-    });
-    installChatListRunModels(context);
-    installActiveChatBoundaries(context, {
-      metadata: record,
-    });
-    installChatListStream(context, {
-      caseId: 286,
-      snapshot: [],
-      events: [
-        chatListEvent(286, 2, "model_selection_updated", record.id, {
-          selectedModel: "gpt-5.6-sol",
-        }),
-        chatListEvent(286, 3, "service_tier_updated", record.id, {
-          serviceTier: "priority",
-        }),
-        chatListEvent(286, 4, "sort_touched", record.id, {
-          workspace: { connectionId: WORKSPACE_CONNECTION_ID, path },
-        }),
-        chatListEvent(286, 5, "created", record.id, {
-          title: record.title,
-          selectedModel: record.selectedModel,
-          createdAt: record.createdAt,
-        }),
-      ],
-    });
-    await setupPage({
-      context,
-      path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
-    });
-    const browse = await findFastControl("link", "Browse workflows");
-    expect(browse).toHaveAttribute("href", "/workflows");
-    expect(screen.queryByText(record.title!)).toBeNull();
-    click(
-      await findFastControl("link", "Back to home", screen.getByRole("main")),
-    );
-    const sidebar = within(await screen.findByTestId("chat-list-column"));
-    click(await sidebar.findByText("Prepared workspace"));
-    await waitFor(() => {
-      expect(location.pathname).toBe(`/chats/${record.id}`);
-      expect(
-        queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
-      ).toBeInTheDocument();
-      expect(
-        queryFastControl("button", `Workspace: ${label}`),
-      ).toBeInTheDocument();
-    });
-  },
-);
-
-test("chat-list-configuration-003 applies tier and workspace changes without moving the configured chat", async () => {
+test("chat-list-configuration-003 applies tier and model changes without moving the configured chat", async () => {
   const configured = chatListThread(5, "Configured conversation", {
     selectedModel: "gpt-5.6-sol",
   });
@@ -124,12 +107,13 @@ test("chat-list-configuration-003 applies tier and workspace changes without mov
     configured.id,
     { serviceTier: "priority" },
   );
-  const workspaceUpdate = chatListEvent(287, 3, "sort_touched", configured.id, {
-    workspace: {
-      connectionId: WORKSPACE_CONNECTION_ID,
-      path: "/Users/demo/okou-alpha",
-    },
-  });
+  const modelUpdate = chatListEvent(
+    287,
+    3,
+    "model_selection_updated",
+    configured.id,
+    { selectedModel: "gpt-6-sol" },
+  );
   const stream = installChatListStream(context, {
     caseId: 287,
     snapshot: records,
@@ -152,28 +136,19 @@ test("chat-list-configuration-003 applies tier and workspace changes without mov
   expect(
     queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
   ).not.toBeInTheDocument();
-  expect(
-    queryFastControl("button", "Workspace: okou-alpha"),
-  ).not.toBeInTheDocument();
   remote.resolve();
   await waitFor(() => {
     expect(
       queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
     ).toBeInTheDocument();
   });
-  expect(
-    queryFastControl("button", "Workspace: okou-alpha"),
-  ).not.toBeInTheDocument();
-  stream.setEvents([priority, workspaceUpdate]);
+  stream.setEvents([priority, modelUpdate]);
   context.mocks.ably.trigger("threadListChanged");
   await waitFor(() => {
     expect(
-      queryFastControl("button", "Workspace: okou-alpha"),
+      queryComposerModelTrigger("GPT 6 Sol, Max, Fast"),
     ).toBeInTheDocument();
   });
-  expect(
-    queryComposerModelTrigger("GPT 5.6 Sol, Max, Fast"),
-  ).toBeInTheDocument();
   expect(sidebarThreadTitles()).toStrictEqual([recent.title, configured.title]);
 });
 

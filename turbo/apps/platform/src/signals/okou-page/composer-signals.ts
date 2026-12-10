@@ -48,13 +48,14 @@ import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
+import type { Project } from "@okouai/api-contracts/validators/projects";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
+import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
-  resolveWorkspaceByBinding,
-  subscribeWorkspacesRealtime$,
-  workspaces$,
-  workspaceSkillsSignal,
-} from "../workspaces.ts";
+  projectSkillsSignal,
+  subscribeProjectSkillsRealtime$,
+} from "../projects/project-skills.ts";
+import { projects$ } from "../projects/projects.ts";
 import {
   MAX_MENTION_SUGGESTIONS,
   rankMentionMatches,
@@ -90,7 +91,6 @@ import {
 } from "./chat-composer.ts";
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
-import type { ComposerWorkspaceSignals } from "./thread-workspace.ts";
 import {
   createConnectorCompletion,
   createComposerDraftActions,
@@ -307,7 +307,6 @@ export interface ComposerSignals {
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
-  readonly workspace?: ComposerWorkspaceSignals;
   readonly remoteAccess$: ReturnType<typeof threadRemoteAccess$>;
   readonly pendingRemoteAccess: ReturnType<
     typeof createPendingRemoteAccessSignals
@@ -356,7 +355,6 @@ interface CreateComposerSignalsOptions {
   readonly followup?: ThreadFollowupSignals;
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
-  readonly workspace?: ComposerWorkspaceSignals;
   readonly pendingRemoteAccess?: ReturnType<
     typeof createPendingRemoteAccessSignals
   >;
@@ -421,27 +419,41 @@ function composerEditorSignals(
   };
 }
 
+function createActiveLocalProjectSignal(
+  options: Pick<CreateComposerSignalsOptions, "threadId" | "project">,
+): Computed<Project | null> {
+  return computed((get): Project | null => {
+    const projectId = options.threadId
+      ? (get(eventDrivenChatThreads$).find((thread) => {
+          return thread.id === options.threadId;
+        })?.projectId ?? null)
+      : (options.project?.projectId ?? null);
+    if (!projectId) {
+      return null;
+    }
+    const project = get(projects$).find((item) => {
+      return item.id === projectId;
+    });
+    if (!project?.connectionId || !project.path) {
+      return null;
+    }
+    return project;
+  });
+}
+
 function composerWorkflowSignals(
   composer: WorkflowComposerSignals,
-  workspace: ComposerWorkspaceSignals | undefined,
+  localProject$: Computed<Project | null>,
 ): ComposerWorkflowEditorSignals {
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
-      if (!workspace) {
+      const project = get(localProject$);
+      if (!project) {
         return null;
       }
-      const binding = get(workspace.workspace$);
-      if (!binding) {
-        return null;
-      }
-      const list = await get(workspaces$);
-      const matched = resolveWorkspaceByBinding(list, binding);
-      if (!matched) {
-        return null;
-      }
-      const skills = await get(workspaceSkillsSignal(matched.id));
+      const skills = await get(projectSkillsSignal(project.id));
       return {
-        workspaceId: matched.id,
+        workspaceId: project.id,
         skills,
       };
     },
@@ -685,14 +697,15 @@ function composerRemoteAccessSignals(
   };
 }
 
-function createComposerMentionSources(options: CreateComposerSignalsOptions) {
+function createComposerMentionSources(
+  options: CreateComposerSignalsOptions,
+  localProject$: Computed<Project | null>,
+) {
   const artifacts = createComposerArtifactSuggestions(
     options.threadId,
     options.project?.projectId,
   );
-  const workspaceFiles = createComposerWorkspaceFileSuggestions(
-    options.workspace?.workspace$,
-  );
+  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
   const onMentionQueryChange$ = command(
     async (
       { set },
@@ -714,7 +727,8 @@ export function createComposerSignals(
   const eventSignals = createComposerChatEventSignals(options.eventSignals);
   const draft = options.draft.signals;
   const ui = createComposerUiSignals();
-  const mentionSources = createComposerMentionSources(options);
+  const localProject$ = createActiveLocalProjectSignal(options);
+  const mentionSources = createComposerMentionSources(options, localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
@@ -754,15 +768,14 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
-    ...(options.workspace ? { workspace: options.workspace } : {}),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
       set(completion.registerConnectHost$, signal);
-      if (options.workspace) {
-        set(subscribeWorkspacesRealtime$, signal);
+      if (!options.forwardComposer) {
+        set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
     ...composerRemoteAccessSignals(options, connector),
@@ -775,7 +788,7 @@ export function createComposerSignals(
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
-    workflow: composerWorkflowSignals(workflowComposer, options.workspace),
+    workflow: composerWorkflowSignals(workflowComposer, localProject$),
     suggestion: composerSuggestionSignals(
       workflowComposer,
       mentionSources.artifacts,

@@ -21,7 +21,7 @@ The Web action in `Account and security` follows the shared
 | Appearance  | Display mode and palette.                                                                                                                   |
 | Region      | Language and time zone.                                                                                                                     |
 | Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                             |
-| This device | Notifications, App Update, and (when `_debug` is enabled) Developer options. App Update shares state with the Home entry and update detail. |
+| On this device | Notifications, App Update, and (when `_debug` is enabled) Developer options. App Update shares state with the Home entry and update detail. |
 | About       | Open source licenses. Always available, including during workspace startup and after a workspace read failure.                              |
 
 Use 720dp maximum content, 24dp side insets, scrollable body and shared
@@ -404,7 +404,7 @@ account email.
 
 ## Notifications
 
-Under `This device` (above `App Update`, separated by a standard group divider),
+Under `On this device` (above `App Update`, separated by a standard group divider),
 show a single `Notifications` row using the shared `SettingsRow` layout with the
 20dp `notifications` leading icon. Display one localized value: `On` when push
 is available and OS notifications plus the `chat_runs` channel are enabled,
@@ -447,7 +447,7 @@ notification instance observed for the initiating session.
 
 ## Developer options
 
-Show `Developer options` under `This device` only when the active workspace
+Show `Developer options` under `On this device` only when the active workspace
 enables the `_debug` feature switch (`GET /api/feature-switches/enabled`).
 Restore the last confirmed workspace-scoped visibility from settings cache on
 Settings open so reopening avoids layout jumps, and refresh once per foreground
@@ -503,7 +503,8 @@ server description as wrapping bodyMedium supporting text, and the default
 Material 3 Switch. The whole row owns one toggle action; do not repeat icons.
 Retain ordinary Settings surfaces, spacing, focus and 320dp/200% text wrapping.
 
-Use the shared ten-minute catalog memory cache on entry. Fresh reads refresh
+Use the shared [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+on entry. Fresh reads refresh
 silently; expired reentry uses first-read feedback. Foreground return retains
 current content, showing refresh progress only when stale. Do not load
 the catalog during startup. Each toggle submits
@@ -572,11 +573,12 @@ insets. Show identical vendor notice text once, with all covered library names
 above it. Preserve the original language and wording of all attribution.
 
 Load the catalog from the installed app on first entry. Keep a successful
-read for the current process and use the shared read-failure treatment if it
-is unavailable. Back from detail preserves the search, list position and
-originating keyboard focus. Back from the list restores the About row and
-Overview position. Recreate the selected library by its saved ID and go back
-to the list if that ID is absent from the installed catalog.
+read in [process memory](../shared/state-and-feedback.md#data-patterns) and
+use the shared read-failure treatment if it is unavailable. Back from detail
+preserves the search, list position and originating keyboard focus. Back from
+the list restores the About row and Overview position. Recreate the selected
+library by its saved ID and go back to the list if that ID is absent from the
+installed catalog.
 
 ## Acceptance scenarios
 
@@ -696,7 +698,7 @@ to the list if that ID is absent from the installed catalog.
 - On Android 13+ with push available, verify `POST_NOTIFICATIONS` is never
   requested on cold launch or rejected sends, is requested at most once after
   the first accepted send, and is skipped when push is unavailable. Open
-  `Settings -> This device -> Notifications` across `On`, `Off`, and
+  `Settings -> On this device -> Notifications` across `On`, `Off`, and
   `Unavailable` states, narrow width, 200% font scale, light/dark themes, and
   all 12 locales. Verify the Google Play services explanation appears below the
   title only in the disabled `Unavailable` row. Verify clicking an available
@@ -708,7 +710,7 @@ to the list if that ID is absent from the installed catalog.
   read/mute/archive/delete, realtime updates, and sign-out.
 - With `_debug` disabled, verify `Developer options` is hidden in Settings and
   cold start or direct Model Accounts entry performs zero feature-switch reads.
-  With `_debug` enabled, verify `Developer options` appears under `This device`,
+  With `_debug` enabled, verify `Developer options` appears under `On this device`,
   restores immediately from workspace-scoped cache on reopen without layout jump,
   opens the child page showing the full 40-character monospace build commit SHA
   without truncation at `320dp` and `200%` font scale, launches

@@ -1,3 +1,7 @@
+import {
+  feishuAccountConnectorId,
+  feishuAccountOwnerCondition,
+} from "./feishu-account-owner";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -37,10 +41,21 @@ function commandDisconnectAccountPlan(args: FeishuCommandDisconnectArgs) {
         feishuOrgInstallations,
         and(
           eq(feishuOrgInstallations.id, args.installationId),
-          eq(feishuOrgInstallations.orgId, args.orgId),
+          exists(
+            query
+              .select({ id: feishuOrgConnections.id })
+              .from(feishuOrgConnections)
+              .where(
+                and(
+                  eq(feishuOrgConnections.id, args.memberId),
+                  eq(feishuOrgConnections.installationId, args.installationId),
+                  feishuAccountOwnerCondition(args),
+                ),
+              ),
+          ),
           eq(
             connectors.customConnectorId,
-            feishuOrgInstallations.customConnectorId,
+            feishuAccountConnectorId(args.orgId),
           ),
         ),
       )
@@ -100,7 +115,7 @@ export function feishuCommandDisconnectSql(args: FeishuCommandDisconnectArgs) {
   const removed = query.$with("removed_command_disconnect_member", {
     id: feishuOrgConnections.id,
   }).as(sql`DELETE FROM ${feishuOrgConnections}
-    WHERE ${eq(feishuOrgConnections.id, args.memberId)} RETURNING id`);
+    WHERE ${and(eq(feishuOrgConnections.id, args.memberId), eq(feishuOrgConnections.installationId, args.installationId), feishuAccountOwnerCondition(args))} RETURNING id`);
   // Unlink first: the account FK must not update the member being deleted.
   const unlinkFinished = gte(query.select({ total: count() }).from(removed), 0);
   const deleted = query
@@ -175,7 +190,6 @@ export interface FeishuDisconnectArgs {
 }
 export function feishuDisconnectInstallationFilter(args: FeishuDisconnectArgs) {
   return and(
-    eq(feishuOrgInstallations.orgId, args.orgId),
     eq(feishuOrgInstallations.platform, args.platform ?? "feishu"),
     eq(feishuOrgInstallations.id, args.installationId),
   );

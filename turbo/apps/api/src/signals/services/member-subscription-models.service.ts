@@ -3,6 +3,11 @@ import {
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelRoutes } from "@okouai/db/schema/model-route";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
@@ -15,7 +20,11 @@ import {
   type MemberModelRouteContext,
   type MemberModelRouteIdentity,
 } from "./effective-model-route.service";
-import type { ModelCatalog } from "./model-catalog.service";
+import { modelCatalog$, type ModelCatalog } from "./model-catalog.service";
+import {
+  subscriptionModelVisible,
+  subscriptionModelServiceTiers,
+} from "./subscription-model-access.service";
 export type MemberSubscriptionModel = Readonly<{
   id: string;
   model: string;
@@ -70,6 +79,7 @@ export function memberSubscriptionModelRoutesFromCatalog(
 /** Membership-scoped catalog: no connected account, no subscription models. */
 export function memberSubscriptionModels(
   member$: Computed<Promise<MemberModelRouteContext>>,
+  switchContext$: Computed<Promise<FeatureSwitchContext>>,
 ): Computed<Promise<readonly MemberSubscriptionModel[]>> {
   return computed(async (get): Promise<readonly MemberSubscriptionModel[]> => {
     const member = await get(member$);
@@ -77,6 +87,10 @@ export function memberSubscriptionModels(
     if (subscriptions.length === 0) {
       return [];
     }
+    const modelAvailabilityEnabled = isFeatureEnabled(
+      FeatureSwitchKey.SubscriptionModelAvailability,
+      await get(switchContext$),
+    );
     const db = get(db$);
     // Personal subscription routes live in the global catalog; replaced
     // models have no routes, and names and ordering come from the model row.
@@ -84,6 +98,7 @@ export function memberSubscriptionModels(
       .select({
         id: modelRoutes.id,
         model: modelRoutes.model,
+        upstreamModel: modelRoutes.upstreamModel,
         subscriptionType: modelRoutes.subscriptionType,
         displayName: runModelCatalog.displayName,
         efforts: modelRoutes.efforts,
@@ -114,9 +129,21 @@ export function memberSubscriptionModels(
       if (!subscription) {
         return [];
       }
-      const serviceTier = row.serviceTiers.includes("priority")
-        ? "priority"
-        : null;
+      if (
+        modelAvailabilityEnabled &&
+        !subscriptionModelVisible(subscription, row.model, row.upstreamModel)
+      ) {
+        return [];
+      }
+      const serviceTiers = modelAvailabilityEnabled
+        ? subscriptionModelServiceTiers(
+            subscription,
+            row.model,
+            row.upstreamModel,
+            row.serviceTiers,
+          )
+        : row.serviceTiers;
+      const serviceTier = serviceTiers.includes("priority") ? "priority" : null;
       // The route row is the product authority for efforts and tiers; only
       // protocol facts are checked: the effort vocabulary, and Fast
       // (`priority`) exists only on the Codex protocol.
@@ -142,7 +169,7 @@ export function memberSubscriptionModels(
           serviceTier,
           ultrafastAvailable:
             subscription.type === "codex-oauth-token" &&
-            row.serviceTiers.includes("ultrafast"),
+            serviceTiers.includes("ultrafast"),
           providerType: subscription.type,
           providerId: subscription.providerId,
           needsReconnect: subscription.needsReconnect,
@@ -164,7 +191,11 @@ export function resetDisconnectedMemberModelSelection(
   >,
 ) {
   const member$ = memberModelRouteContext(identity$);
-  const remaining$ = memberSubscriptionModels(member$);
+  const remaining$ = computed(async (get) => {
+    const member = await get(member$);
+    const catalog = await get(modelCatalog$);
+    return memberSubscriptionModelRoutesFromCatalog(catalog, member);
+  });
   const selectedModel$ = computed(async (get) => {
     const { orgId, userId } = await get(identity$);
     const [member] = await get(db$)

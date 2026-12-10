@@ -3,8 +3,15 @@ package ai.okou.android
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.chat.conversationShareUrl
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -30,13 +37,18 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -45,6 +57,52 @@ import org.robolectric.annotation.Config
     application = ChatListDraftApplication::class,
 )
 internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
+    fun copyingAConversationLinkKeepsThePanelUsableAfterRejection() {
+        if (Build.VERSION.SDK_INT == 32) {
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+        val sharing = ConversationShareApiFixture(app.fixture)
+        openConversation()
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        awaitText("Create link")
+        compose.onNodeWithText("Create link").performClick()
+        awaitText("Link created")
+        val url = conversationShareUrl(checkNotNull(sharing.creates.single().id)).toString()
+        val clipboard = compose.runOnIdle {
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
+                setPrimaryClip(ClipData.newPlainText(null, "previous"))
+            }
+        }
+        val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
+        val copy = panelAction("Copy link").performScrollTo()
+        val error = compose.onNodeWithText("Couldn’t copy link.")
+        val done = panelAction("Done")
+        val doneBounds = done.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle { shadow.rejection = CancellationException("Copy cancelled") }
+        copy.performClick()
+        error.assertDoesNotExist()
+        compose.onNodeWithText(url).assertIsDisplayed()
+
+        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
+        copy.performClick()
+        error.assertIsDisplayed()
+        compose.onNodeWithText(url).assertIsDisplayed()
+        assertEquals(doneBounds, done.getUnclippedBoundsInRoot())
+        assertEquals("previous", compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+
+        compose.runOnIdle { shadow.rejection = null }
+        copy.performClick()
+        error.assertDoesNotExist()
+        assertEquals(url, compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+        val confirmation = compose.onNodeWithText("Link copied")
+        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
+        else confirmation.assertDoesNotExist()
+    }
+
     @Test
     fun shareReplyUsesTheSamePreviewAndReturnsToTheOriginalChat() {
         val sharing = ConversationShareApiFixture(app.fixture)
@@ -176,6 +234,129 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun wideSharePanelKeepsOnlyTheActiveStepAndReturnsKeyboardFocusOnBack() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalScale = Settings.Global.getString(resolver, setting)
+        instrumentation.setInTouchMode(false)
+        try {
+            Settings.Global.putFloat(resolver, setting, 1f)
+            ConversationShareApiFixture(app.fixture)
+            compose.activityRule.scenario.recreate()
+            openConversation()
+            compose.onNodeWithContentDescription("Share reply").performClick()
+            panelAction("Create link").performClick()
+            awaitText("Link created")
+
+            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+            val back =
+                compose.onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasTestTag("conversation_share_panel")),
+                )
+            val manage = compose.onNodeWithText("Manage access")
+            val copy = compose.onNodeWithText("Copy link")
+            val currentAccess = compose.onNodeWithText("Current access · Only me")
+            val linkBounds = currentAccess.getUnclippedBoundsInRoot()
+            back.assertIsFocused()
+            for (scale in listOf(1f, 0f)) {
+                compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                compose.waitForIdle()
+                compose.mainClock.autoAdvance = false
+                try {
+                    manage.performScrollTo().performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    copy.assertDoesNotExist()
+                    val enteringLeft = currentAccess.getUnclippedBoundsInRoot().left
+                    compose.mainClock.advanceTimeBy(300)
+                    val settledLeft = currentAccess.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(settledLeft, enteringLeft)
+                    else assertTrue(enteringLeft > settledLeft)
+                    compose.onNodeWithText("Only me").assertIsFocused()
+
+                    back.performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    compose.onNodeWithText("Who can view").assertDoesNotExist()
+                    val popLeft = currentAccess.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(linkBounds.left, popLeft)
+                    else assertTrue(popLeft < linkBounds.left)
+                    compose.mainClock.advanceTimeBy(300)
+                    assertEquals(linkBounds, currentAccess.getUnclippedBoundsInRoot())
+                    back.assertIsFocused()
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+
+            manage.performScrollTo().performClick()
+            awaitText("Who can view")
+            compose.runOnIdle {
+                (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            }
+            awaitText("Link created")
+            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+            back.assertIsFocused()
+
+            manage.performScrollTo().performClick()
+            awaitText("Who can view")
+            compose.runOnIdle {
+                val activeDialog = ShadowDialog.getLatestDialog()
+                activeDialog.dispatchKeyEvent(
+                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE),
+                )
+                activeDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+            }
+            compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+            awaitText("Keep this draft")
+        } finally {
+            try {
+                Settings.Global.putString(resolver, setting, originalScale)
+            } finally {
+                instrumentation.resetInTouchMode()
+            }
+        }
+    }
+
+    @Test
+    fun phoneManageAccessBackStaysInSheetAndSheetDismissClosesToChat() {
+        ConversationShareApiFixture(app.fixture)
+        openConversation()
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        panelAction("Create link").performClick()
+        awaitText("Link created")
+
+        val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        awaitText("Who can view")
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+
+        // Header Back returns to Link created inside the same expanded bottom sheet.
+        compose
+            .onNode(
+                hasContentDescription("Back") and
+                    hasAnyAncestor(hasTestTag("conversation_share_panel")),
+            )
+            .performClick()
+        awaitText("Link created")
+        compose.onNodeWithText("Copy link").assertIsDisplayed()
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+
+        // Dismissing the bottom sheet from Manage access closes directly to the chat.
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        awaitText("Who can view")
+        compose
+            .onNode(
+                hasContentDescription("Drag handle") and
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+        awaitText("Keep this draft")
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w320dp-h460dp")
     fun largeTextPreviewKeepsTheMessagesScrollableAndCreateLinkReachable() {
         val originalScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
@@ -192,7 +373,10 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             val preview = compose.onNodeWithTag("conversation_share_review_content")
             preview.performScrollToNode(hasText(SHARE_ANSWER))
             previewMessage(SHARE_ANSWER).assertIsDisplayed()
-            panelAction("Create link").assertIsDisplayed()
+            panelAction("Create link").assertIsDisplayed().performClick()
+            awaitText("Link created")
+            preview.assertDoesNotExist()
+            panelAction("Done").assertIsDisplayed()
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }

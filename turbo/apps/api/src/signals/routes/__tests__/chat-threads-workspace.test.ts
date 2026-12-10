@@ -4,16 +4,20 @@ import {
   chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
+import { now } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
+import { projectRoutes } from "../projects";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -44,11 +48,12 @@ function signIn(actor: ApiTestUser) {
 
 const app = setupApp({
   context,
-  routes: [...chatThreadRoutes, ...remoteDevicesRoutes],
+  routes: [...chatThreadRoutes, ...projectRoutes, ...remoteDevicesRoutes],
 });
 const threadsApi = app(chatThreadsContract);
 const metadataApi = app(chatThreadMetadataContract);
 const workspaceApi = app(chatThreadWorkspaceContract);
+const projectsApi = app(projectsContract);
 const remoteDevicesApi = app(remoteDevicesContract);
 
 describe("chat thread workspace routes and prompt injection", () => {
@@ -270,15 +275,26 @@ describe("chat thread workspace routes and prompt injection", () => {
       restoreSetupWebhook = undefined;
 
       signIn(actor);
+      const projectId = createProjectOperationId(now(), randomUUID());
+      await accept(
+        projectsApi.create({
+          headers,
+          body: {
+            id: projectId,
+            eventId: projectId,
+            name: "V60",
+            connectionId: host.hostId,
+            path: "~/Downloads/V60_Smooth90_ClearOpening",
+          },
+        }),
+        [201],
+      );
       const created = await accept(
         threadsApi.create({
           headers,
           body: {
             model: null,
-            workspace: {
-              connectionId: host.hostId,
-              path: "~/Downloads/V60_Smooth90_ClearOpening",
-            },
+            projectId,
           },
         }),
         [201],

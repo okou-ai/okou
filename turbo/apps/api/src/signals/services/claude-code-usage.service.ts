@@ -2,6 +2,8 @@ import { accept } from "@okouai/connectors/accept";
 import { boolean, number, object, string, type infer as zInfer } from "zod";
 
 import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
+import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
+import { fetchClaudeSubscriptionModelAccess } from "./subscription-model-catalog.service";
 
 const CLAUDE_CODE_API_BASE_URL = "https://api.anthropic.com";
 const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
@@ -65,6 +67,7 @@ type UsageResponse = zInfer<typeof usageResponseSchema>;
 type UsageWindow = zInfer<typeof usageWindowSchema>;
 
 interface ClaudeCodeSubscriptionMetadata {
+  readonly modelAccess?: ModelProviderSubscriptionModelAccess;
   readonly externalAccountId?: string | null;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
@@ -289,7 +292,7 @@ async function fetchClaudeCodeJson(
     readonly accessToken: string;
     readonly path: string;
   },
-  _signal: AbortSignal,
+  signal: AbortSignal,
 ): Promise<unknown> {
   const response = await accept(
     fetch(`${CLAUDE_CODE_API_BASE_URL}${args.path}`, {
@@ -301,6 +304,7 @@ async function fetchClaudeCodeJson(
         "content-type": "application/json",
         "user-agent": CLAUDE_CODE_USER_AGENT,
       },
+      signal,
     }),
     [200],
   );
@@ -381,17 +385,24 @@ function hasMetadata(metadata: ClaudeCodeSubscriptionMetadata): boolean {
 
 export async function fetchClaudeCodeSubscriptionMetadata(
   args: {
+    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
   },
   signal: AbortSignal,
 ): Promise<ClaudeCodeSubscriptionMetadata | undefined> {
-  const [profile, usage] = await Promise.allSettled([
+  const [profile, usage, modelAccess] = await Promise.allSettled([
     fetchClaudeCodeProfileMetadata(args, signal),
     fetchUsageMetadata(args, signal),
+    args.modelAvailabilityEnabled
+      ? fetchClaudeSubscriptionModelAccess(args, signal)
+      : undefined,
   ]);
   signal.throwIfAborted();
 
   const metadata: ClaudeCodeSubscriptionMetadata = {
+    ...(modelAccess.status === "fulfilled" && modelAccess.value !== undefined
+      ? { modelAccess: modelAccess.value }
+      : {}),
     ...(profile.status === "fulfilled" ? profile.value : {}),
     ...(usage.status === "fulfilled" ? usage.value : {}),
     ...(usage.status === "fulfilled" ? { usageResolved: true } : {}),

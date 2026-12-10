@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">ओपन सोर्स लाइसेंस</string>
     <string name="settings_licenses_search">लाइसेंस खोजें</string>
     <string name="settings_licenses_empty">कोई मिलता-जुलता लाइसेंस नहीं मिला</string>
-    <string name="settings_licenses_unavailable">ऐप में शामिल लाइसेंस नहीं पढ़े जा सके।</string>
+    <string name="settings_licenses_unavailable">ऐप में शामिल लाइसेंस नहीं पढ़े जा सके</string>
     <string name="settings_license_name">लाइसेंस</string>
     <string name="settings_license_copyright">कॉपीराइट</string>
     <string name="settings_license_artifacts">आर्टिफ़ैक्ट</string>

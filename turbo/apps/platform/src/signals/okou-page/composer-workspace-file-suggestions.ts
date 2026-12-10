@@ -1,8 +1,7 @@
-import type { ChatThreadWorkspace } from "@okouai/api-contracts/contracts/chat-threads";
+import type { Project } from "@okouai/api-contracts/validators/projects";
 import { command, computed, state, type Computed } from "ccstate";
 import { searchLocalWorkspaceFiles$ } from "../desktop-local-transport.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
-import { resolveWorkspaceByBinding, workspaces$ } from "../workspaces.ts";
 import type {
   ChatThreadSuggestionRange,
   ComposerChatThreadSuggestion,
@@ -16,7 +15,7 @@ interface WorkspaceFileSuggestionsState {
 }
 
 export function createComposerWorkspaceFileSuggestions(
-  workspace$: Computed<ChatThreadWorkspace | null> | undefined,
+  localProject$: Computed<Project | null>,
 ) {
   const result$ = state<WorkspaceFileSuggestionsState>({
     query: null,
@@ -29,7 +28,7 @@ export function createComposerWorkspaceFileSuggestions(
       { set },
       params: {
         readonly connectionId: string;
-        readonly workspaceId: string;
+        readonly projectId: string;
         readonly query: string;
       },
       signal: AbortSignal,
@@ -38,7 +37,7 @@ export function createComposerWorkspaceFileSuggestions(
         searchLocalWorkspaceFiles$,
         {
           connectionId: params.connectionId,
-          workspaceId: params.workspaceId,
+          workspaceId: params.projectId,
           query: params.query,
           limit: WORKSPACE_FILE_SEARCH_LIMIT,
         },
@@ -54,9 +53,9 @@ export function createComposerWorkspaceFileSuggestions(
         rows: response.items.map((item) => {
           return {
             kind: "workspace_file" as const,
-            id: `${params.workspaceId}:${item.path}`,
+            id: `${params.projectId}:${item.path}`,
             title: item.path,
-            workspaceId: params.workspaceId,
+            workspaceId: params.projectId,
             path: item.path,
             entryKind: item.kind,
           };
@@ -74,28 +73,20 @@ export function createComposerWorkspaceFileSuggestions(
       signal: AbortSignal,
     ): Promise<void> => {
       const querySignal = set(resetQuery$, signal);
-      if (!range || !workspace$) {
+      if (!range) {
         set(result$, { query: null, rows: [] });
         return;
       }
-      const binding = get(workspace$);
-      if (!binding) {
+      const project = get(localProject$);
+      if (!project?.connectionId || !project.path) {
         set(result$, { query: null, rows: [] });
-        return;
-      }
-      const allWorkspaces = await get(workspaces$);
-      signal.throwIfAborted();
-      querySignal.throwIfAborted();
-      const matched = resolveWorkspaceByBinding(allWorkspaces, binding);
-      if (!matched) {
-        set(result$, { query: range.query, rows: [] });
         return;
       }
       await set(
         searchAfterPause$,
         {
-          connectionId: matched.connectionId,
-          workspaceId: matched.id,
+          connectionId: project.connectionId,
+          projectId: project.id,
           query: range.query,
         },
         querySignal,

@@ -8,6 +8,7 @@ import {
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
+import { chatThreadWorkspacePathSchema } from "./chat-threads";
 export const projectSchema = object({
   id: uuid(),
   name: string().trim().min(1).max(120),
@@ -17,6 +18,9 @@ export const projectSchema = object({
   sortOrder: string().nullable().optional(),
   archived: boolean().nullable().optional(),
   lastArchivedAt: string().nullable().optional(),
+  // Immutable local Desktop host + folder binding set only at creation.
+  connectionId: uuid().nullable().optional(),
+  path: chatThreadWorkspacePathSchema.nullable().optional(),
 });
 export type Project = zInfer<typeof projectSchema>;
 export const projectEventSchema = object({
@@ -28,6 +32,8 @@ export const projectEventSchema = object({
   sortOrder: string().nullable().optional(),
   archived: boolean().nullable().optional(),
   lastArchivedAt: string().nullable().optional(),
+  connectionId: uuid().nullable().optional(),
+  path: string().nullable().optional(),
   createdAt: string(),
 });
 export type ProjectEvent = zInfer<typeof projectEventSchema>;

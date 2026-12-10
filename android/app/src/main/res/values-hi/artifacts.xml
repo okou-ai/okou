@@ -92,6 +92,7 @@
     <string name="artifact_link_workspace">वर्कस्पेस के सदस्य</string>
     <string name="artifact_link_public">लिंक वाला कोई भी व्यक्ति</string>
     <string name="artifact_link_copied">लिंक कॉपी हो गया</string>
+    <string name="artifact_link_copy_failed">लिंक कॉपी नहीं हो सका।</string>
     <string name="artifact_private_link_copied">लिंक कॉपी हो गया। इसे सिर्फ़ आप और आमंत्रित लोग खोल सकते हैं।</string>
     <string name="artifact_private_link_hint">सिर्फ़ आप और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_link_version">वर्शन %1$d</string>

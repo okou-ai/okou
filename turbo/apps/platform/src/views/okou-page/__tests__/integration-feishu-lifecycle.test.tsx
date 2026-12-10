@@ -377,6 +377,26 @@ test.each([
   ["feishu", "Feishu"],
   ["lark", "Lark"],
 ] as const)(
+  "%s keeps shared bot management separate from the current workspace administrator",
+  async (provider, _brand) => {
+    const bot = { ...installation(provider, true), canManage: false };
+    botWorkspace(context, provider, true, () => {
+      return [bot];
+    });
+    await visitProvider(context, provider, `/settings/${provider}`);
+    await expect(findAction("link", "Add bot")).resolves.toBeInTheDocument();
+    await press("More options for Harbor dispatch");
+    await expect(findAction("button", "Disconnect")).resolves.toBeEnabled();
+    expect(queryAction("button", "Uninstall")).toBeNull();
+    expect(queryAction("link", "Review guide")).toBeNull();
+    expect(queryAction("link", "Manage")).toBeNull();
+  },
+);
+
+test.each([
+  ["feishu", "Feishu"],
+  ["lark", "Lark"],
+] as const)(
   "%s shows the workspace bot and connected account from Works",
   async (provider, brand) => {
     const bot = installation(provider, true);

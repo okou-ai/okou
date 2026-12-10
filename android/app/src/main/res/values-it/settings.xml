@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">Licenze open source</string>
     <string name="settings_licenses_search">Cerca licenze</string>
     <string name="settings_licenses_empty">Nessuna licenza corrispondente</string>
-    <string name="settings_licenses_unavailable">Impossibile leggere le licenze incluse.</string>
+    <string name="settings_licenses_unavailable">Impossibile leggere le licenze incluse</string>
     <string name="settings_license_name">Licenza</string>
     <string name="settings_license_copyright">Copyright</string>
     <string name="settings_license_artifacts">Artefatti</string>

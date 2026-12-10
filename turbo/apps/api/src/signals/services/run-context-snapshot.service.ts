@@ -109,6 +109,7 @@ type RunContextAxiomSnapshot = Omit<
     readonly modelProvider: string;
     readonly selectedModel: string;
     readonly promptPreview: string;
+    readonly debugRun: boolean;
     readonly cliAgentType?: string;
     readonly environmentEntries: readonly RunContextValueEntry[];
     readonly varEntries: readonly RunContextValueEntry[];
@@ -169,6 +170,7 @@ export function recordRunContextSnapshot(args: {
       selectedModel: args.selectedModel,
       prompt: args.prompt,
       promptPreview: promptPreview(args.prompt),
+      debugRun: context.debugRun,
       appendSystemPrompt: args.appendSystemPrompt,
       sessionId: context.piSessionId ?? context.nativeContinuation.sessionId,
       cliAgentType: context.cliAgentType,

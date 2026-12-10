@@ -4,6 +4,8 @@ import {
   randomBytes,
   randomUUID,
 } from "node:crypto";
+import { createStore } from "ccstate";
+import { seedOrgMembership$ } from "./helpers/org-membership";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { feishuBrowserConnectContract } from "@okouai/api-contracts/contracts/feishu-browser-connect";
@@ -31,6 +33,7 @@ import { feishuOauthRoutes } from "../feishu-oauth";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
+const memberships = createStore();
 
 const feishuConnectClient = setupApp({
   context,
@@ -92,7 +95,8 @@ interface SentMessage {
   readonly body: unknown;
 }
 
-function signIn(actor: Actor) {
+async function signIn(actor: Actor) {
+  await memberships.set(seedOrgMembership$, actor, context.signal);
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
   return { authorization: "Bearer clerk-session" } as const;
 }
@@ -251,7 +255,7 @@ async function configuredBot(platform: Platform) {
   const config = platformConfig(platform);
   await accept(
     featureSwitchClient.update({
-      headers: signIn(admin),
+      headers: await signIn(admin),
       body: { switches: { [config.featureSwitch]: true } },
     }),
     [200],
@@ -267,7 +271,7 @@ async function configuredBot(platform: Platform) {
     encryptKey: randomBytes(16).toString("hex"),
   };
   const created = await accept(
-    config.client.setup({ headers: signIn(admin), body: app }),
+    config.client.setup({ headers: await signIn(admin), body: app }),
     [200],
   );
   const { callbackUrl, installationId } = created.body;
@@ -278,7 +282,7 @@ async function configuredBot(platform: Platform) {
 
   await accept(
     config.client.updateInstallation({
-      headers: signIn(admin),
+      headers: await signIn(admin),
       params: { installationId },
       body: { setupCompleted: true },
     }),
@@ -366,6 +370,7 @@ async function completeOauth(authorizationUrl: string, openId: string) {
   }
   const response = await accept(
     feishuOauthClient.callback({
+      headers: { authorization: "Bearer clerk-session" },
       query: { code: `code-${openId}`, state, responseMode: "json" },
     }),
     [200],
@@ -380,7 +385,7 @@ async function connectedMember(platform: Platform) {
   const token = connectionToken(await bot.dmMessages(openId, "hello"));
   const started = await accept(
     feishuBrowserClient.connectFromApp({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       body: token,
     }),
     [200],
@@ -395,7 +400,7 @@ async function rebindAttempt(platform: Platform) {
   const other = { userId: `user_${randomUUID()}`, orgId: member.admin.orgId };
   const started = await accept(
     feishuBrowserClient.connectFromApp({
-      headers: signIn(other),
+      headers: await signIn(other),
       body: member.token,
     }),
     [200],
@@ -405,7 +410,7 @@ async function rebindAttempt(platform: Platform) {
 
 async function managedConnectorIds(member: { readonly admin: Actor }) {
   const response = await accept(
-    customConnectorsClient.list({ headers: signIn(member.admin) }),
+    customConnectorsClient.list({ headers: await signIn(member.admin) }),
     [200],
   );
   return response.body.connectors.map((connector) => {
@@ -421,7 +426,7 @@ async function replaceIdentityFromToken(
 ) {
   const legacy = await feishuBrowserRawRequest(
     `/api/feishu/connect?${new URLSearchParams({ ...token, ts: String(token.ts) }).toString()}`,
-    { method: "GET", headers: signIn(member.admin) },
+    { method: "GET", headers: await signIn(member.admin) },
   );
   const location = legacy.headers.get("location") ?? "";
   const redirect = await completeOauth(location, newOpenId);
@@ -439,7 +444,7 @@ async function replacedMember(platform: Platform) {
   const token = connectionToken(firstPrompt, openId);
   const started = await accept(
     feishuBrowserClient.connectFromApp({
-      headers: signIn(bot.admin),
+      headers: await signIn(bot.admin),
       body: token,
     }),
     [200],
@@ -471,7 +476,7 @@ async function statusAfterDisconnect(platform: Platform) {
   const member = await connectedMember(platform);
   await member.dm(member.openId, "/disconnect");
   const status = await accept(
-    member.client.getStatus({ headers: signIn(member.admin) }),
+    member.client.getStatus({ headers: await signIn(member.admin) }),
     [200],
   );
   return status.body;
@@ -607,7 +612,7 @@ describe("feishu identity replacement", () => {
     const member = await replacedMember("feishu");
 
     const status = await accept(
-      member.client.getStatus({ headers: signIn(member.admin) }),
+      member.client.getStatus({ headers: await signIn(member.admin) }),
       [200],
     );
 
@@ -642,7 +647,7 @@ describe("lark identity replacement", () => {
     const token = connectionToken(firstPrompt, openId);
     const started = await accept(
       feishuBrowserClient.connectFromApp({
-        headers: signIn(bot.admin),
+        headers: await signIn(bot.admin),
         body: token,
       }),
       [200],
@@ -685,7 +690,7 @@ describe("lark identity replacement", () => {
     const member = await replacedMember("lark");
 
     const status = await accept(
-      member.client.getStatus({ headers: signIn(member.admin) }),
+      member.client.getStatus({ headers: await signIn(member.admin) }),
       [200],
     );
 

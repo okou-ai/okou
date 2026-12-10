@@ -43,6 +43,7 @@ data class ChatChanges(
     val mailDraftIds: Set<String> = emptySet(),
     val mailConnectorSlugs: Set<String> = emptySet(),
     val browserSessionThreads: Set<String> = emptySet(),
+    val bankingAccess: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -61,6 +62,7 @@ data class ChatChanges(
             mailDraftIds + other.mailDraftIds,
             mailConnectorSlugs + other.mailConnectorSlugs,
             browserSessionThreads + other.browserSessionThreads,
+            bankingAccess || other.bankingAccess,
         )
 }
 
@@ -82,6 +84,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
         "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
         "runModelsChanged" -> return ChatChanges(runModels = true)
+        "bankingAccessChanged" -> return ChatChanges(bankingAccess = true)
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")

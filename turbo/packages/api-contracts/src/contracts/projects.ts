@@ -5,13 +5,21 @@ import {
   enum as zEnum,
   number,
   object,
+  string,
   union,
   url,
   uuid,
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { chatThreadSnapshotProjectionSchema } from "../validators/chat-threads";
+import {
+  chatThreadSnapshotProjectionSchema,
+  chatThreadWorkspacePathSchema,
+} from "../validators/chat-threads";
+import {
+  workspaceLocalConnectionSchema,
+  workspaceSkillSchema,
+} from "../validators/workspaces";
 
 import {
   projectSchema,
@@ -56,8 +64,39 @@ export const projectsContract = c.router({
       eventId: uuid(),
       name: projectSchema.shape.name,
       fromThreadId: uuid().optional(),
-    }).strict(),
+      connectionId: uuid().optional(),
+      path: chatThreadWorkspacePathSchema.optional(),
+    })
+      .strict()
+      .refine(({ connectionId, path }) => {
+        return (connectionId === undefined) === (path === undefined);
+      }, "Provide both connectionId and path, or neither"),
     responses: { 201: projectSchema, ...errors },
+  },
+  skills: {
+    method: "GET",
+    path: "/api/projects/:id/skills",
+    headers: authHeadersSchema,
+    pathParams: object({ id: uuid() }),
+    responses: {
+      200: object({
+        projectId: uuid(),
+        revision: string().min(1),
+        skills: array(workspaceSkillSchema),
+      }).strict(),
+      ...errors,
+    },
+  },
+  localConnections: {
+    method: "GET",
+    path: "/api/projects/local-connections",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        connections: array(workspaceLocalConnectionSchema),
+      }).strict(),
+      ...errors,
+    },
   },
   update: {
     method: "PATCH",
