@@ -334,3 +334,31 @@ async fn lost_unregister_keeps_the_address_and_capacity_owned_until_shutdown() {
     destroy.release_one();
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn an_absent_entry_cannot_release_the_address_after_a_lost_register_receipt() {
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    let destroy = MockLifecycleGate::new();
+    overrides.set_destroy_lifecycle_gate(destroy.clone());
+    let harness = Harness::start(overrides.clone()).await;
+    let task_id = Uuid::new_v4();
+    let response = harness.request(task_id);
+    let register = ControlCall::receive(&harness.control, "ephemeral.register").await;
+    assert_eq!(register.request["params"]["taskId"], task_id.to_string());
+    drop(register);
+    harness
+        .unregister(task_id)
+        .await
+        .respond(json!({"removed": false, "egress": null}))
+        .await;
+    assert_eq!(response.await.unwrap().status(), 500);
+    assert!(overrides.exec_calls().is_empty());
+    assert_eq!(destroy.entered_count(), 0);
+    assert_eq!(harness.budget.allocated().2, 1);
+    assert_eq!(harness.request(Uuid::new_v4()).await.unwrap().status(), 429);
+
+    harness.env.trigger_stopping().await;
+    destroy.wait_entered(1, WAIT).await.unwrap();
+    destroy.release_one();
+    harness.finish().await;
+}
