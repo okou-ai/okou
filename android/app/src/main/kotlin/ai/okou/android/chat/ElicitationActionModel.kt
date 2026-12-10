@@ -92,7 +92,7 @@ internal constructor(
     private val mounted = VisibleConversationCards<ElicitationReceiptKey>()
     private val visible = VisibleConversationCards<ElicitationReceiptKey>()
     private val jobs = mutableMapOf<ElicitationReceiptKey, Job>()
-    private val queuedReads = mutableSetOf<ElicitationReceiptKey>()
+    private val queuedReads = mutableMapOf<ElicitationReceiptKey, Boolean>()
     private val potentiallySent = recovered.toMutableSet()
     private var switchRead: Deferred<Boolean>? = null
     private var retired = false
@@ -127,14 +127,14 @@ internal constructor(
             changes.collect { change ->
                 if (retired) return@collect
                 for (key in visible.keys) {
-                    if (
-                        change.resync ||
-                            (key in potentiallySent &&
-                                change.messageThreads.any {
-                                    it.equals(key.threadId, ignoreCase = true)
-                                })
-                    )
-                        refresh(key)
+                    val messageUpdate =
+                        key in potentiallySent &&
+                            change.messageThreads.any {
+                                it.equals(key.threadId, ignoreCase = true)
+                            }
+                    if (change.resync || messageUpdate) {
+                        refresh(key, forceIfAnswered = change.resync)
+                    }
                 }
             }
         }
@@ -385,7 +385,15 @@ internal constructor(
                         jobs.remove(key)
                         update(key) { it.copy(operation = null) }
                         prune(key)
-                        if (queuedReads.remove(key) && key in visible.keys) refresh(key)
+                        val forceIfAnswered = queuedReads.remove(key)
+                        if (
+                            forceIfAnswered != null &&
+                                key in visible.keys &&
+                                (forceIfAnswered ||
+                                    entry(key).receipt != ElicitationReceipt.Answered)
+                        ) {
+                            refresh(key)
+                        }
                     }
                 }
             }
@@ -407,9 +415,13 @@ internal constructor(
         return read.await()
     }
 
-    private fun refresh(key: ElicitationReceiptKey, explicit: Boolean = false) {
-        if (entry(key).operation == ElicitationOperation.Reading) {
-            queuedReads.add(key)
+    private fun refresh(
+        key: ElicitationReceiptKey,
+        explicit: Boolean = false,
+        forceIfAnswered: Boolean = true,
+    ) {
+        if (key in jobs) {
+            queuedReads[key] = (queuedReads[key] == true) || forceIfAnswered
             return
         }
         launchOperation(key, ElicitationOperation.Reading) {

@@ -391,6 +391,54 @@ class ElicitationActionModelTest {
         }
     }
 
+    @Test
+    fun realtimeUpdateDuringWriteReconcilesUnconfirmedWithoutExtraReadAfterSuccess() = runTest {
+        withModel { api, model, _, changes, accepted ->
+            show(model, confirmation)
+            val reconcileGate = CompletableDeferred<TextDisposition?>()
+            api.send = {
+                api.read = { if (api.reads == 3) reconcileGate.await() else TextDisposition.Queued }
+                throw ApiFailure.Network(IOException("Response lost"))
+            }
+            model.decline(confirmation)
+            runCurrent()
+            assertEquals(3, api.reads)
+            changes.emit(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
+            runCurrent()
+            reconcileGate.complete(null)
+            runCurrent()
+            assertEquals(4, api.reads)
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertEquals(listOf(confirmation.threadId), accepted)
+        }
+        var switchReads = 0
+        withModel(
+            enabled = {
+                switchReads++
+                true
+            },
+        ) { api, model, _, changes, _ ->
+            show(model, confirmation)
+            val sendGate = CompletableDeferred<Unit>()
+            api.send = { sendGate.await() }
+            model.decline(confirmation)
+            runCurrent()
+            val switchReadsBeforeEvent = switchReads
+            changes.emit(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
+            runCurrent()
+            sendGate.complete(Unit)
+            runCurrent()
+            assertEquals(switchReadsBeforeEvent, switchReads)
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+        }
+    }
+
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
         model.mount(request)
         model.resume(request)
