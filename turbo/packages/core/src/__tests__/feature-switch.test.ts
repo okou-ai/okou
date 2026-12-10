@@ -119,6 +119,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerReport,
     FeatureSwitchKey.ExpandedImageModels,
     FeatureSwitchKey.MailBatchSend,
+    FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.ChatFollowupV2,

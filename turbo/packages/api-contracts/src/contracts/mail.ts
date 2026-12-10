@@ -42,6 +42,23 @@ export const mailInlineImageSchema = object({
   alt: string(),
 });
 
+/** Why delivery to a recipient failed, from the bounce's SMTP status code. */
+export const mailBounceReasonSchema = zEnum([
+  "address_not_found",
+  "domain_not_found",
+  "mailbox_full",
+  "rejected",
+  "sending_limit",
+  "undeliverable",
+]);
+
+/** A recipient that a delivery status notification reported as failed. */
+export const mailBounceSchema = object({
+  recipient: string(),
+  reason: mailBounceReasonSchema,
+  bouncedAt: string(),
+});
+
 const mailDraftBaseSchema = object({
   from: email(),
   fromName: string().optional(),
@@ -62,6 +79,8 @@ const mailDraftBaseSchema = object({
   createdAt: string(),
   updatedAt: string(),
   sentAt: string().optional(),
+  /** Present only after a sent email bounced for at least one recipient. */
+  bounces: array(mailBounceSchema).optional(),
 });
 
 const gmailMailDraftSchema = mailDraftBaseSchema.extend({
@@ -123,11 +142,15 @@ const createMailDraftBatchInputSchema = object({
   title: string(),
 });
 
-/** Provider and status are null when the member no longer exists or is not yours. */
+/**
+ * Provider and status are null when the member no longer exists or is not
+ * yours. `bounced` is present only when a sent member bounced.
+ */
 const mailDraftBatchMemberSchema = object({
   mailDraftId: uuid(),
   provider: mailProviderSchema.nullable(),
   status: mailDraftStatusSchema.nullable(),
+  bounced: boolean().optional(),
 });
 
 /** Members keep the order the batch was created with. */
@@ -140,12 +163,14 @@ const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
   partId: string().min(1),
 });
 
+/** `bounced` is present only when a sent email bounced. */
 export const threadMailSummarySchema = object({
   mailDraftId: uuid(),
   status: zEnum(["draft", "queued", "sending", "sent"]),
   subject: string(),
   from: string(),
   createdAt: string(),
+  bounced: boolean().optional(),
 });
 
 const sendMailDraftsInputSchema = object({
@@ -311,6 +336,8 @@ export const mailContract = c.router({
 
 export type MailProvider = zInfer<typeof mailProviderSchema>;
 export type MailDraftStatus = zInfer<typeof mailDraftStatusSchema>;
+export type MailBounce = zInfer<typeof mailBounceSchema>;
+export type MailBounceReason = zInfer<typeof mailBounceReasonSchema>;
 export type MailAttachment = zInfer<typeof mailAttachmentSchema>;
 export type MailInlineImage = zInfer<typeof mailInlineImageSchema>;
 export type MailDraft = zInfer<typeof mailDraftSchema>;

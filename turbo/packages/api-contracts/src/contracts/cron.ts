@@ -766,6 +766,26 @@ export const cronRefreshCodexTokensContract = c.router({
   },
 });
 
+export const cronCheckMailBouncesContract = c.router({
+  check: {
+    method: "GET",
+    path: "/api/cron/check-mail-bounces",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        due: number().int().nonnegative(),
+        checked: number().int().nonnegative(),
+        bounced: number().int().nonnegative(),
+        skipped: number().int().nonnegative(),
+        failed: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Read the threads of sent Gmail emails that are due for a bounce check",
+  },
+});
+
 export const cronProcessGmailSendQueueContract = c.router({
   process: {
     method: "GET",

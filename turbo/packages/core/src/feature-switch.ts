@@ -149,6 +149,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledUserHashes: ["032a75d8"],
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.MailBounceStatus]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Check emails sent through Gmail for bounced recipients.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.McpFormElicitation]: {
     maintainer: "liangyou@okou.ai",
     description: "Answer MCP tool forms in chat or on a standalone page.",
