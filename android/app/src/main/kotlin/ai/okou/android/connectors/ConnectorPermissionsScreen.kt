@@ -166,8 +166,9 @@ internal fun ConnectorPermissionsScreen(
                     readOnly,
                     grantAccessLost =
                         state.permissionGrants.failure == ConnectorReadFailure.Unavailable ||
-                            state.accounts.failure == ConnectorReadFailure.Unavailable ||
-                            state.connected.failure == ConnectorReadFailure.Unavailable,
+                            (state.selectedAccountContent == null &&
+                                (state.accounts.failure == ConnectorReadFailure.Unavailable ||
+                                    state.connected.failure == ConnectorReadFailure.Unavailable)),
                     editingEnabled = editable && !saving,
                     change = { permissions, choice ->
                         model?.editPermissions(permissions, choice)
