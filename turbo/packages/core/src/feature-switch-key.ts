@@ -40,7 +40,6 @@ export enum FeatureSwitchKey {
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
   ZoomConnector = "zoomConnector",
-  OkouAdminConnector = "okouAdminConnector",
   RealAgentInPreview = "_realAgentInPreview",
   ArtifactLibrary = "artifactLibrary",
   WorkflowSharingRoles = "workflowSharingRoles",
