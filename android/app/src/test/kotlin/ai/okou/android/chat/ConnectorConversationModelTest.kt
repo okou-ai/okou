@@ -13,22 +13,29 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorConversationModel.Phase
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -56,7 +63,7 @@ class ConnectorConversationModelTest {
                         ),
                     )
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-                val store = ViewModelStore()
+                val store = TestModels()
                 try {
                     val authorization = ConnectorModel(fixture.service, { true }) { throw it }
                     store.put("authorization", authorization)
@@ -84,9 +91,7 @@ class ConnectorConversationModelTest {
                         }
                     assertEquals(true, updated.entries.getValue(id).permissions.single().allowed)
                 } finally {
-                    store.clear()
-                    runCurrent()
-                    Dispatchers.resetMain()
+                    store.close()
                 }
             }
         }
@@ -127,7 +132,7 @@ class ConnectorConversationModelTest {
                         ),
                     )
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-                val store = ViewModelStore()
+                val store = TestModels()
                 try {
                     val authorization = ConnectorModel(fixture.service, { true }) { throw it }
                     store.put("authorization", authorization)
@@ -183,9 +188,7 @@ class ConnectorConversationModelTest {
                         recovered.entries.getValue(firstId).permissions.all { it.allowed == true },
                     )
                 } finally {
-                    store.clear()
-                    runCurrent()
-                    Dispatchers.resetMain()
+                    store.close()
                 }
             }
         }
@@ -371,7 +374,7 @@ class ConnectorConversationModelTest {
                 )
 
                 Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-                val store = ViewModelStore()
+                val store = TestModels()
                 try {
                     val auth =
                         ConnectorModel(
@@ -379,6 +382,7 @@ class ConnectorConversationModelTest {
                             authorized = { true },
                             sessionFailure = { throw it },
                         )
+                    store.put("auth", auth)
                     val model =
                         ConnectorConversationModel(
                             fixture.service,
@@ -388,7 +392,6 @@ class ConnectorConversationModelTest {
                             { throw it },
                             history = history,
                         )
-                    store.put("auth", auth)
                     store.put("conversation", model)
                     model.activate(requestId, request)
                     val review =
@@ -437,9 +440,7 @@ class ConnectorConversationModelTest {
                     assertEquals(listOf(requestId), sentInputs)
                     assertEquals(listOf(account), fixture.memberApprovals.toList())
                 } finally {
-                    store.clear()
-                    runCurrent()
-                    Dispatchers.resetMain()
+                    store.close()
                 }
             }
         }
@@ -454,18 +455,36 @@ class ConnectorConversationModelTest {
         verify: suspend (ConnectorConversationModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
+        val store = TestModels()
         try {
             val auth = ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            store.put("auth", auth)
             val model =
                 ConnectorConversationModel(service, composer, auth, {}, { throw it }, clock = clock)
-            store.put("auth", auth)
             store.put("conversation", model)
             verify(model)
         } finally {
-            store.clear()
-            runCurrent()
-            Dispatchers.resetMain()
+            store.close()
+        }
+    }
+
+    private class TestModels {
+        private val store = ViewModelStore()
+        private val jobs = mutableListOf<Job>()
+
+        fun put(key: String, model: ViewModel) {
+            store.put(key, model)
+            jobs += model.viewModelScope.coroutineContext.job
+        }
+
+        suspend fun close() {
+            try {
+                store.clear()
+                // HTTP continuations can still return from IO after the store cancels the scopes.
+                withContext(NonCancellable) { jobs.joinAll() }
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 }
