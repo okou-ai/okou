@@ -28,6 +28,7 @@ import {
 import {
   setProjectEditorName$,
   projectDialogSession$,
+  projectEditorFolder$,
   projectEditorName$,
   openProjectEditor$,
   closeProjectDialog$,
@@ -36,6 +37,9 @@ import {
   setProjectSearch$,
   type ProjectDialog,
 } from "../../signals/projects/project-ui.ts";
+import { ProjectLocalFolderSection } from "./project-local-folder-picker.tsx";
+import { detachedNavigateTo$ } from "../../signals/route.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
 import { eventDrivenChatThreads$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import {
   projectDeletionThreads$,
@@ -78,6 +82,9 @@ type EditorDialog = Extract<ProjectDialog, { kind: "editor" }>;
 function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const { t } = useTranslation();
   const name = useGet(projectEditorName$);
+  const folder = useGet(projectEditorFolder$);
+  const projects = useGet(projects$);
+  const navigateTo = useSet(detachedNavigateTo$);
   const close = useSet(closeProjectDialog$);
   const completeClose = useSet(completeProjectDialogClose$);
   const [creation, create] = useLoadableSet(createProject$);
@@ -86,6 +93,15 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const creationSignal = useGet(rootSignal$);
   const pending = creation.state === "loading" || renaming.state === "loading";
   const error = creation.state === "hasError" || renaming.state === "hasError";
+  const duplicateProject =
+    !dialog.projectId && folder
+      ? (projects.find((item) => {
+          return (
+            item.connectionId === folder.connectionId &&
+            item.path === folder.path
+          );
+        }) ?? null)
+      : null;
   async function submit() {
     // A newly visible Project can be used while its creation is still in flight.
     if (dialog.projectId) {
@@ -94,7 +110,10 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
       await completion;
       return;
     }
-    await create(dialog, name, creationSignal);
+    if (duplicateProject) {
+      return;
+    }
+    await create(dialog, name, folder, creationSignal);
   }
   return (
     <Dialog
@@ -144,6 +163,15 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
           }}
         >
           <ProjectNameField />
+          {!dialog.projectId && (
+            <ProjectLocalFolderSection
+              duplicateProject={duplicateProject}
+              onOpenExistingProject={(projectId) => {
+                close(dialog);
+                navigateTo(ROUTES.project, { pathParams: { projectId } });
+              }}
+            />
+          )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {t(($) => {
@@ -152,7 +180,10 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
             </p>
           )}
           <DialogFooter>
-            <Button type="submit" disabled={pending || !name.trim()}>
+            <Button
+              type="submit"
+              disabled={pending || !name.trim() || duplicateProject !== null}
+            >
               {pending
                 ? t(($) => {
                     return $.projects.saving;

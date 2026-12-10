@@ -83,4 +83,57 @@ describe("Project identity and lifecycle", () => {
     expect(isFreshProjectOperation(ahead, now)).toBe(true);
     expect(isFreshProjectOperation(ahead, now + 7 * 86400000)).toBe(false);
   });
+
+  it("preserves immutable connectionId and path from created through renames and reorders", () => {
+    const id = "30000000-0000-4000-8000-000000000081";
+    const connectionId = "10000000-0000-4000-8000-000000000001";
+    const createdAt = "2026-12-10T00:00:00Z";
+    const renamedAt = "2026-12-10T01:00:00Z";
+    const replayed = replayProjectEvents(
+      [],
+      [
+        {
+          id,
+          projectId: id,
+          kind: "created",
+          name: "okou",
+          connectionId,
+          path: "/Users/ethan/dev/okou",
+          sortOrder: "a0",
+          createdAt,
+          seqId: 1,
+        },
+        {
+          id: "30000000-0000-4000-8000-000000000082",
+          projectId: id,
+          kind: "renamed",
+          name: "Okou Main",
+          connectionId: null,
+          path: null,
+          createdAt: renamedAt,
+          seqId: 2,
+        },
+        {
+          id: "30000000-0000-4000-8000-000000000083",
+          projectId: id,
+          kind: "sort_updated",
+          name: null,
+          sortOrder: "a1",
+          createdAt: renamedAt,
+          seqId: 3,
+        },
+      ],
+    );
+    expect(replayed).toEqual([
+      {
+        id,
+        name: "Okou Main",
+        connectionId,
+        path: "/Users/ethan/dev/okou",
+        sortOrder: "a1",
+        createdAt,
+        updatedAt: renamedAt,
+      },
+    ]);
+  });
 });

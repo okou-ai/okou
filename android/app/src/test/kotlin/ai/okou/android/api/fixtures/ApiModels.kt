@@ -351,6 +351,8 @@ data class ProjectsProjectsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 )
 
 @Serializable

@@ -1,4 +1,9 @@
 import { command, computed, state } from "ccstate";
+import { createDesktopFolderBrowserSignals } from "../okou-page/thread-workspace.ts";
+export interface ProjectEditorFolder {
+  readonly connectionId: string;
+  readonly path: string;
+}
 export type ProjectDialog =
   | {
       readonly kind: "editor";
@@ -36,6 +41,16 @@ export const projectEditorName$ = computed((get) => {
 export const setProjectEditorName$ = command(({ set }, value: string) => {
   set(internalName$, value);
 });
+const internalFolder$ = state<ProjectEditorFolder | null>(null);
+export const projectEditorFolder$ = computed((get) => {
+  return get(internalFolder$);
+});
+export const setProjectEditorFolder$ = command(
+  ({ set }, value: ProjectEditorFolder | null) => {
+    set(internalFolder$, value);
+  },
+);
+export const projectEditorFolderBrowser = createDesktopFolderBrowserSignals();
 const internalSearch$ = state("");
 export const projectSearch$ = computed((get) => {
   return get(internalSearch$);
@@ -91,12 +106,15 @@ export const openProjectEditor$ = command(
     name = "",
   ) => {
     set(internalName$, name);
+    set(internalFolder$, null);
+    set(projectEditorFolderBrowser.reset$);
     set(internalDialog$, { kind: "editor", ...options, open: true });
   },
 );
 export const closeProjectDialog$ = command(
   ({ get, set }, expected: ProjectDialog) => {
     if (get(projectDialog$) === expected) {
+      set(projectEditorFolderBrowser.reset$);
       set(
         internalDialog$,
         expected.kind === "delete" ? null : { ...expected, open: false },
@@ -116,5 +134,7 @@ export const resetProjectUi$ = command(({ set }) => {
   set(activeThreadMenu$, null);
   set(internalDialog$, null);
   set(internalName$, "");
+  set(internalFolder$, null);
+  set(projectEditorFolderBrowser.reset$);
   set(internalSearch$, "");
 });

@@ -10124,6 +10124,8 @@ data class CreateProjectRequest(
     val `eventId`: String,
     val `name`: String,
     val `fromThreadId`: String? = null,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 )
 
 @Serializable
@@ -10155,6 +10157,8 @@ data class ProjectRecord(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 )
 
 @Serializable
@@ -18149,6 +18153,8 @@ data class ProjectSnapshotVariant1ProjectsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 )
 
 @Serializable
@@ -18214,6 +18220,8 @@ data class ProjectEventsEventsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
     val `createdAt`: String,
 )
 
@@ -18568,6 +18576,8 @@ data class ProjectArchiveProjectsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 )
 
 @Serializable

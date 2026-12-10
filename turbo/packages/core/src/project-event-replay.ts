@@ -5,6 +5,48 @@ import type {
 
 import { compareProjectSortOrder } from "./project-sort-order";
 
+function replayedArchiveFields(
+  event: ProjectEvent,
+  existing: Project | undefined,
+): Partial<Pick<Project, "archived" | "lastArchivedAt">> {
+  if (event.archived != null) {
+    return { archived: event.archived, lastArchivedAt: event.lastArchivedAt };
+  }
+  if (existing?.archived != null) {
+    return {
+      archived: existing.archived,
+      lastArchivedAt: existing.lastArchivedAt,
+    };
+  }
+  return {};
+}
+
+function replayedSortOrderField(
+  event: ProjectEvent,
+  existing: Project | undefined,
+): Partial<Pick<Project, "sortOrder">> {
+  if (event.sortOrder != null) {
+    return { sortOrder: event.sortOrder };
+  }
+  if (existing?.sortOrder !== undefined) {
+    return { sortOrder: existing.sortOrder };
+  }
+  return {};
+}
+
+function replayedLocalFolderFields(
+  event: ProjectEvent,
+  existing: Project | undefined,
+): Partial<Pick<Project, "connectionId" | "path">> {
+  const source = event.kind === "created" ? event : existing;
+  return {
+    ...(source?.connectionId !== undefined
+      ? { connectionId: source.connectionId }
+      : {}),
+    ...(source?.path !== undefined ? { path: source.path } : {}),
+  };
+}
+
 export function replayProjectEvents(
   snapshot: readonly Project[],
   events: readonly ProjectEvent[],
@@ -43,19 +85,9 @@ export function replayProjectEvents(
       name: event.name,
       createdAt: existing?.createdAt ?? event.createdAt,
       updatedAt: event.createdAt,
-      ...(event.archived != null
-        ? { archived: event.archived, lastArchivedAt: event.lastArchivedAt }
-        : existing?.archived != null
-          ? {
-              archived: existing.archived,
-              lastArchivedAt: existing.lastArchivedAt,
-            }
-          : {}),
-      ...(event.sortOrder != null
-        ? { sortOrder: event.sortOrder }
-        : existing?.sortOrder !== undefined
-          ? { sortOrder: existing.sortOrder }
-          : {}),
+      ...replayedArchiveFields(event, existing),
+      ...replayedSortOrderField(event, existing),
+      ...replayedLocalFolderFields(event, existing),
     });
   }
   return [...projects.values()].sort(compareProjectSortOrder);

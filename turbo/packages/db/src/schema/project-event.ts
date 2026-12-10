@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   index,
   pgEnum,
   pgTable,
@@ -45,6 +47,8 @@ export const projectEvents = pgTable(
     sortOrder: text("sort_order"),
     archived: boolean("archived"),
     lastArchivedAt: timestamp("last_archived_at"),
+    connectionId: uuid("connection_id"),
+    path: text("path"),
     reorderTargetId: uuid("reorder_target_id"),
     reorderSide: text("reorder_side"),
     fromThreadId: uuid("from_thread_id"),
@@ -58,6 +62,10 @@ export const projectEvents = pgTable(
         table.seqId,
       ),
       index("project_events_project_idx").on(table.projectId),
+      check(
+        "project_events_local_folder_pair_check",
+        sql`(${table.connectionId} IS NULL AND ${table.path} IS NULL) OR (${table.connectionId} IS NOT NULL AND ${table.path} IS NOT NULL AND char_length(${table.path}) > 0)`,
+      ),
     ];
   },
 );
