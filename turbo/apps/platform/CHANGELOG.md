@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1253.0](https://github.com/okou-ai/okou/compare/app-v0.1252.2...app-v0.1253.0) (2026-12-10)
+
+
+### Features
+
+* **app:** add audit history page with task journey and split views ([#55327](https://github.com/okou-ai/okou/issues/55327)) ([dd2919f](https://github.com/okou-ai/okou/commit/dd2919f6020606f38159655ab27aa4f786a19e73))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.10.0
+    * @okouai/core bumped to 8.932.3
+    * @okouai/ui bumped to 1.27.30
+
 ## [0.1252.2](https://github.com/okou-ai/okou/compare/app-v0.1252.1...app-v0.1252.2) (2026-12-10)
 
 

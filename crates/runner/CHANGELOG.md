@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.262.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.261.5...runner-rs-v0.262.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** wire browser cdp proxy into guest rpc ([#55367](https://github.com/okou-ai/okou/issues/55367)) ([5c44748](https://github.com/okou-ai/okou/commit/5c447489462faf363dd42a9fc72e6a2cbe1fb3ad))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.261.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.261.4...runner-rs-v0.261.5) (2026-12-10)
 
 ## [0.261.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.261.3...runner-rs-v0.261.4) (2026-12-09)
