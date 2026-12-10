@@ -351,6 +351,7 @@ class ConversationMarkdownSyntaxTest {
                 "内联 `**样例**` 及 \\*字面\\* 与 file*.csv 和 a*(b)*c\n\n" +
                 "[链接](https://example.org/a*b) 和 https://example.org/c*d\n\n" +
                 "**https://example.org/bold-url**（见下）\n\n" +
+                "前**「见 https://example.org/in-cjk**」后\n\n" +
                 "开始**（预算草稿）*\n\n" +
                 "开始**（预算草稿）*）**后文"
 
@@ -383,6 +384,11 @@ class ConversationMarkdownSyntaxTest {
         val boldUrl = compose.onNodeWithText("https://example.org/bold-url（见下）").annotatedText()
         assertEquals(1, boldUrl.getLinkAnnotations(0, boldUrl.length).size)
         assertSpan(boldUrl, "https://example.org/bold-url") { it.fontWeight == FontWeight.Bold }
+
+        val cjkBareUrl = compose.onNodeWithText("前「见 https://example.org/in-cjk」后").annotatedText()
+        assertEquals(1, cjkBareUrl.getLinkAnnotations(0, cjkBareUrl.length).size)
+        assertSpan(cjkBareUrl, "「见 ") { it.fontWeight == FontWeight.Bold }
+        assertSpan(cjkBareUrl, "https://example.org/in-cjk") { it.fontWeight == FontWeight.Bold }
 
         val partial = compose.onNodeWithText("开始**（预算草稿）*").annotatedText()
         assertTrue(partial.spanStyles.none { it.item.fontWeight == FontWeight.Bold })

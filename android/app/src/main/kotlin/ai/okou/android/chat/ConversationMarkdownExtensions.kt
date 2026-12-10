@@ -36,38 +36,69 @@ internal val conversationMarkdownExtensions: List<Extension> =
         conversationMarkdownTaskListExtension,
     )
 
-private val baseHistoryMarkdownParser: Parser =
-    Parser.builder().extensions(conversationMarkdownExtensions).build()
+private val cjkEmphasisInlineParserFactory =
+    CjkDelimiterInlineParserFactory(includeStrikethrough = false)
+private val cjkEmphasisAndStrikeInlineParserFactory =
+    CjkDelimiterInlineParserFactory(includeStrikethrough = true)
 
-private val baseCodeMarkdownParser: Parser by lazy {
-    Parser.builder()
-        .extensions(conversationMarkdownExtensions)
-        .includeSourceSpans(IncludeSourceSpans.BLOCKS)
-        .build()
+internal class CachedCjkMarkdownParsers(
+    private val extensions: List<Extension>,
+    private val includeSourceSpans: IncludeSourceSpans,
+) {
+    private val standard: Parser by lazy {
+        Parser.builder().extensions(extensions).includeSourceSpans(includeSourceSpans).build()
+    }
+
+    private val cjkEmphasis: Parser by lazy {
+        Parser.builder()
+            .extensions(extensions)
+            .includeSourceSpans(includeSourceSpans)
+            .customInlineContentParserFactory(cjkEmphasisInlineParserFactory)
+            .postProcessor(CjkDelimiterPostProcessor)
+            .build()
+    }
+
+    private val cjkEmphasisAndStrike: Parser by lazy {
+        Parser.builder()
+            .extensions(extensions)
+            .includeSourceSpans(includeSourceSpans)
+            .customInlineContentParserFactory(cjkEmphasisAndStrikeInlineParserFactory)
+            .postProcessor(CjkDelimiterPostProcessor)
+            .build()
+    }
+
+    fun parse(source: String): Node {
+        val parser =
+            if (mayNeedCjkEmphasisRepair(source)) {
+                if ("~~" in source) cjkEmphasisAndStrike else cjkEmphasis
+            } else {
+                standard
+            }
+        val document = parser.parse(source)
+        return if (includeSourceSpans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
+            fixTaskListSourceSpans(document, source)
+        } else {
+            document
+        }
+    }
 }
 
-private val baseWorkspaceSearchMarkdownParser: Parser by lazy {
-    Parser.builder()
-        .extensions(conversationMarkdownExtensions)
-        .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
-        .build()
-}
+private val historyMarkdownParsers =
+    CachedCjkMarkdownParsers(conversationMarkdownExtensions, IncludeSourceSpans.NONE)
+
+private val codeMarkdownParsers =
+    CachedCjkMarkdownParsers(conversationMarkdownExtensions, IncludeSourceSpans.BLOCKS)
+
+private val workspaceSearchMarkdownParsers =
+    CachedCjkMarkdownParsers(conversationMarkdownExtensions, IncludeSourceSpans.BLOCKS_AND_INLINES)
 
 internal fun parseHistoryMarkdownDocument(source: String): Node =
-    if (mayNeedCjkEmphasisRepair(source)) {
-        buildCjkConversationParser(source, IncludeSourceSpans.BLOCKS_AND_INLINES).parse(source)
-    } else {
-        baseHistoryMarkdownParser.parse(source)
-    }
+    historyMarkdownParsers.parse(source)
 
-internal fun parseCodeMarkdownDocument(source: String): Node = baseCodeMarkdownParser.parse(source)
+internal fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
 
 internal fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
-    if (mayNeedCjkEmphasisRepair(source)) {
-        buildCjkConversationParser(source, IncludeSourceSpans.BLOCKS_AND_INLINES).parse(source)
-    } else {
-        fixTaskListSourceSpans(baseWorkspaceSearchMarkdownParser.parse(source), source)
-    }
+    workspaceSearchMarkdownParsers.parse(source)
 
 internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
     val cjkRepair = mayNeedCjkEmphasisRepair(source)
@@ -80,40 +111,16 @@ internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
                     parseWorkspaceSearchMarkdownDocument(source)
                 },
             )
-            .postProcessor(TaskListSourceSpanPostProcessor(source))
     if (cjkRepair) {
         builder
             .customInlineContentParserFactory(
-                CjkDelimiterInlineParserFactory(includeStrikethrough = "~~" in source),
+                if ("~~" in source) cjkEmphasisAndStrikeInlineParserFactory
+                else cjkEmphasisInlineParserFactory,
             )
             .postProcessor(CjkDelimiterPostProcessor)
     }
-    return builder.build().parse(source)
+    return fixTaskListSourceSpans(builder.build().parse(source), source)
 }
-
-internal fun buildCjkMarkdownParser(
-    source: String,
-    extensions: List<Extension>,
-    includeSourceSpans: IncludeSourceSpans,
-): Parser {
-    val builder = Parser.builder().extensions(extensions).includeSourceSpans(includeSourceSpans)
-    if (includeSourceSpans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
-        builder.postProcessor(TaskListSourceSpanPostProcessor(source))
-    }
-    if (mayNeedCjkEmphasisRepair(source)) {
-        builder
-            .customInlineContentParserFactory(
-                CjkDelimiterInlineParserFactory(includeStrikethrough = "~~" in source),
-            )
-            .postProcessor(CjkDelimiterPostProcessor)
-    }
-    return builder.build()
-}
-
-private fun buildCjkConversationParser(
-    source: String,
-    includeSourceSpans: IncludeSourceSpans,
-): Parser = buildCjkMarkdownParser(source, conversationMarkdownExtensions, includeSourceSpans)
 
 internal fun Node.listItemContentBlocks(): Sequence<Node> =
     generateSequence(firstChild) { it.next }.filterNot { it is TaskListItemMarker }

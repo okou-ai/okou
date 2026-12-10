@@ -1494,8 +1494,6 @@ private fun historyMarkdownBlocks(
     val document =
         when {
             needsInlineSpans -> parseConversationMarkdownWithLinks(source)
-            fenced && mayNeedCjkEmphasisRepair(source) ->
-                parseWorkspaceSearchMarkdownDocument(source)
             fenced -> parseCodeMarkdownDocument(source)
             else -> parseHistoryMarkdownDocument(source)
         }

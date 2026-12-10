@@ -147,6 +147,8 @@ class WorkspaceSearchExcerptTest {
         assertExcerpt("- [x] Release checklist ready", "Release", "Release checklist ready", 0)
         assertExcerpt("- [ ] **Launch** review today", "Launch", "Launch review today", 0)
         assertExcerpt("- [x] a &amp; Release note", "Release", "a & Release note", 4)
+        assertExcerpt("- [x] **「完成」**后", "完成", "「完成」后", 1)
+        assertExcerpt("- [x] *未闭合", "未闭合", "*未闭合", 1)
     }
 
     @Test
