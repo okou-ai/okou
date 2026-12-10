@@ -34,7 +34,6 @@ export function connectorNativeAppAuthorization(args: {
   readonly callbackTarget: "app" | undefined;
   readonly connectorSlug: string;
   readonly authMethodId: string;
-  readonly appAuthorizationEnabled?: boolean;
   readonly nativeAppClientId?: string;
 }): NativeAuthorizationResult {
   if (
@@ -51,9 +50,6 @@ export function connectorNativeAppAuthorization(args: {
       oauthContext: STRAVA_IOS_AUTHORIZATION_CONTEXT,
       nativeAppAuthorization: { provider: "strava" },
     };
-  }
-  if (!args.appAuthorizationEnabled) {
-    return args.authorization;
   }
   const provider = args.connectorSlug;
   if (
