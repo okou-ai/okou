@@ -49,11 +49,14 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings                                                                             |
 | `labelSmall`     | 11/16sp, 500                                                          | Numeric `Badge` counts (For You unread and queue count)                                                                                                                                     |
 
-Use 600 for the Okou name above replies, artifact card titles, conversation
-links and Markdown table headers to distinguish them from nearby body copy.
+Use 600 for the Okou name above replies,
+[conversation resource card titles](../features/conversation.md#conversation-resource-cards)
+(artifacts, mail drafts, and Cloud Browser previews), conversation links, and
+Markdown table headers to distinguish them from nearby body copy.
 Use 600 for integration and automation names in their detail sections, the
-account being disconnected, and the plain preview failure title. These use
-their existing type role and line height.
+account being disconnected, the plain preview failure title, and
+`Currently in use` on active Model account headers. These use their existing
+type role and line height.
 
 Three deliberate text-size exceptions apply beyond the 15 default roles: the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
@@ -72,8 +75,8 @@ Use `SemiBold` and `0sp` tracking for both monogram variants.
 Common compact gaps are 4, 6, and 8dp. Content and group spacing use 12, 16,
 24, and 32dp. Use 1dp for separators and thin borders, and 2dp for an independent
 focus outline. Standard fields, menus and Snackbar use 4dp corners. Settings
-groups and artifact cards use 16dp. Standard panels and confirmations use
-28dp, and pill-shaped search uses half its measured height.
+groups and conversation resource cards use 16dp. Standard panels and
+confirmations use 28dp, and pill-shaped search uses half its measured height.
 
 Use at least 48 × 48dp of touch area for standalone actions, using
 `minimumInteractiveComponentSize()` where appropriate. Center the icon inside
@@ -534,11 +537,12 @@ Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
 `android:autoMirrored` setting. Directional navigation mirrors in RTL.
 A toolbar icon is 24dp and the stop icon is 20dp. Trailing disclosure
 chevrons (`chevron_right`) and expand arrows (`expand_more`) follow three
-Material 3 host-default tiers: 24dp on standard list rows, directory/resource
-rows, settings rows, workspace rows, artifact cards, and outlined selection
-fields; 18dp (`ButtonDefaults.IconSize` / `InputChipDefaults.IconSize`, with
-`ButtonDefaults.IconSpacing` inside buttons) on `TextButton` and `InputChip`
-controls; and 16dp on compact inline text actions and Project group-header
+Material 3 host-default tiers. Use 24dp on standard list rows, directory rows,
+resource rows, settings rows, workspace rows, conversation resource cards
+with in-app navigation, and outlined selection fields. Use 18dp on
+`TextButton` and `InputChip` controls (`ButtonDefaults.IconSize` and
+`InputChipDefaults.IconSize`, with `ButtonDefaults.IconSpacing` inside
+buttons). Use 16dp on compact inline text actions and for Project group-header
 collapse chevrons paired with 16dp leading icons.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.

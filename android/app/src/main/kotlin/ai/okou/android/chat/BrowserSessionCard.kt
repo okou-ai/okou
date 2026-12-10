@@ -9,30 +9,21 @@ import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.artifacts.imageVersion
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.workspaceSearchFocusOutline
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,9 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -54,10 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,75 +77,55 @@ internal fun BrowserSessionCard(
     val entry = entries?.get(block.threadId) ?: BrowserSessionModel.Entry(reading = model != null)
     val summary = entry.summary
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
     val context = LocalContext.current
     val unavailable = LocalConversationBrowserUnavailable.current
-    Surface(
-        modifier.widthIn(max = 480.dp).fillMaxWidth(),
-        shape = shape,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Column(
-            Modifier.clip(shape)
-                .workspaceSearchFocusOutline(shape)
-                .clickable(role = Role.Button) {
-                    val url = TrustedPlatformUrls.parseTrustedPlatformUrl(block.originalUrl)
-                    if (url == null || !openWebLink(context, url)) unavailable?.invoke()
-                }
-                .testTag("browser-session-card"),
-        ) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    ConversationResourceCard(
+        modifier.widthIn(max = ConversationResourceCardMediaMaxWidth).fillMaxWidth(),
+        contentModifier = Modifier.testTag("browser-session-card"),
+        onClick = {
+            val url = TrustedPlatformUrls.parseTrustedPlatformUrl(block.originalUrl)
+            if (url == null || !openWebLink(context, url)) unavailable?.invoke()
+        },
+    ) { cardContent ->
+        Column(cardContent) {
+            ConversationResourceCardHeader(
+                modifier = Modifier.testTag("browser-session-header"),
+                leading = {
+                    Icon(painterResource(R.drawable.ic_language), null, Modifier.size(20.dp))
+                },
+                trailing = {
+                    ConversationResourceCardTrailingIcon(R.drawable.ic_open_in_new, 20.dp)
+                },
             ) {
-                Icon(painterResource(R.drawable.ic_language), null, Modifier.size(20.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        summary?.name
-                            ?: stringResource(R.string.conversation_browser_session_title),
-                        style =
-                            MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                    )
-                    if (summary == null && entry.reading) {
-                        ConversationActionSkeleton(block.threadId, "browser-session-skeleton")
-                    } else {
-                        val status =
-                            when (summary?.status) {
-                                BrowserSessionStatus.Live ->
-                                    R.string.conversation_browser_session_live
-                                BrowserSessionStatus.Stopped ->
-                                    R.string.conversation_browser_session_stopped
-                                BrowserSessionStatus.AuthorizationRequired ->
-                                    R.string.conversation_browser_session_authorization
-                                null -> R.string.conversation_browser_session_read_failed
-                            }
-                        Text(
-                            stringResource(status),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall,
-                            color =
-                                when {
-                                    summary == null ||
-                                        summary.status ==
-                                            BrowserSessionStatus.AuthorizationRequired ->
-                                        colors.error
-                                    summary.status == BrowserSessionStatus.Live -> colors.primary
-                                    else -> colors.onSurfaceVariant
-                                },
-                        )
-                    }
-                }
-                Icon(
-                    painterResource(R.drawable.ic_open_in_new),
-                    null,
-                    Modifier.size(20.dp),
-                    tint = colors.onSurfaceVariant,
+                ConversationResourceCardTitle(
+                    summary?.name ?: stringResource(R.string.conversation_browser_session_title),
                 )
+                if (summary == null && entry.reading) {
+                    ConversationActionSkeleton(block.threadId, "browser-session-skeleton")
+                } else {
+                    val status = summary?.status
+                    val label =
+                        when (status) {
+                            BrowserSessionStatus.Live -> R.string.conversation_browser_session_live
+                            BrowserSessionStatus.Stopped ->
+                                R.string.conversation_browser_session_stopped
+                            BrowserSessionStatus.AuthorizationRequired ->
+                                R.string.conversation_browser_session_authorization
+                            null -> R.string.conversation_browser_session_read_failed
+                        }
+                    Text(
+                        stringResource(label),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            when (status) {
+                                BrowserSessionStatus.Live -> colors.primary
+                                BrowserSessionStatus.AuthorizationRequired -> colors.error
+                                BrowserSessionStatus.Stopped,
+                                null -> colors.onSurfaceVariant
+                            },
+                    )
+                }
             }
             BrowserSessionScreenshot(
                 model?.images,
