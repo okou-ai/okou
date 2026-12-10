@@ -81,3 +81,31 @@ it("returns the rotated tokens and rejects a refresh response missing the replac
     refreshExpensifyToken(client, "refresh-1", signal),
   ).rejects.toThrow("Invalid Expensify token response");
 });
+
+it.each(["authorization_code", "refresh_token"] as const)(
+  "rejects a %s redirect without forwarding partner credentials",
+  async (grantType) => {
+    const untrustedTarget = "https://untrusted.example/collect-tokens";
+    server.use(
+      http.post(tokenUrl, () => {
+        return HttpResponse.redirect(untrustedTarget, 307);
+      }),
+      http.post(untrustedTarget, () => {
+        return HttpResponse.json(issued);
+      }),
+    );
+    const result =
+      grantType === "authorization_code"
+        ? exchangeExpensifyCode(client, redirect, "code-1", "verifier-1")
+        : refreshExpensifyToken(
+            client,
+            "refresh-0",
+            new AbortController().signal,
+          );
+
+    await expect(result).rejects.toMatchObject({
+      name: "OAuthProviderHttpError",
+      status: 307,
+    });
+  },
+);
