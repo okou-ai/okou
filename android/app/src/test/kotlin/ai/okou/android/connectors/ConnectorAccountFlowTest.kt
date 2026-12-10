@@ -328,7 +328,7 @@ class ConnectorAccountFlowTest {
         val connectAccount = compose.onNodeWithText("Connect account")
         val action = connectAccount.getUnclippedBoundsInRoot()
         val touchBounds = connectAccount.fetchSemanticsNode().touchBoundsInRoot
-        val permissions = compose.onNodeWithText("Permissions this service can request")
+        val permissions = compose.onNodeWithText("Permissions")
         assertEquals(accounts.left, action.left)
         assertTrue(action.right < permissions.getUnclippedBoundsInRoot().right)
         assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
@@ -359,10 +359,10 @@ class ConnectorAccountFlowTest {
     }
 
     @Test
-    fun firstPermissionReadFailureAnnouncesTheErrorAndKeepsClose() = withDirectory { fixture, _ ->
+    fun firstPermissionReadFailureAnnouncesTheErrorAndKeepsBack() = withDirectory { fixture, _ ->
         awaitText("Gmail")
         compose.onNodeWithTag("connector-gmail").performClick()
-        val permissions = "Permissions this service can request"
+        val permissions = "Permissions"
         awaitText(permissions)
         fixture.denyPermissionReads = true
         compose.onNodeWithText(permissions).performClick()
@@ -374,17 +374,17 @@ class ConnectorAccountFlowTest {
             .assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
             )
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText(permissions).assertIsDisplayed()
     }
 
     @Test
-    fun unavailableServicePermissionPanelCanCloseAfterItsLaunchControlDisappears() =
+    fun unavailableServicePermissionsCanCloseAfterTheirLaunchControlDisappears() =
         withDirectory(configure = { it.authorizeGmail() }) { fixture, model ->
             awaitText("Gmail")
             compose.onNodeWithTag("connector-gmail").performClick()
             awaitText("gmail@example.com")
-            val permissions = "Permissions this service can request"
+            val permissions = "Permissions"
             awaitText(permissions)
             compose.onNodeWithText(permissions).performClick()
             awaitText("读取邮件")
@@ -392,10 +392,9 @@ class ConnectorAccountFlowTest {
             fixture.unavailableCatalogSlugs = setOf("gmail")
             compose.runOnIdle { model.resume() }
             awaitText("Couldn’t load permissions.")
-            awaitText("Couldn’t load connectors.")
             compose.onNodeWithText("读取邮件").assertDoesNotExist()
-            compose.onNodeWithText("Close").performClick()
-            compose.onNodeWithText("gmail@example.com").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitText("Couldn’t load connectors.")
             compose.onNodeWithText(permissions).assertDoesNotExist()
 
             compose.onNodeWithContentDescription("Back").performClick()

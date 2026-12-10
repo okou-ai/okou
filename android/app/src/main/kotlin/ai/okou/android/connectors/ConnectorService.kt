@@ -214,7 +214,8 @@ internal sealed interface ConnectorDeviceResult {
 }
 
 class ConnectorService(private val api: ApiClient) {
-    internal val conversation = ConnectorConversationService(api)
+    internal val firewall = ConnectorPermissionService(api)
+    internal val conversation = ConnectorConversationService(api, firewall)
 
     internal suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = api.read { connectorDiscovery(it, keyword, category) }
@@ -256,7 +257,11 @@ class ConnectorService(private val api: ApiClient) {
                 val target = entry.target as? ConnectorOverviewItemTargetVariant1
                 if (target == null || entry.accounts.isEmpty()) null
                 else
-                    ChatConnectorSummary(entry.directoryEntry(target.connectorSlug), entry.accounts)
+                    ChatConnectorSummary(
+                        entry.directoryEntry(target.connectorSlug),
+                        entry.accounts,
+                        entry.hasPermissions,
+                    )
             }
 
     internal suspend fun chatAccounts(summary: ChatConnectorSummary): List<ConnectorSavedAccount> {
@@ -336,12 +341,6 @@ class ConnectorService(private val api: ApiClient) {
             connector.connectNotice != null,
             connector.permissionSummary.hasPermissions,
         )
-    }
-
-    internal suspend fun permissions(slug: String): List<ConnectorPermission> {
-        val result = api.read { connectorPermissions(it, slug) }.permissions
-        if (result.connectorSlug != slug) throw ApiFailure.IncompatibleResponse()
-        return result.permissions.map { ConnectorPermission(it.name, it.description) }
     }
 
     internal suspend fun accounts(

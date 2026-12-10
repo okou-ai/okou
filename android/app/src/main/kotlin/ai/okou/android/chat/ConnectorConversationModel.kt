@@ -59,6 +59,8 @@ internal constructor(
     invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
+    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+    private val onPermissionsChanged: () -> Unit = {},
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -161,6 +163,14 @@ internal constructor(
                             is ConnectorConversationAction.Browser -> false
                         }
                     if (change.resync || matches) prepare(id, entry.request)
+                }
+            }
+        }
+        viewModelScope.launch {
+            permissionInvalidations.collect {
+                for (id in visible.keys) {
+                    val entry = mutable.value.entries[id] ?: continue
+                    if (entry.request.action is Permissions) prepare(id, entry.request)
                 }
             }
         }
@@ -518,6 +528,7 @@ internal constructor(
         for ((slug, items) in pending.groupBy { it.slug }) {
             val permissions = items.map { it.name }
             val rules = actions.patch(slug, permissions, allow, duration)
+            onPermissionsChanged()
             if (!permissions.all { rules[it]?.allowed == allow }) {
                 throw ApiFailure.IncompatibleResponse()
             }

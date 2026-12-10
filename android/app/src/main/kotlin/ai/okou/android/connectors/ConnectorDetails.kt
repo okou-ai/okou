@@ -17,6 +17,7 @@ import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +39,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +65,6 @@ private val ConnectorDetailMaxContentWidth = 720.dp
 private enum class ConnectorPanel {
     Account,
     Authorize,
-    Permissions,
 }
 
 @Composable
@@ -79,6 +78,9 @@ internal fun ConnectorDetails(
     startupRecovery: (@Composable () -> Unit)? = null,
     initialAccountId: String? = null,
     onCloseInitialAccount: () -> Unit = {},
+    scroll: ScrollState = rememberScrollState(),
+    permissionsFocus: FocusRequester = remember { FocusRequester() },
+    onOpenPermissions: () -> Unit = {},
 ) {
     val detail = state.detail.data
     val detailFailure = state.detail.failure
@@ -139,11 +141,8 @@ internal fun ConnectorDetails(
         }
     var restoreAccountFocus by remember { mutableStateOf(false) }
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
-    val permissionAnnouncements = remember(model) { PaneReadAnnouncements() }
-    SideEffect { permissionAnnouncements.retain(listOfNotNull(state.permissions.failureRound)) }
     val accountFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
-    val permissionsFocus = remember { FocusRequester() }
     val renameFocus = remember { FocusRequester() }
     val primaryAccountFocus = remember { FocusRequester() }
     val disconnectFocus = remember { FocusRequester() }
@@ -172,7 +171,6 @@ internal fun ConnectorDetails(
     fun dismissPanel() {
         if (busy) return
         val previous = panel
-        if (previous == ConnectorPanel.Permissions) model.hidePermissions()
         if (disconnectImpact != null) model.clearImpact()
         model.dismissAction()
         if (
@@ -188,9 +186,7 @@ internal fun ConnectorDetails(
             else null
         if (panel == ConnectorPanel.Account) restoreActionFocus = primaryAccountFocus
         if (panel == null) {
-            if (previous == ConnectorPanel.Permissions) {
-                if (detail?.hasPermissions == true) permissionsFocus.requestFocus()
-            } else if (account != null) restoreAccountFocus = true
+            if (account != null) restoreAccountFocus = true
             else if (showsAddAccount && state.accounts.data != null) addFocus.requestFocus()
         }
     }
@@ -278,7 +274,7 @@ internal fun ConnectorDetails(
         Column(
             Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = inset)
                 .padding(top = if (wide) 28.dp else 20.dp, bottom = 24.dp)
                 .testTag("connector-detail"),
@@ -392,11 +388,9 @@ internal fun ConnectorDetails(
                 if (detail?.hasPermissions == true) {
                     ConnectorSectionDivider()
                     ConnectorNavigationRow(
-                        onClick = {
-                            panel = ConnectorPanel.Permissions
-                            model.showPermissions()
-                        },
+                        onClick = onOpenPermissions,
                         modifier = Modifier.focusRequester(permissionsFocus),
+                        enabled = actionsEnabled,
                     ) {
                         Text(stringResource(R.string.connector_permissions))
                     }
@@ -428,7 +422,7 @@ internal fun ConnectorDetails(
                 rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
         )
     } else if (panel != null && entry != null) {
-        if (panel != ConnectorPanel.Permissions && accountId != null && account == null) {
+        if (accountId != null && account == null) {
             SettingsSheet(
                 entry.name,
                 ::dismissPanel,
@@ -453,14 +447,6 @@ internal fun ConnectorDetails(
             }
         } else {
             when (panel) {
-                ConnectorPanel.Permissions ->
-                    ConnectorPermissionSheet(
-                        entry.name,
-                        state.permissions,
-                        permissionAnnouncements,
-                        ::dismissPanel,
-                        extraErrors = policyFailureErrors,
-                    )
                 ConnectorPanel.Account ->
                     if (displayedAccount != null) {
                         SettingsSheet(
@@ -625,89 +611,6 @@ private fun ConnectorSectionDivider() {
     Spacer(Modifier.height(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Spacer(Modifier.height(16.dp))
-}
-
-@Composable
-private fun ConnectorPermissionSheet(
-    service: String,
-    permissions: ConnectorRead<List<ConnectorPermission>>,
-    announcements: PaneReadAnnouncements,
-    close: () -> Unit,
-    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
-) {
-    val pendingHeight = if (isShortWindowHeight()) 160.dp else 208.dp
-    val pendingBody = Modifier.fillMaxWidth().heightIn(min = pendingHeight)
-    SettingsSheet(
-        stringResource(R.string.connector_permissions_title, service),
-        close,
-        modifier = Modifier.testTag("connector-sheet"),
-        pinActions = true,
-        animateSize = true,
-        fullScreenInShortWindow = true,
-        actions = { ConnectorCloseAction(close) },
-        feedback =
-            SettingsSheetFeedback(
-                rememberConnectorReadFeedback(
-                    permissions.notice().takeIf { permissions.data != null },
-                    announcements,
-                    extraErrors,
-                ),
-                SettingsSheetFeedbackPlacement.OutsidePanel,
-            ),
-    ) {
-        Text(stringResource(R.string.connector_permissions_copy), style = connectorBodyType())
-        when {
-            permissions.data == null ->
-                when {
-                    permissions.failure == ConnectorReadFailure.Unavailable ->
-                        ContentReadFeedback(
-                            R.string.connector_permissions_failed,
-                            Modifier.fillMaxWidth(),
-                        )
-                    permissions.failure != null ->
-                        ConnectorReadFailureContent(
-                            permissions.failure,
-                            R.string.connector_permissions_failed,
-                            pendingBody,
-                            failureLayout = ContentIllustrationLayout.Panel,
-                        )
-                    else ->
-                        Box(pendingBody) {
-                            ConnectorSkeleton(
-                                stringResource(R.string.connector_loading_permissions),
-                                rows = 1,
-                                visible = rememberContentReadSkeleton(permissions.startedAt),
-                            )
-                        }
-                }
-            permissions.data.isEmpty() ->
-                Text(
-                    stringResource(R.string.connector_no_permissions),
-                    style = connectorFeedbackType(),
-                )
-            else ->
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(vertical = 8.dp),
-                ) {
-                    for (permission in permissions.data) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                permission.name,
-                                style = connectorBodyType().copy(fontWeight = FontWeight.SemiBold),
-                            )
-                            if (!permission.description.isNullOrBlank()) {
-                                Text(
-                                    permission.description,
-                                    style = connectorFeedbackType(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-        }
-    }
 }
 
 @Composable

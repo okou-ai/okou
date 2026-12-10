@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -115,6 +116,7 @@ internal fun ConnectorPolicyMenuRow(
     modifier: Modifier = Modifier,
     showExpandIcon: Boolean = true,
     separatorBefore: Int? = null,
+    segmented: SegmentedRowPosition? = null,
     title: @Composable () -> Unit,
 ) {
     Box {
@@ -133,6 +135,7 @@ internal fun ConnectorPolicyMenuRow(
                 onClick = open,
                 modifier = modifier.then(trigger),
                 enabled = enabled,
+                segmented = segmented,
                 supportingContent = supportingContent,
                 trailingContent = {
                     if (showExpandIcon) Icon(painterResource(R.drawable.ic_expand_more), null)

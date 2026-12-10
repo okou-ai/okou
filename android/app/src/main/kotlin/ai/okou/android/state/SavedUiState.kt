@@ -333,6 +333,7 @@ internal data class ChatConnectorVisit(
     val composerKey: String,
     val slug: String?,
     val accountId: String?,
+    val openPermissions: Boolean = false,
 )
 
 @Composable
@@ -342,7 +343,13 @@ internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
             listSaver<ChatConnectorVisit?, String>(
                 save = { visit ->
                     if (visit == null) emptyList()
-                    else listOf(visit.composerKey, visit.slug.orEmpty(), visit.accountId.orEmpty())
+                    else
+                        listOf(
+                            visit.composerKey,
+                            visit.slug.orEmpty(),
+                            visit.accountId.orEmpty(),
+                            visit.openPermissions.toString(),
+                        )
                 },
                 restore = { values ->
                     values.firstOrNull()?.let {
@@ -350,6 +357,7 @@ internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
                             it,
                             values[1].ifEmpty { null },
                             values[2].ifEmpty { null },
+                            values.getOrNull(3) == "true",
                         )
                     }
                 },
@@ -357,6 +365,10 @@ internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
     ) {
         mutableStateOf(null)
     }
+
+@Composable
+internal fun rememberConnectorPermissionsOpen(slug: String): MutableState<Boolean> =
+    rememberSaveable(slug) { mutableStateOf(false) }
 
 internal enum class ComposerOptionsPage {
     Closed,
@@ -374,6 +386,7 @@ internal data class ComposerOptionsPresentation(
     val returnAccount: String? = null,
     val connectorSlug: String? = null,
     val fromRecovery: Boolean = false,
+    val returnPermissions: Boolean = false,
 )
 
 @Composable
@@ -390,6 +403,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.returnAccount ?: "-",
                         value.connectorSlug.orEmpty(),
                         value.fromRecovery,
+                        value.returnPermissions,
                     )
                 },
                 restore = { values ->
@@ -400,6 +414,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         (values[3] as String).takeIf { it != "-" },
                         (values.getOrNull(4) as? String)?.takeIf { it.isNotEmpty() },
                         values.getOrNull(5) == true,
+                        values.getOrNull(6) == true,
                     )
                 },
             ),

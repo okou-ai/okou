@@ -14,6 +14,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ConnectorPermissionInvalidation
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -32,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -52,6 +55,8 @@ internal abstract class ConnectorModelTestFixture {
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
+        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        onPermissionsSaved: () -> Unit = {},
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
         ConnectorApiFixture(includeGrantExamples).use { fixture ->
@@ -71,6 +76,8 @@ internal abstract class ConnectorModelTestFixture {
                                                 { true },
                                                 clock = clock,
                                                 snapshotClock = clock,
+                                                permissionInvalidations = permissionInvalidations,
+                                                onPermissionsSaved = onPermissionsSaved,
                                             ) {
                                                 throw AssertionError(
                                                     "Unexpected session failure",
@@ -210,7 +217,10 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         withModel(CONNECTOR_CALENDAR, clock = clock) { _, model ->
             model.showPermissions()
             model.await {
-                it.browse.data != null && it.permissions.data != null && it.connected.data != null
+                it.browse.data != null &&
+                    it.permissions.data != null &&
+                    it.connected.data != null &&
+                    it.permissionGrants.data != null
             }
 
             model.pause()
@@ -222,7 +232,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertEquals(CONNECTOR_CALENDAR, restored.detail.data?.entry?.slug)
             assertTrue(restored.accountsFor(CONNECTOR_CALENDAR).isNotEmpty())
             assertFalse(restored.canChangeAccounts)
-            assertTrue(restored.permissions.data?.isNotEmpty() == true)
+            assertTrue(restored.permissions.data?.permissions?.isNotEmpty() == true)
 
             clock += 1.minutes
             assertEquals(restored, model.uiState.value)

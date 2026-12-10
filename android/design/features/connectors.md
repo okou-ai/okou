@@ -51,8 +51,9 @@ rows on the sheet surface.
 
 ## Service detail and accounts
 
-Show purpose, linked accounts and permissions the service can request.
-Actual permissions are authorized in the service flow. Use
+Show purpose and linked accounts. For services with firewall rules, show the
+`Permissions` navigation row below the accounts. It opens the
+[firewall permissions page](#firewall-permissions). Use
 `Connect account` for the first account and `Add account` for additional accounts,
 with the shared tool button variants. Keep service and account display
 stable until a confirmed result, then update its original row.
@@ -105,6 +106,64 @@ while leaving that detail open. Unknown result uses failure handling
 and normal synchronization. Returning to a chat or automation restores
 its origin. Report operation failures there or refresh failures using
 the shared read feedback.
+
+## Firewall permissions
+
+Use a child page with the small `Permissions` app bar, a 720dp content limit
+and the standard 250ms horizontal shared-axis transition. Push in the detail
+pane on wide directory layouts. An entry from Chat Options opens full-window.
+Back restores the originating service view, scroll position and row focus.
+
+Firewall rules apply to the member's chats and saved accounts for this service
+throughout the current workspace. Any saved account enables editing, including
+accounts that need repair or have a denied account access policy. With no
+saved account, show the catalog and its defaults with a short explanation
+that connecting an account enables editing. Read only the catalog in this mode.
+
+- Use the shared workspace search field. Filter permission names and
+  descriptions on committed text, and show flat results while searching.
+  Use the shared empty state and `Clear search` when there are no matches.
+- Use a lazy list and the shared segmented list geometry. Put categories in
+  catalog display order, omit empty groups and add a trailing `Other` group
+  for unmapped items. Order names by base name followed by their suffix,
+  with `read` first. Expand a sole category by default and collapse multiple
+  categories. Show the effective group policy and a separate 48dp batch menu
+  beside its expand control. For an uncategorized catalog, offer `All
+  permissions` above the list when there is more than one rule to edit.
+- Show `Other endpoints` in its own section, including when it matches a
+  search. Keep this rule outside named-permission batch actions. It has the
+  same policy choices as a named rule.
+- Use the [access policy menu](#access-policy-row) and its five choices for
+  each editable rule. Display `Ask each time` when this is the effective
+  catalog default. Show localized time remaining for active grants and
+  fall back to the applicable catalog default when they expire. Wrap names
+  and descriptions, including long unbroken names. Read-only rows show the
+  effective label without a menu or expand icon.
+
+Stage individual and batch changes in one local draft. The app bar's
+`Reset to defaults` stages a reset in the same draft. Show the defaults
+immediately and allow additional edits before applying. The bottom
+`Cancel` and `Apply` actions use shared form geometry with a 1dp
+`OutlineVariant` divider and error text 8dp above the actions. Keep them
+pinned when there is room and scroll them with the content in short windows
+(under 480dp). Back and Cancel confirm discard when the pending action would
+change persisted rules.
+
+Enable Apply only for a persisted difference against the latest confirmed
+grants. Save once, locking editing and page exit during the request. Use
+`Saving…` in the Apply slot. A normal save patches changed rules only and
+leaves the expiry of untouched grants intact. Selecting permanent allow
+clears a timed grant's expiry. A staged reset replaces grants with the final
+non-default rules and timed overrides. A reset alone clears explicit grants,
+including grants that matched the defaults.
+
+Reuse confirmed catalog and grant reads within the workspace's ten-minute
+memory cache. Connector permission changes refresh visible approval cards
+and invalidate cached grants. Apply a background read in place while
+preserving edits and recalculating Apply against the new baseline. Keep
+editable drafts and show form feedback on recoverable save failure. Refresh
+the catalog after a stale rule is rejected. If access is lost, retire the
+grant data and edits and, when the catalog remains available, show its defaults.
 
 ## Authorization
 
@@ -164,7 +223,9 @@ scroll body independently, and transition only the affected content.
    Let names, identifiers and policy text wrap. An account needing repair
    has explanatory supporting text and a navigation chevron. That whole
    row opens the matching account panel. Completing or cancelling repair
-   restores the service and account.
+   restores the service and account. Show a `Permissions` row below saved
+   accounts for services with firewall rules. Returning from the full-window
+   permissions page restores this service view and focuses that row.
 
 ### Access policy row
 
@@ -249,6 +310,19 @@ returns through Chat Options to the input. Dismissing the panel returns
 directly to the input, restoring draft, caret and keyboard.
 
 ## Acceptance scenarios
+
+- Open Permissions from a connected service, a service without an account
+  and the Chat Options service view. Verify editing eligibility, catalog-only
+  reads for the unconnected service, focus restoration, and detail-pane
+  navigation on wide screens.
+- Search across names and descriptions, change a category and an individual
+  rule, and verify the separate Other endpoints rule. Apply a timed change,
+  switch it to permanent, and reset to defaults with and without an additional
+  edit. Check a concurrent permission update, expiry, save failure and
+  loss of the last account. Verify confirmation on discarding edits.
+- Verify light and dark themes, 320dp at 200% font scale, and short and wide
+  layouts. Check that long names wrap, the search and menus remain accessible,
+  and Apply stays reachable with save feedback.
 
 - From a workflow, open `View connections` and return. Verify the connector
   slides in and reverses on Back, the workflow keeps its position, and focus

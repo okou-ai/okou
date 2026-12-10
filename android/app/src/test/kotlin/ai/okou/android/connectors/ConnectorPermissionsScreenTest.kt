@@ -1,0 +1,167 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceHubStandalone
+import ai.okou.android.chat.WorkspaceSearchType
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.job
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+class ConnectorPermissionsScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun categoryBatchDoesNotChangeOtherEndpointsAndSearchMatchesDescription() =
+        withEditor { fixture, model ->
+            awaitText("Calendar")
+            compose.onNodeWithText("读取日历与日程").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Change policies for Calendar").performClick()
+            compose.onNodeWithText("Allow for 1h").performClick()
+            compose.onNodeWithText("Apply").assertIsEnabled()
+            compose.onNodeWithText("Other endpoints").assertIsDisplayed()
+            compose.runOnIdle {
+                assertTrue(OTHER_CONNECTOR_ENDPOINTS !in model.uiState.value.permissionDraft.edits)
+            }
+            compose
+                .onNodeWithContentDescription("Search permissions")
+                .performTextReplacement("Read saved")
+            awaitText("读取日历与日程")
+            compose.onNodeWithText("Calendar").assertDoesNotExist()
+            compose.onNodeWithText("创建和更新日程").assertDoesNotExist()
+            compose.onNodeWithText("Cancel").performClick()
+            awaitText("Discard unsaved changes?")
+            assertTrue(fixture.firewallWrites.isEmpty())
+            compose.onNodeWithText("Discard").performClick()
+            compose.onNodeWithText("Apply").assertDoesNotExist()
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h450dp-night")
+    fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() {
+        val originalScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            compose.activityRule.scenario.recreate()
+            withEditor(dark = true) { _, _ ->
+                awaitText("Calendar")
+                compose.onNodeWithContentDescription("Search permissions").assertIsDisplayed()
+                compose
+                    .onNodeWithTag("connector-permissions-list")
+                    .performScrollToNode(hasText("Apply"))
+                compose.onNodeWithText("Apply").assertIsDisplayed().assertIsNotEnabled()
+                compose.onNodeWithContentDescription("More actions").performClick()
+                compose.onNodeWithText("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h900dp")
+    fun directoryPermissionsPushesInsideTheWideDetailPane() =
+        withEditor(wide = true) { _, _ ->
+            val entry = "connector-$CONNECTOR_CALENDAR"
+            compose.waitUntilAtLeastOneExists(hasTestTag(entry), 10_000)
+            compose.onNodeWithTag(entry).performClick()
+            awaitText("Permissions")
+            compose.onNodeWithText("Permissions").performClick()
+            awaitText("Apply")
+            compose.onNodeWithTag("connector-directory").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Accounts").assertIsDisplayed()
+            compose.onNodeWithTag(entry).assertIsDisplayed()
+        }
+
+    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
+
+    private fun withEditor(
+        dark: Boolean = false,
+        wide: Boolean = false,
+        verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) {
+        ConnectorApiFixture().use { fixture ->
+            fixture.firewallPermissionCategories =
+                Json.parseToJsonElement(
+                        """{"categories":{"读取日历与日程":"Calendar"},"displayOrder":["Calendar"]}""",
+                    )
+                    .jsonObject
+            val store = ViewModelStore()
+            val model = compose.runOnIdle {
+                ViewModelProvider.create(
+                        store,
+                        viewModelFactory {
+                            initializer {
+                                ConnectorModel(fixture.service, { true }) {
+                                    throw AssertionError(it)
+                                }
+                            }
+                        },
+                    )[ConnectorModel::class]
+            }
+            val job = model.viewModelScope.coroutineContext.job
+            try {
+                compose.setContent {
+                    OkouTheme(dark) {
+                        if (wide) {
+                            WorkspaceHubStandalone(
+                                initialType = WorkspaceSearchType.Connectors,
+                                connectors = model,
+                                listWidth = 400,
+                                onClose = {},
+                            )
+                        } else {
+                            DirectConnectorDetailScreen(
+                                model,
+                                CONNECTOR_CALENDAR,
+                                initialPermissions = true,
+                            ) {}
+                        }
+                    }
+                }
+                verify(fixture, model)
+            } finally {
+                compose.activityRule.scenario.close()
+                compose.runOnUiThread { store.clear() }
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    job.isCompleted
+                }
+            }
+        }
+    }
+}

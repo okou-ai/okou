@@ -82,6 +82,7 @@ import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.foryou.ForYouDirectionMinHeight
@@ -211,6 +212,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
+import kotlin.time.Clock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -229,7 +231,7 @@ private sealed interface WorkspaceScreen {
         get() =
             when (this) {
                 is Workspace -> "workspace"
-                is DirectConnector -> "direct-connector:$slug:$accountId"
+                is DirectConnector -> "direct-connector:$slug:$accountId:$openPermissions"
                 is DirectWorkflow -> "direct-workflow:${route.id}"
                 is Settings -> "settings-${page.name}"
             }
@@ -240,6 +242,7 @@ private sealed interface WorkspaceScreen {
         val slug: String,
         val accountId: String?,
         override val depth: Int,
+        val openPermissions: Boolean,
     ) : WorkspaceScreen
 
     data class DirectWorkflow(val route: WorkflowsRoute, override val depth: Int) : WorkspaceScreen
@@ -1024,6 +1027,7 @@ internal fun OkouApp(
     var restoreSettingsFocus by remember { mutableStateOf(false) }
     var restoreModelAccountsFailureId by remember(chats, target) { mutableStateOf<String?>(null) }
     var pendingHubDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingPermissionExit by remember(connectors) { mutableStateOf<(() -> Unit)?>(null) }
 
     fun removeSavedArtifactPreview(id: String?) {
         if (id != null) artifactVisit.previews.removeState(id)
@@ -1093,7 +1097,12 @@ internal fun OkouApp(
         if (!keepConnector) clearConnectorSelection()
     }
 
-    fun guardWorkflowEdit(action: () -> Unit): Boolean {
+    fun guardHubEdit(action: () -> Unit): Boolean {
+        if (connectorState.permissionSave == ConnectorPermissionSave.Saving) return false
+        if (connectorState.permissionSavePlan(Clock.System.now()) != null) {
+            pendingPermissionExit = action
+            return false
+        }
         val current = workflowInput?.value
         if (current?.writing == true) return false
         if (current?.editing?.draft?.changed == true) {
@@ -1210,7 +1219,7 @@ internal fun OkouApp(
     }
 
     fun closeSearch() {
-        guardWorkflowEdit { closeSearchNow() }
+        guardHubEdit { closeSearchNow() }
     }
 
     fun closeCodeReader() {
@@ -2137,7 +2146,11 @@ internal fun OkouApp(
         }
     }
 
-    fun manageChatConnectors(origin: ComposerTarget, account: ConnectorAccountTarget?) {
+    fun manageChatConnectors(
+        origin: ComposerTarget,
+        account: ConnectorAccountTarget?,
+        openPermissions: Boolean = false,
+    ) {
         cancelNotificationRouting()
         if (wideWelcome) navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         dismissedComposerOptions = dismissedComposerOptions - origin.key
@@ -2158,7 +2171,13 @@ internal fun OkouApp(
             manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
             focusSearch = false
         }
-        chatConnectorVisit = ChatConnectorVisit(origin.key, account?.slug, account?.connectionId)
+        chatConnectorVisit =
+            ChatConnectorVisit(
+                origin.key,
+                account?.slug,
+                account?.connectionId,
+                openPermissions,
+            )
     }
     val submission by
         remember(composerInput, newChat, newTarget, chats) {
@@ -2654,6 +2673,7 @@ internal fun OkouApp(
             startupRecovery = startupRecovery.takeIf { chats == null },
             initialAccountId = page.accountId,
             ownsVisibility = false,
+            initialPermissions = page.openPermissions,
         ) {
             if (workflowConnectorVisit != null) {
                 workflowConnectionReturn = workflowConnectorVisit
@@ -3123,6 +3143,9 @@ internal fun OkouApp(
                     if (workflowConnectorVisit != null && opensWorkflowDirectly(workflowRoute))
                         workflowDepth + 1
                     else workspaceDepth + 1,
+                    openPermissions =
+                        workflowConnectorVisit == null &&
+                            chatConnectorVisit?.openPermissions == true,
                 )
             showingDirectWorkflow -> WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
             settings != null ->
@@ -3350,8 +3373,10 @@ internal fun OkouApp(
                                     workflowDraftError?.takeIf { it.workflowId == null }?.message,
                                 onSelectType = { next ->
                                     val defersUntilDiscard =
-                                        workflowInput?.value?.editing?.draft?.changed == true
-                                    guardWorkflowEdit {
+                                        workflowInput?.value?.editing?.draft?.changed == true ||
+                                            connectorState.permissionSavePlan(Clock.System.now()) !=
+                                                null
+                                    guardHubEdit {
                                         when (next) {
                                             WorkspaceSearchType.Artifacts -> {
                                                 clearHubDetails(
@@ -3400,7 +3425,7 @@ internal fun OkouApp(
                                     }
                                 },
                                 guardResultNavigation = {
-                                    guardWorkflowEdit(it)
+                                    guardHubEdit(it)
                                 },
                                 actionErrors = { searchSnackbar ->
                                     listOf(
@@ -3481,7 +3506,7 @@ internal fun OkouApp(
                                     }
                                 },
                                 onSelectArtifactItem = { item, visit ->
-                                    guardWorkflowEdit {
+                                    guardHubEdit {
                                         activeHubSearch.cancelComposition()
                                         artifactReturnFocus.cancel()
                                         val previousId =
@@ -3534,7 +3559,7 @@ internal fun OkouApp(
                                     }
                                 },
                                 onSelectWorkflowItem = { workflowId ->
-                                    guardWorkflowEdit {
+                                    guardHubEdit {
                                         activeHubSearch.cancelComposition()
                                         workflowReturnFocus.cancel()
                                         clearHubDetails(keepWorkflow = true)
@@ -3606,7 +3631,7 @@ internal fun OkouApp(
                                     }
                                 },
                                 onSelectConnectorItem = { entry ->
-                                    guardWorkflowEdit {
+                                    guardHubEdit {
                                         activeHubSearch.cancelComposition()
                                         connectorReturnFocus.cancel()
                                         clearHubDetails(
@@ -3829,6 +3854,8 @@ internal fun OkouApp(
                                                 chats == null
                                             },
                                         onBack = ::closeHubConnectorDetail,
+                                        pendingPermissionExit = pendingPermissionExit,
+                                        dismissPermissionExit = { pendingPermissionExit = null },
                                     )
                                 }
                                 HubDetailKind.Artifact -> {
@@ -4451,6 +4478,13 @@ internal fun OkouApp(
                                             manageChatConnectors(
                                                 composerTarget,
                                                 it,
+                                            )
+                                        },
+                                        openConnectorPermissions = { slug ->
+                                            manageChatConnectors(
+                                                composerTarget,
+                                                ConnectorAccountTarget(slug, null),
+                                                openPermissions = true,
                                             )
                                         },
                                         defaultModel =

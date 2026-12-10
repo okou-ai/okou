@@ -1,0 +1,131 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.chat.ConnectorPermissionInvalidation
+import java.util.concurrent.CountDownLatch
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val CALENDAR_READ = "读取日历与日程"
+private const val CALENDAR_WRITE = "创建和更新日程"
+
+internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture() {
+    @Test
+    fun unconnectedServiceUsesOnlyTheCatalog() =
+        withModel("gmail") { fixture, model ->
+            model.showPermissions()
+            val preview = model.await { it.permissions.data != null }
+            assertFalse(preview.canEditPermissions)
+            assertEquals(
+                ConnectorFirewallPolicy.Ask,
+                preview.permissions.data?.defaultPolicy("读取邮件"),
+            )
+            assertTrue(fixture.firewallReads.isEmpty())
+        }
+
+    @Test
+    fun editorUsesOnePatchAndKeepsAnUnchangedTimer() {
+        val expiry = Clock.System.now() + 1.hours
+        withModel(
+            CONNECTOR_CALENDAR,
+            configure = {
+                it.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_READ, "allow", expiry)
+                it.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_WRITE, "allow", expiry)
+            },
+        ) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            val gate = CountDownLatch(1)
+            fixture.firewallWriteGate = gate
+            model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.AllowAlways)
+            model.savePermissions()
+            try {
+                assertEquals(ConnectorPermissionSave.Saving, model.uiState.value.permissionSave)
+                model.savePermissions()
+                model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            } finally {
+                gate.countDown()
+            }
+            val receipt = model.await { it.permissionSave == ConnectorPermissionSave.Idle }
+            val write = fixture.firewallWrites.single()
+            assertEquals(JsonPrimitive("patch"), write["mode"])
+            assertEquals(
+                Json.parseToJsonElement(
+                    """[{"permission":"$CALENDAR_READ","action":"allow","expiresIn":"always"}]""",
+                ),
+                write["grants"],
+            )
+            assertEquals(expiry, receipt.permissionGrants.data?.get(CALENDAR_WRITE)?.expiresAt)
+            assertNull(receipt.permissionGrants.data?.get(CALENDAR_READ)?.expiresAt)
+            assertNull(receipt.permissionSavePlan(Clock.System.now()))
+        }
+    }
+
+    @Test
+    fun realtimeReadbackPreservesTheDraftAndLossOfTheLastAccountDiscardsGrants() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withModel(CONNECTOR_CALENDAR, permissionInvalidations = changes) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, CALENDAR_READ, "allow")
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val refreshed = model.await {
+                it.permissionGrants.data?.containsKey(CALENDAR_READ) == true
+            }
+            assertEquals(
+                mapOf(CALENDAR_WRITE to ConnectorFirewallChoice.Deny),
+                refreshed.permissionSavePlan(Clock.System.now())?.grants,
+            )
+
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val preview = model.await { !it.canEditPermissions }
+            assertNotNull(preview.permissions.data)
+            assertNull(preview.permissionGrants.data)
+            assertTrue(preview.permissionDraft.edits.isEmpty())
+        }
+    }
+
+    @Test
+    fun rejectedResetKeepsTheDraftAndSuccessReplacesAllGrants() =
+        withModel(
+            CONNECTOR_CALENDAR,
+            configure = {
+                it.setFirewallGrant(CONNECTOR_CALENDAR, OTHER_CONNECTOR_ENDPOINTS, "deny")
+            },
+        ) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.firewallWriteStatus = 400
+            model.resetPermissions()
+            model.savePermissions()
+            val failed = model.await { it.permissionSave == ConnectorPermissionSave.CatalogChanged }
+            assertTrue(failed.permissionDraft.resetPending)
+            assertNotNull(failed.permissionSavePlan(Clock.System.now()))
+
+            fixture.firewallWriteStatus = null
+            model.savePermissions()
+            val receipt = model.await {
+                it.permissionSave == ConnectorPermissionSave.Idle &&
+                    it.permissionGrants.data?.isEmpty() == true
+            }
+            assertFalse(receipt.permissionDraft.resetPending)
+            assertEquals(2, fixture.firewallWrites.size)
+            assertEquals(JsonPrimitive("replace"), fixture.firewallWrites.last()["mode"])
+            assertEquals(0, fixture.firewallWrites.last().getValue("grants").jsonArray.size)
+        }
+}

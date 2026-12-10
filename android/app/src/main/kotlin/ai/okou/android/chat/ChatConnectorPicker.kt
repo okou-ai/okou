@@ -131,6 +131,7 @@ internal fun ChatConnectorOptionsButton(
     onRestoreEditor: () -> Unit,
     openModelFromRecovery: Boolean = false,
     onRecoveryModelOpened: () -> Unit = {},
+    openConnectorPermissions: ((String) -> Unit)? = null,
 ) {
     var presentation by rememberComposerOptions(target.key)
     val entryFocus = remember { FocusRequester() }
@@ -138,6 +139,7 @@ internal fun ChatConnectorOptionsButton(
     val modelBackFocus = remember { FocusRequester() }
     val workflowFocus = remember { FocusRequester() }
     val accountFocus = remember { FocusRequester() }
+    val permissionsFocus = remember { FocusRequester() }
     val manageFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -146,6 +148,7 @@ internal fun ChatConnectorOptionsButton(
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
     var restoredAccount by remember { mutableStateOf<String?>(null) }
     val overviewScroll = rememberScrollState()
+    val accountsScroll = key(presentation.connectorSlug) { rememberScrollState() }
     val readAnnouncements = remember(options, target.key) { PaneReadAnnouncements() }
     val connectorSnackbar = remember(options, target.key) { SnackbarHostState() }
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
@@ -286,6 +289,8 @@ internal fun ChatConnectorOptionsButton(
     val detail = state?.details?.get(slug)
     val reading = detail?.accounts
     val rows = reading?.data
+    val showPermissions =
+        summary?.hasPermissions == true && !rows.isNullOrEmpty() && openConnectorPermissions != null
     val hasReadContent =
         showingOverview && overviewData != null ||
             showingAccounts && summary != null && rows != null
@@ -348,7 +353,11 @@ internal fun ChatConnectorOptionsButton(
     fun returnToConnectorOverview() {
         restoreEntry = ComposerOptionsPage.ConnectorAccounts
         presentation =
-            presentation.copy(page = ComposerOptionsPage.Connectors, returnAccount = null)
+            presentation.copy(
+                page = ComposerOptionsPage.Connectors,
+                returnAccount = null,
+                returnPermissions = false,
+            )
     }
 
     fun close() {
@@ -358,6 +367,7 @@ internal fun ChatConnectorOptionsButton(
             presentation.copy(
                 page = ComposerOptionsPage.Closed,
                 returnAccount = null,
+                returnPermissions = false,
                 connectorSlug = null,
                 fromRecovery = false,
             )
@@ -400,6 +410,13 @@ internal fun ChatConnectorOptionsButton(
             if (focusAccount != null) accountFocus.requestFocus()
             restoredAccount = returnAccount
             presentation = presentation.copy(returnAccount = null)
+        }
+    }
+    LaunchedEffect(showingAccounts, showPermissions, rows, presentation.returnPermissions) {
+        if (showingAccounts && rows != null && presentation.returnPermissions) {
+            withFrameNanos {}
+            if (showPermissions) permissionsFocus.requestFocus()
+            presentation = presentation.copy(returnPermissions = false)
         }
     }
     LaunchedEffect(showingAccounts, overviewData, slug) {
@@ -759,6 +776,20 @@ internal fun ChatConnectorOptionsButton(
             }
             if (policies.failure != null)
                 ConnectorOptionFeedback(R.string.chat_connector_policies_failed)
+            if (showPermissions) {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                ConnectorNavigationRow(
+                    onClick = {
+                        presentation = presentation.copy(returnPermissions = true)
+                        openConnectorPermissions?.invoke(serviceSlug)
+                    },
+                    modifier =
+                        Modifier.focusRequester(permissionsFocus)
+                            .testTag("chat-connector-permissions"),
+                ) {
+                    Text(stringResource(R.string.connector_permissions))
+                }
+            }
         }
     }
 
@@ -772,6 +803,7 @@ internal fun ChatConnectorOptionsButton(
         retainedScroll =
             when {
                 showingOverview -> overviewScroll
+                showingAccounts -> accountsScroll
                 !showingSubpage -> optionsScroll
                 else -> null
             },

@@ -382,9 +382,7 @@ class ConnectorSheetLayoutTest {
                     accountRow.bottom + 8.dp,
                     with(compose.density) { touchBounds.top.toDp() },
                 )
-                compose
-                    .onNodeWithText("Permissions this service can request")
-                    .assertHeightIsAtLeast(56.dp)
+                compose.onNodeWithText("Permissions").assertHeightIsAtLeast(56.dp)
             }
         }
     }
@@ -717,7 +715,7 @@ class ConnectorSheetLayoutTest {
                 compose.waitUntilAtLeastOneExists(hasText(failure), 10_000)
                 compose.onNodeWithText("Google Calendar").assertIsDisplayed()
                 compose.onNodeWithText("Accounts").assertIsDisplayed()
-                val permissions = compose.onNodeWithText("Permissions this service can request")
+                val permissions = compose.onNodeWithText("Permissions")
                 permissions.assertIsEnabled()
                 compose.onNodeWithText("Couldn’t load accounts.").assertDoesNotExist()
                 compose.onNodeWithText("Connect account").assertDoesNotExist()
@@ -738,13 +736,13 @@ class ConnectorSheetLayoutTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun permissionFirstReadFailureUsesThePanelIllustrationSize() {
+    fun permissionFirstReadFailureUsesThePageIllustrationAndKeepsBack() {
         ConnectorApiFixture().use { fixture ->
             fixture.failPermissionReads = true
             withConnectors(fixture) {
                 compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
                 compose.onNodeWithText("Google Calendar").performClick()
-                val permissions = "Permissions this service can request"
+                val permissions = "Permissions"
                 compose.waitUntilAtLeastOneExists(hasText(permissions), 10_000)
                 compose.onNodeWithText(permissions).performClick()
                 val failure = "Couldn’t load"
@@ -753,13 +751,13 @@ class ConnectorSheetLayoutTest {
                 val illustration =
                     compose
                         .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
-                        .assertWidthIsEqualTo(112.dp)
+                        .assertWidthIsEqualTo(160.dp)
                 assertEquals(
-                    12.dp,
+                    16.dp,
                     label.getUnclippedBoundsInRoot().top -
                         illustration.getUnclippedBoundsInRoot().bottom,
                 )
-                compose.onNodeWithText("Close").assertIsEnabled().performClick()
+                compose.onNodeWithContentDescription("Back").assertIsEnabled().performClick()
                 compose.onNodeWithText(permissions).assertIsDisplayed()
             }
         }
@@ -768,35 +766,28 @@ class ConnectorSheetLayoutTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun permissionRefreshFeedbackStaysOutsideTheSheet() {
+    fun permissionRefreshFeedbackKeepsThePageContentInPlace() {
         ConnectorApiFixture().use { fixture ->
             withConnectors(fixture) { model ->
                 compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
                 compose.onNodeWithText("Google Calendar").performClick()
-                val permissions = "Permissions this service can request"
+                val permissions = "Permissions"
                 compose.waitUntilAtLeastOneExists(hasText(permissions), 10_000)
                 compose.onNodeWithText(permissions).performClick()
                 val ready = "读取日历与日程"
                 compose.waitUntilAtLeastOneExists(hasText(ready), 10_000)
-                val close = compose.onNodeWithText("Close").assertIsDisplayed()
-                val closeBounds = close.getUnclippedBoundsInRoot()
+                val apply = compose.onNodeWithText("Apply").assertIsDisplayed()
+                val applyBounds = apply.getUnclippedBoundsInRoot()
                 val permission = compose.onNodeWithText(ready)
                 val permissionBounds = permission.getUnclippedBoundsInRoot()
 
                 fixture.failPermissionReads = true
-                compose.runOnIdle {
-                    model.pause()
-                    model.resume()
-                }
+                compose.runOnIdle { model.retryPermissions() }
                 val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
-                compose.waitUntilAtLeastOneExists(feedback and hasAnyAncestor(isPopup()), 10_000)
-                val popup =
-                    compose.onNode(isPopup() and hasAnyDescendant(feedback)).fetchSemanticsNode()
-                val permissionTop = permission.fetchSemanticsNode().positionOnScreen.y
-                assertTrue(popup.positionOnScreen.y + popup.size.height <= permissionTop)
-                assertEquals(closeBounds, close.getUnclippedBoundsInRoot())
+                compose.waitUntilAtLeastOneExists(feedback, 10_000)
+                assertEquals(applyBounds, apply.getUnclippedBoundsInRoot())
                 assertEquals(permissionBounds, permission.getUnclippedBoundsInRoot())
-                close.assertIsEnabled().performClick()
+                compose.onNodeWithContentDescription("Back").performClick()
                 compose.onNodeWithText(permissions).assertIsDisplayed()
             }
         }
