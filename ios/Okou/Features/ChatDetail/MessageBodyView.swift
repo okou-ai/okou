@@ -24,7 +24,6 @@ struct MessageBodyView: View, Equatable {
   let approvals: ApprovalCardRegistry?
   let artifacts: MessageArtifactStore?
   let artifactGroup: MessageArtifactGroup?
-  let stacksImages: Bool
   let loadsActions: Bool
   let loadsDiagrams: Bool
   @Environment(\.openURL) private var openURL
@@ -42,7 +41,7 @@ struct MessageBodyView: View, Equatable {
     actionContext: MessageActionContext? = nil, connectorActions: ConnectorActionStore? = nil,
     permissionActions: PermissionActionRegistry? = nil, approvals: ApprovalCardRegistry? = nil,
     artifacts: MessageArtifactStore? = nil, artifactGroup: MessageArtifactGroup? = nil,
-    stacksImages: Bool = false, loadsActions: Bool = false, loadsDiagrams: Bool = true
+    loadsActions: Bool = false, loadsDiagrams: Bool = true
   ) {
     self.text = text
     self.baseURL = baseURL
@@ -53,12 +52,11 @@ struct MessageBodyView: View, Equatable {
     self.approvals = approvals
     self.artifacts = artifacts
     self.artifactGroup = artifactGroup
-    self.stacksImages = stacksImages
     self.loadsActions = loadsActions
     self.loadsDiagrams = loadsDiagrams
     let context = MessageRenderPlan.Context(
       webURL: baseURL, action: connectorActions == nil ? nil : actionContext,
-      permissionMember: permissionActions?.member, artifacts: artifacts, stacksImages: stacksImages)
+      permissionMember: permissionActions?.member, artifacts: artifacts)
     let request = Request(source: text, context: context)
     self.request = request
     _prepared = State(
@@ -72,7 +70,7 @@ struct MessageBodyView: View, Equatable {
       && lhs.actionContext == rhs.actionContext && lhs.connectorActions === rhs.connectorActions
       && lhs.permissionActions === rhs.permissionActions && lhs.approvals === rhs.approvals
       && lhs.artifacts === rhs.artifacts && lhs.artifactGroup == rhs.artifactGroup
-      && lhs.stacksImages == rhs.stacksImages && lhs.loadsActions == rhs.loadsActions
+      && lhs.loadsActions == rhs.loadsActions
       && lhs.loadsDiagrams == rhs.loadsDiagrams
   }
 

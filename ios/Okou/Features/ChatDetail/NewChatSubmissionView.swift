@@ -8,7 +8,6 @@ final class NewChatSubmission {
   let message: ConversationStore.PendingMessage
   let composer: ComposerDraftStore
   let viewer: MessageAttachmentStore
-  let stacksImages: Bool
   let transition: ConversationSendTransition
   var isReadyForConversation = false { didSet { finishIfReady() } }
   private var isConversationPresented = false
@@ -22,12 +21,11 @@ final class NewChatSubmission {
 
   init(
     message: ConversationStore.PendingMessage, composer: ComposerDraftStore,
-    viewer: MessageAttachmentStore, stacksImages: Bool, transition: ConversationSendTransition
+    viewer: MessageAttachmentStore, transition: ConversationSendTransition
   ) {
     self.message = message
     self.composer = composer
     self.viewer = viewer
-    self.stacksImages = stacksImages
     self.transition = transition
     transition.didEnd = { [weak self] in self?.finishIfReady() }
   }
@@ -71,7 +69,7 @@ struct NewChatSubmissionView: View {
         UserMessageView(
           message: submission.message.message, webURL: webURL, viewer: submission.viewer,
           loadsAttachments: true, voicePlayback: submission.composer.voicePlayback,
-          stacksImages: submission.stacksImages, sendTransition: submission.transition
+          sendTransition: submission.transition
         ) {
           if submission.isReadyForConversation, let conversation {
             ConversationSendingIndicator(

@@ -18,14 +18,12 @@ struct MessageRenderPlan: Sendable {
     let action: MessageActionContext?
     let permissionMember: WorkspaceMemberID?
     let artifacts: ArtifactOrigin?
-    let stacksImages: Bool
 
     @MainActor
     init(
       webURL: URL, action: MessageActionContext?, permissionMember: WorkspaceMemberID?,
-      artifacts: MessageArtifactStore?, stacksImages: Bool = false
+      artifacts: MessageArtifactStore?
     ) {
-      self.stacksImages = stacksImages
       self.webURL = webURL
       self.action = action
       self.permissionMember = permissionMember
@@ -150,7 +148,7 @@ struct MessageRenderPlan: Sendable {
     guard let origin = context.artifacts else { return diagramUnits(content, source: source) }
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
-      in: content, stacksImages: context.stacksImages, resolve: origin.resource,
+      in: content, resolve: origin.resource,
       markdown: { units.append(diagramUnits($0, source: source)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)

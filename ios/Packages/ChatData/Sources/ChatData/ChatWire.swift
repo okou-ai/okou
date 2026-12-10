@@ -221,7 +221,6 @@ public struct SidebarFeatureSwitches: Codable, Sendable {
     Dictionary(uniqueKeysWithValues: enabled.map { ($0, true) })
   }
 
-  public var stacksChatImages: Bool { enabled.contains("iosChatImageStacks") }
   public var canLinkSubscriptions: Bool { enabled.contains("subscriptionLinkingEntry") }
   public var usesRemoteDevices: Bool { enabled.contains("remoteDevices") }
 
