@@ -933,12 +933,9 @@
     "inspectEventAriaLabel": "{{event}} auf {{resource}}",
     "journey": {
       "backgroundRun": "Ausführung {{id}}",
-      "changesYouMade": "Ihre Änderungen",
-      "multipleRunsMeta_one": "{{count}} Ausführung",
-      "multipleRunsMeta_other": "{{count}} Ausführungen",
-      "singleRunMeta": "Ausführung {{id}}",
-      "stepResourceWithRun": "{{resource}} · Ausführung {{runId}}",
-      "systemActivity": "Systemaktivität"
+      "otherChanges": "Weitere Änderungen",
+      "recordsOnPage_one": "{{count}} Eintrag auf dieser Seite",
+      "recordsOnPage_other": "{{count}} Einträge auf dieser Seite"
     },
     "outcomes": {
       "denied": "Abgelehnt",
@@ -981,6 +978,11 @@
       "noResultsTitle": "Keine passende Aktivität",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
+    },
+    "summary": {
+      "permissionAllowed": "Berechtigung erteilt",
+      "permissionDefault": "Standardzugriff wiederhergestellt",
+      "permissionDenied": "Berechtigung verweigert"
     },
     "tabs": {
       "all": "Alle Aktivitäten",

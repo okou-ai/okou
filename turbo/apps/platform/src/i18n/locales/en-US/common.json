@@ -933,12 +933,9 @@
     "inspectEventAriaLabel": "{{event}} on {{resource}}",
     "journey": {
       "backgroundRun": "Run {{id}}",
-      "changesYouMade": "Changes you made",
-      "multipleRunsMeta_one": "{{count}} run",
-      "multipleRunsMeta_other": "{{count}} runs",
-      "singleRunMeta": "Run {{id}}",
-      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
-      "systemActivity": "System activity"
+      "otherChanges": "Other changes",
+      "recordsOnPage_one": "{{count}} record on this page",
+      "recordsOnPage_other": "{{count}} records on this page"
     },
     "outcomes": {
       "denied": "Denied",
@@ -981,6 +978,11 @@
       "noResultsTitle": "No matching activity",
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
+    },
+    "summary": {
+      "permissionAllowed": "Permission allowed",
+      "permissionDefault": "Default access restored",
+      "permissionDenied": "Permission denied"
     },
     "tabs": {
       "all": "All activity",
