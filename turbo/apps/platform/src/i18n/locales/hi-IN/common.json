@@ -7551,6 +7551,26 @@
       "uninstalling": "अनइंस्टॉल किया जा रहा है...",
       "updatePermissions": "अनुमतियाँ अद्यतन करें"
     },
+    "apps": {
+      "description": "{{displayName}} ऐप्स का उपयोग करें या अपने पसंदीदा चैनलों से जुड़ें",
+      "desktop": {
+        "description": "ऐप्स चलाएँ, कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
+        "requirement": "Apple silicon · macOS 14+",
+        "title": "{{brandName}} · macOS"
+      },
+      "ios": {
+        "beta": "TestFlight",
+        "description": "अपनी चैट हर जगह साथ ले जाएँ",
+        "download": "iOS के लिए पाएँ",
+        "instructions": "पहले TestFlight इंस्टॉल करें, फिर बीटा से जुड़ें",
+        "qrLabel": "TestFlight डाउनलोड QR कोड",
+        "qrTitle": "iOS के लिए {{brandName}} पाएँ",
+        "scan": "TestFlight से जुड़ने के लिए iPhone से स्कैन करें",
+        "title": "{{brandName}} · iOS"
+      },
+      "otherChannels": "अन्य चैनल",
+      "title": "{{brandName}} ऐप्स"
+    },
     "channelExamples": {
       "email": "Okou को ईमेल फ़ॉरवर्ड करें और उसका सारांश या जवाब का ड्राफ़्ट माँगें।",
       "feishu": "Feishu पर Okou को ड्राफ़्ट भेजें और टीम के लिए उसका छोटा संस्करण माँगें।",

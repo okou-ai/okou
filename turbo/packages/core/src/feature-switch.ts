@@ -49,6 +49,11 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.ChannelAppDownloads]: {
+    maintainer: "yuma@okou.ai",
+    description: "Show the iOS and macOS app download entries in Channels.",
+    enabled: false,
+  },
   [FeatureSwitchKey.WorkflowSharingRoles]: {
     maintainer: "yuma@okou.ai",
     description: "Let workflow owners share with workspace viewers or editors.",

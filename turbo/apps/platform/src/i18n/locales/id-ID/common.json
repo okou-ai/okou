@@ -7517,6 +7517,26 @@
       "uninstalling": "Mencopot pemasangan…",
       "updatePermissions": "Perbarui izin"
     },
+    "apps": {
+      "description": "Gunakan aplikasi {{displayName}} atau hubungkan melalui saluran favorit Anda",
+      "desktop": {
+        "description": "Gunakan aplikasi, jalankan perintah, dan kelola file lokal",
+        "requirement": "Apple silicon · macOS 14+",
+        "title": "{{brandName}} · macOS"
+      },
+      "ios": {
+        "beta": "TestFlight",
+        "description": "Bawa percakapan Anda ke mana saja",
+        "download": "Dapatkan untuk iOS",
+        "instructions": "Instal TestFlight, lalu bergabung dalam versi beta",
+        "qrLabel": "Kode QR unduhan TestFlight",
+        "qrTitle": "Dapatkan {{brandName}} untuk iOS",
+        "scan": "Pindai dengan iPhone untuk bergabung di TestFlight",
+        "title": "{{brandName}} · iOS"
+      },
+      "otherChannels": "Saluran lainnya",
+      "title": "Aplikasi {{brandName}}"
+    },
     "channelExamples": {
       "email": "Teruskan email ke Okou dan minta ringkasan atau draf balasan.",
       "feishu": "Kirim draf ke Okou di Feishu dan minta versi singkat untuk dibagikan kepada tim.",
