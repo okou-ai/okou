@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.12.4](https://github.com/okou-ai/okou/compare/host-worker-v1.12.3...host-worker-v1.12.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* show byte progress for parallel publication downloads ([#55489](https://github.com/okou-ai/okou/issues/55489)) ([325caa2](https://github.com/okou-ai/okou/commit/325caa2ba0cdf0e8dc49a39ed1dd98099c87f8e4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.14.0
+    * @okouai/core bumped to 8.938.0
+    * @okouai/ui bumped to 1.28.4
+
 ## [1.12.3](https://github.com/okou-ai/okou/compare/host-worker-v1.12.2...host-worker-v1.12.3) (2026-12-10)
 
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## [11.6.0](https://github.com/okou-ai/okou/compare/cli-v11.5.0...cli-v11.6.0) (2026-12-10)
+
+
+### Features
+
+* add nano banana 3 image generation ([#55473](https://github.com/okou-ai/okou/issues/55473)) ([22f7a6c](https://github.com/okou-ai/okou/commit/22f7a6c27b20c0930d4165128dea0b9535a61a12))
+* **remote:** switch prompts to okou remote, fix expired access, add --stdin ([#55499](https://github.com/okou-ai/okou/issues/55499)) ([038129c](https://github.com/okou-ai/okou/commit/038129cb0e535fd0cdafb14b59bacaca9028dbce))
+
+
+### Refactoring
+
+* **browser:** retire the legacy agent cdp proxy ([#55506](https://github.com/okou-ai/okou/issues/55506)) ([e46fa2f](https://github.com/okou-ai/okou/commit/e46fa2fb49b84bd0fb14638ea9e460af8e981316))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.14.0
+    * @okouai/core bumped to 8.938.0
+    * @okouai/pi-agent-runtime bumped to 1.54.18
+
 ## [11.5.0](https://github.com/okou-ai/okou/compare/cli-v11.4.3...cli-v11.5.0) (2026-12-10)
 
 

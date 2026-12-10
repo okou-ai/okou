@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.123.0](https://github.com/okou-ai/okou/compare/android-v0.122.2...android-v0.123.0) (2026-12-10)
+
+
+### Features
+
+* add nano banana 3 image generation ([#55473](https://github.com/okou-ai/okou/issues/55473)) ([22f7a6c](https://github.com/okou-ai/okou/commit/22f7a6c27b20c0930d4165128dea0b9535a61a12))
+* **android:** add native mcp form elicitation cards ([#55462](https://github.com/okou-ai/okou/issues/55462)) ([d64634f](https://github.com/okou-ai/okou/commit/d64634fd1f656e6654d608ff779b91cff161f9f4))
+* **android:** add predictive back to primary workspace routes (closes [#55448](https://github.com/okou-ai/okou/issues/55448)) ([#55482](https://github.com/okou-ai/okou/issues/55482)) ([63b6514](https://github.com/okou-ai/okou/commit/63b6514c49d1c0f6a5b52c12940698198f95a3bd))
+* **android:** group conversation find results by date ([#55507](https://github.com/okou-ai/okou/issues/55507)) ([3423187](https://github.com/okou-ai/okou/commit/342318738f41cb53141a25a3d3f60282221ad07b))
+* **android:** render rich inline markdown in conversations (closes [#55423](https://github.com/okou-ai/okou/issues/55423)) ([#55498](https://github.com/okou-ai/okou/issues/55498)) ([9f9fc81](https://github.com/okou-ai/okou/commit/9f9fc81026ab8203c9e5dccc096ddbadf7cef727))
+
+
+### Bug Fixes
+
+* **android:** scope project actions and restore composer naming ([#55471](https://github.com/okou-ai/okou/issues/55471)) ([0f9b46e](https://github.com/okou-ai/okou/commit/0f9b46e48408b308f0b3ea3f4a5c813d86da3547))
+* preserve authorized hosted publication downloads ([#55496](https://github.com/okou-ai/okou/issues/55496)) ([2b76c69](https://github.com/okou-ai/okou/commit/2b76c69756161b1d6edafe9d18356eaeaefa7965))
+
+
+### Performance Improvements
+
+* **android:** decouple build metadata from compilation ([#55522](https://github.com/okou-ai/okou/issues/55522)) ([b0ebfc6](https://github.com/okou-ai/okou/commit/b0ebfc63d3c1d17b23cd02db64fdc3ab202ea042))
+
 ## [0.122.2](https://github.com/okou-ai/okou/compare/android-v0.122.1...android-v0.122.2) (2026-12-10)
 
 
