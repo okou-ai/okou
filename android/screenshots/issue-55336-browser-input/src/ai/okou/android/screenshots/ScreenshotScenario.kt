@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.util.UUID
@@ -20,12 +21,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
 
 @RunWith(AndroidJUnit4::class)
 class ScreenshotScenario {
+    @get:Rule val testName = TestName()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val navigation = ScreenshotNavigation(instrumentation)
@@ -204,7 +209,14 @@ class ScreenshotScenario {
         } catch (error: Throwable) {
             failures += error
             try {
-                ScreenshotCapture.capture("browser-input-failure.png")
+                ScreenshotCapture.capture("${testName.methodName}-failure.png")
+            } catch (diagnostic: Throwable) {
+                error.addSuppressed(diagnostic)
+            }
+            try {
+                TestStorage().openOutputFile("${testName.methodName}-hierarchy.xml").use {
+                    device.dumpWindowHierarchy(it)
+                }
             } catch (diagnostic: Throwable) {
                 error.addSuppressed(diagnostic)
             }

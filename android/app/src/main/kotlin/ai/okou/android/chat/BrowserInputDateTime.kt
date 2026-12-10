@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
+import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.isShortWindowHeight
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -71,7 +74,6 @@ internal fun BrowserDateTimeActions(
         }
         if (!field.isRequired && current.isNotEmpty()) BrowserClearButton(enabled) { update("") }
     }
-    val configuration = LocalConfiguration.current
     val properties =
         DialogProperties(
             securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
@@ -79,7 +81,7 @@ internal fun BrowserDateTimeActions(
     when (picker.takeIf { enabled }) {
         BrowserPicker.Date -> {
             val initialDate = current.substringBefore('T')
-            val locale = configuration.locales[0]
+            val locale = LocalConfiguration.current.locales[0]
             val dateState =
                 remember(locale) {
                     DatePickerState(
@@ -120,6 +122,11 @@ internal fun BrowserDateTimeActions(
             val initialTime =
                 browserLocalTime(if (combined) current.substringAfter('T', "") else current)
             val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+            val window = currentWindowSizeDp()
+            val compact =
+                window.width < 360 ||
+                    isShortWindowHeight(window.height) ||
+                    LocalDensity.current.fontScale >= 1.5f
             val timeState =
                 remember(is24Hour) {
                     TimePickerState(initialTime?.hour ?: 0, initialTime?.minute ?: 0, is24Hour)
@@ -136,10 +143,6 @@ internal fun BrowserDateTimeActions(
                 dismissButton = { BrowserPickerCancel { picker = null } },
                 title = { Text(stringResource(R.string.browser_input_choose_time)) },
                 text = {
-                    val compact =
-                        configuration.screenWidthDp < 360 ||
-                            configuration.screenHeightDp < 480 ||
-                            configuration.fontScale >= 1.5f
                     val scroll = Modifier.verticalScroll(rememberScrollState())
                     if (compact) TimeInput(timeState, scroll) else TimePicker(timeState, scroll)
                 },
