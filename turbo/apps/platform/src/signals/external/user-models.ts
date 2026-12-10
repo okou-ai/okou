@@ -273,6 +273,10 @@ export function userModelShortName(
     });
   }
   const entry = findUserModel(data, model);
+  // Rollout fallback (surface: new web/app -> old API): an older API build
+  // predating `shortName` omits it. Remove the `entry?.shortName ??` fallback
+  // once that API is neither serving nor retained as a production rollback
+  // target.
   return entry?.shortName ?? entry?.name ?? model;
 }
 
