@@ -45,6 +45,11 @@ interface DeliveryStatusFailure {
   readonly reason: MailBounceReason;
 }
 
+/** The blank-line separated field blocks of a `message/delivery-status` body. */
+function deliveryStatusBlocks(body: string): string[] {
+  return body.replace(/\r\n?/gu, "\n").split(/\n[ \t]*\n/u);
+}
+
 function deliveryStatusFields(block: string): ReadonlyMap<string, string> {
   const fields = new Map<string, string>();
   let lastName: string | null = null;
@@ -122,10 +127,8 @@ function bounceReason(
 export function failedDeliveryStatusRecipients(
   body: string,
 ): DeliveryStatusFailure[] {
-  return body
-    .replace(/\r\n?/gu, "\n")
-    .split(/\n[ \t]*\n/u)
-    .flatMap((block): DeliveryStatusFailure[] => {
+  return deliveryStatusBlocks(body).flatMap(
+    (block): DeliveryStatusFailure[] => {
       const fields = deliveryStatusFields(block);
       if (!fields.get("action")?.toLowerCase().startsWith("failed")) {
         return [];
@@ -148,7 +151,40 @@ export function failedDeliveryStatusRecipients(
           ),
         },
       ];
-    });
+    },
+  );
+}
+
+/** The `<id>` tokens of a Message-ID, In-Reply-To or References value. */
+function messageIds(value: string | undefined): string[] {
+  return value?.match(/<[^<>\s]+>/gu) ?? [];
+}
+
+/** The `<id>` of a Message-ID header value. */
+export function messageIdOf(value: string | undefined): string | undefined {
+  return messageIds(value)[0];
+}
+
+/**
+ * The messages a delivery status notification reports on: the ones it replies
+ * to and the X-Original-Message-ID that Gmail adds to its status fields. Only
+ * the last References entry is the replied message; earlier entries are its
+ * ancestors, such as an earlier email in the same thread.
+ */
+export function reportedMessageIds(report: {
+  readonly inReplyTo: string | undefined;
+  readonly references: string | undefined;
+  readonly deliveryStatus: string;
+}): string[] {
+  return [
+    ...messageIds(report.inReplyTo),
+    ...messageIds(report.references).slice(-1),
+    ...deliveryStatusBlocks(report.deliveryStatus).flatMap((block) => {
+      return messageIds(
+        deliveryStatusFields(block).get("x-original-message-id"),
+      );
+    }),
+  ];
 }
 
 /** True once every recipient of the sent email has a recorded bounce. */

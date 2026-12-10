@@ -100,7 +100,9 @@ import {
   failedDeliveryStatusRecipients,
   isDeliveryStatusReport,
   mergeMailBounces,
+  messageIdOf,
   nextMailBounceCheckAt,
+  reportedMessageIds,
 } from "./mail-bounce";
 import type { MailDetails, MailDraftValue } from "./mail-details";
 
@@ -3750,14 +3752,12 @@ export const processGmailSendQueue$ = command(
 const MAIL_BOUNCE_CHECK_LIMIT = 100;
 // A run stops starting checks after this; the rest stay due for the next run.
 const MAIL_BOUNCE_CHECK_BUDGET_MS = 40_000;
-// Gmail stamps a bounce when it arrives; tolerate clock skew around the send.
-const MAIL_BOUNCE_SENT_AT_SKEW_MS = 60_000;
 
 interface DueMailBounceCheck {
   readonly id: string;
   readonly orgId: string;
   readonly userId: string;
-  readonly sentAt: Date | null;
+  readonly sentAt: Date;
 }
 
 interface SentThreadBounces {
@@ -3790,7 +3790,15 @@ async function gmailGetThreadMetadata(
     `${GMAIL_API_BASE}/threads/${encodeURIComponent(args.gmailThreadId)}`,
   );
   url.searchParams.set("format", "metadata");
-  for (const header of ["Content-Type", "To", "Cc", "Bcc"]) {
+  for (const header of [
+    "Content-Type",
+    "To",
+    "Cc",
+    "Bcc",
+    "Message-ID",
+    "In-Reply-To",
+    "References",
+  ]) {
     url.searchParams.append("metadataHeaders", header);
   }
   const accepted = await settle(
@@ -3872,17 +3880,16 @@ async function deliveryStatusText(
 }
 
 /**
- * Reads the delivery status notifications that arrived in the sent email's
- * thread after it was sent. Only recipients of the sent email are reported, so
- * an older bounce in the same conversation is not attributed to this email.
- * Null means the thread or the sent message no longer exists.
+ * Reads the delivery status notifications in the sent email's thread that
+ * report on it by its Message-ID, so a bounce of another email in the same
+ * conversation is not attributed to it. Only recipients of the sent email are
+ * reported. Null means the thread or the sent message no longer exists.
  */
 async function gmailSentThreadBounces(
   args: {
     readonly accessToken: string;
     readonly gmailThreadId: string;
     readonly sentMessageId: string;
-    readonly sentAt: Date;
   },
   signal: AbortSignal,
 ): Promise<SentThreadBounces | null> {
@@ -3893,6 +3900,12 @@ async function gmailSentThreadBounces(
   });
   if (!thread || !sent) {
     return null;
+  }
+  const sentHeaderId = messageIdOf(headerValue(sent.payload, "Message-ID"));
+  if (!sentHeaderId) {
+    throw new Error(
+      `Sent Gmail message ${args.sentMessageId} has no Message-ID header`,
+    );
   }
   const recipients = new Map(
     ["To", "Cc", "Bcc"]
@@ -3905,11 +3918,9 @@ async function gmailSentThreadBounces(
   );
   const bounces: MailBounce[] = [];
   for (const message of thread.messages) {
-    const receivedAt = Number(message.internalDate);
     if (
       message.labelIds.includes("SENT") ||
       message.labelIds.includes("DRAFT") ||
-      !(receivedAt >= args.sentAt.getTime() - MAIL_BOUNCE_SENT_AT_SKEW_MS) ||
       !isDeliveryStatusReport(headerValue(message.payload, "Content-Type"))
     ) {
       continue;
@@ -3928,6 +3939,15 @@ async function gmailSentThreadBounces(
       signal,
     );
     signal.throwIfAborted();
+    // A later email in the thread can go to the same recipient and bounce.
+    const reported = reportedMessageIds({
+      inReplyTo: headerValue(message.payload, "In-Reply-To"),
+      references: headerValue(message.payload, "References"),
+      deliveryStatus: text,
+    });
+    if (!reported.includes(sentHeaderId)) {
+      continue;
+    }
     for (const failure of failedDeliveryStatusRecipients(text)) {
       const recipient = failure.recipients
         .map((address) => {
@@ -3940,7 +3960,7 @@ async function gmailSentThreadBounces(
         bounces.push({
           recipient,
           reason: failure.reason,
-          bouncedAt: new Date(receivedAt).toISOString(),
+          bouncedAt: new Date(Number(message.internalDate)).toISOString(),
         });
       }
     }
@@ -3972,7 +3992,15 @@ const loadDueMailBounceChecks$ = command(
       .orderBy(asc(mailDrafts.bounceCheckAt), asc(mailDrafts.id))
       .limit(MAIL_BOUNCE_CHECK_LIMIT);
     signal.throwIfAborted();
-    return due;
+    return due.map((item) => {
+      // markGmailSent$ schedules the first check in the update that sets sentAt.
+      if (!item.sentAt) {
+        throw new Error(
+          `Mail draft ${item.id} has a bounce check but no sentAt`,
+        );
+      }
+      return { ...item, sentAt: item.sentAt };
+    });
   },
 );
 
@@ -3987,12 +4015,14 @@ const claimMailBounceCheck$ = command(
     args: { readonly item: DueMailBounceCheck; readonly currentTime: Date },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const nextCheckAt = args.item.sentAt
-      ? nextMailBounceCheckAt(args.item.sentAt, args.currentTime)
-      : null;
     const [claimed] = await set(writeDb$)
       .update(mailDrafts)
-      .set({ bounceCheckAt: nextCheckAt })
+      .set({
+        bounceCheckAt: nextMailBounceCheckAt(
+          args.item.sentAt,
+          args.currentTime,
+        ),
+      })
       .where(
         and(
           eq(mailDrafts.id, args.item.id),
@@ -4099,18 +4129,26 @@ const checkMailDraftBounces$ = command(
         })
       : null;
     signal.throwIfAborted();
-    if (
-      !row ||
-      row.provider !== "gmail" ||
-      row.status !== "sent" ||
-      !row.sentAt ||
-      !row.sentMessageId
-    ) {
+    // Switched off, or the chat thread was deleted with its emails.
+    if (!row) {
       await set(stopMailBounceChecks$, item.id, signal);
       return "skipped";
     }
+    // Only markGmailSent$ schedules checks, and a sent email stays sent.
+    if (
+      row.provider !== "gmail" ||
+      row.status !== "sent" ||
+      !row.sentMessageId
+    ) {
+      throw new Error(
+        `Mail draft ${row.id} has a bounce check but is not a sent Gmail email`,
+      );
+    }
 
-    const cacheKey = `${item.orgId}:${item.userId}:${row.connectorId}`;
+    // An email without a linked connector resolves its account by sender.
+    const account =
+      row.connectorId ?? `sender:${row.senderAddress.toLowerCase()}`;
+    const cacheKey = `${item.orgId}:${item.userId}:${account}`;
     let access = accessCache.get(cacheKey);
     if (!access) {
       access = await set(
@@ -4136,7 +4174,6 @@ const checkMailDraftBounces$ = command(
           accessToken: access.accessToken,
           gmailThreadId: row.threadId,
           sentMessageId: row.sentMessageId,
-          sentAt: row.sentAt,
         },
         signal,
       ),

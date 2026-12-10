@@ -19,13 +19,13 @@ import {
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { clearMockNow, mockNow } from "../../../lib/time";
+import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -3222,10 +3222,6 @@ describe("mail bounce checks", () => {
   const REPORT_TYPE =
     'multipart/report; report-type=delivery-status; boundary="report"';
 
-  afterEach(() => {
-    clearMockNow();
-  });
-
   interface BounceCheckCounts {
     readonly due: number;
     readonly checked: number;
@@ -3354,23 +3350,31 @@ describe("mail bounce checks", () => {
     );
     expect((await send(actor, mailDraftId)).status).toBe(200);
 
+    const sentId = "<b-sent@mail.gmail.com>";
     const sent = threadMessage("b-sent", ["SENT"], start, {
       "Content-Type": "text/plain",
       To: "Ada <ada@example.com>, bob@example.com",
       Cc: "cy@example.com",
+      "Message-ID": sentId,
     });
     // An older bounce in the same conversation belongs to an earlier email.
     const earlier = threadMessage("dsn-old", ["INBOX"], start - 10 * MINUTE, {
       "Content-Type": REPORT_TYPE,
+      "In-Reply-To": "<earlier@mail.gmail.com>",
+      References: "<earlier@mail.gmail.com>",
     });
     const reply = threadMessage("reply", ["INBOX"], start + 3000, {
       "Content-Type": "text/plain",
     });
     const firstReport = threadMessage("dsn-1", ["INBOX"], start + 5000, {
       "Content-Type": REPORT_TYPE,
+      "In-Reply-To": sentId,
+      References: sentId,
     });
     const laterReport = threadMessage("dsn-2", ["INBOX"], start + 30 * MINUTE, {
       "Content-Type": REPORT_TYPE,
+      "In-Reply-To": sentId,
+      References: sentId,
     });
     let threadMessages = [sent, earlier, reply, firstReport];
     const failedStatus = deliveryStatus(
@@ -3611,6 +3615,7 @@ describe("mail bounce checks", () => {
             threadMessage(threadId.replace("thread", "sent"), ["SENT"], start, {
               "Content-Type": "text/plain",
               To: "ada@example.com",
+              "Message-ID": `<${threadId}@mail.gmail.com>`,
             }),
           ],
         });
@@ -3674,9 +3679,12 @@ describe("mail bounce checks", () => {
               "Content-Type": "text/plain",
               To: "ada@example.com",
               Cc: "Bob <BOB@example.com>",
+              "Message-ID": "<all-sent@mail.gmail.com>",
             }),
             threadMessage("dsn-all", ["INBOX"], start + 5000, {
               "Content-Type": REPORT_TYPE,
+              "In-Reply-To": "<all-sent@mail.gmail.com>",
+              References: "<all-sent@mail.gmail.com>",
             }),
           ],
         });
@@ -3720,5 +3728,100 @@ describe("mail bounce checks", () => {
       await expect(checkBounces()).resolves.toStrictEqual(checked({}));
     }
     expect(reads).toStrictEqual(["all-thread"]);
+  });
+  it("mail-088 records only the bounces that report on the sent email", async () => {
+    // The cron reads due emails across every account.
+    const cron = (
+      await setupApp({
+        context,
+        routes: cronCheckMailBouncesRoutes,
+        isolatePg: true,
+      })
+    )(cronCheckMailBouncesContract);
+    const checkBounces = () => {
+      return bounceCheck(cron.check({ headers: CRON_HEADERS }));
+    };
+    const start = Date.parse("2026-12-09T12:00:00.000Z");
+    mockNow(start);
+    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+    const gmail = await connectGmail(actor);
+    const thread = await chats.createThread(actor, { model: null });
+    mockGmail(gmail.token, { "own-draft": gmailJson("own-draft") }, () => {
+      return HttpResponse.json({ id: "own-sent", threadId: "own-thread" });
+    });
+    const { mailDraftId } = await linked(actor, thread.id, "own-draft");
+    expect((await send(actor, mailDraftId)).status).toBe(200);
+    const sentId = "<own-sent@mail.gmail.com>";
+    const laterId = "<later-sent@mail.gmail.com>";
+    server.use(
+      http.get(`${GMAIL}/threads/own-thread`, () => {
+        return HttpResponse.json({
+          id: "own-thread",
+          messages: [
+            threadMessage("own-sent", ["SENT"], start, {
+              "Content-Type": "text/plain",
+              To: "ada@example.com",
+              Cc: "bob@example.com",
+              "Message-ID": sentId,
+            }),
+            // A later reply to Ada in the same conversation bounces on its own.
+            threadMessage("later-sent", ["SENT"], start + 2000, {
+              "Content-Type": "text/plain",
+              To: "ada@example.com",
+              "Message-ID": laterId,
+              References: sentId,
+            }),
+            threadMessage("dsn-later", ["INBOX"], start + 4000, {
+              "Content-Type": REPORT_TYPE,
+              "In-Reply-To": laterId,
+              References: `${sentId} ${laterId}`,
+            }),
+            // A report without reply headers names the email in its status fields.
+            threadMessage("dsn-own", ["INBOX"], start + 5000, {
+              "Content-Type": REPORT_TYPE,
+            }),
+          ],
+        });
+      }),
+      http.get(`${GMAIL}/messages/dsn-later`, () => {
+        return HttpResponse.json(
+          bounceReport("dsn-later", {
+            data: base64Url(
+              deliveryStatus([
+                "Final-Recipient: rfc822; ada@example.com",
+                "Action: failed",
+                "Status: 5.2.2",
+              ]),
+            ),
+          }),
+        );
+      }),
+      http.get(`${GMAIL}/messages/dsn-own`, () => {
+        return HttpResponse.json(
+          bounceReport("dsn-own", {
+            data: base64Url(
+              [
+                `Reporting-MTA: dns; googlemail.com\r\nX-Original-Message-ID: ${sentId}`,
+                "Final-Recipient: rfc822; bob@example.com\r\nAction: failed\r\nStatus: 5.1.1",
+              ].join("\r\n\r\n"),
+            ),
+          }),
+        );
+      }),
+    );
+
+    mockNow(start + MINUTE + 1000);
+    await expect(checkBounces()).resolves.toStrictEqual(
+      checked({ due: 1, bounced: 1 }),
+    );
+    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+      bounces: [
+        {
+          recipient: "bob@example.com",
+          reason: "address_not_found",
+          bouncedAt: new Date(start + 5000).toISOString(),
+        },
+      ],
+    });
   });
 });
