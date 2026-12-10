@@ -879,8 +879,8 @@ describe("okou connector permission-request command", () => {
     },
   );
 
-  it("explains selected-host token grants for computer-use permission changes", async () => {
-    vi.stubEnv("OKOU_TOKEN", "");
+  it("guides computer-use permission requests directly to Remote Devices", async () => {
+    vi.stubEnv("OKOU_TOKEN", "run-token");
 
     await permissionRequestCommand.parseAsync([
       "node",
@@ -894,85 +894,13 @@ describe("okou connector permission-request command", () => {
     expect(logCalls).toContain(
       "Computer Use access is not managed as a connector permission.",
     );
-    expect(logCalls).toContain(
-      "With Remote Devices disabled, select the Computer Use host",
-    );
+    expect(logCalls).toContain("okou remote list --json");
+    expect(logCalls).toContain("okou remote request-access");
     expect(logCalls).toContain("Open Okou Desktop");
     expect(logCalls).toContain("Existing run tokens cannot be upgraded");
     expect(logCalls).toContain("okou whoami");
     expect(logCalls).not.toContain("[Manage");
     expect(mockConsoleError).not.toHaveBeenCalled();
-  });
-
-  it("outputs a delegated authorization link for computer-use enable when authenticated", async () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "run-token");
-
-    server.use(
-      http.post(
-        "http://localhost:3000/api/computer-use/authorization-requests",
-        ({ request }) => {
-          expect(request.headers.get("authorization")).toBe("Bearer run-token");
-          return HttpResponse.json({
-            authorizationUrl:
-              "https://app.okou.ai/computer-use/authorize/vm0_computer_use_authorization_request_test",
-            source: "chat",
-            expiresAt: "2026-06-24T13:00:00.000Z",
-          });
-        },
-      ),
-    );
-
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "computer-use",
-      "--permission",
-      "computer-use:write",
-    ]);
-
-    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain(
-      "Computer Use needs an Okou Desktop host selected before a run starts.",
-    );
-    expect(logCalls).toContain(
-      "https://app.okou.ai/computer-use/authorize/vm0_computer_use_authorization_request_test",
-    );
-    expect(logCalls).toContain("This link expires at 2026-06-24T13:00:00.000Z");
-    expect(logCalls).not.toContain(
-      "Computer Use authorization link unavailable",
-    );
-    expect(mockConsoleError).not.toHaveBeenCalled();
-  });
-
-  it("points device-mode callers to Remote Devices instead of legacy host selection", async () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "run-token");
-    const message = "Find the Desktop connection with okou remote list --json.";
-    server.use(
-      http.post(
-        "http://localhost:3000/api/computer-use/authorization-requests",
-        () => {
-          return HttpResponse.json(
-            { error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message } },
-            { status: 409 },
-          );
-        },
-      ),
-    );
-
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "computer-use",
-      "--permission",
-      "computer-use:write",
-    ]);
-
-    const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain(message);
-    expect(output).not.toContain("select the Computer Use host");
-    expect(output).not.toContain("authorization link unavailable");
   });
 
   it("recognizes computer-use:write even when the connector slug is wrong", async () => {
@@ -1054,52 +982,49 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
-  it.each(["computer-use", "browser"])(
-    "adds the standard optional callback to %s authorization",
-    async (target) => {
-      vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
-      vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
-      const original = `https://app.okou.ai/${target}/authorize/request-token`;
-      server.use(
-        http.post(
-          `http://localhost:3000/api/${target}/authorization-requests`,
-          () => {
-            return HttpResponse.json({
-              authorizationUrl: original,
-              source: "chat",
-              expiresAt: "2026-11-10T00:00:00.000Z",
-            });
-          },
-        ),
-      );
-      await permissionRequestCommand.parseAsync([
-        "node",
-        "cli",
-        target,
-        "--permission",
-        `${target}:write`,
-        "--callback-prompt",
-        "Recheck access and continue.",
-      ]);
-      const output = mockConsoleLog.mock.calls.flat().join("\n");
-      const link = output.split("\n").find((line) => {
-        return line.startsWith(original);
-      });
-      expect(link).toBeDefined();
-      const url = new URL(link ?? "");
-      expect(url.searchParams.get("threadId")).toBe(
-        "20000000-0000-4000-8000-000000000001",
-      );
-      expect(url.searchParams.get("callbackPrompt")).toBe(
-        "Recheck access and continue.",
-      );
-      expect(url.searchParams.toString()).toMatch(
-        /threadId=20000000-0000-4000-8000-000000000001$/u,
-      );
-      expect(output).toContain("Then end the current turn");
-    },
-  );
+  it("adds the standard optional callback to browser authorization", async () => {
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
+    const original = "https://app.okou.ai/browser/authorize/request-token";
+    server.use(
+      http.post(
+        "http://localhost:3000/api/browser/authorization-requests",
+        () => {
+          return HttpResponse.json({
+            authorizationUrl: original,
+            source: "chat",
+            expiresAt: "2026-11-10T00:00:00.000Z",
+          });
+        },
+      ),
+    );
+    await permissionRequestCommand.parseAsync([
+      "node",
+      "cli",
+      "browser",
+      "--permission",
+      "browser:write",
+      "--callback-prompt",
+      "Recheck access and continue.",
+    ]);
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    const link = output.split("\n").find((line) => {
+      return line.startsWith(original);
+    });
+    expect(link).toBeDefined();
+    const url = new URL(link ?? "");
+    expect(url.searchParams.get("threadId")).toBe(
+      "20000000-0000-4000-8000-000000000001",
+    );
+    expect(url.searchParams.get("callbackPrompt")).toBe(
+      "Recheck access and continue.",
+    );
+    expect(url.searchParams.toString()).toMatch(
+      /threadId=20000000-0000-4000-8000-000000000001$/u,
+    );
+    expect(output).toContain("Then end the current turn");
+  });
 
   it.each(["computer-use", "browser"])(
     "rejects a %s callback without a web chat before requesting access",

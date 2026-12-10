@@ -7,7 +7,6 @@ import type {
 
 export interface WebChatSessionPromptContext {
   readonly projectContext: string;
-  readonly computerUseHostDisplayName: string | null;
   readonly integrationNote: string;
 }
 
@@ -93,15 +92,6 @@ function buildChatRunSourceContext(
   ].join("\n");
 }
 
-function buildComputerUseSystemPrompt(displayName: string): string {
-  return [
-    "# Computer Use",
-    `Computer Use is enabled for this run on ${displayName}.`,
-    "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH in Desktop Shell) through `okou computer-use shell cmd` and follow the `computer-use` skill.",
-    "The computer may go offline while this run is active. If a command reports that the computer is unavailable or offline, ask the user to reconnect Okou Computer Use on that computer, then retry.",
-  ].join("\n");
-}
-
 export function buildWebChatAppendSystemPrompt(args: {
   readonly threadId: string;
   readonly context: WebChatSessionPromptContext;
@@ -110,9 +100,6 @@ export function buildWebChatAppendSystemPrompt(args: {
     buildWebChatPrompt(args.context.integrationNote),
     buildCurrentThreadContext(args.threadId),
     args.context.projectContext,
-    args.context.computerUseHostDisplayName
-      ? buildComputerUseSystemPrompt(args.context.computerUseHostDisplayName)
-      : "",
   ]
     .filter((part) => {
       return part.length > 0;

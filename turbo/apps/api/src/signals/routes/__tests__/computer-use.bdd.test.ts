@@ -564,7 +564,7 @@ describe("desktop computer-use runtime", () => {
       expect(createDisabled.body).toStrictEqual({
         error: {
           message:
-            "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID as --connection-id to okou computer-use shell commands. If the current Run lacks computer-use:write, start a new Run.",
+            "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID as --connection-id to okou remote commands (or okou computer-use shell for an interactive PTY). If the current Run lacks computer-use:write, start a new Run.",
           code: "REMOTE_DEVICE_ACCESS_REQUIRED",
         },
       });
@@ -954,7 +954,7 @@ describe("desktop computer-use runtime", () => {
       expect(createDisabled.body).toStrictEqual({
         error: {
           message:
-            "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID as --connection-id to okou computer-use shell commands. If the current Run lacks computer-use:write, start a new Run.",
+            "Find the Desktop connection with okou remote list --json. If access is needed, use okou remote request-access <device-id> --reason <purpose>. Pass the Desktop connection ID as --connection-id to okou remote commands (or okou computer-use shell for an interactive PTY). If the current Run lacks computer-use:write, start a new Run.",
           code: "REMOTE_DEVICE_ACCESS_REQUIRED",
         },
       });
