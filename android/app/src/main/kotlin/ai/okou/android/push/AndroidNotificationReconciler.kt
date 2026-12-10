@@ -16,25 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class ReconcileAuthKey(
-    val initialized: Boolean,
-    val failed: Boolean,
-    val complete: Boolean,
-    val userId: String?,
-    val sessionId: String?,
-    val active: Boolean,
-)
-
-internal fun AuthenticationState.reconcileKey(): ReconcileAuthKey =
-    ReconcileAuthKey(
-        initialized = initialized,
-        failed = failed,
-        complete = complete,
-        userId = session?.userId,
-        sessionId = session?.sessionId,
-        active = session?.active == true,
-    )
-
 /**
  * Application-owned coordinator that reconciles active status-bar chat notifications against the
  * server's read cursors and clears prior-account tray notifications locally on sign-out or account
@@ -59,7 +40,7 @@ internal constructor(
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             authentication.state
-                .distinctUntilChangedBy(AuthenticationState::reconcileKey)
+                .distinctUntilChangedBy(AuthenticationState::pushSessionKey)
                 .collect { snapshot ->
                     val session = snapshot.session
                     when {
@@ -170,7 +151,7 @@ internal constructor(
             val snapshot = authentication.state.value
             if (!snapshot.initialized || snapshot.failed || !snapshot.complete) return
             val session = snapshot.session?.takeIf { it.active } ?: return
-            val authKey = snapshot.reconcileKey()
+            val authKey = snapshot.pushSessionKey()
 
             val candidates =
                 tray.snapshot(session).filter { item ->
@@ -181,7 +162,7 @@ internal constructor(
             if (candidates.isEmpty()) return
 
             for (batch in candidates.chunked(MAX_RECONCILE_BATCH_SIZE)) {
-                if (authentication.state.value.reconcileKey() != authKey) return
+                if (authentication.state.value.pushSessionKey() != authKey) return
                 val request =
                     ReconcileAndroidNotificationsRequest(
                         notifications =
@@ -201,7 +182,7 @@ internal constructor(
                     } catch (_: Exception) {
                         return
                     }
-                if (authentication.state.value.reconcileKey() != authKey) return
+                if (authentication.state.value.pushSessionKey() != authKey) return
                 val toRemove = response.removeIdentifiers.toHashSet()
                 if (toRemove.isNotEmpty()) {
                     tray.removeReconciled(session, batch.filter { it.notificationId in toRemove })

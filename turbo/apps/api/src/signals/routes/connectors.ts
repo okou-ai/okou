@@ -1,7 +1,4 @@
 import { command, computed } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { and, eq } from "drizzle-orm";
 import {
   builtinConnectorManualGrantContract,
@@ -393,36 +390,6 @@ function logBuiltinAccountMutation(
   });
 }
 
-const builtinNativeAppAuthorization$ = command(
-  async (
-    { get, set },
-    args: Parameters<typeof connectorNativeAppAuthorization>[0],
-    signal: AbortSignal,
-  ) => {
-    const requested =
-      args.platform === "ios" &&
-      args.callbackTarget === "app" &&
-      ["tiktok", "dropbox", "spotify"].includes(args.connectorSlug);
-    const auth = get(organizationAuthContext$);
-    const appAuthorizationEnabled = requested
-      ? isFeatureEnabled(
-          FeatureSwitchKey.IosConnectorAppAuthorization,
-          await set(
-            loadUserFeatureSwitchContext$,
-            auth.orgId,
-            auth.userId,
-            signal,
-          ),
-        )
-      : false;
-    signal.throwIfAborted();
-    return connectorNativeAppAuthorization({
-      ...args,
-      appAuthorizationEnabled,
-    });
-  },
-);
-
 const startBuiltinConnectorOauthInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { connectorSlug } = get(builtinOauthStartParams$);
@@ -488,19 +455,14 @@ const startBuiltinConnectorOauthInner$ = command(
       state,
     });
     signal.throwIfAborted();
-    const authResult = await set(
-      builtinNativeAppAuthorization$,
-      {
-        authorization,
-        platform: bodyResult.data.nativeAppAuthorization,
-        callbackTarget: bodyResult.data.callbackTarget,
-        connectorSlug: resolved.connectorSlug,
-        authMethodId: resolved.authMethodId,
-        nativeAppClientId: bodyResult.data.nativeAppClientId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
+    const authResult = connectorNativeAppAuthorization({
+      authorization,
+      platform: bodyResult.data.nativeAppAuthorization,
+      callbackTarget: bodyResult.data.callbackTarget,
+      connectorSlug: resolved.connectorSlug,
+      authMethodId: resolved.authMethodId,
+      nativeAppClientId: bodyResult.data.nativeAppClientId,
+    });
 
     const storedState = authResult.state ?? state;
     const selection = await get(builtinOauthStartAccountSelection$);

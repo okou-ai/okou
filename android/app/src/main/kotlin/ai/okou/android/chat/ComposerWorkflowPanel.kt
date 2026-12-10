@@ -108,7 +108,11 @@ internal class ComposerWorkflowOverlay {
 }
 
 @Composable
-internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boolean): Int? {
+internal fun composerSuggestionPanelHeight(
+    anchor: IntRect,
+    appBarHeight: Dp,
+    minimumRowHeight: Dp,
+): Int? {
     val density = LocalDensity.current
     val statusBar = WindowInsets.statusBars.getTop(density)
     return with(density) {
@@ -116,9 +120,15 @@ internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boo
             (anchor.top - statusBar - (appBarHeight + 16.dp).roundToPx()).coerceAtMost(
                 240.dp.roundToPx(),
             )
-        val minimum = workflowMinimumHeight(grouped) + 8.dp.roundToPx()
+        val minimum = minimumRowHeight.roundToPx() + 8.dp.roundToPx()
         room.takeIf { it >= minimum && anchor.width > 0 }
     }
+}
+
+@Composable
+internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boolean): Int? {
+    val minimum = with(LocalDensity.current) { workflowMinimumHeight(grouped).toDp() }
+    return composerSuggestionPanelHeight(anchor, appBarHeight, minimum)
 }
 
 private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
@@ -138,6 +148,25 @@ internal fun ComposerWorkflowPopup(
     position: LazyListState,
     highlighted: String?,
     select: (ComposerWorkflowsItem) -> Unit,
+) {
+    ComposerSuggestionPopup(anchor, heightLimit, "composer-workflow-popup") {
+        ComposerWorkflowRows(
+            state,
+            candidates,
+            position,
+            highlighted,
+            focusableRows = false,
+            select,
+        )
+    }
+}
+
+@Composable
+internal fun ComposerSuggestionPopup(
+    anchor: IntRect,
+    heightLimit: Int,
+    tag: String,
+    content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.roundToPx() }
@@ -169,7 +198,7 @@ internal fun ComposerWorkflowPopup(
         Surface(
             Modifier.width(with(density) { anchor.width.toDp() })
                 .heightIn(max = with(density) { heightLimit.toDp() })
-                .testTag("composer-workflow-popup"),
+                .testTag(tag),
             shape = shape,
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 2.dp,
@@ -179,20 +208,12 @@ internal fun ComposerWorkflowPopup(
                     MaterialTheme.colorScheme.outlineVariant,
                 ),
         ) {
-            ComposerWorkflowRows(
-                state,
-                candidates,
-                position,
-                highlighted,
-                focusableRows = false,
-                select,
-                modifier = Modifier.padding(4.dp),
-            )
+            androidx.compose.foundation.layout.Box(Modifier.padding(4.dp)) { content() }
         }
     }
 }
 
-internal class ComposerWorkflowPickerState(
+internal class ComposerSuggestionPickerState(
     val position: LazyListState,
     private val queryInput: CommittedSearchInput = CommittedSearchInput(),
 ) {
@@ -217,28 +238,24 @@ internal class ComposerWorkflowPickerState(
 }
 
 @Composable
-internal fun rememberComposerWorkflowPickerState(
+internal fun rememberComposerSuggestionPickerState(
     initialQuery: String = "",
-): ComposerWorkflowPickerState {
+): ComposerSuggestionPickerState {
     val position = rememberLazyListState()
     return remember(position, initialQuery) {
-        ComposerWorkflowPickerState(position, CommittedSearchInput(initialQuery))
+        ComposerSuggestionPickerState(position, CommittedSearchInput(initialQuery))
     }
 }
 
 @Composable
 internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
-    pickerState: ComposerWorkflowPickerState,
+    pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
-    val input = pickerState.input
-    val position = pickerState.position
     val committedQuery = pickerState.committedQuery
-    ObserveCommittedSearchInput(input, pickerState::onComposingChange, pickerState::commitQuery)
     if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
-    val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
     val displayedState =
         key(pickerState, committedQuery) {
@@ -248,33 +265,52 @@ internal fun ComposerWorkflowPickerContent(
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
         }
-    val bodyHeight = currentSettingsSheetBodyHeight()
     val grouped = candidates.recent.isNotEmpty()
+    val minimum = with(LocalDensity.current) { workflowMinimumHeight(grouped).toDp() }
+    ComposerSuggestionPickerLayout(
+        pickerState,
+        stringResource(R.string.composer_workflow_search),
+        "composer-workflow-search",
+        minimum,
+    ) {
+        ComposerWorkflowRows(
+            displayedState,
+            candidates,
+            pickerState.position,
+            null,
+            focusableRows = true,
+            select,
+        )
+    }
+}
+
+@Composable
+internal fun ComposerSuggestionPickerLayout(
+    pickerState: ComposerSuggestionPickerState,
+    label: String,
+    tag: String,
+    minimumRowHeight: Dp,
+    results: @Composable () -> Unit,
+) {
+    val input = pickerState.input
+    ObserveCommittedSearchInput(input, pickerState::onComposingChange, pickerState::commitQuery)
+    val searchFocus = remember { FocusRequester() }
+    val bodyHeight = currentSettingsSheetBodyHeight()
     Layout(
         content = {
             WorkspaceSearchInput(
                 state = input,
-                label = stringResource(R.string.composer_workflow_search),
+                label = label,
                 onClear = searchClearAction(searchFocus, pickerState::clearQuery),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .focusRequester(searchFocus)
-                        .testTag("composer-workflow-search"),
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus).testTag(tag),
             )
-            ComposerWorkflowRows(
-                displayedState,
-                candidates,
-                position,
-                null,
-                focusableRows = true,
-                select,
-            )
+            results()
         },
     ) { (field, results), constraints ->
         val loose = constraints.copy(minHeight = 0)
         val search = field.measure(loose)
         val resultsTop = search.height + 8.dp.roundToPx()
-        val minimumResultsHeight = workflowMinimumHeight(grouped)
+        val minimumResultsHeight = minimumRowHeight.roundToPx()
         // Keep search fixed while a row fits. Below that, let the body scroll it out of view.
         val resultsHeight =
             (bodyHeight.roundToPx() - resultsTop)
@@ -296,7 +332,6 @@ private fun ComposerWorkflowRows(
     highlighted: String?,
     focusableRows: Boolean,
     select: (ComposerWorkflowsItem) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val grouped = candidates.recent.isNotEmpty()
     val atStart = !position.canScrollBackward
@@ -315,7 +350,7 @@ private fun ComposerWorkflowRows(
         Text(
             stringResource(label),
             modifier =
-                modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp).semantics {
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp).semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -323,7 +358,7 @@ private fun ComposerWorkflowRows(
         )
         return
     }
-    LazyColumn(modifier.fillMaxWidth(), state = position) {
+    LazyColumn(Modifier.fillMaxWidth(), state = position) {
         if (grouped) {
             item("recent-heading") { WorkflowHeading(R.string.composer_workflow_recent) }
             items(candidates.recent, key = { it.workflow.id }) {

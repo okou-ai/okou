@@ -1,4 +1,5 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-binding";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { command } from "ccstate";
@@ -7,6 +8,58 @@ import type { RunEventBatch } from "../../lib/run-events";
 import { writeDb$ } from "../external/db";
 
 const nativeSessionId = nativeContinuationSchema.shape.sessionId.unwrap();
+
+function resolveNativeSessionIdentity(
+  events: RunEventBatch["events"],
+  run: {
+    readonly id: string;
+    readonly chatThreadId: string | null;
+    readonly frameworkSessionId: string | null;
+    readonly triggerSource: string | null;
+    readonly launchSnapshot: {
+      readonly framework: string;
+      readonly schemaVersion: number;
+    } | null;
+  },
+): { readonly framework: string; readonly sessionId: string } | undefined {
+  const framework = run.launchSnapshot?.framework;
+  if (!framework) {
+    return undefined;
+  }
+  const identities = events.flatMap((event) => {
+    const value =
+      framework === "codex"
+        ? event.type === "thread.started"
+          ? event.thread_id
+          : undefined
+        : event.type === "system" && event.subtype === "init"
+          ? event.session_id
+          : undefined;
+    return value === undefined ? [] : [nativeSessionId.parse(value)];
+  });
+  const sessionId = identities[0];
+  if (sessionId === undefined) {
+    return undefined;
+  }
+  const piSessionId =
+    run.frameworkSessionId ??
+    (run.triggerSource === "proactive" ? run.id : (run.chatThreadId ?? run.id));
+  if (
+    run.launchSnapshot?.schemaVersion === 5 &&
+    framework === "pi" &&
+    sessionId !== piSessionId
+  ) {
+    throw new Error("Pi reported an identity outside its captured launch");
+  }
+  if (
+    identities.some((id) => {
+      return id !== sessionId;
+    })
+  ) {
+    throw new Error("Run emitted conflicting native session identities");
+  }
+  return { framework, sessionId };
+}
 
 /** Bind actual Framework initialization, including runs that later fail/cancel. */
 export const captureRunNativeSession$ = command(
@@ -42,63 +95,58 @@ export const captureRunNativeSession$ = command(
     if (!run) {
       throw new Error("Native session Run owner is unavailable");
     }
-    const framework = run.launchSnapshot?.framework;
-    if (!framework) {
+    const resolved = resolveNativeSessionIdentity(payload.events, run);
+    if (!resolved) {
       return;
     }
-    const identities = payload.events.flatMap((event) => {
-      const value =
-        framework === "codex"
-          ? event.type === "thread.started"
-            ? event.thread_id
-            : undefined
-          : event.type === "system" && event.subtype === "init"
-            ? event.session_id
-            : undefined;
-      return value === undefined ? [] : [nativeSessionId.parse(value)];
-    });
-    const sessionId = identities[0];
-    if (sessionId === undefined) {
-      return;
-    }
-    const piSessionId =
-      run.frameworkSessionId ??
-      (run.triggerSource === "proactive"
-        ? run.id
-        : (run.chatThreadId ?? run.id));
-    if (
-      run.launchSnapshot?.schemaVersion === 5 &&
-      framework === "pi" &&
-      sessionId !== piSessionId
-    ) {
-      throw new Error("Pi reported an identity outside its captured launch");
-    }
-    if (
-      identities.some((id) => {
-        return id !== sessionId;
-      })
-    ) {
-      throw new Error("Run emitted conflicting native session identities");
-    }
-    const [captured] = await db
-      .update(agentRuns)
-      .set({
-        framework,
-        frameworkSessionId: sessionId,
-      })
-      .where(
-        and(
-          eq(agentRuns.id, run.id),
-          eq(agentRuns.userId, payload.owner.userId),
-          eq(agentRuns.orgId, payload.owner.orgId),
-          or(isNull(agentRuns.framework), eq(agentRuns.framework, framework)),
-          or(
-            isNull(agentRuns.frameworkSessionId),
-            eq(agentRuns.frameworkSessionId, sessionId),
+    const { framework, sessionId } = resolved;
+    const capturedRun = db.$with("native_session_captured_run").as(
+      db
+        .update(agentRuns)
+        .set({
+          framework,
+          frameworkSessionId: sessionId,
+        })
+        .where(
+          and(
+            eq(agentRuns.id, run.id),
+            eq(agentRuns.userId, payload.owner.userId),
+            eq(agentRuns.orgId, payload.owner.orgId),
+            or(isNull(agentRuns.framework), eq(agentRuns.framework, framework)),
+            or(
+              isNull(agentRuns.frameworkSessionId),
+              eq(agentRuns.frameworkSessionId, sessionId),
+            ),
           ),
-        ),
-      )
-      .returning({ id: agentRuns.id });
+        )
+        .returning({
+          id: agentRuns.id,
+          userId: agentRuns.userId,
+          orgId: agentRuns.orgId,
+        }),
+    );
+    const capturedActive = db.$with("native_session_captured_active").as(
+      db
+        .update(activeAgentRuns)
+        .set({
+          framework,
+          frameworkSessionId: sessionId,
+        })
+        .from(capturedRun)
+        .where(
+          and(
+            eq(activeAgentRuns.runId, capturedRun.id),
+            eq(activeAgentRuns.userId, capturedRun.userId),
+            eq(activeAgentRuns.orgId, capturedRun.orgId),
+          ),
+        )
+        .returning({ runId: activeAgentRuns.runId }),
+    );
+    const [captured] = await db
+      .with(capturedRun, capturedActive)
+      .select({ id: capturedRun.id })
+      .from(capturedRun)
+      .leftJoin(capturedActive, eq(capturedActive.runId, capturedRun.id));
     if (!captured) {
       throw new Error("Run native session identity changed");
     }

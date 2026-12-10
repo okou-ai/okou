@@ -33,7 +33,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
             response = AndroidUpdates(null, latest)
         }
     internal val cachedFile by lazy {
-        File(filesDir, "updates/recovered.apk").apply {
+        File(cacheDir, "updates/recovered.apk").apply {
             parentFile!!.mkdirs()
             writeText("Verified package service fixture")
         }

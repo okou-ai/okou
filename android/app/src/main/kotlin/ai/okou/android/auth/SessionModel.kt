@@ -226,7 +226,7 @@ enum class SessionEntryFailure {
 
 private class EntrySelection(
     private val session: NativeSession,
-    private val workspaceId: String,
+    val workspaceId: String,
     val picker: SessionUiState,
 ) {
     fun matches(current: NativeSession?): Boolean =
@@ -277,6 +277,8 @@ class SessionModel(
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
     val uiState = mutable.asStateFlow()
+    private val mutableNotificationSwitchFailureId = MutableStateFlow<String?>(null)
+    internal val notificationSwitchFailureId = mutableNotificationSwitchFailureId.asStateFlow()
     val account = authentication.account
     private val mutableMessageAccepted =
         MutableSharedFlow<Unit>(
@@ -409,6 +411,10 @@ class SessionModel(
         notificationSwitchId = null
     }
 
+    internal fun dismissNotificationSwitchFailure(id: String) {
+        mutableNotificationSwitchFailureId.compareAndSet(id, null)
+    }
+
     private fun handleNotificationTap(pending: NotificationDestination?, state: SessionUiState) {
         val taps = notificationTaps ?: return
         if (pending == null) {
@@ -447,10 +453,14 @@ class SessionModel(
             return
         }
         val activeWorkspaceId =
-            state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
+            state.ready?.identity?.workspaceId
+                ?: state.opening?.identity?.workspaceId
+                ?: entrySelection?.workspaceId
         if (activeWorkspaceId == pending.workspaceId) return
         if (notificationSwitchId == pending.id) {
-            if (notificationSwitchJob?.isActive != true) taps.clearIfId(pending.id)
+            if (notificationSwitchJob?.isActive != true && taps.consume(pending.id) != null) {
+                mutableNotificationSwitchFailureId.value = pending.id
+            }
             return
         }
         if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
@@ -463,21 +473,31 @@ class SessionModel(
         cancelNotificationSwitch()
         notificationSwitchId = pending.id
         notificationSwitchJob = viewModelScope.launch {
+            fun reportFailure() {
+                val current = authentication.state.value
+                if (current.session.sameSignIn(session) && taps.consume(pending.id) != null) {
+                    if (
+                        !current.failed &&
+                            (current.complete || current.session?.choosingWorkspace == true)
+                    ) {
+                        mutableNotificationSwitchFailureId.value = pending.id
+                    }
+                }
+            }
+
             try {
                 val knownMemberships = mutable.value.memberships
                 val authorized =
                     knownMemberships.any { it.id == pending.workspaceId } ||
                         authentication.memberships(session).any { it.id == pending.workspaceId }
                 currentCoroutineContext().ensureActive()
-                if (
-                    !authorized ||
-                        !authentication.state.value.session.sameSignIn(session) ||
-                        taps.pending.value?.id != pending.id
-                ) {
-                    taps.clearIfId(pending.id)
+                val live = authentication.state.value
+                if (!live.session.sameSignIn(session) || taps.pending.value?.id != pending.id)
+                    return@launch
+                if (!authorized) {
+                    reportFailure()
                     return@launch
                 }
-                val live = authentication.state.value
                 val liveSession = live.session ?: return@launch
                 val needsSelect =
                     !live.complete ||
@@ -488,10 +508,12 @@ class SessionModel(
                 }
                 currentCoroutineContext().ensureActive()
                 val updated = authentication.state.value
+                if (!updated.session.sameSignIn(session) || taps.pending.value?.id != pending.id)
+                    return@launch
                 if (
-                    updated.complete &&
+                    !updated.failed &&
+                        updated.complete &&
                         updated.session?.active == true &&
-                        updated.session.userId == pending.userId &&
                         updated.session.workspaceId == pending.workspaceId
                 ) {
                     reconcile(
@@ -499,12 +521,13 @@ class SessionModel(
                         force = !needsSelect && mutable.value.stage == SessionStage.ChooseWorkspace,
                     )
                 } else {
-                    taps.clearIfId(pending.id)
+                    reportFailure()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                taps.clearIfId(pending.id)
+                currentCoroutineContext().ensureActive()
+                reportFailure()
             } finally {
                 if (notificationSwitchId == pending.id) notificationSwitchJob = null
             }
@@ -558,6 +581,7 @@ class SessionModel(
             state.ready?.preferences?.uiState?.value?.localSnapshot ?: state.cachedPreferences
         requiredUpdate = true
         cancelNotificationSwitch()
+        mutableNotificationSwitchFailureId.value = null
         cancelSignOut()
         retire()
         setUiState(
@@ -601,8 +625,12 @@ class SessionModel(
                 if (!session.sameSignIn(previousSession)) {
                     incomingShares?.clear()
                     cancelNotificationSwitch()
+                    mutableNotificationSwitchFailureId.value = null
                     if (session == null) notificationTaps?.clear()
                     else notificationTaps?.clearUnlessUser(session.userId)
+                } else {
+                    if (snapshot.failed || session?.active != true) cancelNotificationSwitch()
+                    mutableNotificationSwitchFailureId.value = null
                 }
                 instructionsDrafts.forgetSession(
                     apiOrigin,
@@ -621,6 +649,15 @@ class SessionModel(
                     instructionsDrafts::forgetWorkspace,
                 )
             }
+        }
+        if (
+            session != null &&
+                snapshot.complete &&
+                session.active &&
+                session.workspaceId != null &&
+                session.workspaceId != previousSession?.workspaceId
+        ) {
+            mutableNotificationSwitchFailureId.value = null
         }
         observed = snapshot
         retire(
@@ -1592,6 +1629,7 @@ class SessionModel(
         if (stage == SessionStage.AccessRemoved) {
             incomingShares?.clear()
             cancelNotificationSwitch()
+            mutableNotificationSwitchFailureId.value = null
             notificationTaps?.clear()
         }
         retire(reauthorizing = stage == SessionStage.Unavailable)
@@ -1662,6 +1700,7 @@ class SessionModel(
             return
         if (mutable.value.ready?.identity?.workspaceId == id) return
         cancelNotificationSwitch()
+        mutableNotificationSwitchFailureId.value = null
         notificationTaps?.clear()
         if (previous.ready != null) {
             if (previous.workspaceSwitch?.failed == false) return
@@ -1801,6 +1840,7 @@ class SessionModel(
                 }
             }
         signOutJob = request
+        mutableNotificationSwitchFailureId.value = null
         publishSessionState(
             previous.copy(
                 generation = generation,

@@ -703,7 +703,9 @@ private fun ForYouDirectionEditor(
             composer,
             target,
             modifier = Modifier.weight(1f, fill = false),
-            sendAvailable = !state.busy && !entry.text.isBlankWebDraft(),
+            sendAvailable =
+                !state.busy &&
+                    (!entry.text.isBlankWebDraft() || composerState.mentions(target).isNotEmpty()),
             attachmentPicker = attachmentPicker,
             openUploadedAttachment = openUploadedAttachment,
             attachmentImages = attachmentImages,

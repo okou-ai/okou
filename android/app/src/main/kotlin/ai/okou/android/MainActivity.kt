@@ -149,6 +149,8 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) keepColdStartWindow(authentication)
         setContent {
             val sessionState by authentication.uiState.collectAsStateWithLifecycle()
+            val notificationSwitchFailureId by
+                authentication.notificationSwitchFailureId.collectAsStateWithLifecycle()
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
             val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
@@ -294,6 +296,12 @@ class MainActivity : AppCompatActivity() {
                             notificationTaps.takeUnless {
                                 updateRequired || sessionState.signingOut
                             },
+                        notificationSwitchFailureId =
+                            notificationSwitchFailureId.takeUnless {
+                                updateRequired || sessionState.signingOut
+                            },
+                        dismissNotificationSwitchFailure =
+                            authentication::dismissNotificationSwitchFailure,
                         dismissHostOverlays = {
                             updateDetails.value = false
                             if (attempt is UpdateInstallAttempt.Explain) {

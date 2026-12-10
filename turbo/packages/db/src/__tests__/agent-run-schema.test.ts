@@ -156,3 +156,73 @@ describe("agentRuns ownership", () => {
     expect(launchSnapshotSql).toContain("<= 255");
   });
 });
+
+describe("activeAgentRuns runtime expansion", () => {
+  it("mirrors all 28 runtime columns from agentRuns as nullable unindexed columns to preserve HOT updates", async () => {
+    const { activeAgentRuns } = await import("../schema/active-agent-run");
+    const { agentRuns } = await import("../schema/agent-run");
+
+    const mirroredKeys = [
+      "status",
+      "triggerSource",
+      "autonomyBudget",
+      "runnerCancellationMode",
+      "cancellationRecoveryCompleted",
+      "framework",
+      "frameworkSessionId",
+      "prompt",
+      "storageMounts",
+      "launchSnapshot",
+      "sandboxId",
+      "sandboxStartupPath",
+      "runnerId",
+      "runnerHeartbeatGeneration",
+      "runnerHostname",
+      "runnerGroup",
+      "startedAt",
+      "apiStartedAt",
+      "firstAssistantEventAcknowledgedAt",
+      "lastEventSequence",
+      "modelProvider",
+      "modelProviderId",
+      "modelProviderCredentialScope",
+      "selectedModel",
+      "modelRuntimeProvider",
+      "modelRuntimeModel",
+      "builtInModelKeyId",
+      "selectedImageModel",
+    ] as const;
+
+    expect(mirroredKeys).toHaveLength(28);
+    for (const key of mirroredKeys) {
+      const activeColumn = activeAgentRuns[key];
+      const runColumn = agentRuns[key];
+      expect(activeColumn.name).toBe(runColumn.name);
+      expect(activeColumn.getSQLType()).toBe(runColumn.getSQLType());
+      expect(activeColumn.notNull).toBe(false);
+      expect(activeColumn.hasDefault).toBe(false);
+    }
+
+    for (const omittedKey of [
+      "modelUsageProvider",
+      "legacyConversationHistoryHash",
+      "completedAt",
+      "failureReason",
+      "result",
+    ]) {
+      expect(activeAgentRuns).not.toHaveProperty(omittedKey);
+    }
+
+    const activeConfig = getTableConfig(activeAgentRuns);
+    expect(
+      activeConfig.indexes.map((idx) => {
+        return idx.config.name;
+      }),
+    ).toEqual([
+      "active_agent_runs_org_idx",
+      "active_agent_runs_user_idx",
+      "active_agent_runs_chat_thread_unique",
+    ]);
+    expect(activeConfig.checks).toEqual([]);
+  });
+});

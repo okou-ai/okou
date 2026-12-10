@@ -26,19 +26,33 @@ data class EditableComposerDraft(
     val source: String? = null,
     val attachments: List<DraftChatAttachment> = emptyList(),
     val structuredParts: List<JsonObject>? = null,
+    val mentions: List<ComposerInlineMention> = emptyList(),
 )
 
-internal fun EditableComposerDraft.editedText(text: String, source: String) =
+internal fun EditableComposerDraft.editedText(
+    text: String,
+    source: String,
+    mentions: List<ComposerInlineMention> = emptyList(),
+) =
     copy(
         text = text,
         dirty = true,
         revision = revision + 1,
         source = source,
         structuredParts = structuredParts?.replaceDraftText(text),
+        mentions = mentions,
     )
 
 internal val EditableComposerDraft.hasContent: Boolean
-    get() = !text.isBlankWebDraft() || attachments.isNotEmpty() || hasStructuredContent
+    get() =
+        !text.isBlankWebDraft() ||
+            mentions.isNotEmpty() ||
+            attachments.isNotEmpty() ||
+            hasStructuredContent
+
+internal fun EditableComposerDraft.messageParts(
+    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
+) = composerMessageParts(text, mentions, files, structuredParts)
 
 internal val EditableComposerDraft.hasStructuredContent: Boolean
     get() =
@@ -51,6 +65,7 @@ internal data class EditableDraftContent(
     val text: String,
     val attachments: List<ChatAttachmentReference>,
     val structuredParts: List<JsonObject>? = null,
+    val mentions: List<ComposerInlineMention> = emptyList(),
 ) {
     val hasContent: Boolean
         get() = !text.isBlankWebDraft() || attachments.isNotEmpty() || structuredParts != null
@@ -72,11 +87,19 @@ internal enum class ComposerPrefillResult {
     NetworkFailed,
 }
 
-/** Leave documents with annotations, references or unfamiliar parts untouched on the server. */
+/** Leave unsupported structured parts untouched on the server. */
 internal fun ComposerDraft.editableContent(): EditableDraftContent? {
     val files = attachmentReferences() ?: return null
     val parts = messageParts() ?: return null
+    return hydrateEditableDraftParts(parts, files)
+}
+
+private fun hydrateEditableDraftParts(
+    parts: List<JsonObject>,
+    files: List<ChatAttachmentReference>,
+): EditableDraftContent? {
     var fileIndex = 0
+    val mentions = mutableListOf<ComposerInlineMention>()
     val text = buildString {
         for (part in parts) {
             when (part["type"]) {
@@ -88,11 +111,20 @@ internal fun ComposerDraft.editableContent(): EditableDraftContent? {
                     val file = files.getOrNull(fileIndex++) ?: return null
                     if (part != file.draftPart()) return null
                 }
+                JsonPrimitive("chat_thread"),
+                JsonPrimitive("project") -> {
+                    if (fileIndex != 0) return null
+                    val target = part.mentionTarget() ?: return null
+                    val start = length
+                    append(target.displayToken())
+                    mentions.add(ComposerInlineMention(start, length, target))
+                }
                 else -> return null
             }
         }
     }
-    return if (fileIndex == files.size) EditableDraftContent(text, files) else null
+    return if (fileIndex == files.size) EditableDraftContent(text, files, mentions = mentions)
+    else null
 }
 
 internal fun ComposerDraft.attachmentReferences(): List<ChatAttachmentReference>? {
@@ -122,11 +154,18 @@ internal fun ComposerDraft.messageParts(): List<JsonObject>? {
 }
 
 internal fun ComposerDraft.structuredContent(): EditableDraftContent? {
-    editableContent()?.let {
-        return it
-    }
     val parts = messageParts() ?: return null
     val files = attachmentReferences() ?: return null
+    return handoffDraftContent(parts, files)
+}
+
+internal fun handoffDraftContent(
+    parts: List<JsonObject>,
+    files: List<ChatAttachmentReference>,
+): EditableDraftContent? {
+    hydrateEditableDraftParts(parts, files)?.let {
+        return it
+    }
     if (
         parts.isEmpty() ||
             files.map { it.id }.toSet() !=
@@ -140,7 +179,22 @@ internal fun ComposerDraft.structuredContent(): EditableDraftContent? {
     // A handoff can keep references that the plain editor cannot represent. Ensure they can
     // still be sent through the canonical serializer before installing the draft.
     wireMessage(parts)
-    return EditableDraftContent(parts.draftText(), files, parts)
+    val mentions = mutableListOf<ComposerInlineMention>()
+    var cursor = 0
+    val layout = parts.map { part ->
+        val target = part.mentionTarget()
+        if (target == null) {
+            if (part.stringField("type") == "text")
+                cursor += checkNotNull(part.stringField("text")).length
+            part
+        } else {
+            val label = target.displayToken()
+            mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))
+            cursor += label.length
+            textDraftPart(label)
+        }
+    }
+    return EditableDraftContent(layout.draftText(), files, layout, mentions)
 }
 
 internal fun wireMessage(parts: List<JsonObject>): SendRequestVariant1UserMessage =
@@ -245,13 +299,9 @@ internal fun plainDraftDocument(
     text: String,
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
+    mentions: List<ComposerInlineMention> = emptyList(),
 ): JsonObject = buildJsonObject {
-    val parts =
-        structuredParts?.replaceDraftText(text)?.withDraftFiles(attachments)
-            ?: buildList {
-                if (!text.isBlankWebDraft()) add(textDraftPart(text))
-                attachments.forEach { add(it.draftPart()) }
-            }
+    val parts = composerMessageParts(text, mentions, attachments, structuredParts)
     put(
         "draftUserMessage",
         if (parts.isEmpty()) JsonNull
@@ -279,7 +329,7 @@ internal fun plainDraftDocument(
     )
 }
 
-private fun ChatAttachmentReference.draftPart() = buildJsonObject {
+internal fun ChatAttachmentReference.draftPart() = buildJsonObject {
     put("type", JsonPrimitive("file"))
     put("fileId", JsonPrimitive(id))
     put("filenameSnapshot", JsonPrimitive(filename))

@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -25,11 +27,23 @@ class ChatComposerModel(
     accepted: (String) -> Unit,
     recovery: AssistantRecoveryModel? = null,
     history: ConversationHistoryModel? = recovery?.history,
-    chatList: ChatListModel? = null,
+    private val chatList: ChatListModel? = null,
     onMessageAccepted: () -> Unit = {},
     projectExpansion: ProjectExpansionModel? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
+    internal val mentionSource =
+        chatList
+            ?.uiState
+            ?.map { it.projects to it.confirmedThreads }
+            ?.distinctUntilChanged()
+            ?.map { (projects, chats) -> composerMentionSource(projects, chats) }
+            ?.distinctUntilChanged()
+
+    internal fun currentMentionSource(): ComposerMentionSource =
+        chatList?.uiState?.value?.let { composerMentionSource(it.projects, it.confirmedThreads) }
+            ?: ComposerMentionSource()
+
     internal val attachmentPickerKey =
         scopeHash(
             listOf(identity.workspaceStorageKey(), identity.sessionId, identity.authorizationScope),
@@ -135,6 +149,9 @@ class ChatComposerModel(
         owner.finishSuggestion(target, retainReceipt)
 
     fun edit(target: ComposerTarget, text: String) = owner.edit(connection, target, text)
+
+    internal fun edit(target: ComposerTarget, text: String, mentions: List<ComposerInlineMention>) =
+        owner.edit(connection, target, text, mentions)
 
     internal fun receiveShare(text: String, uris: List<Uri>) =
         owner.receiveShare(connection, text, uris)

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">채팅 또는 프로젝트 멘션</string>
+    <string name="composer_mention_search">채팅 및 프로젝트 검색</string>
+    <string name="composer_mention_empty">사용 가능한 채팅이나 프로젝트가 없습니다</string>
+    <string name="composer_mention_no_match">일치하는 채팅이나 프로젝트가 없습니다</string>
+    <string name="composer_mention_chat_item">%1$s, 채팅</string>
+    <string name="composer_mention_project_item">%1$s, 프로젝트</string>
+</resources>

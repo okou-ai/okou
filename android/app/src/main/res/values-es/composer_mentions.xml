@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">Mencionar un chat o proyecto</string>
+    <string name="composer_mention_search">Buscar chats y proyectos</string>
+    <string name="composer_mention_empty">No hay chats ni proyectos disponibles</string>
+    <string name="composer_mention_no_match">No se encontraron chats ni proyectos</string>
+    <string name="composer_mention_chat_item">%1$s, chat</string>
+    <string name="composer_mention_project_item">%1$s, proyecto</string>
+</resources>

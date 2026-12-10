@@ -312,6 +312,47 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun ignoresShareWhenProjectFirstSendIsInFlight() = check { service, _, model ->
+        val sendGate = service.gate()
+        service.firstWrite = { request ->
+            sendGate.await()
+            checkNotNull(
+                service.create(
+                    ai.okou.android.api.generated.CreateThreadRequest(
+                        clientThreadId = request.clientThreadId,
+                        eventId = request.chatThreadEventId,
+                        projectId = "proj-1",
+                    ),
+                ),
+            )
+            ai.okou.android.api.generated.AcceptedInput(request.clientThreadId)
+        }
+        val projectTarget = ComposerTarget(projectId = "proj-1")
+        val composer = model(false, identity)
+        composer.open(projectTarget)
+        advanceUntilIdle()
+        composer.edit(projectTarget, "Project prompt")
+        advanceUntilIdle()
+        composer.send(projectTarget)
+        runCurrent()
+
+        assertFalse(composer.uiState.value.canReceiveShare)
+        composer.receiveShare("Should wait", emptyList())
+        runCurrent()
+        assertEquals("", composer.uiState.value.entry(ComposerTarget()).text)
+
+        sendGate.complete(Unit)
+        advanceUntilIdle()
+        val createdId = checkNotNull(composer.uiState.value.entry(projectTarget).createdThreadId)
+        assertEquals("", composer.uiState.value.entry(ComposerTarget(threadId = createdId)).text)
+        assertTrue(composer.uiState.value.canReceiveShare)
+
+        composer.receiveShare("After project send", emptyList())
+        advanceUntilIdle()
+        assertEquals("After project send", composer.uiState.value.entry(ComposerTarget()).text)
+    }
+
+    @Test
     fun coldStartShareSurvivesDraftComposerRetirementBeforeStagingCompletes() =
         check { service, store, _ ->
             service.enableAttachments()

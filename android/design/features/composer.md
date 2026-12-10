@@ -76,14 +76,14 @@ when space above the keyboard is limited.
 
 ## Draft persistence
 
-Existing chats keep individual drafts of text and attachments.
+Existing chats keep individual drafts of text, inline mentions, and attachments.
 Workspace Home and Project New Chat share the workspace new-chat draft.
 Explicit entry chooses a default destination and reentry to the same edit
 restores its selected destination. Retain input, cursor or selection,
 scroll and keyboard across resize, Back and returns from other surfaces.
 
-- Update existing chat draft indicators at edit, clear and send. Only
-  meaningful text or attachments count in local edits, while confirmed
+- Update existing chat draft indicators at edit, clear and send. Meaningful
+  text, mentions, or attachments count in local edits, while confirmed
   indicators for unsupported remote drafts remain until changed. Pending or
   queued messages no longer count as drafts. A new edit during send is its
   own draft and indicator. Restore known indicators with the list before
@@ -95,8 +95,9 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   budget. Keep the edit, attachments and insertion point in the open
   session if saving fails. A subsequent edit starts another save.
   Cross-client synchronization is silent as well.
-  Coalesce writes and bind confirmation to the submitted version. Keep
-  remote drafts containing structured references, annotations, or other
+  Coalesce writes and bind confirmation to the submitted version. Sync
+  inline Project references and Chat references without an attached run.
+  Keep remote drafts containing forwarded runs, annotations, or other
   unsupported parts untouched on the server and suspend synchronization for
   that draft while Android cannot edit it.
 - Open the available draft immediately. Apply a supported remote draft
@@ -124,9 +125,9 @@ or tap Send directly.
   unsent text or attachments, preserve that draft by appending the shared text
   after a blank line and appending the shared attachments, placing the cursor
   at the end without confirmation dialogs.
-- If an outside-Project new-chat first send is already in flight, do not attach
-  the incoming share to that creating chat. Wait until the first send settles,
-  then open a fresh New Chat draft with the shared content.
+- If a new-chat first send is already in flight, inside or outside a Project,
+  hold the share until the first send settles. Open a fresh New Chat draft with
+  the shared content after settlement.
 - Dismiss open routes, sheets, or composer overlays when a warm share arrives
   so the updated New Chat composer is immediately visible.
 
@@ -215,8 +216,9 @@ the 16dp leading edge and 4dp above the first row.
 
 Use the editor's availability for Chat Options and workflow insertion in
 every chat-style composer, including For You. When editing becomes locked,
-close open Chat Options and slash suggestions and prevent workflow
-selection. Keep attachment capabilities present while locked so the option
+close open Chat Options and composer suggestions and prevent candidate
+selection. Opening Chat Options also closes suggestions.
+Keep attachment capabilities present while locked so the option
 groups and input geometry do not change. Ordinary chat sends keep their
 existing editable next-draft behavior; For You submission and confirmation
 use the lock described in its [send outcomes](for-you.md#directions-and-send-outcomes).
@@ -349,6 +351,38 @@ padding. Use `Loading workflows`, `No workflows available`, `No matching workflo
 usable data. Open, close and update the candidates in place. Suppress read jump
 while candidates are open and give Snackbar precedence. Closing preserves text
 and reading position.
+
+## At-sign mention suggestions
+
+Trigger at a single caret in an ASCII `@` token at the start of the
+editor or after whitespace. The query extends from the at-sign to the
+caret. Email-like text, full-width `＠`, selected ranges, and existing
+mentions are ordinary editor input. Slash and at-sign suggestions are
+mutually exclusive and share dismissal, keyboard, and Snackbar behavior.
+
+Use the loaded workspace's Projects and non-hidden titled Chats. Search
+case-insensitively, with prefix matches before substring matches and
+source order within each tier. Take up to three per type and combine the
+results into one list capped at nine. Use the slash popup geometry and
+surface. Each row is at least 56dp high, with a 20dp `folder` or
+`chat_bubble` icon and a single ellipsized `labelLarge` title with bold
+matched characters. Keep the full title and entity type available to
+TalkBack. Use the same selected colors, focus outline, and ripple as
+workflow candidates. Announce empty and no-match states politely.
+
+When a complete row cannot fit above the composer, wait for IME commit,
+then open the full-screen search sheet with the current query. Selecting
+replaces the whole at-sign token. Cancelling preserves the draft and caret.
+Show conversation Snackbar feedback in the sheet while it is open.
+
+Insert the reference inline as `@Title` with
+`SecondaryContainer`, `OnSecondaryContainer`, and Medium weight. Move
+past an existing space, preserve other whitespace, or insert a space.
+Snap selection to the reference boundaries and delete the whole reference
+with a single Backspace at its end. If the IME edits inside a reference,
+keep the resulting text as plain text. Copy exposes the visible title and
+at-sign as text. Preserve references in place in the draft and send them
+as structured message parts, including when they are the only content.
 
 ## Attachments
 
@@ -507,6 +541,18 @@ position throughout.
 
 ## Acceptance scenarios
 
+- From New Chat, an existing chat, and For You, type `@`, filter by
+  prefix and substring, and select a Chat or Project. Check the inline
+  style in light and dark, caret snapping, and single-Backspace deletion
+  at the token end. Verify the plain-text clipboard and keep composing
+  text next to a mention with a composing keyboard.
+- At 320dp and 200% text, use the popup or compact picker as space allows.
+  Confirm `/` and `@` never overlap, Back and outside taps retain the
+  draft, and the compact picker retains the query and insertion point.
+- Reopen a draft from this device and another client. Send a draft with
+  interleaved text and references and one with only a reference. Verify
+  the same structured references through sending and history.
+
 - Compare the input frame's left and right edges in new chat, existing
   chat, and For You. Repeat on a phone, in a wide detail pane including
   one where the 768dp cap applies, and in compact height with the IME open.
@@ -616,5 +662,5 @@ position throughout.
   and a non-empty workspace new-chat draft, on cold start and warm start.
   Verify display during workspace preparation with locally staged attachments
   that upload once workspace verification completes, deferred application when
-  an outside-Project first send is in flight, inline failure for oversized or
-  unreadable external files, and safe no-op for empty or rejected shares.
+  a first send inside or outside a Project is in flight, inline failure for
+  oversized or unreadable external files, and safe no-op for empty or rejected shares.

@@ -100,7 +100,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             if args[:2] == ("exec-out", "cat"):
                 output = hierarchy
             elif args[:4] == ("shell", "su", "0", "cat"):
-                self.assertTrue(args[-1].endswith("/files/updates/state.json"))
+                self.assertTrue(args[-1].endswith("/no_backup/updates/state.json"))
                 output = json.dumps({"installedVersion": version, "blocked": True, "minimum": minimum})
             elif args[:3] == ("shell", "am", "start"):
                 output = "Status: ok"

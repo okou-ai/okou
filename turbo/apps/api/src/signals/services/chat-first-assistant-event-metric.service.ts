@@ -2,6 +2,7 @@ import { publishChatThreadMessageCreated$ } from "./chat-event-publication.servi
 import { command } from "ccstate";
 import { elapsedSinceApiStartMs } from "@okouai/api-contracts/contracts/api-start-time";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
@@ -53,13 +54,32 @@ const recordFirstAssistantEventAcknowledgement$ = command(
     if (!firstAssistantClaimWhere) {
       throw new Error("First assistant acknowledgement predicate is empty");
     }
-    const [claimed] = await set(writeDb$)
-      .update(agentRuns)
-      .set({
-        firstAssistantEventAcknowledgedAt: new Date(args.acknowledgedAt),
-      })
-      .where(firstAssistantClaimWhere)
-      .returning({ id: agentRuns.id, apiStartedAt: agentRuns.apiStartedAt });
+    const acknowledgedAt = new Date(args.acknowledgedAt);
+    const db = set(writeDb$);
+    const claimedRun = db.$with("first_assistant_claimed_run").as(
+      db
+        .update(agentRuns)
+        .set({
+          firstAssistantEventAcknowledgedAt: acknowledgedAt,
+        })
+        .where(firstAssistantClaimWhere)
+        .returning({ id: agentRuns.id, apiStartedAt: agentRuns.apiStartedAt }),
+    );
+    const claimedActive = db.$with("first_assistant_claimed_active").as(
+      db
+        .update(activeAgentRuns)
+        .set({
+          firstAssistantEventAcknowledgedAt: acknowledgedAt,
+        })
+        .from(claimedRun)
+        .where(eq(activeAgentRuns.runId, claimedRun.id))
+        .returning({ runId: activeAgentRuns.runId }),
+    );
+    const [claimed] = await db
+      .with(claimedRun, claimedActive)
+      .select({ id: claimedRun.id, apiStartedAt: claimedRun.apiStartedAt })
+      .from(claimedRun)
+      .leftJoin(claimedActive, eq(claimedActive.runId, claimedRun.id));
     signal.throwIfAborted();
     if (!claimed?.apiStartedAt) {
       return;

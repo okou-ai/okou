@@ -39,6 +39,10 @@ function memberTerminalRuns(scope: MemberScope, at: Date) {
       { path: ["runnerGroup"], field: agentRuns.runnerGroup },
       { path: ["modelProviderId"], field: agentRuns.modelProviderId },
       { path: ["startedAt"], field: agentRuns.startedAt },
+      {
+        path: ["cancellationRecoveryCompleted"],
+        field: agentRuns.cancellationRecoveryCompleted,
+      },
     ],
   });
 }
@@ -178,6 +182,25 @@ export function memberRunRevocationSql(
       },
     ],
   });
+  const retained = dialect.buildUpdateQuery({
+    table: activeAgentRuns,
+    set: {
+      status: sql.param("cancelled", activeAgentRuns.status),
+      runnerCancellationMode: sql.param(
+        "hard",
+        activeAgentRuns.runnerCancellationMode,
+      ),
+      cancellationRecoveryCompleted: sql`member_terminal_runs.cancellation_recovery_completed`,
+    },
+    from: sql`member_terminal_runs`,
+    joins: [],
+    where: and(
+      eq(activeAgentRuns.runId, sql`member_terminal_runs.id`),
+      sql`member_terminal_runs.started_at IS NOT NULL`,
+      gte(sql`(SELECT ${count()} FROM member_removed_secrets)`, 0),
+    ),
+    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
+  });
   const released = dialect.buildDeleteQuery({
     table: activeAgentRuns,
     where: and(
@@ -201,6 +224,7 @@ export function memberRunRevocationSql(
     member_removed_providers AS (${credentials.providers}),
     member_removed_auth_sessions AS (${credentials.sessions}),
     member_removed_secrets AS (${credentials.secrets}),
+    member_retained_slots AS (${retained}),
     member_released_slots AS (${released})
     SELECT member_terminal_runs.id AS "runId",
       member_terminal_runs.org_id AS "orgId",

@@ -129,10 +129,12 @@ destination again.
 Include the card's context and current attachments. Collapsing preserves
 the card draft. Confirming a skip removes those failed files from the draft
 even if the send is later rejected. Use the shared Chat Options entry,
-editing availability and workflow suggestions. Chat Options offers
+editing availability, workflow suggestions and
+[at-sign mentions](composer.md#at-sign-mention-suggestions).
+A direction containing only mentions can be sent. Chat Options offers
 Attachments and Workflows. Model and connector settings remain scoped to
-chats. Touching the card body
-dismisses slash suggestions, while touching the composer preserves them.
+chats. Touching the card body dismisses suggestions, while touching
+the composer preserves them.
 Limit suggestion height using the current app-bar height, including zero
 while the low-space layout hides the bar.
 
@@ -252,6 +254,10 @@ read state, cards and unread count. Remove an unavailable source's actions
 or the whole card when the card itself becomes inaccessible.
 
 ## Acceptance scenarios
+
+- In a custom direction, select a Chat or Project from `@` suggestions.
+  Send with only that reference and verify it is preserved in the
+  direction note. Confirm suggestions close when editing locks.
 
 - With three cards, verify the bottom bar shows `1 / 3` and TalkBack reads
   `Card 1 of 3`. Swipe in the card body to the second card and use Previous

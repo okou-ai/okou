@@ -74,7 +74,7 @@ class NativeUpdateTest {
                         progress: (Long) -> Unit,
                     ): File {
                         download.await()
-                        return File(app.filesDir, "updates/native-update-fixture.apk")
+                        return File(app.cacheDir, "updates/native-update-fixture.apk")
                     }
 
                     override fun close() = Unit
@@ -179,7 +179,7 @@ class NativeUpdateTest {
         val release = nativeUpdateRelease()
         val failNextCheck = AtomicBoolean(true)
         val candidate = AtomicReference(release.copy(version = BuildConfig.VERSION_NAME))
-        val file = File(app.filesDir, "updates/native-update-fixture.apk")
+        val file = File(app.cacheDir, "updates/native-update-fixture.apk")
         val owner =
             AppUpdates(
                 object : UpdateService {

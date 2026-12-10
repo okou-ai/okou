@@ -62,6 +62,16 @@ class NotificationTapInbox {
     }
 }
 
+/** Gives the workspace controls for the one destination that was presented to them. */
+internal class WorkspaceNotificationTap(
+    val destination: NotificationDestination,
+    private val inbox: NotificationTapInbox,
+) {
+    fun cancel() = inbox.clearIfId(destination.id)
+
+    fun consume() = inbox.consume(destination.id)
+}
+
 internal fun extractNotificationDestination(intent: Intent?): NotificationDestination? {
     if (intent == null) return null
     if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null

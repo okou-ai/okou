@@ -7,7 +7,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.attachmentReferences
 import ai.okou.android.chat.messageParts
 import ai.okou.android.chat.stringField
-import ai.okou.android.chat.textDraftPart
 import ai.okou.android.chat.withDraftFiles
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -43,7 +42,7 @@ internal sealed interface ForYouCard {
                     ?: content.customOption.threadId
 
         fun customMessage(
-            note: String,
+            note: List<JsonObject>,
             extraFiles: List<ChatAttachmentReference>,
         ): List<JsonObject> {
             val original = content.customOption.draft
@@ -66,7 +65,7 @@ internal sealed interface ForYouCard {
                         put("type", "additional_info")
                         put("text", "Okou suggestion context v1:\n$context")
                     },
-                    JsonObject(background + ("note" to JsonArray(listOf(textDraftPart(note))))),
+                    JsonObject(background + ("note" to JsonArray(note))),
                 )
                 .withDraftFiles((files + extraFiles).distinctBy { it.id })
         }

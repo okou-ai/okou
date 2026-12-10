@@ -14,7 +14,7 @@ import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agen
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
 import { command } from "ccstate";
-import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { alias, PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import {
   and,
   count,
@@ -29,6 +29,7 @@ import {
   or,
   sql,
   type SQL,
+  type SQLWrapper,
 } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
@@ -162,6 +163,8 @@ const cancelledRunFields = Object.freeze({
   ...runCompletionFields,
   runnerGroup: agentRuns.runnerGroup,
   modelProviderId: agentRuns.modelProviderId,
+  runnerCancellationMode: agentRuns.runnerCancellationMode,
+  cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
 });
 
 function cancellationOwnerCondition(
@@ -341,6 +344,66 @@ function committedCancellationResult(
   return cancellationResult(run, apiStartTime, mode, true, false);
 }
 
+function cancellationRetainedSlotsSql() {
+  return new PgDialect().buildUpdateQuery({
+    table: activeAgentRuns,
+    set: {
+      status: sql.param("cancelled", activeAgentRuns.status),
+      runnerCancellationMode: sql`cancellation_terminal_runs.runner_cancellation_mode`,
+      cancellationRecoveryCompleted: sql`cancellation_terminal_runs.cancellation_recovery_completed`,
+    },
+    from: sql`cancellation_terminal_runs`,
+    joins: [],
+    where: and(
+      eq(activeAgentRuns.runId, sql`cancellation_terminal_runs.id`),
+      sql`cancellation_terminal_runs.started_at IS NOT NULL`,
+    ),
+    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
+  });
+}
+
+function cancellationUpgradedSlotsSql() {
+  return new PgDialect().buildUpdateQuery({
+    table: activeAgentRuns,
+    set: {
+      status: sql.param("cancelled", activeAgentRuns.status),
+      runnerCancellationMode: sql.param(
+        "hard",
+        activeAgentRuns.runnerCancellationMode,
+      ),
+      cancellationRecoveryCompleted: sql`cancellation_hard_upgrade.cancellation_recovery_completed`,
+    },
+    from: sql`cancellation_hard_upgrade`,
+    joins: [],
+    where: eq(activeAgentRuns.runId, sql`cancellation_hard_upgrade.id`),
+    returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
+  });
+}
+
+function cancellationUpgradedSlotValues(hardUpgrade: {
+  readonly cancellationRecoveryCompleted: SQLWrapper;
+}) {
+  return {
+    status: "cancelled" as const,
+    runnerCancellationMode: "hard" as const,
+    cancellationRecoveryCompleted: sql`${hardUpgrade.cancellationRecoveryCompleted}`,
+  };
+}
+
+function cancellationTerminalIdsQuery() {
+  return new QueryBuilder()
+    .select({ id: sql`${cancellationTerminalRows.id}`.mapWith(agentRuns.id) })
+    .from(sql`cancellation_terminal_runs`);
+}
+
+function cancellationLockedRunSelectQuery(args: CancelRunArgs) {
+  return new QueryBuilder()
+    .select(lockedCancellationRunFields)
+    .from(agentRuns)
+    .where(cancellationOwnerCondition(args.runId.toLowerCase(), args))
+    .for("update");
+}
+
 /** The original tenant-scoped Run lock classifies current state, followed by
  * one atomic terminal/billing/cleanup/slot statement. Started slots remain
  * held. The entry's existing post-commit abort and scheduling order is retained. */
@@ -350,13 +413,7 @@ export const commitRunCancellation$ = command(
     const writeDb = set(writeDb$);
     const locked = writeDb
       .$with("cancellation_locked_run")
-      .as(
-        writeDb
-          .select(lockedCancellationRunFields)
-          .from(agentRuns)
-          .where(cancellationOwnerCondition(args.runId.toLowerCase(), args))
-          .for("update"),
-      );
+      .as(cancellationLockedRunSelectQuery(args));
     const terminal = writeDb.$with("cancellation_terminal_runs").as(
       writeDb
         .update(agentRuns)
@@ -367,17 +424,19 @@ export const commitRunCancellation$ = command(
         .where(cancellationTerminalCondition())
         .returning({ ...cancelledRunFields }),
     );
-    const hardUpgrade = writeDb
-      .$with("cancellation_hard_upgrade")
-      .as(
-        writeDb
-          .update(agentRuns)
-          .set({ runnerCancellationMode: "hard" })
-          .from(locked)
-          .where(cancellationHardUpgradeCondition(args))
-          .returning({ id: agentRuns.id }),
-      );
-    const terminalIds = writeDb.select({ id: terminal.runId }).from(terminal);
+    const hardUpgrade = writeDb.$with("cancellation_hard_upgrade").as(
+      writeDb
+        .update(agentRuns)
+        .set({ runnerCancellationMode: "hard" })
+        .from(locked)
+        .where(cancellationHardUpgradeCondition(args))
+        .returning({
+          id: agentRuns.id,
+          cancellationRecoveryCompleted:
+            agentRuns.cancellationRecoveryCompleted,
+        }),
+    );
+    const terminalIds = cancellationTerminalIdsQuery();
     const completedAt = new Date(apiStartTime);
     const lastThreadMeta = writeDb
       .$with("cancellation_last_thread_run_meta", {})
@@ -387,17 +446,19 @@ export const commitRunCancellation$ = command(
           completedAt,
         }),
       );
-    const diagnostics = writeDb.$with("cancellation_removed_diagnostics").as(
-      writeDb
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          inArray(
-            agentRunConnectorDiagnosticRegistrations.runId,
-            writeDb.select({ id: terminal.runId }).from(terminal),
-          ),
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
-    );
+    const diagnostics = writeDb
+      .$with("cancellation_removed_diagnostics")
+      .as(
+        writeDb
+          .delete(agentRunConnectorDiagnosticRegistrations)
+          .where(
+            inArray(
+              agentRunConnectorDiagnosticRegistrations.runId,
+              terminalIds,
+            ),
+          )
+          .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
+      );
     const accounts = writeDb.$with("cancellation_removed_accounts").as(
       writeDb
         .delete(modelProviderAccounts)
@@ -415,6 +476,12 @@ export const commitRunCancellation$ = command(
           .where(cancellationProviderCleanupCondition())
           .returning({ id: modelProviders.id }),
       );
+    const retainedSlots = writeDb
+      .$with("cancellation_retained_slots", {})
+      .as(cancellationRetainedSlotsSql());
+    const upgradedSlots = writeDb
+      .$with("cancellation_upgraded_slots", {})
+      .as(cancellationUpgradedSlotsSql());
     const released = writeDb.$with("cancellation_released_slots").as(
       writeDb
         .delete(activeAgentRuns)
@@ -433,18 +500,12 @@ export const commitRunCancellation$ = command(
         diagnostics,
         accounts,
         providers,
+        retainedSlots,
+        upgradedSlots,
         released,
       )
       .select({
-        id: locked.id,
-        status: locked.status,
-        userId: locked.userId,
-        orgId: locked.orgId,
-        sandboxId: locked.sandboxId,
-        runnerGroup: locked.runnerGroup,
-        runnerCancellationMode: locked.runnerCancellationMode,
-        chatThreadId: locked.chatThreadId,
-        cancellationRecoveryCompleted: locked.cancellationRecoveryCompleted,
+        ...locked._.selectedFields,
         completion: terminal._.selectedFields,
         upgradedRunId: hardUpgrade.id,
         releasedOrgId: released.orgId,
@@ -795,6 +856,43 @@ function bannedUserCancellableRunsCondition(userId: string) {
   );
 }
 
+const bannedRunRows = alias(agentRuns, "banned_runs");
+
+function bannedSlotReleaseCondition() {
+  const query = new QueryBuilder();
+  return and(
+    inArray(
+      activeAgentRuns.runId,
+      query
+        .select({ runId: sql`${bannedRunRows.id}`.mapWith(agentRuns.id) })
+        .from(sql`banned_runs`)
+        .where(isNull(bannedRunRows.startedAt)),
+    ),
+    gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
+    gte(
+      query.select({ total: count() }).from(sql`banned_removed_diagnostics`),
+      0,
+    ),
+    gte(
+      query.select({ total: count() }).from(sql`banned_removed_providers`),
+      0,
+    ),
+  );
+}
+
+function bannedAccountCleanupWhere() {
+  const query = new QueryBuilder();
+  return and(
+    isNotNull(modelProviderAccounts.disconnectedAt),
+    bannedUserAccountCleanupCondition(),
+    gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
+    gte(
+      query.select({ total: count() }).from(sql`banned_removed_diagnostics`),
+      0,
+    ),
+  );
+}
+
 // Ban behavior is deliberately separate from account-deletion stop behavior.
 // The entry observes cancellation after scheduling committed releases and
 // notifying runners, preserving this finite write's existing abort boundary.
@@ -841,14 +939,7 @@ export const cancelClerkBannedUserRuns$ = command(
     const removedAccounts = db.$with("banned_removed_accounts").as(
       db
         .delete(modelProviderAccounts)
-        .where(
-          and(
-            isNotNull(modelProviderAccounts.disconnectedAt),
-            bannedUserAccountCleanupCondition(),
-            gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
-            gte(db.select({ total: count() }).from(removedDiagnostics), 0),
-          ),
-        )
+        .where(bannedAccountCleanupWhere())
         .returning({
           id: modelProviderAccounts.id,
           modelProviderId: modelProviderAccounts.modelProviderId,
@@ -862,28 +953,25 @@ export const cancelClerkBannedUserRuns$ = command(
           .where(bannedUserProviderCleanupCondition())
           .returning({ id: modelProviders.id }),
       );
-    // Subtract winning terminal/deleted rows in-statement so slot release consumes all cleanup.
-    const released = db.$with("banned_released_slots").as(
+    const retainedSlots = db.$with("banned_retained_slots").as(
       db
-        .delete(activeAgentRuns)
+        .update(activeAgentRuns)
+        .set(cancellationUpgradedSlotValues(cancelled))
+        .from(cancelled)
         .where(
           and(
-            inArray(
-              activeAgentRuns.runId,
-              db
-                .select({ runId: cancelled.runId })
-                .from(cancelled)
-                .where(isNull(cancelled.startedAt)),
-            ),
-            gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
-            gte(db.select({ total: count() }).from(removedDiagnostics), 0),
-            gte(db.select({ total: count() }).from(removedProviders), 0),
+            eq(activeAgentRuns.runId, cancelled.runId),
+            isNotNull(cancelled.startedAt),
           ),
         )
-        .returning({
-          runId: activeAgentRuns.runId,
-          orgId: activeAgentRuns.orgId,
-        }),
+        .returning({ runId: activeAgentRuns.runId }),
+    );
+    // Subtract winning terminal/deleted rows in-statement so slot release consumes all cleanup.
+    const released = db.$with("banned_released_slots").as(
+      db.delete(activeAgentRuns).where(bannedSlotReleaseCondition()).returning({
+        runId: activeAgentRuns.runId,
+        orgId: activeAgentRuns.orgId,
+      }),
     );
     const runs = await db
       .with(
@@ -892,6 +980,7 @@ export const cancelClerkBannedUserRuns$ = command(
         removedDiagnostics,
         removedAccounts,
         removedProviders,
+        retainedSlots,
         released,
       )
       .select({

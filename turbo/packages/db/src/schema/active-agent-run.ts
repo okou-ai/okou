@@ -1,12 +1,21 @@
+import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
+import type { SandboxStartupPath } from "@okouai/api-contracts/contracts/runner-primitives";
+import type {
+  AgentRunLaunchSnapshot,
+  AgentRunStorageMounts,
+} from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import {
+  bigint,
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
   uuid,
+  varchar,
 } from "drizzle-orm/pg-core";
 import { agentRuns } from "./agent-run";
 
@@ -49,6 +58,46 @@ export const activeAgentRuns = pgTable(
     builtInStartedCount: integer("built_in_started_count").notNull().default(0),
     /** Immutable launch timestamp for ordering active indicators without touching agent_runs. */
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    // Runtime and terminal-transition columns mirrored from `agent_runs`
+    // (all nullable and unindexed to preserve HOT updates).
+    status: varchar("status", { length: 20 }),
+    triggerSource: varchar("trigger_source", { length: 20 }),
+    autonomyBudget: integer("autonomy_budget"),
+    runnerCancellationMode: text(
+      "runner_cancellation_mode",
+    ).$type<RunnerCancellationMode>(),
+    cancellationRecoveryCompleted: boolean("cancellation_recovery_completed"),
+    framework: varchar("framework", { length: 64 }),
+    frameworkSessionId: varchar("framework_session_id", { length: 255 }),
+    prompt: text("prompt"),
+    storageMounts: jsonb("storage_mounts").$type<AgentRunStorageMounts>(),
+    launchSnapshot: jsonb("launch_snapshot").$type<AgentRunLaunchSnapshot>(),
+    sandboxId: varchar("sandbox_id", { length: 255 }),
+    sandboxStartupPath: varchar("sandbox_startup_path", {
+      length: 20,
+    }).$type<SandboxStartupPath>(),
+    runnerId: uuid("runner_id"),
+    runnerHeartbeatGeneration: bigint("runner_heartbeat_generation", {
+      mode: "number",
+    }),
+    runnerHostname: varchar("runner_hostname", { length: 255 }),
+    runnerGroup: varchar("runner_group", { length: 255 }),
+    startedAt: timestamp("started_at"),
+    apiStartedAt: timestamp("api_started_at"),
+    firstAssistantEventAcknowledgedAt: timestamp(
+      "first_assistant_event_acknowledged_at",
+    ),
+    lastEventSequence: integer("last_event_sequence"),
+    modelProvider: varchar("model_provider", { length: 100 }),
+    modelProviderId: uuid("model_provider_id"),
+    modelProviderCredentialScope: varchar("model_provider_credential_scope", {
+      length: 20,
+    }),
+    selectedModel: varchar("selected_model", { length: 255 }),
+    modelRuntimeProvider: varchar("model_runtime_provider", { length: 100 }),
+    modelRuntimeModel: varchar("model_runtime_model", { length: 255 }),
+    builtInModelKeyId: uuid("built_in_model_key_id"),
+    selectedImageModel: varchar("selected_image_model", { length: 255 }),
   },
   (table) => {
     return [
