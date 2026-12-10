@@ -6,6 +6,7 @@ import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetBackPreview
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
@@ -824,6 +825,16 @@ internal fun ChatConnectorOptionsButton(
             },
         contentKey = contentKey,
         navigationDepth = navigationDepth,
+        backPreview =
+            if (presentation.fromRecovery) null
+            else
+                SettingsSheetBackPreview(
+                    when {
+                        showingAccounts -> ComposerOptionsPage.Connectors.name
+                        showingSubpage -> ComposerOptionsPage.Options.name
+                        else -> null
+                    },
+                ),
         animateSize = true,
         centerCompactContent =
             showingConnectors &&

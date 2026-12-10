@@ -87,6 +87,8 @@ internal data class WorkspacePredictiveBackSpec(
     val previousKey: Any,
     val onBack: () -> Unit,
     val fadeOnly: Boolean = false,
+    // A confirmed action hands off to previousKey, possibly in a later composition.
+    val confirmNavigation: (() -> Boolean)? = null,
 )
 
 internal data class WorkspacePredictiveBackCommit(
@@ -95,6 +97,7 @@ internal data class WorkspacePredictiveBackCommit(
     val startProgress: Float,
     val swipeEdge: Int,
     val fadeOnly: Boolean,
+    val awaitParent: Boolean = false,
 )
 
 private class WorkspaceBackRebound(val release: WorkspacePredictiveBackCommit) {
@@ -155,15 +158,28 @@ internal fun rememberWorkspacePredictiveBack(
         onBackCompleted = {
             // Android dispatches Back to the IME first. Insets can outlive its window.
             if (spec != null && pending == null) {
-                pending = release()
+                val commit = release()
+                val confirm = spec.confirmNavigation
+                val confirmed = confirm?.invoke() != false
+                pending =
+                    if (confirmed && confirm != null) {
+                        commit?.copy(awaitParent = commit.startProgress > 0f)
+                    } else commit
                 rebound = null
-                spec.onBack()
+                if (confirmed) spec.onBack()
             }
         },
     )
 
     val completion = pending
-    if (completion != null) {
+    // An accepted modal pop can recompose its source subcomposition before the caller
+    // delivers the new page key. Preserve the release until that handoff.
+    val waitingForParent =
+        completion?.awaitParent == true &&
+            seek &&
+            currentKey == completion.fromKey &&
+            spec.previousKey == completion.toKey
+    if (completion != null && !waitingForParent) {
         SideEffect {
             if (seek && currentKey == completion.fromKey && completion.startProgress > 0f) {
                 rebound = WorkspaceBackRebound(completion)
