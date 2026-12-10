@@ -17,6 +17,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -225,7 +226,7 @@ internal fun ArtifactSelectionPreview(
     wide: Boolean,
     saveLauncher: ActivityResultLauncher<Intent>,
     onBack: () -> Unit,
-    @androidx.annotation.StringRes backLabel: Int,
+    @StringRes backLabel: Int,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
     scopeTitle: String? = null,
@@ -458,6 +459,13 @@ internal fun rememberArtifactExportControls(
             copyResult = copyResult,
             dismissCopied = { if (copyResult === it) copyResult = null },
         )
+        fun reportFailure(@StringRes message: Int) {
+            copyResult = null
+            model.state.value.saveResult
+                ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
+                ?.let(model::dismissSaveSuccess)
+            actionFailures.add(FeedbackReceipt(message))
+        }
         fun beginExport(): Boolean {
             val current = model.state.value
             if (sharing || page.pickerArtifactId != null || current.saving) return false
@@ -486,7 +494,7 @@ internal fun rememberArtifactExportControls(
                                 else -> null
                             }
                         if (message != null) {
-                            actionFailures.add(FeedbackReceipt(message))
+                            reportFailure(message)
                         }
                     }
                 }
@@ -521,12 +529,10 @@ internal fun rememberArtifactExportControls(
             },
             share = share,
             onLinkCopyFeedback = { notice ->
-                val receipt = FeedbackReceipt(notice.message)
-                if (notice.isError) actionFailures.add(receipt) else copyResult = receipt
+                if (notice.isError) reportFailure(notice.message)
+                else copyResult = FeedbackReceipt(notice.message)
             },
-            onBrowserLaunchFailure = {
-                actionFailures.add(FeedbackReceipt(R.string.browser_unavailable))
-            },
+            onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
             leavePreview = {
                 model.clearSaveConfirmation()
                 scope.coroutineContext.cancelChildren()

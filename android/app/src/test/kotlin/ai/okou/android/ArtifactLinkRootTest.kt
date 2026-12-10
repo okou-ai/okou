@@ -152,6 +152,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
         copyFromOverflow()
         error.assertDoesNotExist()
+        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
         assertEquals("previous", clipboardText(clipboard))
 
         compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }

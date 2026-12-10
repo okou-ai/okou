@@ -25,7 +25,7 @@ class ToolPaneFeedbackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun artifactLinkCopyFailurePreemptsSavedAndDoesNotRequeueIt() {
+    fun artifactExportRejectionPreemptsSavedAndDoesNotRequeueIt() {
         val saved =
             mutableStateOf<Pair<String, ArtifactSaveResult>?>(
                 "preview" to ArtifactSaveResult.Saved,
@@ -49,10 +49,10 @@ class ToolPaneFeedbackTest {
         val savedMessage =
             compose.onNodeWithText(compose.activity.getString(R.string.artifact_saved))
         val failureMessage =
-            compose.onNodeWithText(compose.activity.getString(R.string.artifact_link_copy_failed))
+            compose.onNodeWithText(compose.activity.getString(R.string.artifact_share_denied))
         savedMessage.assertIsDisplayed()
 
-        compose.runOnIdle { failure.value = FeedbackReceipt(R.string.artifact_link_copy_failed) }
+        compose.runOnIdle { failure.value = FeedbackReceipt(R.string.artifact_share_denied) }
         failureMessage.assertIsDisplayed()
         savedMessage.assertDoesNotExist()
         compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }

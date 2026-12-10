@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
+import ai.okou.android.LatestCopyJob
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
@@ -62,7 +63,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun ConversationShareSelectAll(visit: ConversationShareVisit) {
@@ -443,6 +443,7 @@ private fun ConversationShareResult(
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val copyJob = remember { LatestCopyJob() }
     val reportNotice by rememberUpdatedState(showNotice)
     val url = remember(link.id) { conversationShareUrl(link.id).toString() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -453,7 +454,7 @@ private fun ConversationShareResult(
         }
         TextButton(
             onClick = {
-                scope.launch {
+                copyJob.launch(scope) {
                     val notice =
                         clipboard.copyPlainTextWithFeedback(
                             url,
@@ -470,6 +471,7 @@ private fun ConversationShareResult(
         if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
             TextButton(
                 onClick = {
+                    copyJob.cancel()
                     val intent =
                         Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -493,7 +495,14 @@ private fun ConversationShareResult(
             ) {
                 Text(stringResource(R.string.artifact_share_link))
             }
-        TextButton(onClick = manage) { Text(stringResource(R.string.artifact_manage_access)) }
+        TextButton(
+            onClick = {
+                copyJob.cancel()
+                manage()
+            },
+        ) {
+            Text(stringResource(R.string.artifact_manage_access))
+        }
     }
 }
 

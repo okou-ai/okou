@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -76,10 +77,11 @@ internal fun ArtifactLinkControls(
     val interactive = LocalWorkspacePaneInteractive.current
     var panel by remember(editor, interactive) { mutableStateOf<LinkPanel?>(null) }
     val scope = key(editor, interactive) { rememberCoroutineScope() }
+    val copyJob = remember(editor, interactive) { LatestCopyJob() }
     val clipboard = LocalClipboard.current
     val reportCopyFeedback by rememberUpdatedState(onLinkCopyFeedback)
     fun copy(link: ArtifactLink) {
-        scope.launch {
+        copyJob.launch(scope) {
             val notice = clipboard.copyArtifactLink(link)
             ensureActive()
             notice?.let(reportCopyFeedback)
@@ -94,12 +96,19 @@ internal fun ArtifactLinkControls(
                 panelOpen = panel != null,
                 refresh = editor::refresh,
                 copy = { editor.state.value.usable?.let(::copy) },
-                share = { panel = LinkPanel.Share },
-                manage = { panel = LinkPanel.Manage },
+                share = {
+                    copyJob.cancel()
+                    panel = LinkPanel.Share
+                },
+                manage = {
+                    copyJob.cancel()
+                    panel = LinkPanel.Manage
+                },
                 openWebsiteLink =
                     if (source is ArtifactLinkSource.File) null
                     else {
                         {
+                            copyJob.cancel()
                             editor.refresh()
                             panel = LinkPanel.Share
                         }
