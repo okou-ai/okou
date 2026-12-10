@@ -56,6 +56,87 @@ function useAudienceOptions(organizationName: string | null) {
   ] as const;
 }
 
+type AudienceOption = ReturnType<typeof useAudienceOptions>[number];
+
+function ShareAudienceSelect({
+  options,
+  selected,
+  current,
+  saving,
+  unavailable,
+  onChange,
+}: {
+  readonly options: readonly AudienceOption[];
+  readonly selected: HostedSiteVisibility | undefined;
+  readonly current: AudienceOption | undefined;
+  readonly saving: boolean;
+  readonly unavailable: boolean;
+  readonly onChange: (visibility: HostedSiteVisibility) => void;
+}) {
+  const { t } = useTranslation();
+  const items = options.map(({ value, label }) => {
+    return { value, label };
+  });
+  return (
+    /* `null` keeps the control controlled while the audience is unknown. */
+    <Select<HostedSiteVisibility>
+      items={items}
+      disabled={unavailable}
+      value={selected ?? null}
+      onValueChange={(visibility) => {
+        if (visibility) {
+          onChange(visibility);
+        }
+      }}
+    >
+      <SelectTrigger
+        aria-label={t(($) => {
+          return $.artifacts.sharing.accessLabel;
+        })}
+        aria-busy={saving}
+        className="min-w-0 flex-1"
+      >
+        {current && (
+          <current.Icon
+            size={16}
+            aria-hidden="true"
+            className="shrink-0 text-muted-foreground"
+          />
+        )}
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start" className="min-w-64">
+        {options.map(({ value, Icon, label, description }) => {
+          return (
+            <SelectItem
+              key={value}
+              value={value}
+              label={label}
+              aria-label={label}
+              aria-description={description}
+              className="items-start py-2"
+            >
+              <span className="flex items-start gap-2">
+                <Icon
+                  size={16}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm leading-5">{label}</span>
+                  <span className="block text-xs leading-4 text-muted-foreground">
+                    {description}
+                  </span>
+                </span>
+              </span>
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
+
 /**
  * Audience selection is a data-input setting rather than view navigation, so it
  * uses the standard DS `Select` paired inline with `ShareRoleSelect` when an
@@ -86,9 +167,6 @@ export function ShareAudienceChoices({
 }) {
   const { t } = useTranslation();
   const options = useAudienceOptions(organizationName);
-  const items = options.map(({ value, label }) => {
-    return { value, label };
-  });
   // Keep the submitted choice selected while it saves rather than clearing
   // the control; a failed save falls back to the saved value.
   const selected = (saving ? pending : null) ?? saved;
@@ -103,62 +181,16 @@ export function ShareAudienceChoices({
         })}
       </h3>
       <div className="flex items-center gap-2">
-        {/* `null` keeps the control controlled while the audience is unknown. */}
-        <Select<HostedSiteVisibility>
-          items={items}
-          disabled={unavailable}
-          value={selected ?? null}
-          onValueChange={(visibility) => {
-            if (visibility) {
-              onChange(visibility);
-            }
+        <ShareAudienceSelect
+          options={options}
+          selected={selected}
+          current={current}
+          saving={saving}
+          unavailable={unavailable}
+          onChange={(visibility) => {
+            onChange(visibility);
           }}
-        >
-          <SelectTrigger
-            aria-label={t(($) => {
-              return $.artifacts.sharing.accessLabel;
-            })}
-            aria-busy={saving}
-            className="min-w-0 flex-1"
-          >
-            {current && (
-              <current.Icon
-                size={16}
-                aria-hidden="true"
-                className="shrink-0 text-muted-foreground"
-              />
-            )}
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start" className="min-w-64">
-            {options.map(({ value, Icon, label, description }) => {
-              return (
-                <SelectItem
-                  key={value}
-                  value={value}
-                  label={label}
-                  aria-label={label}
-                  aria-description={description}
-                  className="items-start py-2"
-                >
-                  <span className="flex items-start gap-2">
-                    <Icon
-                      size={16}
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0 text-muted-foreground"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm leading-5">{label}</span>
-                      <span className="block text-xs leading-4 text-muted-foreground">
-                        {description}
-                      </span>
-                    </span>
-                  </span>
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
+        />
         {role && selected && selected !== "private" && (
           <ShareRoleSelect
             triggerVariant="field"

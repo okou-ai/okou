@@ -181,9 +181,11 @@ test("chat-hosted-site-url-002 shows the owner's current banner and public audie
   const menu = toggle.closest<HTMLElement>('[role="dialog"]')!;
   expect(toggle).toBeEnabled();
   expect(toggle).toBeChecked();
-  const audience = within(menu).getByLabelText("Anyone");
-  expect(audience).not.toHaveAttribute("aria-disabled", "true");
-  expect(audience).toBeChecked();
+  const audience = within(menu).getByRole("combobox", {
+    name: "Who can access",
+  });
+  expect(audience).toBeEnabled();
+  expect(audience).toHaveTextContent("Anyone");
 });
 
 test("chat-hosted-site-url-004 follows both saved addresses through the preview and Resources", async () => {
@@ -281,7 +283,9 @@ test("Opening a website from chat Resources initializes its sharing settings", a
   click(artifact.closest("button")!);
   const catalogPreview = await screen.findByTestId("artifact-sidebar");
   const menu = await openHostedSiteShare(catalogPreview);
-  expect(within(menu).getByLabelText("Anyone")).toBeChecked();
+  expect(
+    within(menu).getByRole("combobox", { name: "Who can access" }),
+  ).toHaveTextContent("Anyone");
   await expect(
     within(menu).findByRole("switch", { name: "Show Okou banner" }),
   ).resolves.toBeChecked();
