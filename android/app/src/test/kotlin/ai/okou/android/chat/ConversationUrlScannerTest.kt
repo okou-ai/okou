@@ -37,7 +37,10 @@ class ConversationUrlScannerTest {
         assertTrue(
             classifyConversationActionUrl(link, context) is ConversationActionBlock.Elicitation,
         )
-        assertNull(classifyConversationActionUrl(link, context, promoteElicitation = false))
+        assertTrue(
+            classifyConversationActionUrl(elicitationFixtureLink(thread = otherThreadId), context)
+                is ConversationActionBlock.Unavailable,
+        )
     }
 
     @Test

@@ -1887,14 +1887,9 @@ private fun renderHistoryMarkdownNode(
             private var linkDepth = 0
 
             private fun actionFor(destination: String): ConversationActionBlock? =
-                classifyConversationActionUrl(
-                        destination,
-                        actionContext,
-                        promoteElicitation = !inTable,
-                    )
-                    ?.takeIf {
-                        !inTable || it is ConversationActionBlock.Unavailable
-                    }
+                classifyConversationActionUrl(destination, actionContext)?.takeIf {
+                    !inTable || it is ConversationActionBlock.Unavailable
+                }
 
             private fun visitBareLink(node: BareConversationLink) {
                 val destination = node.destination

@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
@@ -77,11 +78,13 @@ class ElicitationActionCardTest {
     @Test
     fun validTableLinkStaysNavigableAndStreamingBareLinkWaitsForABoundary() {
         val link = elicitationFixtureLink()
+        val otherThread = elicitationFixtureLink(thread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
         val final = mutableStateOf(false)
         val opened = mutableListOf<ConversationLink>()
         render {
             HistoryMarkdown(
-                source = "| Request |\n| --- |\n| [Open request]($link) |\n\n$link",
+                source =
+                    "| Request |\n| --- |\n| [Open request]($link) |\n| [Other chat]($otherThread) |\n\n$link",
                 style = MaterialTheme.typography.bodyLarge,
                 artifacts = null,
                 messageId = "elicitation-test",
@@ -97,6 +100,18 @@ class ElicitationActionCardTest {
             )
         }
         compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
+        val inertTexts =
+            compose
+                .onNodeWithText("Other chat")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.Text]
+        assertTrue(
+            inertTexts.all { text ->
+                text.getLinkAnnotations(0, text.length).isEmpty() &&
+                    text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).isEmpty()
+            },
+        )
         compose.onNodeWithText("Open request").performFirstLinkClick()
         compose.runOnIdle {
             assertEquals(1, opened.size)

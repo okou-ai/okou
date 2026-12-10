@@ -576,7 +576,6 @@ internal fun classifyConversationActionUrl(
     context: ConversationActionContext?,
     webOrigin: String = BuildConfig.WEB_ORIGIN,
     apiOrigin: String = BuildConfig.API_ORIGIN,
-    promoteElicitation: Boolean = true,
 ): ConversationActionBlock? {
     if (context == null) return null
     parseWalletHandoff(value, context.threadId)?.let {
@@ -603,7 +602,6 @@ internal fun classifyConversationActionUrl(
     }
     val invalid = ConversationActionBlock.Unavailable(value)
     if (path.startsWith(ElicitationPath)) {
-        if (!promoteElicitation) return null
         val request = parseElicitationRequest(value, url, context.threadId) ?: return invalid
         return ConversationActionBlock.Elicitation(value, request)
     }
