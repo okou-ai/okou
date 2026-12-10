@@ -23,29 +23,34 @@ function signIn() {
 }
 
 describe("member image preference", () => {
-  it("returns an expanded image model in the optional preference field", async () => {
-    signIn();
-    const selectedExpandedImageModel = "recraft/recraft-v4.1-vector";
-    const saved = await accept(
-      preferences.updateImageModel({
-        headers,
-        body: { selectedImageModel: selectedExpandedImageModel },
-      }),
-      [200],
-    );
-    const models = await accept(
-      setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
-        headers,
-      }),
-      [200],
-    );
-    const imagePreference = {
-      selectedImageModel: null,
-      selectedExpandedImageModel,
-    };
-    expect(saved.body).toMatchObject(imagePreference);
-    expect(models.body.preference).toMatchObject(imagePreference);
-  });
+  it.each([
+    "recraft/recraft-v4.1-vector",
+    "google/gemini-nano-banana-3",
+  ] as const)(
+    "returns %s in the optional preference field",
+    async (selectedExpandedImageModel) => {
+      signIn();
+      const saved = await accept(
+        preferences.updateImageModel({
+          headers,
+          body: { selectedImageModel: selectedExpandedImageModel },
+        }),
+        [200],
+      );
+      const models = await accept(
+        setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
+          headers,
+        }),
+        [200],
+      );
+      const imagePreference = {
+        selectedImageModel: null,
+        selectedExpandedImageModel,
+      };
+      expect(saved.body).toMatchObject(imagePreference);
+      expect(models.body.preference).toMatchObject(imagePreference);
+    },
+  );
 
   it("user-model-image-preference-001 stores canonical Auto for a null model selection", async () => {
     signIn();

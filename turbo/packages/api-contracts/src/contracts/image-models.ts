@@ -8,6 +8,7 @@ export const EXPANDED_IMAGE_MODELS = [
   "bytedance-seed/seedream-5-5",
   "krea/krea-2-large",
   "google/gemini-nano-banana-2.1",
+  "google/gemini-nano-banana-3",
   "black-forest-labs/flux-3-1-image",
   "openai/gpt-image-2.6-sunburst",
 ] as const;
@@ -96,6 +97,11 @@ export const IMAGE_MODEL_CONFIGS = {
   "google/gemini-nano-banana-2.1": {
     alias: "nano-banana-2.1",
     label: "Nano Banana 2.1",
+    vendor: "Google",
+  },
+  "google/gemini-nano-banana-3": {
+    alias: "nano-banana-3",
+    label: "Nano Banana 3",
     vendor: "Google",
   },
   "black-forest-labs/flux-3-1-image": {

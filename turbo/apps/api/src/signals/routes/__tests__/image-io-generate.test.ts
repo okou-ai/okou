@@ -210,6 +210,23 @@ async function setupAdmin(options: {
   return admin;
 }
 
+async function setupNanoBanana3() {
+  const admin = await setupAdmin({
+    credits: 1000,
+    model: "google/gemini-nano-banana-3",
+  });
+  await accept(
+    setupApp({ context, routes: featureSwitchesRoutes })(
+      featureSwitchesContract,
+    ).update({
+      headers: signIn(admin),
+      body: { switches: { [FeatureSwitchKey.ExpandedImageModels]: true } },
+    }),
+    [200],
+  );
+  return admin;
+}
+
 function generateClient(actor: ApiTestUser) {
   signIn(actor);
   return setupApp({ context, routes: imageIoGenerateRoutes })(
@@ -360,21 +377,27 @@ function expectShortArtifactPathname(url: string, extension: string): void {
 }
 
 describe("POST /api/image-io/generate", () => {
-  it("blocks the expanded catalog when its switch is off", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "recraft/recraft-v4.1-vector",
-    });
-    const response = await accept(
-      generateClient(admin).post({
-        headers,
-        body: { prompt: "A blue icon" },
-      }),
-      [503],
-    );
-    expect(response.body.error.code).toBe("NOT_CONFIGURED");
-    await expect(readBalance(admin)).resolves.toBe(1000);
-  });
+  it.each([
+    "recraft/recraft-v4.1-vector",
+    "google/gemini-nano-banana-3",
+  ] as const)(
+    "blocks %s when the expanded catalog switch is off",
+    async (model) => {
+      const admin = await setupAdmin({
+        credits: 1000,
+        model,
+      });
+      const response = await accept(
+        generateClient(admin).post({
+          headers,
+          body: { prompt: "A blue icon" },
+        }),
+        [503],
+      );
+      expect(response.body.error.code).toBe("NOT_CONFIGURED");
+      await expect(readBalance(admin)).resolves.toBe(1000);
+    },
+  );
 
   it.each([
     {
@@ -403,6 +426,13 @@ describe("POST /api/image-io/generate", () => {
       endpointPath: "google/nano-banana-2.1",
       units: 0.042866132,
       credits: 43,
+      format: "png",
+    },
+    {
+      model: "google/gemini-nano-banana-3",
+      endpointPath: "google/nano-banana-3",
+      units: 0.0413468,
+      credits: 42,
       format: "png",
     },
     {
@@ -473,6 +503,163 @@ describe("POST /api/image-io/generate", () => {
         creditsCharged: credits,
       });
       await expect(readBalance(admin)).resolves.toBe(1000 - credits);
+    },
+  );
+
+  it.each([
+    { size: "1K", resolution: "1K", aspectRatio: "1:1" },
+    { size: "2K", resolution: "2K", aspectRatio: "1:1" },
+    { size: "1024x1536", resolution: "1K", aspectRatio: "2:3" },
+    { size: "2048x2048", resolution: "2K", aspectRatio: "1:1" },
+  ])(
+    "maps Nano Banana 3 size $size to its Fal resolution",
+    async ({ size, resolution, aspectRatio }) => {
+      const admin = await setupNanoBanana3();
+      const imageUrl = "https://fal.media/nano-banana-3.png";
+      installStorageTracker();
+      const fal = installFalSuccessFixture({
+        endpointPath: "google/nano-banana-3",
+        imageUrl,
+        contentType: "image/png",
+        billableUnits: 0.0413468,
+      });
+      const response = await accept(
+        generateClient(admin).post({
+          headers,
+          body: { prompt: "A blue icon", size },
+        }),
+        [202],
+      );
+      expect(fal.requests[0]?.body).toStrictEqual({
+        prompt: "A blue icon",
+        aspect_ratio: aspectRatio,
+        resolution,
+        num_images: 1,
+        output_format: "png",
+        background: "auto",
+        limit_generations: true,
+      });
+      const completion = {
+        request_id: fal.requestId,
+        status: "OK",
+        payload: { images: [{ url: imageUrl, content_type: "image/png" }] },
+      };
+      await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, completion);
+      await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, completion);
+      expect(
+        parseCompletedResult(
+          await readGeneration(admin, response.body.generationId),
+        ),
+      ).toMatchObject({
+        model: "google/gemini-nano-banana-3",
+        creditsCharged: 42,
+      });
+      await expect(readBalance(admin)).resolves.toBe(958);
+    },
+  );
+
+  it("edits Nano Banana 3 references with a binary mask and transparent PNG output", async () => {
+    const admin = await setupNanoBanana3();
+    installStorageTracker();
+    const imageUrls = Array.from({ length: 14 }, (_, index) => {
+      return `https://images.example.test/reference-${index}.png`;
+    });
+    const maskImageUrl = "https://images.example.test/mask.png";
+    const imageUrl = "https://fal.media/nano-banana-3-edit.png";
+    const fal = installFalSuccessFixture({
+      endpointPath: "google/nano-banana-3/edit",
+      imageUrl,
+      contentType: "image/png",
+      billableUnits: 0.07,
+    });
+    const response = await accept(
+      generateClient(admin).post({
+        headers,
+        body: {
+          prompt: "Replace the white masked area with a blue vase",
+          imageUrls,
+          maskImageUrl,
+          background: "transparent",
+        },
+      }),
+      [202],
+    );
+    expect(fal.requests[0]?.body).toStrictEqual({
+      prompt: "Replace the white masked area with a blue vase",
+      image_urls: imageUrls,
+      mask_url: maskImageUrl,
+      aspect_ratio: "auto",
+      resolution: "1K",
+      num_images: 1,
+      output_format: "png",
+      background: "transparent",
+      limit_generations: true,
+    });
+    await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
+      request_id: fal.requestId,
+      status: "OK",
+      payload: { images: [{ url: imageUrl, content_type: "image/png" }] },
+    });
+    expect(
+      parseCompletedResult(
+        await readGeneration(admin, response.body.generationId),
+      ),
+    ).toMatchObject({
+      model: "google/gemini-nano-banana-3",
+      background: "transparent",
+      outputFormat: "png",
+      sourceImageUrls: imageUrls,
+      maskImageUrl,
+      creditsCharged: 70,
+    });
+    await expect(readBalance(admin)).resolves.toBe(930);
+  });
+
+  it.each([
+    {
+      body: { background: "transparent", outputFormat: "webp" },
+      message: "Nano Banana 3 transparent backgrounds require png output",
+    },
+    {
+      body: { background: "transparent", outputFormat: "jpeg" },
+      message: "Nano Banana 3 transparent backgrounds require png output",
+    },
+    {
+      body: { size: "4096x4096" },
+      message: "Nano Banana 3 currently supports 1K and 2K output",
+    },
+    { body: { size: "4K" }, message: "Unsupported image size: 4K" },
+    {
+      body: { maskImageUrl: "https://images.example.test/mask.png" },
+      message: "maskImageUrl requires imageUrl",
+    },
+    {
+      body: {
+        imageUrls: Array.from({ length: 15 }, (_, index) => {
+          return `https://images.example.test/reference-${index}.png`;
+        }),
+      },
+      message: "imageUrls supports at most 14 images",
+    },
+  ])(
+    "rejects an invalid Nano Banana 3 request: $message",
+    async ({ body, message }) => {
+      const admin = await setupNanoBanana3();
+      const fal = installFalSuccessFixture({
+        endpointPath: "google/nano-banana-3",
+        imageUrl: "https://fal.media/unused.png",
+        contentType: "image/png",
+      });
+      const response = await accept(
+        generateClient(admin).post({
+          headers,
+          body: { prompt: "A blue icon", ...body },
+        }),
+        [400],
+      );
+      expect(response.body.error.message).toBe(message);
+      expect(fal.requests).toHaveLength(0);
+      await expect(readBalance(admin)).resolves.toBe(1000);
     },
   );
 

@@ -379,6 +379,8 @@ Models:
   - fal.ai: gpt-image-2, flux-2-pro, ideogram-4,
     flux-pro-1.1, flux-pro-1.1-ultra, qwen-image-3, seedream4, nano-banana-2,
     nano-banana-2-lite.
+    Nano Banana 3 is available with the expanded image catalog and bills
+    the provider-reported cost, including input, output, and reasoning tokens.
     GPT Image models bill by fal output image quality and size.
     Other fal generations bill by output image or rounded-up output
     megapixel, depending on the model. qwen-image-3 bills per output image
@@ -405,10 +407,17 @@ Options:
     qwen-image-3 and flux-2-pro accept at most 4,194,304 total pixels.
   - Quality: low, medium, high, or auto. Low is fastest for drafts.
     GPT Image 2.5 also accepts xhigh and max for more detailed output.
+  - Nano Banana 3 supports 1K or 2K resolution presets (square output), auto,
+    or WIDTHxHEIGHT up to 4,194,304 pixels within the size limits above.
+    It accepts up to 14 reference images and binary PNG masks through
+    --mask-image-url (white edits, black preserves; match the first reference
+    image dimensions, up to 2K). Mask content and dimensions are validated
+    by the generation provider.
   - Background: auto, opaque, or transparent when supported. gpt-image-2,
     Flux, Qwen, and Seedream do not support transparent backgrounds.
     GPT Image 2.5 supports transparent backgrounds with png or webp.
-  - Format: png, jpeg, or webp for GPT Image, Nano Banana 2, and qwen-image-3
+    Nano Banana 3 transparent backgrounds require png output.
+  - Format: png, jpeg, or webp for GPT Image, Nano Banana 2 and 3, and qwen-image-3
     models; png or jpeg for other fal models.
   - fal-only controls: --seed and --safety-tolerance for supported fal models;
     --enhance-prompt for flux-pro-1.1. --compression and --moderation low are

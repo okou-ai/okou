@@ -23,6 +23,7 @@ export const IMAGE_MODEL_ALIASES = {
   "seedream-5.5": "bytedance-seed/seedream-5-5",
   "krea-2-large": "krea/krea-2-large",
   "nano-banana-2.1": "google/gemini-nano-banana-2.1",
+  "nano-banana-3": "google/gemini-nano-banana-3",
   "flux-3.1-image": "black-forest-labs/flux-3-1-image",
   "gpt-image-2.6-sunburst": "openai/gpt-image-2.6-sunburst",
   "gpt-image-2": "gpt-image-2",
