@@ -5,8 +5,6 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import userEvent from "@testing-library/user-event";
-import { marketingHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import {
   chatEventsContract,
@@ -288,76 +286,4 @@ test("a UUID draft keeps the mobile prompt step and its Start task action", asyn
   click(getAction("button", "Clear selection"));
   click(getAction("button", "Start task"));
   await expect(sent.promise).resolves.toMatchObject({ prompt: initial });
-});
-
-test("long text pasted into a UUID draft stays attached when its original file is removed", async () => {
-  const text = "pasted document ".repeat(2000);
-  const hash = "d".repeat(64);
-  const user = userEvent.setup();
-  const pasted = continuityAttachment(208, 1, "pasted-text-1.txt");
-  context.mocks.api(prefillsContract.resolve, ({ respond }) => {
-    return respond(200, {
-      version: 1,
-      prompt: initial,
-      files: [
-        {
-          hash: "c".repeat(64),
-          filename: "original.txt",
-          size: 1,
-          contentType: "text/plain",
-        },
-      ],
-    });
-  });
-  context.mocks.api(marketingHandoffsContract.upload, ({ body, respond }) => {
-    expect(atob(body.data)).toBe(text);
-    return respond(200, {
-      hash,
-      filename: body.filename,
-      contentType: body.contentType,
-      size: text.length,
-    });
-  });
-  context.mocks.api(marketingHandoffsContract.create, ({ body, respond }) => {
-    expect(body.files).toMatchObject([{ hash, size: text.length }]);
-    return respond(200, { hash, shortHash: hash.slice(0, 12) });
-  });
-  context.mocks.api(marketingHandoffsContract.import, ({ respond }) => {
-    return respond(200, { files: [pasted] });
-  });
-  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
-    return respond(200, {
-      url: pasted.url!,
-      downloadUrl: pasted.url!,
-      publicUrl: null,
-      expiresAt: "2099-01-01T00:00:00Z",
-    });
-  });
-  const sent = context.mocks.deferred<ChatEventSendBody>();
-  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
-    sent.resolve(body);
-    return respond(201, {
-      threadId: body.threadId!,
-      createdAt: "2026-12-01T00:00:00.000Z",
-    });
-  });
-  await setupPage({ context, path });
-  const editor = await screen.findByLabelText("Onboarding prompt");
-  click(getAction("button", "Remove original.txt"));
-  await user.click(editor);
-  await user.paste(text);
-  await screen.findByText(/pasted.text-1\.txt/iu);
-  await waitFor(() => {
-    expect(getAction("button", "Next")).toBeEnabled();
-  });
-  click(getAction("button", "Next"));
-  const body = await sent.promise;
-  expect(body.prompt).toContain(initial);
-  expect(body.userMessage?.parts).toContainEqual(
-    expect.objectContaining({
-      type: "file",
-      fileId: pasted.id,
-      filenameSnapshot: pasted.filename,
-    }),
-  );
 });

@@ -47,6 +47,7 @@ import {
   hasUnresolvedOnboardingPastedFiles$,
   onboardingDraft$,
   onboardingPromptOutputs$,
+  onboardingPromptTooLong$,
 } from "./onboarding-state.ts";
 import {
   onboardingOutputSuffix,
@@ -290,7 +291,7 @@ const runPrefillOnboardingRequest$ = command(
     const { prompt: task, files } = get(onboardingDraft$);
     const prompt =
       task + get(onboardingPromptOutputs$).map(onboardingOutputSuffix).join("");
-    if (prompt.length > MARKETING_HANDOFF_PROMPT_MAX_CHARS) {
+    if (get(onboardingPromptTooLong$)) {
       throw new Error(
         i18n.t(($) => {
           return $.onboarding.sourcesFirst.prompt.tooLong;

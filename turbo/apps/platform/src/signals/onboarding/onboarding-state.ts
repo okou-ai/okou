@@ -9,6 +9,7 @@ import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
 import { locale$ } from "../locale.ts";
 import { pastedTextFile$ } from "../pasted-text.ts";
 import { defaultOnboardingOutputFormat } from "./onboarding-default-output-format.ts";
@@ -94,6 +95,54 @@ export const onboardingPastedFileUploads$ = computed((get) => {
   });
 });
 
+const onboardingFileClient$ = computed((get) => {
+  return get(apiClient$)(marketingHandoffsContract);
+});
+
+/** Import extra pasted files through the same transport that uploaded them. */
+export const importOnboardingPastedFiles$ = command(
+  async (
+    { get },
+    files: OnboardingDraft["files"],
+    intentId: string,
+    signal: AbortSignal,
+  ) => {
+    const owner = get(authenticatedSessionKey$);
+    const checkOwner = () => {
+      signal.throwIfAborted();
+      if (owner !== get(authenticatedSessionKey$)) {
+        throw new DOMException("Session changed", "AbortError");
+      }
+    };
+    const client = get(onboardingFileClient$);
+    const saved = await accept(
+      client.create({
+        body: {
+          version: 1,
+          prompt: get(onboardingDraft$).prompt,
+          options: {},
+          files,
+        },
+        fetchOptions: { signal, credentials: "include" },
+      }),
+      [200],
+      signal,
+    );
+    checkOwner();
+    const result = await accept(
+      client.import({
+        params: { hash: saved.body.shortHash },
+        body: { intentId },
+        fetchOptions: { signal, credentials: "include" },
+      }),
+      [200],
+      signal,
+    );
+    checkOwner();
+    return result.body.files;
+  },
+);
+
 const uploadOnboardingPastedFile$ = command(
   async (
     { get, set },
@@ -110,7 +159,7 @@ const uploadOnboardingPastedFile$ = command(
       );
     }
     const result = await accept(
-      get(apiClient$)(marketingHandoffsContract).upload({
+      get(onboardingFileClient$).upload({
         body: {
           filename: file.name,
           contentType: file.type,

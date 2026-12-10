@@ -1,7 +1,5 @@
 import { prefillsContract } from "@okouai/api-contracts/client/prefills";
-import { marketingHandoffsContract } from "@okouai/api-contracts/client/marketing-handoffs";
 import type { PrefillManifest } from "@okouai/api-contracts/contracts/prefills";
-import type { MarketingHandoffFile } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { command, computed, state } from "ccstate";
 import { uuidv4 } from "zod";
 import { i18n } from "../../i18n/index.ts";
@@ -11,6 +9,7 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { searchParams$ } from "../route.ts";
+import { importOnboardingPastedFiles$ } from "./onboarding-state.ts";
 
 interface OnboardingPrefill {
   readonly id: string | null;
@@ -73,7 +72,7 @@ const prefillDraft$ = computed((get) => {
 export const createOnboardingPrefillDraft$ = command(
   async (
     { get, set },
-    files: readonly MarketingHandoffFile[],
+    files: readonly PrefillManifest["files"][number][],
     signal: AbortSignal,
   ) => {
     const prefill = get(onboardingPrefill$);
@@ -111,27 +110,15 @@ export const createOnboardingPrefillDraft$ = command(
       return !originalFiles.includes(file);
     });
     if (pastedFiles.length > 0) {
-      const client = get(apiClient$)(marketingHandoffsContract);
-      const saved = await accept(
-        client.create({
-          body: { version: 1, prompt: "", options: {}, files: pastedFiles },
-          fetchOptions: { signal, credentials: "include" },
-        }),
-        [200],
-        signal,
+      imported.push(
+        ...(await set(
+          importOnboardingPastedFiles$,
+          pastedFiles,
+          prefill.intentId,
+          signal,
+        )),
       );
       checkOwner();
-      const result = await accept(
-        client.import({
-          params: { hash: saved.body.shortHash },
-          body: { intentId: prefill.intentId },
-          fetchOptions: { signal, credentials: "include" },
-        }),
-        [200],
-        signal,
-      );
-      checkOwner();
-      imported.push(...result.body.files);
     }
     await set(draft.restoreAttachments$, imported, signal);
     checkOwner();
