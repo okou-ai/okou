@@ -1196,11 +1196,12 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         val query = compose.onNodeWithTag("chat_search_query")
         val filter = compose.onNodeWithTag("connector_filter")
         val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
-        query.performTextReplacement("Calendar")
         filter.performClick()
+        waitText("Meetings and scheduling")
         compose.onNodeWithText("Meetings and scheduling").performClick()
         filter.performClick()
         compose.onNodeWithText("Connected only").performClick()
+        query.performTextReplacement("Calendar")
         waitTag("connector-$CONNECTOR_CALENDAR")
         val rowBounds = calendar.getUnclippedBoundsInRoot()
         val selectedFilters =
