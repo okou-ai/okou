@@ -9,6 +9,7 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.projectHistory
 import android.os.Looper
+import android.text.format.DateFormat
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
@@ -42,6 +43,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
@@ -72,6 +76,24 @@ class SearchInputTest {
         val second = "77777777-7777-4777-8777-777777777772"
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
+        val older = today.minusDays(4)
+        val previousYear = today.minusYears(1).withDayOfYear(180)
+        fun heading(day: LocalDate): String {
+            val skeleton = if (day.year == today.year) "MMMd" else "yMMMd"
+            val pattern = DateFormat.getBestDateTimePattern(Locale.US, skeleton)
+            return day.format(DateTimeFormatter.ofPattern(pattern, Locale.US))
+        }
+        fun assertOlderRows() {
+            val clock =
+                DateFormat.getTimeFormat(compose.activity)
+                    .format(Date.from(older.atTime(12, 0).atZone(zone).toInstant()))
+            compose.onNodeWithText(heading(older)).assertIsDisplayed()
+            compose.onNodeWithText(heading(previousYear)).assertIsDisplayed()
+            compose
+                .onNode(hasText("Launch planning") and hasClickAction())
+                .assertIsDisplayed()
+                .assertTextContains(clock)
+        }
         fun prompt(id: String, sequence: Long, parts: String, day: LocalDate) =
             HistoryEvent.decode(
                 historyEventWire(
@@ -88,6 +110,18 @@ class SearchInputTest {
             """{"type":"file","fileId":"43","filenameSnapshot":"Launch Review.txt","contentType":"text/plain"}"""
         val rows =
             listOf(
+                prompt(
+                    "77777777-7777-4777-8777-777777777773",
+                    34,
+                    """{"type":"text","text":"Launch kickoff"}""",
+                    previousYear,
+                ),
+                prompt(
+                    "77777777-7777-4777-8777-777777777774",
+                    35,
+                    """{"type":"text","text":"Launch planning"}""",
+                    older,
+                ),
                 prompt(first, 36, "$file,$otherFile", today.minusDays(1)),
                 prompt(second, 37, """{"type":"text","text":"Review the draft"},$file""", today),
             )
@@ -127,16 +161,17 @@ class SearchInputTest {
         assertEquals(16.dp, heading.left)
         assertEquals(heading.left, turnRow.getUnclippedBoundsInRoot().left)
         assertEquals(heading.left + 16.dp, turn.getUnclippedBoundsInRoot().left)
+        assertOlderRows()
 
         query.performTextReplacement("draft Launch")
         compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertDoesNotExist()
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(2), 5_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(4), 5_000)
         compose.onNodeWithText("Today").assertIsDisplayed()
         compose.onNodeWithText("Yesterday").assertIsDisplayed()
-        compose.onNodeWithText("Earlier").assertDoesNotExist()
+        assertOlderRows()
         val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))
         matches[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }

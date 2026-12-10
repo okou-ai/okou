@@ -1559,12 +1559,14 @@ matching excerpt. Announce the localized match count through the search
 field's accessibility state. Clearing restores browse and input focus.
 Cross-chat messages use workspace search.
 
-Group both lists by the message's local date, newest first, with Today,
-Yesterday, and Earlier sections like the [artifact catalog](artifacts-and-sharing.md#artifact-catalog).
-Show local time for Today and Yesterday and the localized date for Earlier,
-including the year when it differs from the current year. Use the matched
-message's own time even when the reply and request are on different dates.
-Omit empty groups. Place messages with no usable time in a final
+Group browse and keyword results by the message's local calendar day, newest
+first, using the same headings as the
+[artifact catalog](artifacts-and-sharing.md#artifact-catalog). Show Today and
+Yesterday, then localized month and day for other dates in the current year
+and include the year for dates in other years. Omit weekdays and empty groups.
+Show only the local clock time in each dated row, following the device's hour
+cycle. Use the matched message's own time even when the reply and request are
+on different dates. Place messages with no usable time in a final
 `Date unavailable` section without a row timestamp.
 
 If Find opens before the first transcript is available, use the conversation
@@ -1645,11 +1647,12 @@ are reached through Find.
 - Open Find, jump to a match, return to results and close it while the keyboard
   shows or hides. Verify a fixed horizontal position, retained query and anchor,
   and focus on the active page. Repeat at zero animation scale.
-- Browse and search Find in a conversation that crosses local midnight. Verify
-  dates and row timestamps in both modes. Open a hit below the first section
-  and return to the same row, focus and scroll position. Verify the loading
-  state before the first history read and the empty state after a completed
-  search without hits.
+- Browse and search Find across local midnight and across years. Verify
+  separate day headings for older dates in the current year, headings with a
+  year for other years, and clock times on older rows in both modes. Open a hit
+  below the first section and return to the same row, focus and scroll
+  position. Verify the loading state before the first history read and the
+  empty state after a completed search without hits.
 - Follow a contextual link and return mid-transition. Verify the departing
   transcript remains readable as it fades, Back restores the origin, and motion
   stays inside the detail pane on a wide window. Repeat in RTL and resize

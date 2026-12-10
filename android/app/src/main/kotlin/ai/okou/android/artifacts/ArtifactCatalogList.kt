@@ -4,7 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.LocalActivityDay
+import ai.okou.android.LocalCalendarDay
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
@@ -142,14 +142,8 @@ internal fun ArtifactCatalogBody(
         }
     val localDates = rememberLocalActivityDates()
     val groups =
-        remember(page, query, localDates.today, localDates.yesterday) {
-            page
-                ?.items
-                ?.groupBy { item ->
-                    if (query.keyword.isBlank()) localDates.group(checkNotNull(item.createdAt))
-                    else null
-                }
-                .orEmpty()
+        remember(page, localDates) {
+            localDates.groupByDay(page?.items.orEmpty()) { checkNotNull(it.createdAt) }
         }
     val rowFocus = remember { FocusRequester() }
     val returnRow = returnRequest?.let { request ->
@@ -241,15 +235,14 @@ internal fun ArtifactCatalogBody(
                     failure != ArtifactCatalogFailure.More &&
                         reading == ArtifactCatalogRead.More &&
                         groups.isNotEmpty()
-                groups.entries.forEachIndexed { index, (day, rows) ->
-                    if (day != null) {
-                        item(key = day.name) {
-                            WorkspaceSearchGroupHeading(
-                                stringResource(day.label),
-                                Modifier.padding(horizontal = 16.dp),
-                                topPadding = if (index == 0) 8.dp else 12.dp,
-                            )
-                        }
+                groups.entries.forEachIndexed { index, (groupDay, rows) ->
+                    val day = checkNotNull(groupDay)
+                    item(key = "artifact_day_${day.julianDay}") {
+                        WorkspaceSearchGroupHeading(
+                            localDates.dayLabel(day),
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = if (index == 0) 8.dp else 12.dp,
+                        )
                     }
                     val segmentCount =
                         rows.size + if (loadingMoreInLastGroup && index == groups.size - 1) 1 else 0
@@ -273,15 +266,10 @@ internal fun ArtifactCatalogBody(
                             }
                         ArtifactRow(
                             item = item,
-                            date =
-                                localDates.timestamp(
-                                    checkNotNull(item.createdAt),
-                                    showDay = day == null,
-                                ),
+                            date = localDates.clockTime(checkNotNull(item.createdAt)),
                             selected = item.id == selectedId,
                             model = model,
                             segmented = SegmentedRowPosition(rowIndex, segmentCount),
-                            topOffset = if (day == null) 8.dp else 0.dp,
                             modifier = focusModifier,
                         ) {
                             val visit =
@@ -322,14 +310,14 @@ internal fun ArtifactCatalogBody(
     }
 }
 
-private fun Map<LocalActivityDay?, List<ArtifactItem>>.returnRow(
+private fun Map<LocalCalendarDay?, List<ArtifactItem>>.returnRow(
     openingKey: String,
     openingIndex: Int?,
 ): RowPosition? {
     var firstRowIndex = 0
     var nearest: RowPosition? = null
-    for ((day, rows) in this) {
-        if (day != null) firstRowIndex++
+    for (rows in values) {
+        firstRowIndex++
         val index = rows.indexOfFirst { it.id == openingKey }
         if (index >= 0) return RowPosition(openingKey, firstRowIndex + index)
         if (openingIndex != null) {
@@ -379,7 +367,6 @@ private fun ArtifactRow(
     selected: Boolean,
     model: ArtifactCatalogModel?,
     segmented: SegmentedRowPosition,
-    topOffset: Dp,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -389,7 +376,6 @@ private fun ArtifactRow(
         onClick = onClick,
         modifier = modifier.testTag("artifact_row"),
         segmented = segmented,
-        topOffset = topOffset,
         leading = { ArtifactThumbnail(item, model) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))

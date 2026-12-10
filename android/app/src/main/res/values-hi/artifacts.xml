@@ -22,7 +22,6 @@
     <string name="artifact_shared_chat">साझा बातचीत</string>
     <string name="artifact_today">आज</string>
     <string name="artifact_yesterday">कल</string>
-    <string name="artifact_earlier">इससे पहले</string>
     <string name="artifact_select_prompt">पूर्वावलोकन के लिए कोई आर्टिफ़ैक्ट चुनें</string>
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">अभी कोई आर्टिफ़ैक्ट नहीं है</string>

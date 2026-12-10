@@ -22,7 +22,6 @@
     <string name="artifact_shared_chat">共享对话</string>
     <string name="artifact_today">今天</string>
     <string name="artifact_yesterday">昨天</string>
-    <string name="artifact_earlier">更早</string>
     <string name="artifact_select_prompt">选择成果查看详情</string>
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">还没有成果</string>

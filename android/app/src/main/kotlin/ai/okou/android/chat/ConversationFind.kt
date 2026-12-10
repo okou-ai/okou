@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
-import ai.okou.android.LocalActivityDay
+import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -695,8 +695,8 @@ internal fun ConversationFind(
     val results = visit.results
     val dates = rememberLocalActivityDates()
     val groups =
-        remember(results, dates.today, dates.yesterday) {
-            results.orEmpty().groupBy { result -> result.occurredAtMillis?.let(dates::group) }
+        remember(results, dates) {
+            dates.groupByDay(results.orEmpty()) { it.occurredAtMillis }
         }
     val matchCount = results?.size?.takeIf { keyword.isNotEmpty() }
     val announcement = matchCount?.let {
@@ -787,11 +787,10 @@ internal fun ConversationFind(
                     }
                 }
                 groups.entries.forEachIndexed { groupIndex, (day, matches) ->
-                    item(key = "find_day_${day?.name.orEmpty()}") {
+                    item(key = "find_day_${day?.julianDay ?: "unavailable"}") {
                         WorkspaceSearchGroupHeading(
-                            stringResource(
-                                day?.label ?: R.string.conversation_find_date_unavailable,
-                            ),
+                            day?.let(dates::dayLabel)
+                                ?: stringResource(R.string.conversation_find_date_unavailable),
                             Modifier.padding(horizontal = 16.dp),
                             topPadding = if (groupIndex == 0) 8.dp else 12.dp,
                         )
@@ -812,10 +811,7 @@ internal fun ConversationFind(
                             result,
                             SegmentedRowPosition(index, matches.size),
                             browsing = keyword.isEmpty(),
-                            timestamp =
-                                result.occurredAtMillis?.let {
-                                    dates.timestamp(it, showDay = false)
-                                },
+                            timestamp = result.occurredAtMillis?.let(dates::clockTime),
                             inlineTime = inlineTime,
                             modifier = focusModifier,
                             onClick = {
@@ -830,7 +826,7 @@ internal fun ConversationFind(
     }
 }
 
-private fun Map<LocalActivityDay?, List<FindResult>>.findRowPosition(
+private fun Map<LocalCalendarDay?, List<FindResult>>.findRowPosition(
     key: String,
 ): DirectoryReturnFocus.RowPosition? {
     var offset = 0

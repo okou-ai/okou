@@ -226,7 +226,7 @@ internal fun ArtifactPreview(
                             stringResource(
                                 R.string.artifact_metadata,
                                 kind,
-                                dates.timestamp(it, showDay = true),
+                                dates.timestamp(it),
                             )
                         } ?: kind
                     Text(

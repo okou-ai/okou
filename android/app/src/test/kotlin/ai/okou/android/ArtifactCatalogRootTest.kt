@@ -25,6 +25,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
@@ -90,7 +91,12 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.security.Security
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
@@ -2180,8 +2186,16 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(16.dp, today.top - filters.bottom)
         val nextDay =
             compose.onNodeWithText("Yesterday").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val earlier =
-            compose.onNodeWithText("Earlier").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val slidesDay =
+            compose
+                .onNodeWithText(olderArtifactHeading(fixture.slides))
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val imageDay =
+            compose
+                .onNodeWithText(olderArtifactHeading(fixture.image))
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
         assertEquals("Title bounds $title in row $first", 72.dp, first.height)
         assertTrue(title.top - first.top >= 10.dp)
         assertEquals(68.dp, title.left - first.left)
@@ -2189,7 +2203,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(12.dp, nextDay.top - first.bottom)
         assertEquals(first.left, today.left)
         assertEquals(today.left, nextDay.left)
-        assertEquals(today.left, earlier.left)
+        assertTrue(nextDay.top < slidesDay.top && slidesDay.top < imageDay.top)
+        assertEquals(today.left, slidesDay.left)
+        assertEquals(today.left, imageDay.left)
     }
 
     @Test
@@ -2247,11 +2263,12 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.summary.title)
         compose.onNodeWithText("Today").assertIsDisplayed()
         compose.onNodeWithText("Yesterday").assertIsDisplayed()
-        compose.onNodeWithText("Earlier").assertIsDisplayed()
+        compose.onNodeWithText(olderArtifactHeading(fixture.slides)).assertIsDisplayed()
         compose.onNodeWithText(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         compose.onNodeWithTag("chat_search_query").performTextReplacement("Product launch")
+        compose.waitUntilDoesNotExist(hasText(fixture.checklist.title), 10_000)
         awaitText(fixture.summary.title)
-        compose.onNodeWithText("Yesterday").assertDoesNotExist()
+        compose.onNodeWithText("Yesterday").assertIsDisplayed()
         compose.onNodeWithText(fixture.summary.title).performClick()
         awaitText("Preview only", partial = true)
         val previewTitleLayouts = mutableListOf<TextLayoutResult>()
@@ -2294,12 +2311,23 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
             openArtifactsHub()
+            awaitText(fixture.checklist.title)
 
             val query = compose.onNodeWithTag("chat_search_query")
             query.performTextReplacement("launch")
+            compose.waitUntilDoesNotExist(hasText(fixture.checklist.title), 10_000)
             awaitText(fixture.summary.title)
             val image = compose.onNodeWithText(fixture.image.title)
-            compose.onNodeWithTag("artifact_list").performScrollToNode(hasText(fixture.image.title))
+            val list = compose.onNodeWithTag("artifact_list")
+            compose.onNodeWithText("Yesterday").assertIsDisplayed()
+            val dateHeading = olderArtifactHeading(fixture.image)
+            list.performScrollToNode(hasText(dateHeading))
+            compose.onNodeWithText(dateHeading).assertIsDisplayed()
+            list.performScrollToNode(hasText(fixture.image.title))
+            val imageClock =
+                DateFormat.getTimeFormat(compose.activity)
+                    .format(Date.from(Instant.parse(fixture.image.date)))
+            image.assertTextContains("Image · $imageClock")
             image.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             val rowBounds = image.assertIsFocused().getUnclippedBoundsInRoot()
             image.performClick()
@@ -2307,11 +2335,18 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
 
             query.assertTextContains("launch").assertIsNotFocused()
-            compose.onNodeWithText("Yesterday").assertDoesNotExist()
             assertEquals(rowBounds, image.assertIsFocused().getUnclippedBoundsInRoot())
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    private fun olderArtifactHeading(item: ArtifactApiFixture.Item): String {
+        val zone = ZoneId.systemDefault()
+        val day = Instant.parse(item.date).atZone(zone).toLocalDate()
+        val skeleton = if (day.year == LocalDate.now(zone).year) "MMMd" else "yMMMd"
+        val pattern = DateFormat.getBestDateTimePattern(Locale.US, skeleton)
+        return day.format(DateTimeFormatter.ofPattern(pattern, Locale.US))
     }
 
     @Test
