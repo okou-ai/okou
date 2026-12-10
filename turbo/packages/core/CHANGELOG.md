@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.938.0](https://github.com/okou-ai/okou/compare/core-v8.937.0...core-v8.938.0) (2026-12-10)
+
+
+### Features
+
+* add nano banana 3 image generation ([#55473](https://github.com/okou-ai/okou/issues/55473)) ([22f7a6c](https://github.com/okou-ai/okou/commit/22f7a6c27b20c0930d4165128dea0b9535a61a12))
+
+
+### Bug Fixes
+
+* **app:** align channel app illustrations and enable staff rollout ([#55504](https://github.com/okou-ai/okou/issues/55504)) ([294bc5f](https://github.com/okou-ai/okou/commit/294bc5fd806397b4da011f422c87c35c770737c9))
+* show byte progress for parallel publication downloads ([#55489](https://github.com/okou-ai/okou/issues/55489)) ([325caa2](https://github.com/okou-ai/okou/commit/325caa2ba0cdf0e8dc49a39ed1dd98099c87f8e4))
+
+
+### Refactoring
+
+* remove audience restrictions on feature switch overrides ([#55508](https://github.com/okou-ai/okou/issues/55508)) ([5af30fa](https://github.com/okou-ai/okou/commit/5af30fa33973b37b92c54cc8d24750c83d7c65a0))
+* remove daily checkins feature switch ([#55515](https://github.com/okou-ai/okou/issues/55515)) ([2c106c3](https://github.com/okou-ai/okou/commit/2c106c3da1f89c886bd8b1bee90be65cca260bc1))
+* remove marketing prefill feature switch ([#55509](https://github.com/okou-ai/okou/issues/55509)) ([4e5a7bd](https://github.com/okou-ai/okou/commit/4e5a7bdaa262fb6f658b0346dbb475675bc5cb3a))
+* remove okou admin connector feature switch ([#55503](https://github.com/okou-ai/okou/issues/55503)) ([69d08e1](https://github.com/okou-ai/okou/commit/69d08e19a66117049d87e53162163058d0c7d788))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.14.0
+
 ## [8.937.0](https://github.com/okou-ai/okou/compare/core-v8.936.1...core-v8.937.0) (2026-12-10)
 
 
