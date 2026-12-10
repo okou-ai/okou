@@ -4,7 +4,7 @@ import { WebSocketServer } from "ws";
 import { ControlWire, record } from "./wire";
 import { WindowScope } from "./scope";
 import { ProxyPeer } from "./peer";
-import type { ProxyExit, TimedProxyExit } from "./diagnostic";
+import type { ProxyExit, TimedProxyExit } from "../proxy-exit";
 
 export interface ProxyConfiguration {
   readonly cdpUrl: string;

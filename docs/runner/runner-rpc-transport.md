@@ -71,6 +71,26 @@ before recommending a physical-port change.
 
 ## Guest boundary
 
+`okou browser use`, `new`, and `restart` attach the driver through a Guest-local
+relay after their 52001 control calls. `/usr/local/bin/runner-rpc-client
+browser-bridge --ready-fd <fd>` binds an ephemeral `127.0.0.1` port and writes
+one `{"port":<number>}` JSON line to an inherited writable pipe or socket above
+standard I/O. It closes that descriptor before relaying bytes to host CID 2,
+port 52002. The CLI supplies only the readiness descriptor. The Runner owns CDP
+authorization, filtering, and proxy exit diagnostics. The CLI uses
+`browser.diagnose` on 52001 for those diagnostics.
+
+The CLI launches the relay as a managed Guest task with standard I/O detached
+from the foreground command. The relay accepts up to 16 concurrent local
+connections and exits after 30 seconds without a first connection or five
+seconds after the last closes. The idle grace allows a driver reachability probe
+before the real WebSocket. A TCP probe that sends no request closes promptly.
+Once the client finishes uploading request bytes, the relay allows up to five
+seconds for the Runner response to drain. This bounds cleanup when Firecracker
+holds the host read side open after Guest write shutdown. Runner EOF ends the
+connection even if the Guest write side is still open. Signals or Run teardown
+close the relay and its connections.
+
 The default, no-argument `/usr/local/bin/runner-rpc-client` mode takes one JSON envelope on stdin,
 terminated by EOF:
 

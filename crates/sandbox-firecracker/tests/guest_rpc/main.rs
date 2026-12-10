@@ -6,11 +6,13 @@ use std::{error::Error, io, path::PathBuf, time::Duration};
 
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
 use sandbox::{
-    EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, ExecTermination, FactoryConfig, HomeDriveConfig,
-    ResourceLimits, RuntimeConfig, Sandbox, SandboxConfig, SandboxRuntime, SnapshotRef,
+    EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, ExecTermination, FactoryConfig, GuestRpcStream,
+    HomeDriveConfig, ResourceLimits, RuntimeConfig, Sandbox, SandboxConfig, SandboxRuntime,
+    SnapshotRef,
 };
 use sandbox_firecracker::FirecrackerRuntime;
 use serde_json::{Value, json, value::RawValue};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 type TestResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -195,7 +197,116 @@ async fn exercise_requests(sandbox: &dyn Sandbox, run: &str) -> TestResult<()> {
         }
         drop(writer);
     }
-    exercise_stream_request(sandbox, run).await
+    exercise_stream_request(sandbox, run).await?;
+    exercise_browser_bridge(sandbox, run).await
+}
+
+// Pass a real inherited pipe to the packaged relay, and hold both TCP clients
+// open while the host verifies each stream on the separate Browser ingress.
+const BROWSER_BRIDGE_GUEST: &str = r#"
+import json, os, signal, socket, subprocess
+
+read_fd, write_fd = os.pipe()
+with subprocess.Popen(
+    ["/usr/local/bin/runner-rpc-client", "browser-bridge", "--ready-fd", str(write_fd)],
+    pass_fds=(write_fd,),
+) as bridge:
+    os.close(write_fd)
+    try:
+        with os.fdopen(read_fd, "rb") as ready:
+            port = json.loads(ready.read())["port"]
+        address = ("127.0.0.1", port)
+        with socket.create_connection(address, timeout=5) as first:
+            first.sendall(b"first!")
+            first.shutdown(socket.SHUT_WR)
+            with socket.create_connection(address, timeout=8) as second:
+                second.sendall(b"second")
+                second.shutdown(socket.SHUT_WR)
+                with first.makefile("rb") as response:
+                    assert response.read() == b"first!"
+                with second.makefile("rb") as response:
+                    assert response.read() == b"second"
+        bridge.send_signal(signal.SIGTERM)
+        assert bridge.wait(timeout=5) == 0
+    finally:
+        if bridge.poll() is None:
+            bridge.kill()
+"#;
+
+async fn exercise_browser_bridge(sandbox: &dyn Sandbox, run: &str) -> TestResult<()> {
+    let endpoint = sandbox
+        .browser_cdp(run)
+        .ok_or_else(|| io::Error::other("missing Browser CDP endpoint"))?;
+    let acceptor = endpoint.arm()?;
+    let command = format!("python3 -c '{BROWSER_BRIDGE_GUEST}'");
+    let request = ExecRequest {
+        cmd: &command,
+        timeout: Duration::from_secs(15),
+        env: &[],
+        sudo: false,
+        expected_exit_codes: &[],
+        stdin_bytes: None,
+        output_limits: EXEC_OUTPUT_LIMIT_64_KIB,
+    };
+    let host = async {
+        let mut first = acceptor.accept().await?;
+        let mut second = acceptor.accept().await?;
+        let sandbox_id = sandbox.id();
+        if first.sandbox_id != sandbox_id || second.sandbox_id != sandbox_id {
+            return Err(io::Error::other("unexpected Browser CDP sandbox identity"));
+        }
+        let (first_input, second_input) = tokio::try_join!(
+            echo_browser_stream(&mut *first.stream),
+            echo_browser_stream(&mut *second.stream),
+        )?;
+        if first_input == second_input {
+            return Err(io::Error::other("Browser bridge mixed concurrent streams"));
+        }
+        Ok((first, second))
+    };
+    let result = tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::join!(sandbox.exec(&request), host)
+    })
+    .await;
+    endpoint.disarm();
+    let (guest, host) = result?;
+    let guest = guest?;
+    if !matches!(guest.termination, ExecTermination::Exited { exit_code: 0 })
+        || !guest.stdout.is_empty()
+        || !guest.stderr.is_empty()
+    {
+        return Err(io::Error::other(format!(
+            "native Browser bridge failed: {:?}: {}",
+            guest.termination,
+            String::from_utf8_lossy(&guest.stderr),
+        ))
+        .into());
+    }
+    drop(host?);
+    Ok(())
+}
+
+async fn echo_browser_stream(stream: &mut dyn GuestRpcStream) -> io::Result<[u8; 6]> {
+    let mut request = [0; 6];
+    // Firecracker delivers host EOF to the Guest. The reverse half-close is
+    // not forwarded, so the Runner's reply must follow a complete request.
+    stream.read_exact(&mut request).await?;
+    match &request {
+        b"first!" => {
+            stream.write_all(&request).await?;
+            stream.shutdown().await?;
+        }
+        b"second" => {
+            stream.write_all(&request).await?;
+            // Hold the Runner write half open. The relay must drain the reply
+            // and retire the connection when its response deadline expires.
+            if stream.read(&mut [0]).await? != 0 {
+                return Err(io::Error::other("Browser bridge did not retire the stream"));
+            }
+        }
+        _ => return Err(io::Error::other("unexpected Browser bridge payload")),
+    }
+    Ok(request)
 }
 
 async fn exercise_stream_request(sandbox: &dyn Sandbox, run: &str) -> TestResult<()> {
