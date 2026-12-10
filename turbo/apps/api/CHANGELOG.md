@@ -11,6 +11,20 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.10.2](https://github.com/okou-ai/okou/compare/api-v3.10.1...api-v3.10.2) (2026-12-10)
+
+
+### Refactoring
+
+* **chat-events:** complete chat event v9 transition cleanup ([#55366](https://github.com/okou-ai/okou/issues/55366)) ([2fd4b84](https://github.com/okou-ai/okou/commit/2fd4b84deb48851db13cf5de4d3da5360baf0a90))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.5.3
+
 ## [3.10.1](https://github.com/okou-ai/okou/compare/api-v3.10.0...api-v3.10.1) (2026-12-09)
 
 

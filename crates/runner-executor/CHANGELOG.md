@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.4...runner-executor-v0.30.5) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
 ## [0.30.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.3...runner-executor-v0.30.4) (2026-12-09)
 
 
