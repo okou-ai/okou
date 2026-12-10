@@ -537,6 +537,18 @@ same 90ms exit and 160ms entry fades at a fixed horizontal position. Keyboard
 insets can reflow the pane during the fade. Window or pane resizing settles
 directly to the destination.
 
+For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
+use standard easing to scale the current page from 100% to 90% and round its
+corners from 0dp to 24dp. Move the page away from the physical swipe edge.
+Limit the offset to half the width freed by scaling, less an 8dp gap, with
+a minimum of zero. When no swipe edge is supplied, move toward the logical
+end. Fade the black scrim over the source from 10% to transparent. Keep the
+page and source inside the same viewport. On cancel, reverse to the original
+position. On completion, keep the destination stationary and fade the
+departing page from its current geometry over 120–250ms, proportional to the
+remaining distance. Workspace Search uses the existing fade-through and
+toolbar geometry along the gesture instead of the page transform.
+
 ### Adaptive panel transitions
 
 Within a `SettingsSheet`, a child level and its parent use
