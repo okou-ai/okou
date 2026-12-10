@@ -11,12 +11,7 @@ import {
   takePresentationCheckoutReturn$,
 } from "./presentation-checkout-return.ts";
 
-const COMPOSER_CREATE_MODES = [
-  "presentation",
-  "document",
-  "image",
-  "report",
-] as const;
+const COMPOSER_CREATE_MODES = ["presentation", "document", "image"] as const;
 
 export const PRESENTATION_SLIDE_COUNTS = [
   "auto",

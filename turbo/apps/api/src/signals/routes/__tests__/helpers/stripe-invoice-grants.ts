@@ -122,7 +122,6 @@ export function createInvoiceGrantFixture(context: TestContext) {
   async function workspace() {
     mockNow(Date.parse("2026-06-01T12:00:00.000Z"));
     webhooks.configureStripeBillingEnv();
-    mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "true");
     mockEnv("OKOU_PRICE_PLAN_GRANT_PRO", proPrice);
     mockEnv("OKOU_PRICE_PLAN_GRANT_TEAM", teamPrice);
     mockEnv("OKOU_PRICE_CREDIT_SINGLE", singleCreditPrice);

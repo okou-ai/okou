@@ -1,4 +1,3 @@
-import { env } from "../../lib/env";
 import {
   getStartedClaimSchema,
   getStartedQuestKeySchema,
@@ -32,32 +31,20 @@ const summary = object({
       pending: number(),
       offer: number(),
       offeredCount: number(),
-      covered: number(),
     }),
   ),
   recent: array(getStartedClaimSchema),
 });
 
 function advertisedCredits(
-  offer: { covered: number; offer: number; offeredCount: number } | undefined,
-  rule: { readonly amount: number; readonly limit: number | null },
+  offer: { offer: number; offeredCount: number } | undefined,
+  fallbackAmount: number,
   catalogAmount: number | undefined,
 ) {
   if (offer && offer.offeredCount > 0) {
     return offer.offer;
   }
-  if (catalogAmount !== undefined) {
-    return catalogAmount;
-  }
-  const mode = env("OKOU_TASK_INVOICE_OFFERS_ONLY");
-  if (
-    mode === "true" ||
-    (mode === "capped-tasks" && rule.limit !== null) ||
-    (offer?.covered ?? 0) > 0
-  ) {
-    return offer?.offer ?? 0;
-  }
-  return rule.amount;
+  return catalogAmount ?? fallbackAmount;
 }
 
 export const readGetStartedStatus$ = command(
@@ -131,8 +118,6 @@ export const readGetStartedStatus$ = command(
       'completed',(SELECT count(*) FROM completions c WHERE c.quest_key=k.quest_key),
       'paid',(SELECT count(*) FROM paid p WHERE p.quest_key=k.quest_key),
       'credits',COALESCE((SELECT sum(reward_amount) FROM paid p WHERE p.quest_key=k.quest_key),0),
-      'covered',(SELECT count(*) FROM latest_offers o WHERE o.quest_key=k.quest_key) +
-        (SELECT count(*) FROM paid p WHERE p.org_id=${orgId} AND p.quest_key=k.quest_key AND left(p.reward_key,1)='['),
       'offer',COALESCE((SELECT credits FROM offers o WHERE o.quest_key=k.quest_key ORDER BY created_at DESC,invoice_id DESC LIMIT 1),0),
       'offeredCount',(SELECT count(*) FROM offers o WHERE o.quest_key=k.quest_key),
       'pending',(SELECT count(*) FROM pending p WHERE p.quest_key=k.quest_key))) FROM keys k),'[]') AS groups,
@@ -171,7 +156,11 @@ export const readGetStartedStatus$ = command(
               : Math.min(group?.completed ?? 0, rule.limit ?? Infinity);
           return {
             key,
-            rewardAmount: advertisedCredits(group, rule, catalog?.rewards[key]),
+            rewardAmount: advertisedCredits(
+              group,
+              rule.amount,
+              catalog?.rewards[key],
+            ),
             offeredCount: group?.offeredCount ?? 0,
             rewardTarget: rule.target,
             limit: rule.limit,

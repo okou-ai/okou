@@ -7,7 +7,6 @@ import { pathToFileURL } from "node:url";
 import { and, count, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
   chatEvents,
@@ -520,21 +519,16 @@ async function cleanupExistingBenchThreads(
   });
   if (runIds.length > 0) {
     // The winning parent set owns the cleanup; NO ACTION FKs are checked only
-    // after both child streams complete. No extra transaction or lock.
+    // after the child stream completes. No extra transaction or lock.
     await database.execute(sql`WITH removed_runs AS (
         DELETE FROM ${agentRuns}
         WHERE ${agentRuns.id} = ANY(${sql.param(runIds)}::uuid[])
         RETURNING ${agentRuns.id} AS id
-      ), removed_callbacks AS (
-        DELETE FROM ${agentRunCallbacks}
-        WHERE ${agentRunCallbacks.runId} IN (SELECT id FROM removed_runs)
-        RETURNING ${agentRunCallbacks.id}
       ), detached_usage AS (
         UPDATE ${usageEvent} SET ${sql.identifier(usageEvent.runId.name)} = NULL
         WHERE ${usageEvent.runId} IN (SELECT id FROM removed_runs)
         RETURNING ${usageEvent.id}
-      ) SELECT (SELECT count(*) FROM removed_callbacks) +
-        (SELECT count(*) FROM detached_usage) AS cleaned`);
+      ) SELECT (SELECT count(*) FROM detached_usage) AS cleaned`);
   }
   const detachedBindings = database
     .$with("detached_bindings")

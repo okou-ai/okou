@@ -1949,7 +1949,6 @@
       "add": "Hinzufügen",
       "configureModel": "Modell konfigurieren",
       "create": {
-        "reportPrompt": "Beschreibe das Thema, die Zielgruppe und die Quellen für deinen Bericht.",
         "slideCount": "Folienanzahl",
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"
@@ -2742,7 +2741,6 @@
         "document": "Dokument",
         "image": "Bild",
         "presentation": "Folien",
-        "report": "Bericht",
         "visualization": "Visualisierung",
         "website": "Website",
         "workflow": "Workflow"

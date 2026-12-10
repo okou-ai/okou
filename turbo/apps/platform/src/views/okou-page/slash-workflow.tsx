@@ -4,7 +4,6 @@ import type { ComponentProps, ReactNode, Ref } from "react";
 // and the slash template panel can both reuse them without an import cycle.
 import {
   ChartNoAxesCombined,
-  ClipboardList,
   FileText,
   Globe,
   Image,
@@ -20,7 +19,6 @@ export const COMPOSER_CREATE_ICONS = {
   image: Image,
   presentation: Presentation,
   document: FileText,
-  report: ClipboardList,
   website: Globe,
   visualization: ChartNoAxesCombined,
 } as const;

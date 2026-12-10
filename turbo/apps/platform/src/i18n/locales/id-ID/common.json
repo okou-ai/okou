@@ -1942,7 +1942,6 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
-        "reportPrompt": "Jelaskan topik, audiens, dan sumber untuk laporan Anda.",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
@@ -2719,7 +2718,6 @@
         "document": "Dokumen",
         "image": "Gambar",
         "presentation": "Slide",
-        "report": "Laporan",
         "visualization": "Visualisasi",
         "website": "Situs web",
         "workflow": "Alur kerja"

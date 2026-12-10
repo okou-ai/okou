@@ -2,8 +2,8 @@ use guest_contracts::storage_resources::{
     StorageControlTimingMetadata, StorageResourceAvailability, StorageResourceUsage,
 };
 use sandbox::{
-    StorageManifestGuestTiming, StorageManifestPayload, StorageManifestRequestTiming,
-    StorageManifestResources,
+    StorageManifestGuestTiming, StorageManifestPayload, StorageManifestPipelineContinuation,
+    StorageManifestPipelineGate, StorageManifestRequestTiming, StorageManifestResources,
 };
 use std::io;
 use std::sync::Arc;
@@ -56,6 +56,15 @@ pub struct GuestStorageManifestPipelineOutcome {
     /// Elapsed wall time anchored right before this batch's request write
     /// through result decode (at least `guest_duration_ms` when available).
     pub duration: Duration,
+}
+
+/// Batch outcomes and continuation status returned by
+/// [`GuestControlClient::guest_storage_manifest_pipeline_with_gate`].
+pub struct GuestStorageManifestGatedPipelineResult {
+    /// Completed or failed batch outcomes in request order.
+    pub outcomes: Vec<GuestStorageManifestPipelineOutcome>,
+    /// Readiness-gate continuation status when prefix batches succeeded.
+    pub continuation: StorageManifestPipelineContinuation,
 }
 
 /// Owned result of the fixed guest storage-manifest helper.
@@ -260,11 +269,54 @@ impl GuestControlClient {
         requests: &[GuestStorageManifestPipelineRequest<'_>],
         timings: &mut [StorageManifestRequestTiming],
     ) -> Vec<GuestStorageManifestPipelineOutcome> {
+        self.guest_storage_manifest_pipeline_with_gate(requests, None, timings)
+            .await
+            .outcomes
+    }
+
+    /// Apply a sequence of bounded storage manifests with an optional
+    /// readiness gate before transmitting `gate.batch_index`.
+    ///
+    /// When `gate.ready` resolves to `true` while batch `gate.batch_index - 1`
+    /// is still in flight, batch `gate.batch_index` is transmitted immediately
+    /// over `0x2A` (`after_seq = predecessor.seq`). If `gate.ready` resolves to
+    /// `false` or drops while the predecessor is in flight, the predecessor is
+    /// still awaited to completion and no gated batch is transmitted. If the
+    /// predecessor finishes before `gate.ready`, a failed predecessor returns
+    /// immediately while a succeeded predecessor awaits `gate.ready` and starts
+    /// batch `gate.batch_index` with a fresh `0x18` frame on `Ok(true)`.
+    pub async fn guest_storage_manifest_pipeline_with_gate(
+        &self,
+        requests: &[GuestStorageManifestPipelineRequest<'_>],
+        mut gate: Option<StorageManifestPipelineGate>,
+        timings: &mut [StorageManifestRequestTiming],
+    ) -> GuestStorageManifestGatedPipelineResult {
         for timing in timings.iter_mut() {
             *timing = StorageManifestRequestTiming::default();
         }
+        if let Some(active_gate) = &gate
+            && (active_gate.batch_index == 0 || active_gate.batch_index >= requests.len())
+        {
+            return GuestStorageManifestGatedPipelineResult {
+                outcomes: vec![GuestStorageManifestPipelineOutcome {
+                    result: Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!(
+                            "invalid storage manifest pipeline gate index {} for {} batches",
+                            active_gate.batch_index,
+                            requests.len()
+                        ),
+                    )),
+                    duration: Duration::ZERO,
+                }],
+                continuation: StorageManifestPipelineContinuation::Completed,
+            };
+        }
         let Some(first_request) = requests.first() else {
-            return Vec::new();
+            return GuestStorageManifestGatedPipelineResult {
+                outcomes: Vec::new(),
+                continuation: StorageManifestPipelineContinuation::Completed,
+            };
         };
 
         let mut outcomes = Vec::with_capacity(requests.len());
@@ -278,58 +330,171 @@ impl GuestControlClient {
                         result: Err(error),
                         duration,
                     });
-                    return outcomes;
+                    return GuestStorageManifestGatedPipelineResult {
+                        outcomes,
+                        continuation: StorageManifestPipelineContinuation::Completed,
+                    };
                 }
             };
 
         let mut active = Some(first);
         let mut prefetched: Option<InFlightStorageBatch> = None;
+        let mut continuation = StorageManifestPipelineContinuation::Completed;
 
         while let Some(current) = active.take() {
-            let next_idx = current.index + 1;
-            let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
-            if prefetched.is_none()
-                && let Some(next_req) = requests.get(next_idx)
-            {
-                match send_pipeline_batch(
-                    &self.shared,
-                    next_idx,
-                    next_req,
-                    Some(current.seq),
-                    timings.get_mut(next_idx),
-                )
-                .await
-                {
-                    Ok(next_inflight) => prefetched = Some(next_inflight),
-                    Err(error) => prefetch_write_error = Some(error),
-                }
-            }
-
             let current_idx = current.index;
             let Some(current_req) = requests.get(current_idx) else {
                 break;
             };
-            let (outcome, received_wire_reply) =
+            let next_idx = current_idx + 1;
+
+            let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
+            let mut gate_stop: Option<StorageManifestPipelineContinuation> = None;
+
+            let (outcome, received_wire_reply) = if prefetched.is_none()
+                && let Some(mut active_gate) =
+                    gate.take_if(|active_gate| active_gate.batch_index == next_idx)
+            {
+                let Some(next_req) = requests.get(next_idx) else {
+                    break;
+                };
+                let InFlightStorageBatch {
+                    index: _,
+                    seq: current_seq,
+                    request_timeout: _,
+                    budget: current_budget,
+                    rx: current_rx,
+                    _pending_guard,
+                    write_started: current_write_started,
+                    response_wait_started: current_response_wait_started,
+                } = current;
+                let current_response = await_pending_response(current_rx, &current_budget);
+                tokio::pin!(current_response);
+
+                enum GateRace {
+                    CurrentFinished(io::Result<RawMessage>),
+                    GateResolved(Result<bool, oneshot::error::RecvError>),
+                }
+
+                let race = tokio::select! {
+                    biased;
+                    response = &mut current_response => GateRace::CurrentFinished(response),
+                    ready = &mut active_gate.ready => GateRace::GateResolved(ready),
+                };
+
+                match race {
+                    GateRace::CurrentFinished(response) => {
+                        let (outcome, _received_wire_reply) = decode_pipeline_response(
+                            response,
+                            current_req.run_id,
+                            current_write_started,
+                            current_response_wait_started,
+                            timings.get_mut(current_idx),
+                        );
+                        drop(_pending_guard);
+                        let succeeded = pipeline_outcome_succeeded(&outcome);
+                        outcomes.push(outcome);
+                        if !succeeded {
+                            break;
+                        }
+                        match active_gate.ready.await {
+                            Ok(true) => {
+                                match send_pipeline_batch(
+                                    &self.shared,
+                                    next_idx,
+                                    next_req,
+                                    None,
+                                    timings.get_mut(next_idx),
+                                )
+                                .await
+                                {
+                                    Ok(next_inflight) => active = Some(next_inflight),
+                                    Err((error, duration)) => {
+                                        outcomes.push(GuestStorageManifestPipelineOutcome {
+                                            result: Err(error),
+                                            duration,
+                                        });
+                                        break;
+                                    }
+                                }
+                            }
+                            Ok(false) => {
+                                continuation = StorageManifestPipelineContinuation::Declined;
+                                break;
+                            }
+                            Err(_) => {
+                                continuation = StorageManifestPipelineContinuation::Lost;
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    GateRace::GateResolved(gate_result) => {
+                        match gate_result {
+                            Ok(true) => {
+                                match send_pipeline_batch(
+                                    &self.shared,
+                                    next_idx,
+                                    next_req,
+                                    Some(current_seq),
+                                    timings.get_mut(next_idx),
+                                )
+                                .await
+                                {
+                                    Ok(next_inflight) => prefetched = Some(next_inflight),
+                                    Err(error) => prefetch_write_error = Some(error),
+                                }
+                            }
+                            Ok(false) => {
+                                gate_stop = Some(StorageManifestPipelineContinuation::Declined);
+                            }
+                            Err(_) => {
+                                gate_stop = Some(StorageManifestPipelineContinuation::Lost);
+                            }
+                        }
+
+                        let response = current_response.await;
+                        let finished = decode_pipeline_response(
+                            response,
+                            current_req.run_id,
+                            current_write_started,
+                            current_response_wait_started,
+                            timings.get_mut(current_idx),
+                        );
+                        drop(_pending_guard);
+                        finished
+                    }
+                }
+            } else {
+                if prefetched.is_none()
+                    && let Some(next_req) = requests.get(next_idx)
+                {
+                    match send_pipeline_batch(
+                        &self.shared,
+                        next_idx,
+                        next_req,
+                        Some(current.seq),
+                        timings.get_mut(next_idx),
+                    )
+                    .await
+                    {
+                        Ok(next_inflight) => prefetched = Some(next_inflight),
+                        Err(error) => prefetch_write_error = Some(error),
+                    }
+                }
                 finish_pipeline_batch(current, current_req.run_id, timings.get_mut(current_idx))
-                    .await;
-            let succeeded = matches!(
-                &outcome.result,
-                Ok(result) if result.termination == ExecTermination::Exited { exit_code: 0 }
-            );
+                    .await
+            };
+
+            let succeeded = pipeline_outcome_succeeded(&outcome);
             outcomes.push(outcome);
 
             if !succeeded {
-                if received_wire_reply
-                    && let Some(next) = prefetched.take()
-                    && let Ok(drain_budget) =
-                        RequestBudget::new(next.request_timeout.min(PIPELINE_ABORT_DRAIN_TIMEOUT))
-                {
-                    // Guest aborts the already-queued successor without spawning
-                    // a helper; draining that MSG_ERROR completes
-                    // NormalOperationToken[i+1] so the connection returns to
-                    // Idle while bounding any stalled-peer wait to 5 seconds.
-                    let _ = await_pending_response(next.rx, &drain_budget).await;
-                }
+                drain_aborted_prefetch(received_wire_reply, prefetched.take()).await;
+                break;
+            }
+            if let Some(stop) = gate_stop {
+                continuation = stop;
                 break;
             }
 
@@ -341,19 +506,13 @@ impl GuestControlClient {
                 break;
             }
 
-            if let Some(mut next) = prefetched.take() {
-                // Batch `next` only starts its Guest execution timer when
-                // predecessor `current` finishes, so give `next` its full
-                // response-wait budget from promotion rather than prefetch time.
-                match RequestBudget::new(next.request_timeout) {
-                    Ok(promoted_budget) => {
-                        next.budget = promoted_budget;
-                        active = Some(next);
-                    }
-                    Err(error) => {
+            if let Some(next) = prefetched.take() {
+                match promote_prefetched_batch(next) {
+                    Ok(promoted) => active = Some(promoted),
+                    Err((error, duration)) => {
                         outcomes.push(GuestStorageManifestPipelineOutcome {
                             result: Err(error),
-                            duration: next.write_started.elapsed(),
+                            duration,
                         });
                         break;
                     }
@@ -361,7 +520,10 @@ impl GuestControlClient {
             }
         }
 
-        outcomes
+        GuestStorageManifestGatedPipelineResult {
+            outcomes,
+            continuation,
+        }
     }
 }
 
@@ -493,14 +655,68 @@ async fn send_pipeline_batch<'a>(
     })
 }
 
+fn pipeline_outcome_succeeded(outcome: &GuestStorageManifestPipelineOutcome) -> bool {
+    matches!(
+        &outcome.result,
+        Ok(result) if result.termination == ExecTermination::Exited { exit_code: 0 }
+    )
+}
+
+async fn drain_aborted_prefetch(
+    received_wire_reply: bool,
+    prefetched: Option<InFlightStorageBatch>,
+) {
+    if received_wire_reply
+        && let Some(next) = prefetched
+        && let Ok(drain_budget) =
+            RequestBudget::new(next.request_timeout.min(PIPELINE_ABORT_DRAIN_TIMEOUT))
+    {
+        // Guest aborts the already-queued successor without spawning a helper;
+        // draining that MSG_ERROR completes NormalOperationToken[i+1] so the
+        // connection returns to Idle while bounding any stalled-peer wait to 5s.
+        let _ = await_pending_response(next.rx, &drain_budget).await;
+    }
+}
+
+fn promote_prefetched_batch(
+    mut next: InFlightStorageBatch,
+) -> Result<InFlightStorageBatch, (io::Error, Duration)> {
+    // Batch `next` only starts its Guest execution timer when predecessor
+    // `current` finishes, so give `next` its full response-wait budget from
+    // promotion rather than prefetch time.
+    match RequestBudget::new(next.request_timeout) {
+        Ok(promoted_budget) => {
+            next.budget = promoted_budget;
+            Ok(next)
+        }
+        Err(error) => Err((error, next.write_started.elapsed())),
+    }
+}
+
 async fn finish_pipeline_batch(
     inflight: InFlightStorageBatch,
     run_id: &str,
-    mut timing: Option<&mut StorageManifestRequestTiming>,
+    timing: Option<&mut StorageManifestRequestTiming>,
 ) -> (GuestStorageManifestPipelineOutcome, bool) {
     let response = await_pending_response(inflight.rx, &inflight.budget).await;
+    decode_pipeline_response(
+        response,
+        run_id,
+        inflight.write_started,
+        inflight.response_wait_started,
+        timing,
+    )
+}
+
+fn decode_pipeline_response(
+    response: io::Result<RawMessage>,
+    run_id: &str,
+    write_started: Instant,
+    response_wait_started: Instant,
+    mut timing: Option<&mut StorageManifestRequestTiming>,
+) -> (GuestStorageManifestPipelineOutcome, bool) {
     if let Some(timing) = timing.as_deref_mut() {
-        timing.host.response_wait = Some(inflight.response_wait_started.elapsed());
+        timing.host.response_wait = Some(response_wait_started.elapsed());
     }
     match response {
         Ok(response) => {
@@ -512,7 +728,7 @@ async fn finish_pipeline_batch(
             (
                 GuestStorageManifestPipelineOutcome {
                     result,
-                    duration: inflight.write_started.elapsed(),
+                    duration: write_started.elapsed(),
                 },
                 true,
             )
@@ -520,7 +736,7 @@ async fn finish_pipeline_batch(
         Err(error) => (
             GuestStorageManifestPipelineOutcome {
                 result: Err(error),
-                duration: inflight.write_started.elapsed(),
+                duration: write_started.elapsed(),
             },
             false,
         ),

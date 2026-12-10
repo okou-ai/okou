@@ -93,12 +93,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Drop the composer tray's capability tabs: Create and Workflow show their kinds as tabs only when opened as a whole, document templates browse by category, and website examples by purpose.",
     enabled: false,
   },
-  [FeatureSwitchKey.ComposerReport]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Show the Report tab in the web composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
     description:

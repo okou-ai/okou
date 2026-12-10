@@ -249,7 +249,10 @@ test.each([
       await deliver("invoice.created", { ...invoice, status: "draft" });
       await expect(
         taskProgress(context, w.admin, taskKey),
-      ).resolves.toMatchObject({ offeredCount: 0, rewardAmount: 0 });
+      ).resolves.toMatchObject({
+        offeredCount: 0,
+        rewardAmount: target === "user" ? 100 : 2000,
+      });
       await deliver("invoice.paid", invoice);
     } else {
       await deliver("invoice.paid", invoice);
@@ -411,7 +414,7 @@ test("shows a task offer once a draft receives its item, then replaces it with t
     pendingCount: 0,
     offeredCount: 0,
     claimedCount: 0,
-    rewardAmount: 0,
+    rewardAmount: 100,
   });
   await deliver("invoice.updated", draft);
   await deliver("invoice.updated", draft);
@@ -427,7 +430,7 @@ test("shows a task offer once a draft receives its item, then replaces it with t
   await expect(task()).resolves.toMatchObject({
     pendingCount: 0,
     offeredCount: 0,
-    rewardAmount: 0,
+    rewardAmount: 100,
   });
   mockNow(now() + 1000);
   await deliver("invoice.updated", draft);
@@ -444,7 +447,7 @@ test("shows a task offer once a draft receives its item, then replaces it with t
     offeredCount: 0,
     claimedCount: 1,
     earnedCredits: 100,
-    rewardAmount: 0,
+    rewardAmount: 100,
   });
   await expect(w.credits()).resolves.toMatchObject({
     bonusCredits: initialMember.bonusCredits + 100,
@@ -497,7 +500,7 @@ test("handles reordered updates and ID-only deletions within the owning preview"
   await deliver("invoice.updated", withOlderAmount);
   await expect(
     taskProgress(context, w.admin, "connector"),
-  ).resolves.toMatchObject({ rewardAmount: 0, offeredCount: 0 });
+  ).resolves.toMatchObject({ rewardAmount: 100, offeredCount: 0 });
   const second = { ...draft, id: `${invoice.id}_delayed` };
   await deliver("invoice.deleted", {
     id: second.id,
@@ -512,7 +515,7 @@ test("handles reordered updates and ID-only deletions within the owning preview"
   await deliver("invoice.created", second);
   await expect(
     taskProgress(context, w.admin, "connector"),
-  ).resolves.toMatchObject({ rewardAmount: 0, offeredCount: 0 });
+  ).resolves.toMatchObject({ rewardAmount: 100, offeredCount: 0 });
 });
 
 test("an ID-only deletion wins while the first draft lookup is still in flight", async () => {
@@ -547,11 +550,11 @@ test("an ID-only deletion wins while the first draft lookup is still in flight",
     taskProgress(context, w.admin, "connector"),
   ).resolves.toMatchObject({
     offeredCount: 0,
-    rewardAmount: 0,
+    rewardAmount: 100,
   });
 });
 
-test("only advertises a free reward and keeps the draft recipient fixed through payment", async () => {
+test("rejects charged task offers and keeps the original recipient fixed through payment", async () => {
   const w = await workspace();
   const initial = await w.credits();
   const metadata = {
@@ -571,7 +574,7 @@ test("only advertises a free reward and keeps the draft recipient fixed through 
   await deliver("invoice.paid", charged);
   await expect(
     taskProgress(context, w.admin, "workflow"),
-  ).resolves.toMatchObject({ rewardAmount: 0, earnedCredits: 0 });
+  ).resolves.toMatchObject({ rewardAmount: 1000, earnedCredits: 0 });
   const free = grantInvoice(w.customer, singleCreditPrice, 500, metadata);
   await deliver("invoice.created", { ...free, status: "draft" });
   const changed = {
@@ -583,16 +586,15 @@ test("only advertises a free reward and keeps the draft recipient fixed through 
   await expect(
     taskProgress(context, w.admin, "workflow"),
   ).resolves.toMatchObject({
-    rewardAmount: 0,
+    rewardAmount: 1000,
     offeredCount: 0,
     earnedCredits: 0,
   });
   await expect(w.credits()).resolves.toStrictEqual(initial);
 });
 
-test("preserves historical advertised amounts during rollout and honors a withdrawn invoice offer", async () => {
+test("preserves the original offered amount and restores the amount fallback after withdrawal", async () => {
   const w = await workspace();
-  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "false");
   const task = () => {
     return taskProgress(context, w.admin, "connector");
   };
@@ -618,51 +620,12 @@ test("preserves historical advertised amounts during rollout and honors a withdr
   });
   await deliver("invoice.deleted", draft);
   await expect(task()).resolves.toMatchObject({
-    rewardAmount: 0,
+    rewardAmount: 100,
     offeredCount: 0,
   });
   await expect(
     taskProgress(context, w.admin, "imessage"),
   ).resolves.toMatchObject({ rewardAmount: 1000, offeredCount: 0 });
-});
-
-test("requires priced capped tasks while preserving the daily check-in amount", async () => {
-  const w = await workspace();
-  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "capped-tasks");
-  const task = () => {
-    return taskProgress(context, w.admin, "connector");
-  };
-  await expect(task()).resolves.toMatchObject({
-    rewardAmount: 0,
-    offeredCount: 0,
-  });
-  await expect(
-    taskProgress(context, w.admin, "checkin"),
-  ).resolves.toMatchObject({ rewardAmount: 100, offeredCount: 0 });
-  const draft = {
-    ...grantInvoice(w.customer, singleCreditPrice, 137, {
-      type: "credit_purchase",
-      orgId: w.orgId,
-      userId: w.admin.userId,
-      taskKey: "connector",
-      taskInstance: "example",
-    }),
-    status: "draft",
-  };
-  await deliver("invoice.created", draft);
-  await expect(task()).resolves.toMatchObject({
-    rewardAmount: 137,
-    offeredCount: 1,
-  });
-  await deliver("invoice.deleted", draft);
-  await expect(task()).resolves.toMatchObject({
-    rewardAmount: 0,
-    offeredCount: 0,
-  });
-  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "true");
-  await expect(
-    taskProgress(context, w.admin, "checkin"),
-  ).resolves.toMatchObject({ rewardAmount: 0, offeredCount: 0 });
 });
 
 test("a member's paid task in one workspace preserves the historical offer in their other workspace", async () => {
@@ -675,7 +638,6 @@ test("a member's paid task in one workspace preserves the historical offer in th
     maxAllowedMemberships: 3,
   });
   await bdd.bootstrapLimitedFreeOnboarding(second);
-  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "false");
   const before = await taskProgress(context, second, "connector");
   expect(before).toMatchObject({ offeredCount: 0, rewardAmount: 100 });
 
@@ -694,7 +656,7 @@ test("a member's paid task in one workspace preserves the historical offer in th
   ).resolves.toMatchObject({
     claimedCount: 1,
     earnedCredits: 137,
-    rewardAmount: 0,
+    rewardAmount: 100,
   });
   await expect(
     taskProgress(context, second, "connector"),
@@ -739,7 +701,7 @@ test("replaces the draft for one task instance and never resurfaces an older off
   await expect(task()).resolves.toMatchObject({
     pendingCount: 0,
     offeredCount: 0,
-    rewardAmount: 0,
+    rewardAmount: 100,
   });
 
   mockNow(now() + 1000);
@@ -755,7 +717,7 @@ test("replaces the draft for one task instance and never resurfaces an older off
   mockNow(Date.parse(ends));
   await expect(task()).resolves.toMatchObject({
     offeredCount: 0,
-    rewardAmount: 0,
+    rewardAmount: 100,
     pendingCount: 0,
   });
 });
@@ -801,7 +763,7 @@ test.each([
     await expect(task()).resolves.toMatchObject({
       pendingCount: 0,
       offeredCount: 0,
-      rewardAmount: 0,
+      rewardAmount: 100,
       claimedCount: 0,
       earnedCredits: 0,
     });

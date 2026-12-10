@@ -11,8 +11,9 @@ use crate::error::{Result, SandboxError, SandboxIdleTransition};
 use crate::types::{
     AgentInstructionsRequest, CopyFileOptions, CopyFileResult, ExecRequest, ExecResult,
     ExecTermination, GuestAgentProcessHandle, GuestProcessHandle, GuestStateRestoreRequest,
-    ProcessExit, StartAgentProcessRequest, StartProcessRequest, StorageManifestPipelineOutcome,
-    StorageManifestRequest, WriteFileEntry,
+    ProcessExit, StartAgentProcessRequest, StartProcessRequest, StorageManifestGatedPipelineResult,
+    StorageManifestPipelineContinuation, StorageManifestPipelineGate,
+    StorageManifestPipelineOutcome, StorageManifestRequest, WriteFileEntry,
 };
 use crate::{GuestMemorySnapshot, StorageManifestTiming};
 
@@ -957,6 +958,91 @@ pub trait Sandbox: Send + Sync + Any {
             }
         }
         outcomes
+    }
+
+    /// Apply a sequence of bounded storage manifests with an optional
+    /// readiness gate before `gate.batch_index`.
+    ///
+    /// Providers with native bounded 1-deep pipelining may overlap the gated
+    /// suffix's transport as soon as `gate.ready` resolves to `true` while
+    /// earlier batches are still executing in Guest, while guaranteeing that no
+    /// gated batch is ever transmitted before `gate.ready` succeeds or executed
+    /// if an earlier batch fails.
+    async fn apply_storage_manifest_gated_pipeline_with_timing(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        gate: Option<StorageManifestPipelineGate>,
+        timings: &mut [StorageManifestTiming],
+    ) -> StorageManifestGatedPipelineResult {
+        for timing in timings.iter_mut() {
+            *timing = StorageManifestTiming::default();
+        }
+        let Some(gate) = gate else {
+            return StorageManifestGatedPipelineResult {
+                outcomes: self
+                    .apply_storage_manifest_pipeline_with_timing(requests, timings)
+                    .await,
+                continuation: StorageManifestPipelineContinuation::Completed,
+            };
+        };
+        let Some((prefix_requests, suffix_requests)) = requests
+            .split_at_checked(gate.batch_index)
+            .filter(|(prefix, suffix)| !prefix.is_empty() && !suffix.is_empty())
+        else {
+            return StorageManifestGatedPipelineResult {
+                outcomes: vec![StorageManifestPipelineOutcome {
+                    result: Err(SandboxError::Operation {
+                        operation: crate::SandboxOperation::Exec,
+                        reason: crate::SandboxOperationReason::Other,
+                        message: format!(
+                            "invalid storage manifest pipeline gate index {} for {} batches",
+                            gate.batch_index,
+                            requests.len()
+                        ),
+                    }),
+                    duration: Duration::ZERO,
+                }],
+                continuation: StorageManifestPipelineContinuation::Completed,
+            };
+        };
+        let timing_split = gate.batch_index.min(timings.len());
+        let (prefix_timings, suffix_timings) = timings.split_at_mut(timing_split);
+        let mut outcomes = self
+            .apply_storage_manifest_pipeline_with_timing(prefix_requests, prefix_timings)
+            .await;
+        let prefix_succeeded = outcomes.len() == gate.batch_index
+            && outcomes.iter().all(|outcome| {
+                matches!(
+                    &outcome.result,
+                    Ok(exec) if exec.termination == ExecTermination::Exited { exit_code: 0 }
+                )
+            });
+        if !prefix_succeeded {
+            return StorageManifestGatedPipelineResult {
+                outcomes,
+                continuation: StorageManifestPipelineContinuation::Completed,
+            };
+        }
+        match gate.ready.await {
+            Ok(true) => {
+                let suffix = self
+                    .apply_storage_manifest_pipeline_with_timing(suffix_requests, suffix_timings)
+                    .await;
+                outcomes.extend(suffix);
+                StorageManifestGatedPipelineResult {
+                    outcomes,
+                    continuation: StorageManifestPipelineContinuation::Completed,
+                }
+            }
+            Ok(false) => StorageManifestGatedPipelineResult {
+                outcomes,
+                continuation: StorageManifestPipelineContinuation::Declined,
+            },
+            Err(_) => StorageManifestGatedPipelineResult {
+                outcomes,
+                continuation: StorageManifestPipelineContinuation::Lost,
+            },
+        }
     }
 
     /// Replace the fixed Home backend of an idle, exclusively owned blank VM.

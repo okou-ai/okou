@@ -1942,7 +1942,6 @@
       "add": "추가",
       "configureModel": "모델 구성",
       "create": {
-        "reportPrompt": "보고서의 주제, 대상 독자, 참고 자료를 알려 주세요.",
         "slideCount": "슬라이드 수",
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"
@@ -2719,7 +2718,6 @@
         "document": "문서",
         "image": "이미지",
         "presentation": "슬라이드",
-        "report": "보고서",
         "visualization": "시각화",
         "website": "웹사이트",
         "workflow": "워크플로"
