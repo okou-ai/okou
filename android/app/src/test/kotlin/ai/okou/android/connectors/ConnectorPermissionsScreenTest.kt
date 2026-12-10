@@ -207,6 +207,25 @@ class ConnectorPermissionsScreenTest {
             awaitText("All permissions")
         }
 
+    @Test
+    fun overviewDenialWithTransientAccountFailureShowsLoadFailureInsteadOfPermissionDenial() =
+        withEditor(
+            categorized = false,
+            configure = {
+                it.rejectOverviewStatus = 403
+                it.failAccountReads = true
+                it.accountRetryAfterSeconds = 0
+            },
+        ) { _, _ ->
+            awaitText("Couldn’t load")
+            compose.onNodeWithText("Couldn’t load permissions.").assertDoesNotExist()
+            compose
+                .onNodeWithText("Connect an account to edit these permissions.")
+                .assertDoesNotExist()
+            compose.onNodeWithText("Apply").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").assertIsEnabled()
+        }
+
     private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
 
     private fun withEditor(

@@ -86,12 +86,10 @@ internal fun ConnectorPermissionsScreen(
 ) {
     val catalog = state.permissions.data
     val confirmed = state.permissionGrants.data
-    val readOnly = !state.canEditPermissions
+    val access = state.permissionAccess
+    val readOnly = access != ConnectorPermissionAccess.Editable
     val saving = state.permissionSave == ConnectorPermissionSave.Saving
-    val accountsKnown =
-        state.selectedAccountContent != null ||
-            state.accounts.failure == ConnectorReadFailure.Unavailable ||
-            state.connected.failure == ConnectorReadFailure.Unavailable
+    val accountsKnown = access != ConnectorPermissionAccess.Pending
     val ready = catalog != null && accountsKnown && (readOnly || confirmed != null)
     val now = rememberPermissionTime(confirmed)
     val draft = state.permissionDraft
@@ -164,11 +162,7 @@ internal fun ConnectorPermissionsScreen(
                     if (readOnly) emptyMap() else confirmed.orEmpty(),
                     now,
                     readOnly,
-                    grantAccessLost =
-                        state.permissionGrants.failure == ConnectorReadFailure.Unavailable ||
-                            (state.selectedAccountContent == null &&
-                                (state.accounts.failure == ConnectorReadFailure.Unavailable ||
-                                    state.connected.failure == ConnectorReadFailure.Unavailable)),
+                    grantAccessLost = access == ConnectorPermissionAccess.Denied,
                     editingEnabled = editable && !saving,
                     change = { permissions, choice ->
                         model?.editPermissions(permissions, choice)

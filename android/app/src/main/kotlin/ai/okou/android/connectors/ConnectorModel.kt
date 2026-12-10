@@ -121,6 +121,13 @@ internal enum class ConnectorPermissionSave {
     CatalogChanged,
 }
 
+internal enum class ConnectorPermissionAccess {
+    Pending,
+    Editable,
+    Unconnected,
+    Denied,
+}
+
 internal data class ConnectorUiState(
     val browse: ConnectorRead<ConnectorBrowse> = ConnectorRead(),
     val connected: ConnectorRead<Map<String, ConnectedService>> = ConnectorRead(),
@@ -141,12 +148,28 @@ internal data class ConnectorUiState(
     val canChangeAccounts: Boolean
         get() = accounts.data != null && action?.blocksOtherActions != true
 
+    val permissionAccess: ConnectorPermissionAccess
+        get() {
+            if (
+                detail.failure == ConnectorReadFailure.Unavailable ||
+                    detail.data?.hasPermissions == false ||
+                    permissionGrants.failure == ConnectorReadFailure.Unavailable
+            ) {
+                return ConnectorPermissionAccess.Denied
+            }
+            val content = selectedAccountContent
+            return when {
+                content == null ->
+                    if (accounts.failure == ConnectorReadFailure.Unavailable)
+                        ConnectorPermissionAccess.Denied
+                    else ConnectorPermissionAccess.Pending
+                content.isEmpty() -> ConnectorPermissionAccess.Unconnected
+                else -> ConnectorPermissionAccess.Editable
+            }
+        }
+
     val canEditPermissions: Boolean
-        get() =
-            selectedAccountContent?.isNotEmpty() == true &&
-                detail.failure != ConnectorReadFailure.Unavailable &&
-                detail.data?.hasPermissions != false &&
-                permissionGrants.failure != ConnectorReadFailure.Unavailable
+        get() = permissionAccess == ConnectorPermissionAccess.Editable
 
     fun permissionSavePlan(now: Instant): ConnectorFirewallSavePlan? {
         if (
@@ -916,15 +939,16 @@ internal constructor(
     private fun syncPermissionAccountAccess(callerJob: Job? = null) {
         val state = mutableState.value
         val slug = state.slug ?: return
-        if (state.selectedAccountContent.isNullOrEmpty()) {
-            if (
-                state.selectedAccountContent != null ||
-                    state.accounts.failure == ConnectorReadFailure.Unavailable ||
-                    state.connected.failure == ConnectorReadFailure.Unavailable
-            )
-                forgetPermissionGrants(slug, callerJob)
-        } else {
-            refreshPermissionGrants(slug, onlyWhenStale = true)
+        when (state.permissionAccess) {
+            ConnectorPermissionAccess.Editable ->
+                refreshPermissionGrants(slug, onlyWhenStale = true)
+            ConnectorPermissionAccess.Unconnected -> forgetPermissionGrants(slug, callerJob)
+            ConnectorPermissionAccess.Denied ->
+                if (state.selectedAccountContent.isNullOrEmpty()) {
+                    forgetPermissionGrants(slug, callerJob)
+                }
+            ConnectorPermissionAccess.Pending ->
+                if (state.accounts.failure != null) forgetPermissionGrants(slug, callerJob)
         }
     }
 
