@@ -1,18 +1,17 @@
 /**
  * Feature switch system
  *
- * Provides centralized feature flag management with user-identity based overrides.
- * User IDs are stored as FNV-1a hashes to avoid exposing plain-text identifiers in source code.
+ * Provides centralized feature flag management with user-identity based defaults
+ * and per-user/org overrides. User IDs are stored as FNV-1a hashes to avoid
+ * exposing plain-text identifiers in source code.
  *
- * NOT AN AUTHORIZATION BOUNDARY. There are no internal-only or audience-locked
- * switches: every registered switch can be toggled by any user through overrides
- * (`POST /api/feature-switches` / Lab). "Staff-only" in this registry only means
- * enabled by default for `STAFF_ORG_ID_HASHES` (`enabled: false` +
- * `enabledOrgIdHashes: STAFF_ORG_ID_HASHES`), while all users remain free to
- * toggle overrides. Never add fields that restrict who may toggle a switch; for
- * money-granting, credential, privilege, or internal-pilot isolation, enforce an
- * explicit `isStaffOrg()` (or domain authorization) check in the business
- * endpoint itself.
+ * Feature switches control default rollout only — never access restriction.
+ * Every registered switch can be toggled by any user through overrides
+ * (`POST /api/feature-switches` / Lab), and once enabled, any user can use the
+ * feature. "Staff-only" in this registry only means enabled by default for
+ * `STAFF_ORG_ID_HASHES` (`enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES`),
+ * not locking external users out. Do not add audience-restricted override fields
+ * or extra `isStaffOrg()` gates on features controlled by a feature switch.
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";

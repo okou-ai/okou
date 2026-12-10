@@ -159,7 +159,7 @@ async function completeGoogleSignIn(modelProviderId?: string) {
 }
 
 describe("Antigravity Google sign-in", () => {
-  it("antigravity-device-auth-001 is only offered to opted-in staff members with a configured client", async () => {
+  it("antigravity-device-auth-001 is offered to opted-in members with a configured client", async () => {
     configureClient();
     const api = deviceAuthClient();
     const staffMember = { userId: `user_${randomUUID()}`, orgId: staffOrgId };
@@ -183,14 +183,20 @@ describe("Antigravity Google sign-in", () => {
       userId: `user_${randomUUID()}`,
       orgId: `org_${randomUUID()}`,
     };
-    await updateFeatureSwitchesForUser(context, externalMember, {
-      [FeatureSwitchKey.GeminiAntigravity]: true,
-    });
     createRouteMocks(context).clerk.session(
       externalMember.userId,
       externalMember.orgId,
     );
     await accept(api.start({ headers, body: {} }), [404]);
+
+    await updateFeatureSwitchesForUser(context, externalMember, {
+      [FeatureSwitchKey.GeminiAntigravity]: true,
+    });
+    const externalStarted = await accept(
+      api.start({ headers, body: {} }),
+      [200],
+    );
+    expect(externalStarted.body.type).toBe("antigravity");
   });
 
   it("antigravity-device-auth-002 connects the Google account from the pasted redirect address", async () => {

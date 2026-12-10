@@ -71,11 +71,11 @@ Add an entry to the `FEATURE_SWITCHES` record:
 - `enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES` — `"staff-only"` rollout default (enabled by default for staff orgs only, while all users can still toggle via override / Lab; most common for new features)
 - `enabled: true` — on by default for everyone (use when feature is ready for GA)
 
-**No audience-locked switches (not an authorization boundary):**
+**No audience-locked switches:**
 
-- There are **no** internal-only or audience-restricted feature switches. Every registered switch in `FEATURE_SWITCHES` can be toggled by any user through `POST /api/feature-switches` and Lab.
-- Do **not** add registry fields or feature-switch route checks that restrict which users or orgs may toggle overrides.
-- If a feature requires real permission, money-granting, credential, or internal-pilot isolation, enforce an explicit `isStaffOrg()` (or domain authorization) check inside the business endpoint itself rather than relying on the feature switch system.
+- Feature switches control **default rollout only**, never who is allowed to opt in or use a feature. Every registered switch in `FEATURE_SWITCHES` can be toggled by any user through `POST /api/feature-switches` and Lab, and once turned on, any user can use the feature.
+- `"staff-only"` in feature-switch rollout only means **enabled by default for `STAFF_ORG_ID_HASHES`** (`enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES`), not blocking external users.
+- Do **not** add registry fields, feature-switch route checks, or extra `isStaffOrg()` checks in feature endpoints to block non-staff users from turning on or using a feature-flagged feature.
 
 ### Step 3: Gate the feature in application code
 

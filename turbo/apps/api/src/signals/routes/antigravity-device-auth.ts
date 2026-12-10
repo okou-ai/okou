@@ -1,7 +1,6 @@
 import { antigravityDeviceAuthContract as contract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isStaffOrg } from "@okouai/core/staff-org";
 import { command } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -35,9 +34,6 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.mode !== "reconnect") {
-    if (!isStaffOrg(auth.orgId)) {
-      return notFound("Resource not found");
-    }
     const featureSwitches = await set(
       loadUserFeatureSwitchContext$,
       auth.orgId,
