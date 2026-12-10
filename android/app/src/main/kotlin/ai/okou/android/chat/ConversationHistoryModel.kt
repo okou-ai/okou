@@ -190,16 +190,26 @@ class ConversationHistoryModel(
     private var resyncRevision = 0L
     private val invalidations = Channel<Unit>(Channel.CONFLATED)
     private val invalidationJob = scope.launch {
-        for (ignored in invalidations) {
-            while (true) {
-                val request = pendingHistory ?: break
-                pendingHistory = null
-                catchUp(request)
+        try {
+            for (ignored in invalidations) {
+                while (true) {
+                    val request = pendingHistory ?: break
+                    pendingHistory = null
+                    catchUp(request)
+                }
+                clearPendingCatchUp(clearRequest = false)
             }
-            pendingCatchUp?.complete(Unit)
-            pendingCatchUp = null
+        } finally {
+            clearPendingCatchUp()
         }
     }
+
+    private fun clearPendingCatchUp(clearRequest: Boolean = true) {
+        if (clearRequest) pendingHistory = null
+        pendingCatchUp?.complete(Unit)
+        pendingCatchUp = null
+    }
+
     private val detailInvalidations = Channel<DetailInvalidation>(Channel.CONFLATED)
     private val detailInvalidationJob = scope.launch {
         for (request in detailInvalidations) {
@@ -231,9 +241,7 @@ class ConversationHistoryModel(
             return
         }
         generation++
-        pendingHistory = null
-        pendingCatchUp?.complete(Unit)
-        pendingCatchUp = null
+        clearPendingCatchUp()
         job?.cancel()
         detailJob?.cancel()
         visit?.close()
@@ -581,9 +589,7 @@ class ConversationHistoryModel(
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
         invalidationEpoch++
-        pendingHistory = null
-        pendingCatchUp?.complete(Unit)
-        pendingCatchUp = null
+        clearPendingCatchUp()
         job?.cancel()
         detailJob?.cancel()
         readQueues[threadId]?.stop()
@@ -763,15 +769,10 @@ class ConversationHistoryModel(
         runUsage?.close()
         invalidationJob.cancel()
         invalidations.close()
-        pendingHistory = null
-        pendingCatchUp?.complete(Unit)
-        pendingCatchUp = null
+        clearPendingCatchUp()
         detailInvalidationJob.cancel()
         detailInvalidations.close()
         generation++
-        pendingHistory = null
-        pendingCatchUp?.complete(Unit)
-        pendingCatchUp = null
         job?.cancel()
         detailJob?.cancel()
         visit?.close()
