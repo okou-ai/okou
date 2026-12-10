@@ -201,7 +201,10 @@ describe("unified remote transport over okou pipe", () => {
     await rmAsync(workDir, { recursive: true, force: true });
   });
 
-  async function startPair(mode: "remote" | "forward" = "remote") {
+  async function startPair(
+    mode: "remote" | "forward" = "remote",
+    thread?: { readonly threadId?: string; readonly threadTitle?: string },
+  ) {
     const { clientUrl, hostUrl } = relay.createPipeUrls(REMOTE_PIPE_PORT);
     hostRun = runPipeHost(
       hostUrl,
@@ -214,7 +217,7 @@ describe("unified remote transport over okou pipe", () => {
       // Host already started in-process.
     });
     if (mode === "remote") {
-      daemon = await serveRemoteDaemon(connectionId, connection);
+      daemon = await serveRemoteDaemon(connectionId, connection, thread);
     }
   }
 
@@ -444,7 +447,10 @@ if (args[0] === "--server") {
       await chmodAsync(stubRsync, 0o700);
       vi.stubEnv("PATH", `${binDir}:${process.env.PATH ?? ""}`);
     }
-    await startPair("remote");
+    await startPair("remote", {
+      threadId: "thread-test-1234",
+      threadTitle: "Sync test files",
+    });
     const srcDir = join(workDir, "src dir");
     const dstDir = join(workDir, "dst dir");
     mkdirSync(srcDir, { recursive: true });
@@ -529,6 +535,8 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
               readonly kind: string;
               readonly status: string;
               readonly reason?: string;
+              readonly threadId?: string;
+              readonly threadTitle?: string;
               readonly destination?: string;
               readonly source?: string;
             };
@@ -539,6 +547,8 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
               r.kind === "upload" &&
               r.status === "succeeded" &&
               r.reason === "Upload test payload" &&
+              r.threadId === "thread-test-1234" &&
+              r.threadTitle === "Sync test files" &&
               r.destination === remoteFile
             );
           }),
@@ -549,6 +559,8 @@ sock.once("close", (err) => process.exit(err ? 1 : 0));
               r.kind === "download" &&
               r.status === "succeeded" &&
               r.reason === "Download test payload" &&
+              r.threadId === "thread-test-1234" &&
+              r.threadTitle === "Sync test files" &&
               r.source === remoteFile
             );
           }),

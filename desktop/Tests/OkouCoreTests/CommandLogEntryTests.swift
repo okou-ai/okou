@@ -365,4 +365,86 @@ final class CommandLogEntryTests: XCTestCase {
     XCTAssertEqual(entries[2].command, "pnpm test\necho ok\necho done")
     XCTAssertTrue(entries[2].canExpandCommand)
   }
+
+  func testLogsLayoutClampsAndPersistsDimensions() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let preferences = try Preferences(directory: dir)
+    XCTAssertEqual(
+      LogsLayout.persistedSidebarWidth(from: preferences), LogsLayout.defaultSidebarWidth)
+    XCTAssertEqual(
+      LogsLayout.persistedDetailHeight(from: preferences), LogsLayout.defaultDetailHeight)
+
+    XCTAssertEqual(LogsLayout.clampedSidebarWidth(100, containerWidth: 1024), 170)
+    XCTAssertEqual(LogsLayout.clampedSidebarWidth(800, containerWidth: 1024), 564)
+    XCTAssertEqual(LogsLayout.clampedSidebarWidth(432.6, containerWidth: 1400), 433)
+    XCTAssertEqual(LogsLayout.clampedSidebarWidth(.nan, containerWidth: 500), 170)
+
+    XCTAssertEqual(LogsLayout.clampedDetailHeight(90, containerHeight: 620), 160)
+    XCTAssertEqual(LogsLayout.clampedDetailHeight(500, containerHeight: 620), 440)
+    XCTAssertEqual(LogsLayout.clampedDetailHeight(284.4, containerHeight: 700), 284)
+
+    try preferences.set([
+      LogsLayout.sidebarWidthKey: .number(280),
+      LogsLayout.detailHeightKey: .number(310),
+    ])
+    let reloaded = try Preferences(directory: dir)
+    XCTAssertEqual(LogsLayout.persistedSidebarWidth(from: reloaded), 280)
+    XCTAssertEqual(LogsLayout.persistedDetailHeight(from: reloaded), 310)
+  }
+
+  func testThreadSummariesAndFilteringAcrossRuntimeAndRemoteLogs() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let logURL = dir.appendingPathComponent("activity.jsonl")
+    let lines = [
+      #"{"id":"exec-t1","kind":"exec","status":"exited","reason":"Build preview","command":"swift build","cwd":"/Users/ethan/okou","threadId":"thread-aaa-1111","threadTitle":"Desktop Logs polish","exitCode":0,"startedAt":"2026-12-10T08:02:00Z","finishedAt":"2026-12-10T08:02:03Z","stdout":"ok\n"}"#,
+      #"{"id":"pipe-t2","kind":"pipe","status":"running","reason":"Forward Vite","host":"localhost","port":5173,"threadId":"thread-bbb-2222","threadTitle":"Preview server","startedAt":"2026-12-10T08:03:00Z"}"#,
+      #"{"id":"up-legacy","kind":"upload","status":"succeeded","reason":"Upload archive","destination":"/tmp/app.zip","bytesTransferred":2048,"startedAt":"2026-12-10T08:01:00Z","finishedAt":"2026-12-10T08:01:02Z"}"#,
+    ]
+    try (lines.joined(separator: "\n") + "\n").write(to: logURL, atomically: true, encoding: .utf8)
+
+    let remoteEntries = RemoteActivityReader.load(from: logURL, homePath: "/Users/ethan")
+    let runtimeCommand = CommandLog(
+      id: "shell-t1",
+      kind: "shell.cmd",
+      payload: .object(["command": .string("ls -la ~/workspaces")]),
+      startedAt: Date(timeIntervalSince1970: 1_765_353_840),
+      completedAt: Date(timeIntervalSince1970: 1_765_353_841),
+      response: .object([
+        "status": .string("succeeded"),
+        "result": .object([
+          "outputBase64": .string(base64("total 0\n")),
+          "session": .object([
+            "id": .string("sess-1"),
+            "cwd": .string("/Users/ethan"),
+            "commandState": .string("completed"),
+            "exitCode": .number(0),
+          ]),
+        ]),
+      ]),
+      threadId: "thread-aaa-1111",
+      threadTitle: "Desktop Logs polish")
+
+    let entries = CommandLogEntry.buildTimeline(
+      commands: [runtimeCommand], remoteEntries: remoteEntries, homePath: "/Users/ethan")
+    XCTAssertEqual(entries.count, 4)
+
+    let summaries = CommandLogEntry.threadSummaries(from: entries)
+    XCTAssertEqual(summaries.map(\.title), ["Preview server", "Desktop Logs polish", "Other"])
+    XCTAssertEqual(summaries.map(\.count), [1, 2, 1])
+    XCTAssertEqual(summaries[0].runningCount, 1)
+
+    let t1Entries = CommandLogEntry.filtered(
+      entries, thread: .thread("thread-aaa-1111"), query: "")
+    XCTAssertEqual(Set(t1Entries.map(\.id)), Set(["exec-t1", "shell-t1"]))
+
+    let searchHits = CommandLogEntry.filtered(entries, thread: .all, query: "vite")
+    XCTAssertEqual(searchHits.map(\.id), ["pipe-t2"])
+
+    let otherHits = CommandLogEntry.filtered(entries, thread: .unassigned, query: "")
+    XCTAssertEqual(otherHits.map(\.id), ["up-legacy"])
+  }
 }

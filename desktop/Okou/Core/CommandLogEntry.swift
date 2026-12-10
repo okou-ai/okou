@@ -13,11 +13,53 @@ public struct CommandLogDetailRow: Identifiable, Equatable, Sendable {
   }
 }
 
+public enum LogsThreadFilter: Equatable, Hashable, Sendable {
+  case all
+  case thread(String)
+  case unassigned
+}
+
+public struct LogsThreadSummary: Identifiable, Equatable, Sendable {
+  public let filter: LogsThreadFilter
+  public let title: String
+  public let count: Int
+  public let runningCount: Int
+  public let failedCount: Int
+
+  public var id: String {
+    switch filter {
+    case .all: return "__all__"
+    case .thread(let threadId): return "thread:\(threadId)"
+    case .unassigned: return "__unassigned__"
+    }
+  }
+}
+
 public struct CommandLogEntry: Identifiable, Equatable, Sendable {
   public enum Status: String, Equatable, Sendable {
     case running
     case succeeded
     case failed
+  }
+
+  public enum EntryKind: String, Equatable, Sendable {
+    case exec
+    case shell
+    case upload
+    case download
+    case pipe
+    case desktop
+
+    public var label: String {
+      switch self {
+      case .exec: return "Exec"
+      case .shell: return "Shell"
+      case .upload: return "Upload"
+      case .download: return "Download"
+      case .pipe: return "Pipe"
+      case .desktop: return "Desktop"
+      }
+    }
   }
 
   public enum Content: Equatable, Sendable {
@@ -28,11 +70,16 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
   public let id: String
   public let title: String
   public let command: String?
+  public let entryKind: EntryKind
   public let isMonospaceTitle: Bool
   public let status: Status
   public let startedAt: Date
   public let completedAt: Date?
   public let workingDirectory: String?
+  public let targetLocation: String?
+  public let exitCode: Int?
+  public let threadId: String?
+  public let threadTitle: String?
   public let content: Content
   public let stoppablePID: Int32?
 
@@ -40,24 +87,129 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
     id: String,
     title: String,
     command: String? = nil,
+    entryKind: EntryKind = .exec,
     isMonospaceTitle: Bool,
     status: Status,
     startedAt: Date,
     completedAt: Date? = nil,
     workingDirectory: String? = nil,
+    targetLocation: String? = nil,
+    exitCode: Int? = nil,
+    threadId: String? = nil,
+    threadTitle: String? = nil,
     content: Content,
     stoppablePID: Int32? = nil
   ) {
     self.id = id
     self.title = title
     self.command = command
+    self.entryKind = entryKind
     self.isMonospaceTitle = isMonospaceTitle
     self.status = status
     self.startedAt = startedAt
     self.completedAt = completedAt
     self.workingDirectory = workingDirectory
+    self.targetLocation = targetLocation
+    self.exitCode = exitCode
+    self.threadId = Self.normalizedOptional(threadId)
+    self.threadTitle = Self.normalizedOptional(threadTitle)
     self.content = content
     self.stoppablePID = stoppablePID
+  }
+
+  private static func normalizedOptional(_ value: String?) -> String? {
+    guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !trimmed.isEmpty
+    else { return nil }
+    return trimmed
+  }
+
+  public var displayLocation: String? {
+    targetLocation ?? workingDirectory
+  }
+
+  public var displayThreadLabel: String? {
+    if let threadTitle { return threadTitle }
+    if let threadId {
+      return "Thread \(String(threadId.prefix(8)))"
+    }
+    return nil
+  }
+
+  public static func threadSummaries(from entries: [CommandLogEntry]) -> [LogsThreadSummary] {
+    var order: [String] = []
+    var titles: [String: String] = [:]
+    var counts: [String: Int] = [:]
+    var runningCounts: [String: Int] = [:]
+    var failedCounts: [String: Int] = [:]
+    var unassignedCount = 0
+    var unassignedRunning = 0
+    var unassignedFailed = 0
+
+    for entry in entries {
+      if let threadId = entry.threadId {
+        if counts[threadId] == nil { order.append(threadId) }
+        counts[threadId, default: 0] += 1
+        if entry.status == .running { runningCounts[threadId, default: 0] += 1 }
+        if entry.status == .failed { failedCounts[threadId, default: 0] += 1 }
+        if titles[threadId] == nil, let title = entry.threadTitle {
+          titles[threadId] = title
+        }
+      } else {
+        unassignedCount += 1
+        if entry.status == .running { unassignedRunning += 1 }
+        if entry.status == .failed { unassignedFailed += 1 }
+      }
+    }
+
+    var summaries = order.map { threadId in
+      LogsThreadSummary(
+        filter: .thread(threadId),
+        title: titles[threadId] ?? "Thread \(String(threadId.prefix(8)))",
+        count: counts[threadId] ?? 0,
+        runningCount: runningCounts[threadId] ?? 0,
+        failedCount: failedCounts[threadId] ?? 0)
+    }
+    if unassignedCount > 0 && !order.isEmpty {
+      summaries.append(
+        LogsThreadSummary(
+          filter: .unassigned,
+          title: "Other",
+          count: unassignedCount,
+          runningCount: unassignedRunning,
+          failedCount: unassignedFailed))
+    }
+    return summaries
+  }
+
+  public static func filtered(
+    _ entries: [CommandLogEntry],
+    thread: LogsThreadFilter,
+    query: String
+  ) -> [CommandLogEntry] {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    return entries.filter { entry in
+      switch thread {
+      case .all:
+        break
+      case .thread(let targetId):
+        guard entry.threadId == targetId else { return false }
+      case .unassigned:
+        guard entry.threadId == nil else { return false }
+      }
+      guard !trimmed.isEmpty else { return true }
+      let fields: [String?] = [
+        entry.compactTitle,
+        entry.command,
+        entry.entryKind.label,
+        entry.displayThreadLabel,
+        entry.displayLocation,
+      ]
+      return fields.contains { value in
+        guard let value else { return false }
+        return value.localizedCaseInsensitiveContains(trimmed)
+      }
+    }
   }
 
   public var compactTitle: String {
@@ -232,14 +384,25 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
       nextContent = entry.content
     }
 
+    let nextExitCode =
+      observation.response?["result"]["session"]["exitCode"].number.map { Int($0) }
+      ?? observation.response?["result"]["session"]["shellExitCode"].number.map { Int($0) }
+      ?? entry.exitCode
+
     return CommandLogEntry(
       id: entry.id,
       title: entry.title,
+      command: entry.command,
+      entryKind: entry.entryKind,
       isMonospaceTitle: entry.isMonospaceTitle,
       status: nextStatus,
       startedAt: entry.startedAt,
       completedAt: observation.completedAt ?? entry.completedAt,
       workingDirectory: nextCwd,
+      targetLocation: nextCwd ?? entry.targetLocation,
+      exitCode: nextExitCode,
+      threadId: entry.threadId ?? observation.threadId,
+      threadTitle: entry.threadTitle ?? observation.threadTitle,
       content: nextContent,
       stoppablePID: entry.stoppablePID)
   }
@@ -272,14 +435,22 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
       let output = decodedShellOutput(from: command.response)
       let error = errorText(from: command.response)
       let status = resolveShellStatus(from: command, fallback: .running)
+      let exitCode =
+        command.response?["result"]["session"]["exitCode"].number.map { Int($0) }
+        ?? command.response?["result"]["session"]["shellExitCode"].number.map { Int($0) }
       return CommandLogEntry(
         id: command.id,
         title: title,
+        entryKind: .shell,
         isMonospaceTitle: isMonospace,
         status: status,
         startedAt: command.startedAt,
         completedAt: command.completedAt,
         workingDirectory: cwd,
+        targetLocation: cwd,
+        exitCode: exitCode,
+        threadId: command.threadId,
+        threadTitle: command.threadTitle,
         content: .output(text: output, errorText: error, truncatedPath: nil))
     }
 
@@ -294,11 +465,15 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
         return CommandLogEntry(
           id: command.id,
           title: title,
+          entryKind: .shell,
           isMonospaceTitle: false,
           status: status,
           startedAt: command.startedAt,
           completedAt: command.completedAt,
           workingDirectory: cwd,
+          targetLocation: cwd,
+          threadId: command.threadId,
+          threadTitle: command.threadTitle,
           content: .output(text: "", errorText: error, truncatedPath: nil))
       }
       var rows: [CommandLogDetailRow] = []
@@ -307,11 +482,15 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
       return CommandLogEntry(
         id: command.id,
         title: title,
+        entryKind: .shell,
         isMonospaceTitle: false,
         status: status,
         startedAt: command.startedAt,
         completedAt: command.completedAt,
         workingDirectory: cwd,
+        targetLocation: cwd,
+        threadId: command.threadId,
+        threadTitle: command.threadTitle,
         content: .details(rows))
     }
 
@@ -326,11 +505,15 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
         return CommandLogEntry(
           id: command.id,
           title: "List \(displayPath)",
+          entryKind: .desktop,
           isMonospaceTitle: false,
           status: status,
           startedAt: command.startedAt,
           completedAt: command.completedAt,
           workingDirectory: displayPath,
+          targetLocation: displayPath,
+          threadId: command.threadId,
+          threadTitle: command.threadTitle,
           content: .output(text: "", errorText: error, truncatedPath: nil))
       }
       let directories = command.response?["result"]["directories"].array ?? []
@@ -344,11 +527,15 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
       return CommandLogEntry(
         id: command.id,
         title: "List \(displayPath)",
+        entryKind: .desktop,
         isMonospaceTitle: false,
         status: status,
         startedAt: command.startedAt,
         completedAt: command.completedAt,
         workingDirectory: displayPath,
+        targetLocation: displayPath,
+        threadId: command.threadId,
+        threadTitle: command.threadTitle,
         content: .details(rows))
     }
 
@@ -357,11 +544,14 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
     return CommandLogEntry(
       id: command.id,
       title: kind,
+      entryKind: .desktop,
       isMonospaceTitle: true,
       status: status,
       startedAt: command.startedAt,
       completedAt: command.completedAt,
       workingDirectory: nil,
+      threadId: command.threadId,
+      threadTitle: command.threadTitle,
       content: .output(text: "", errorText: error, truncatedPath: nil))
   }
 
@@ -519,6 +709,8 @@ public enum RemoteActivityReader {
     let kind: String
     let status: String?
     let reason: String?
+    let threadId: String?
+    let threadTitle: String?
     let command: String?
     let cwd: String?
     let path: String?
@@ -549,6 +741,8 @@ public enum RemoteActivityReader {
     var kind: String
     var status: String?
     var reason: String?
+    var threadId: String?
+    var threadTitle: String?
     var command: String?
     var cwd: String?
     var path: String?
@@ -605,6 +799,16 @@ public enum RemoteActivityReader {
         if let reason = record.reason, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           existing.reason = reason
         }
+        if let threadId = record.threadId,
+          !threadId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          existing.threadId = threadId
+        }
+        if let threadTitle = record.threadTitle,
+          !threadTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          existing.threadTitle = threadTitle
+        }
         if let command = record.command { existing.command = command }
         if let cwd = record.cwd { existing.cwd = cwd }
         if let path = record.path { existing.path = path }
@@ -633,6 +837,8 @@ public enum RemoteActivityReader {
           kind: record.kind,
           status: record.status,
           reason: record.reason,
+          threadId: record.threadId,
+          threadTitle: record.threadTitle,
           command: record.command,
           cwd: record.cwd,
           path: record.path,
@@ -706,11 +912,16 @@ public enum RemoteActivityReader {
         id: record.id,
         title: title,
         command: rawCommand.isEmpty ? nil : rawCommand,
+        entryKind: .exec,
         isMonospaceTitle: isMonospace,
         status: status,
         startedAt: record.startedAt,
         completedAt: record.finishedAt,
         workingDirectory: cwd,
+        targetLocation: cwd,
+        exitCode: record.exitCode,
+        threadId: record.threadId,
+        threadTitle: record.threadTitle,
         content: .output(
           text: stdoutText,
           errorText: combinedError.isEmpty ? nil : combinedError,
@@ -719,6 +930,7 @@ public enum RemoteActivityReader {
 
     case "upload", "download":
       let isUpload = record.kind == "upload"
+      let entryKind: CommandLogEntry.EntryKind = isUpload ? .upload : .download
       let rawTarget = (isUpload ? record.destination : record.source) ?? record.path ?? ""
       let displayTarget =
         rawTarget.isEmpty
@@ -732,11 +944,15 @@ public enum RemoteActivityReader {
         return CommandLogEntry(
           id: record.id,
           title: title,
+          entryKind: entryKind,
           isMonospaceTitle: false,
           status: status,
           startedAt: record.startedAt,
           completedAt: record.finishedAt,
           workingDirectory: nil,
+          targetLocation: displayTarget,
+          threadId: record.threadId,
+          threadTitle: record.threadTitle,
           content: .output(text: "", errorText: error, truncatedPath: nil))
       }
       var rows: [CommandLogDetailRow] = []
@@ -754,11 +970,15 @@ public enum RemoteActivityReader {
       return CommandLogEntry(
         id: record.id,
         title: title,
+        entryKind: entryKind,
         isMonospaceTitle: false,
         status: status,
         startedAt: record.startedAt,
         completedAt: record.finishedAt,
         workingDirectory: nil,
+        targetLocation: displayTarget,
+        threadId: record.threadId,
+        threadTitle: record.threadTitle,
         content: .details(rows))
 
     case "pipe":
@@ -773,11 +993,15 @@ public enum RemoteActivityReader {
       return CommandLogEntry(
         id: record.id,
         title: title,
+        entryKind: .pipe,
         isMonospaceTitle: false,
         status: status,
         startedAt: record.startedAt,
         completedAt: record.finishedAt,
         workingDirectory: nil,
+        targetLocation: address,
+        threadId: record.threadId,
+        threadTitle: record.threadTitle,
         content: .details(rows))
 
     default:

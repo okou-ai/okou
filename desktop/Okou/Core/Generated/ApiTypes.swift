@@ -256,6 +256,8 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
     public let hostName: String?
     public let payload: Payload
     public let timeoutMs: Int?
+    public let threadId: String?
+    public let threadTitle: String?
     public let createdAt: String
     public let claimedAt: String?
     public let completedAt: String?
@@ -268,6 +270,8 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       hostName: String?,
       payload: Payload,
       timeoutMs: Int?,
+      threadId: String? = nil,
+      threadTitle: String? = nil,
       createdAt: String,
       claimedAt: String?,
       completedAt: String?
@@ -279,6 +283,8 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       self.hostName = hostName
       self.payload = payload
       self.timeoutMs = timeoutMs
+      self.threadId = threadId
+      self.threadTitle = threadTitle
       self.createdAt = createdAt
       self.claimedAt = claimedAt
       self.completedAt = completedAt
@@ -292,6 +298,8 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       case hostName = "hostName"
       case payload = "payload"
       case timeoutMs = "timeoutMs"
+      case threadId = "threadId"
+      case threadTitle = "threadTitle"
       case createdAt = "createdAt"
       case claimedAt = "claimedAt"
       case completedAt = "completedAt"
@@ -327,6 +335,8 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
             debugDescription: "timeoutMs is required"))
       }
       timeoutMs = try container.decodeIfPresent(Int.self, forKey: .timeoutMs)
+      threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
+      threadTitle = try container.decodeIfPresent(String.self, forKey: .threadTitle)
       createdAt = try container.decode(String.self, forKey: .createdAt)
       guard container.contains(.claimedAt) else {
         throw DecodingError.keyNotFound(
@@ -355,6 +365,8 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       try container.encode(hostName, forKey: .hostName)
       try container.encode(payload, forKey: .payload)
       try container.encode(timeoutMs, forKey: .timeoutMs)
+      try container.encodeIfPresent(threadId, forKey: .threadId)
+      try container.encodeIfPresent(threadTitle, forKey: .threadTitle)
       try container.encode(createdAt, forKey: .createdAt)
       try container.encode(claimedAt, forKey: .claimedAt)
       try container.encode(completedAt, forKey: .completedAt)

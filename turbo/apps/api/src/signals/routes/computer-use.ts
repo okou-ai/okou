@@ -20,6 +20,7 @@ import {
   computerUseAuditEvents,
   listComputerUseHosts$,
   resolvePipeGrantAccess$,
+  resolveRunThreadContext$,
 } from "../services/computer-use.service";
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import { createComputerUseResultSubscription } from "../external/realtime";
@@ -515,15 +516,29 @@ const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (access.status === "host_offline") {
     return conflict("The authorized computer is offline");
   }
+  const thread = await set(
+    resolveRunThreadContext$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      runId: target.runId,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
   set(setResHeader$, "Cache-Control", "private, no-store");
   return {
     status: 200 as const,
-    body: createPipeGrant({
-      orgId: auth.orgId,
-      userId: auth.userId,
-      port: parsed.data.port,
-      maxTtlSeconds: access.maxTtlSeconds,
-    }),
+    body: {
+      ...createPipeGrant({
+        orgId: auth.orgId,
+        userId: auth.userId,
+        port: parsed.data.port,
+        maxTtlSeconds: access.maxTtlSeconds,
+      }),
+      ...(thread ? { threadId: thread.threadId } : {}),
+      ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
+    },
   };
 });
 

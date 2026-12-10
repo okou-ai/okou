@@ -500,6 +500,8 @@ export const computerUseCommandResponseSchema = object({
   result: computerUseCommandResultSchema.optional(),
   error: computerUseCommandErrorSchema.optional(),
   timeoutMs: number().int().nullable(),
+  threadId: string().nullable().optional(),
+  threadTitle: string().nullable().optional(),
   createdAt: string(),
   claimedAt: string().nullable(),
   completedAt: string().nullable(),

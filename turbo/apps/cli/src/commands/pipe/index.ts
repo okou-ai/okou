@@ -93,7 +93,19 @@ Notes:
           );
           let server: Server;
           try {
-            server = await serveForward(connection, port, remotePort, log);
+            server = await serveForward(
+              connection,
+              port,
+              remotePort,
+              log,
+              undefined,
+              {
+                threadId:
+                  (grant.threadId ?? process.env.OKOU_CHAT_THREAD_ID?.trim()) ||
+                  undefined,
+                threadTitle: grant.threadTitle,
+              },
+            );
           } catch (error) {
             connection.close("Could not bind local forward port");
             throw error;

@@ -11,10 +11,20 @@ struct DesktopView: View {
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
   @State private var selectedLogId: String?
+  @State private var selectedThreadFilter: LogsThreadFilter = .all
+  @State private var logSearchQuery = ""
+  @State private var selectedDetailTab: LogDetailTab = .output
   @State private var hoveredLogId: String?
+  @State private var hoveredThreadFilter: LogsThreadFilter?
+  @State private var hoveredCollapseDetail = false
   @State private var copiedLogId: String?
-  @State private var expandedCommandLogId: String?
   @State private var copiedCommandLogId: String?
+  @State private var logsSidebarDragStartWidth: CGFloat?
+  @State private var logsSidebarDragWidth: CGFloat?
+  @State private var isHoveringLogsSidebarDivider = false
+  @State private var logsDetailDragStartHeight: CGFloat?
+  @State private var logsDetailDragHeight: CGFloat?
+  @State private var isHoveringLogsDetailDivider = false
   var body: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
@@ -267,85 +277,570 @@ struct DesktopView: View {
     }
   }
   private var logsView: some View {
-    let entries = model.logEntries
-    let selectedEntry = entries.first { $0.id == selectedLogId } ?? entries.first
+    let allEntries = model.logEntries
+    let threadSummaries = CommandLogEntry.threadSummaries(from: allEntries)
+    let effectiveFilter: LogsThreadFilter = {
+      switch selectedThreadFilter {
+      case .all:
+        return .all
+      case .thread, .unassigned:
+        return threadSummaries.contains(where: { $0.filter == selectedThreadFilter })
+          ? selectedThreadFilter : .all
+      }
+    }()
+    let filteredEntries = CommandLogEntry.filtered(
+      allEntries, thread: effectiveFilter, query: logSearchQuery)
+    let selectedEntry = selectedLogId.flatMap { id in
+      filteredEntries.first { $0.id == id }
+    }
+    let hasThreadedEntries = allEntries.contains { $0.threadId != nil }
+    let showThreadColumn = effectiveFilter == .all && hasThreadedEntries
+    let runningCount = filteredEntries.filter { $0.status == .running }.count
+
     return Group {
-      if entries.isEmpty {
+      if allEntries.isEmpty {
         VStack(spacing: 10) {
           Image(systemName: "text.alignleft")
             .font(.system(size: 26))
             .foregroundStyle(muted.opacity(0.6))
           Text("No commands yet")
             .font(.system(size: 15, weight: .medium))
-          Text("Commands Okou runs on this Mac appear here.")
-            .font(.system(size: 12.5))
-            .foregroundStyle(muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        HStack(spacing: 0) {
-          ScrollView {
-            LazyVStack(spacing: 2) {
-              ForEach(entries) { entry in
-                logRow(entry, selected: entry.id == selectedEntry?.id)
-              }
+        GeometryReader { geometry in
+          let dividerThickness = 1 / displayScale
+          let containerWidth = Double(geometry.size.width)
+          let sidebarWidth = CGFloat(
+            LogsLayout.clampedSidebarWidth(
+              Double(logsSidebarDragWidth ?? model.logsSidebarWidth),
+              containerWidth: containerWidth))
+          let mainWidth = max(0, geometry.size.width - sidebarWidth - dividerThickness)
+
+          ZStack(alignment: .leading) {
+            HStack(spacing: 0) {
+              logsThreadSidebar(
+                totalCount: allEntries.count,
+                summaries: threadSummaries,
+                activeFilter: effectiveFilter
+              )
+              .frame(width: sidebarWidth)
+              .background(Color(red: 0.980, green: 0.976, blue: 0.969))
+
+              Rectangle()
+                .fill(
+                  (isHoveringLogsSidebarDivider || logsSidebarDragStartWidth != nil)
+                    ? foreground.opacity(0.22)
+                    : foreground.opacity(0.085)
+                )
+                .frame(width: dividerThickness)
+
+              logsMainPane(
+                entries: filteredEntries,
+                selectedEntry: selectedEntry,
+                showThreadColumn: showThreadColumn,
+                showDirectoryColumn: mainWidth >= 680,
+                runningCount: runningCount,
+                dividerThickness: dividerThickness
+              )
             }
-            .padding(8)
+            .background(.white)
+
+            LogsSplitResizeHandle(
+              axis: .horizontal,
+              onDragStart: {
+                logsSidebarDragStartWidth = sidebarWidth
+                logsSidebarDragWidth = sidebarWidth
+              },
+              onDragChanged: { delta in
+                let start = logsSidebarDragStartWidth ?? sidebarWidth
+                logsSidebarDragWidth = CGFloat(
+                  LogsLayout.clampedSidebarWidth(
+                    Double(start + delta),
+                    containerWidth: containerWidth))
+              },
+              onDragEnded: { delta in
+                let start = logsSidebarDragStartWidth ?? sidebarWidth
+                let finalWidth = CGFloat(
+                  LogsLayout.clampedSidebarWidth(
+                    Double(start + delta),
+                    containerWidth: containerWidth))
+                logsSidebarDragStartWidth = nil
+                logsSidebarDragWidth = nil
+                model.setLogsSidebarWidth(finalWidth)
+              },
+              onDragCancelled: {
+                logsSidebarDragStartWidth = nil
+                logsSidebarDragWidth = nil
+              },
+              onDoubleClick: {
+                logsSidebarDragStartWidth = nil
+                logsSidebarDragWidth = nil
+                model.setLogsSidebarWidth(CGFloat(LogsLayout.defaultSidebarWidth))
+              },
+              onHoverChanged: { hovering in
+                isHoveringLogsSidebarDivider = hovering
+              }
+            )
+            .frame(width: 9, height: geometry.size.height)
+            .padding(.leading, max(0, sidebarWidth + dividerThickness / 2 - 4.5))
           }
-          .frame(width: 300)
-          .background(Color(red: 0.980, green: 0.976, blue: 0.969))
-
-          Rectangle()
-            .fill(foreground.opacity(0.085))
-            .frame(width: 1 / displayScale)
-
-          if let selectedEntry {
-            logDetail(selectedEntry)
+          .onDisappear {
+            logsSidebarDragStartWidth = nil
+            logsSidebarDragWidth = nil
+            isHoveringLogsSidebarDivider = false
+            logsDetailDragStartHeight = nil
+            logsDetailDragHeight = nil
+            isHoveringLogsDetailDivider = false
           }
         }
-        .background(.white)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
-  private func logRow(_ entry: CommandLogEntry, selected: Bool) -> some View {
+
+  private func logsThreadSidebar(
+    totalCount: Int,
+    summaries: [LogsThreadSummary],
+    activeFilter: LogsThreadFilter
+  ) -> some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 2) {
+        threadSidebarRow(
+          filter: .all,
+          title: "All threads",
+          count: totalCount,
+          runningCount: 0,
+          failedCount: 0,
+          isAll: true,
+          selected: activeFilter == .all)
+
+        if !summaries.isEmpty {
+          Rectangle()
+            .fill(foreground.opacity(0.08))
+            .frame(height: 1 / displayScale)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+
+          ForEach(summaries) { summary in
+            threadSidebarRow(
+              filter: summary.filter,
+              title: summary.title,
+              count: summary.count,
+              runningCount: summary.runningCount,
+              failedCount: summary.failedCount,
+              isAll: false,
+              selected: activeFilter == summary.filter)
+          }
+        }
+      }
+      .padding(8)
+    }
+  }
+
+  private func threadSidebarRow(
+    filter: LogsThreadFilter,
+    title: String,
+    count: Int,
+    runningCount: Int,
+    failedCount: Int,
+    isAll: Bool,
+    selected: Bool
+  ) -> some View {
     Button {
-      selectedLogId = entry.id
+      selectedThreadFilter = filter
+      selectedLogId = nil
+    } label: {
+      HStack(spacing: 8) {
+        ZStack {
+          if isAll {
+            Image(systemName: "line.3.horizontal.decrease")
+              .font(.system(size: 11, weight: .medium))
+              .foregroundStyle(muted)
+          } else if runningCount > 0 {
+            Circle().fill(brand).frame(width: 7, height: 7)
+          } else if failedCount > 0 {
+            Circle().fill(Color(red: 0.863, green: 0.149, blue: 0.149)).frame(width: 7, height: 7)
+          } else {
+            Text("#")
+              .font(.system(size: 11.5, weight: .semibold))
+              .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+          }
+        }
+        .frame(width: 14, height: 14)
+
+        Text(title)
+          .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+          .foregroundStyle(foreground)
+          .lineLimit(1)
+          .truncationMode(.tail)
+          .frame(maxWidth: .infinity, alignment: .leading)
+
+        Text("\(count)")
+          .font(.system(size: 11))
+          .monospacedDigit()
+          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+      }
+      .padding(.horizontal, 9)
+      .padding(.vertical, 7)
+      .contentShape(Rectangle())
+      .background(
+        selected
+          ? brand.opacity(0.13)
+          : hoveredThreadFilter == filter ? foreground.opacity(0.045) : .clear,
+        in: RoundedRectangle(cornerRadius: 7))
+    }
+    .buttonStyle(.plain)
+    .onHover { hoveredThreadFilter = $0 ? filter : nil }
+  }
+
+  private func logsMainPane(
+    entries: [CommandLogEntry],
+    selectedEntry: CommandLogEntry?,
+    showThreadColumn: Bool,
+    showDirectoryColumn: Bool,
+    runningCount: Int,
+    dividerThickness: CGFloat
+  ) -> some View {
+    GeometryReader { paneGeometry in
+      let totalHeight = Double(paneGeometry.size.height)
+      let detailHeight = CGFloat(
+        LogsLayout.clampedDetailHeight(
+          Double(logsDetailDragHeight ?? model.logsDetailHeight),
+          containerHeight: totalHeight))
+
+      ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
+          logsToolbar(
+            count: entries.count,
+            runningCount: runningCount,
+            dividerThickness: dividerThickness)
+
+          logsTableHeader(
+            showThreadColumn: showThreadColumn,
+            showDirectoryColumn: showDirectoryColumn,
+            dividerThickness: dividerThickness)
+
+          if entries.isEmpty {
+            VStack(spacing: 8) {
+              Text("No matching commands")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(muted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          } else {
+            ScrollView {
+              LazyVStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                  logTableRow(
+                    entry,
+                    isEven: index % 2 == 1,
+                    selected: entry.id == selectedEntry?.id,
+                    showThreadColumn: showThreadColumn,
+                    showDirectoryColumn: showDirectoryColumn,
+                    dividerThickness: dividerThickness)
+                }
+              }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          }
+
+          if let selectedEntry {
+            Rectangle()
+              .fill(
+                (isHoveringLogsDetailDivider || logsDetailDragStartHeight != nil)
+                  ? foreground.opacity(0.24)
+                  : foreground.opacity(0.12)
+              )
+              .frame(height: dividerThickness)
+
+            logDetailDrawer(selectedEntry, dividerThickness: dividerThickness)
+              .frame(height: detailHeight)
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        if selectedEntry != nil {
+          LogsSplitResizeHandle(
+            axis: .vertical,
+            onDragStart: {
+              logsDetailDragStartHeight = detailHeight
+              logsDetailDragHeight = detailHeight
+            },
+            onDragChanged: { delta in
+              let start = logsDetailDragStartHeight ?? detailHeight
+              logsDetailDragHeight = CGFloat(
+                LogsLayout.clampedDetailHeight(
+                  Double(start + delta),
+                  containerHeight: totalHeight))
+            },
+            onDragEnded: { delta in
+              let start = logsDetailDragStartHeight ?? detailHeight
+              let finalHeight = CGFloat(
+                LogsLayout.clampedDetailHeight(
+                  Double(start + delta),
+                  containerHeight: totalHeight))
+              logsDetailDragStartHeight = nil
+              logsDetailDragHeight = nil
+              model.setLogsDetailHeight(finalHeight)
+            },
+            onDragCancelled: {
+              logsDetailDragStartHeight = nil
+              logsDetailDragHeight = nil
+            },
+            onDoubleClick: {
+              logsDetailDragStartHeight = nil
+              logsDetailDragHeight = nil
+              model.setLogsDetailHeight(CGFloat(LogsLayout.defaultDetailHeight))
+            },
+            onHoverChanged: { hovering in
+              isHoveringLogsDetailDivider = hovering
+            }
+          )
+          .frame(width: paneGeometry.size.width, height: 9)
+          .padding(.bottom, max(0, detailHeight - 4.5))
+
+          Button("") {
+            selectedLogId = nil
+          }
+          .keyboardShortcut(.escape, modifiers: [])
+          .frame(width: 0, height: 0)
+          .opacity(0)
+          .accessibilityHidden(true)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private func logsToolbar(
+    count: Int,
+    runningCount: Int,
+    dividerThickness: CGFloat
+  ) -> some View {
+    HStack(spacing: 10) {
+      HStack(spacing: 6) {
+        Image(systemName: "magnifyingglass")
+          .font(.system(size: 11.5))
+          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+        TextField("Filter commands", text: $logSearchQuery)
+          .textFieldStyle(.plain)
+          .font(.system(size: 12.5))
+        if !logSearchQuery.isEmpty {
+          Button {
+            logSearchQuery = ""
+          } label: {
+            Image(systemName: "xmark.circle.fill")
+              .font(.system(size: 12))
+              .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+          }
+          .buttonStyle(.plain)
+        }
+      }
+      .padding(.horizontal, 9)
+      .frame(width: 240, height: 26)
+      .background(Color(red: 0.976, green: 0.980, blue: 0.984), in: RoundedRectangle(cornerRadius: 7))
+      .overlay {
+        RoundedRectangle(cornerRadius: 7)
+          .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+      }
+
+      Spacer()
+
+      if runningCount > 0 {
+        HStack(spacing: 5) {
+          Circle().fill(brand).frame(width: 6, height: 6)
+          Text("\(runningCount) running")
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
+        }
+      }
+
+      Text("\(count) \(count == 1 ? "command" : "commands")")
+        .font(.system(size: 11.5))
+        .monospacedDigit()
+        .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+
+      Button("Clear") {
+        selectedLogId = nil
+        model.clearLogEntries()
+      }
+      .buttonStyle(LogActionButtonStyle(destructive: false))
+    }
+    .padding(.horizontal, 14)
+    .frame(height: 40)
+    .background(Color(red: 0.988, green: 0.984, blue: 0.980))
+    .overlay(alignment: .bottom) {
+      Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+    }
+  }
+
+  private func logsTableHeader(
+    showThreadColumn: Bool,
+    showDirectoryColumn: Bool,
+    dividerThickness: CGFloat
+  ) -> some View {
+    HStack(spacing: 10) {
+      Color.clear.frame(width: 14)
+      Text("Time").frame(width: 78, alignment: .leading)
+      if showThreadColumn {
+        Text("Thread").frame(width: 152, alignment: .leading)
+      }
+      Text("Type").frame(width: 74, alignment: .leading)
+      Text("Command").frame(maxWidth: .infinity, alignment: .leading)
+      if showDirectoryColumn {
+        Text("Directory").frame(width: 148, alignment: .leading)
+      }
+      Text("Duration").frame(width: 66, alignment: .trailing)
+    }
+    .font(.system(size: 11.5, weight: .medium))
+    .foregroundStyle(muted)
+    .padding(.horizontal, 14)
+    .frame(height: 30)
+    .background(Color(red: 0.988, green: 0.984, blue: 0.980))
+    .overlay(alignment: .bottom) {
+      Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+    }
+  }
+
+  private func logTableRow(
+    _ entry: CommandLogEntry,
+    isEven: Bool,
+    selected: Bool,
+    showThreadColumn: Bool,
+    showDirectoryColumn: Bool,
+    dividerThickness: CGFloat
+  ) -> some View {
+    Button {
+      if selected {
+        selectedLogId = nil
+      } else {
+        selectedLogId = entry.id
+        selectedDetailTab = defaultDetailTab(for: entry)
+      }
       copiedLogId = nil
       copiedCommandLogId = nil
-      if expandedCommandLogId != entry.id {
-        expandedCommandLogId = nil
-      }
     } label: {
-      HStack(spacing: 9) {
+      HStack(spacing: 10) {
         logStatusIndicator(entry.status)
+          .frame(width: 14)
+
+        Text(entry.startedAt.formatted(date: .omitted, time: .standard))
+          .font(.system(size: 11.5, design: .monospaced))
+          .monospacedDigit()
+          .foregroundStyle(muted)
+          .lineLimit(1)
+          .frame(width: 78, alignment: .leading)
+
+        if showThreadColumn {
+          Group {
+            if let threadLabel = entry.displayThreadLabel {
+              Text(threadLabel)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color(red: 0.294, green: 0.333, blue: 0.388))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(
+                  Color(red: 0.976, green: 0.980, blue: 0.984),
+                  in: RoundedRectangle(cornerRadius: 5)
+                )
+                .overlay {
+                  RoundedRectangle(cornerRadius: 5)
+                    .stroke(foreground.opacity(0.06), lineWidth: dividerThickness)
+                }
+            } else {
+              Text("—")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+            }
+          }
+          .frame(width: 152, alignment: .leading)
+        }
+
+        logKindBadge(entry.entryKind)
+          .frame(width: 74, alignment: .leading)
+
         Text(entry.compactTitle)
           .font(
             .system(
-              size: entry.isMonospaceTitle ? 12 : 13, weight: .medium,
+              size: entry.isMonospaceTitle ? 12 : 12.5, weight: .medium,
               design: entry.isMonospaceTitle ? .monospaced : .default)
           )
           .foregroundStyle(foreground)
           .lineLimit(1)
           .truncationMode(.tail)
           .frame(maxWidth: .infinity, alignment: .leading)
-        Text(entry.startedAt.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
-          .font(.system(size: 11.5))
+
+        if showDirectoryColumn {
+          Text(entry.displayLocation ?? "—")
+            .font(.system(size: 11.5, design: .monospaced))
+            .foregroundStyle(muted)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(width: 148, alignment: .leading)
+        }
+
+        Text(entry.durationText() ?? (entry.status == .running ? "…" : "—"))
+          .font(.system(size: 11.5, design: .monospaced))
           .monospacedDigit()
-          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+          .foregroundStyle(muted)
+          .lineLimit(1)
+          .frame(width: 66, alignment: .trailing)
       }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 9)
+      .padding(.horizontal, 14)
+      .frame(height: 34)
       .contentShape(Rectangle())
       .background(
         selected
           ? brand.opacity(0.13)
-          : hoveredLogId == entry.id ? foreground.opacity(0.045) : .clear,
-        in: RoundedRectangle(cornerRadius: 8))
+          : hoveredLogId == entry.id
+            ? Color(red: 0.976, green: 0.980, blue: 0.984)
+            : isEven ? Color(red: 0.980, green: 0.976, blue: 0.969).opacity(0.45) : .white
+      )
+      .overlay(alignment: .bottom) {
+        Rectangle().fill(foreground.opacity(0.045)).frame(height: dividerThickness)
+      }
     }
     .buttonStyle(.plain)
     .onHover { hoveredLogId = $0 ? entry.id : nil }
   }
+
+  private func defaultDetailTab(for entry: CommandLogEntry) -> LogDetailTab {
+    switch entry.content {
+    case .output:
+      return .output
+    case .details:
+      return .details
+    }
+  }
+
+  private func logKindBadge(_ kind: CommandLogEntry.EntryKind) -> some View {
+    let style: (bg: Color, fg: Color) = {
+      switch kind {
+      case .exec:
+        return (Color(red: 0.933, green: 0.949, blue: 1), Color(red: 0.216, green: 0.188, blue: 0.639))
+      case .shell:
+        return (Color(red: 0.925, green: 0.992, blue: 0.961), Color(red: 0.024, green: 0.373, blue: 0.275))
+      case .upload:
+        return (Color(red: 1, green: 0.984, blue: 0.922), Color(red: 0.573, green: 0.251, blue: 0.055))
+      case .download:
+        return (Color(red: 0.941, green: 0.976, blue: 1), Color(red: 0.027, green: 0.349, blue: 0.522))
+      case .pipe:
+        return (Color(red: 0.980, green: 0.961, blue: 1), Color(red: 0.420, green: 0.129, blue: 0.659))
+      case .desktop:
+        return (Color(red: 0.976, green: 0.980, blue: 0.984), Color(red: 0.294, green: 0.333, blue: 0.388))
+      }
+    }()
+    return Text(kind.label)
+      .font(.system(size: 11, weight: .medium))
+      .foregroundStyle(style.fg)
+      .padding(.horizontal, 7)
+      .frame(height: 19)
+      .background(style.bg, in: RoundedRectangle(cornerRadius: 5))
+  }
+
   private func logStatusIndicator(_ status: CommandLogEntry.Status) -> some View {
     ZStack {
       switch status {
@@ -359,20 +854,33 @@ struct DesktopView: View {
     }
     .frame(width: 11, height: 11)
   }
-  private func logDetail(_ entry: CommandLogEntry) -> some View {
-    VStack(spacing: 0) {
-      HStack(alignment: .top, spacing: 14) {
-        VStack(alignment: .leading, spacing: 6) {
+
+  private func logDetailDrawer(_ entry: CommandLogEntry, dividerThickness: CGFloat) -> some View {
+    let availableTabs = detailTabs(for: entry)
+    let activeTab = availableTabs.contains(selectedDetailTab)
+      ? selectedDetailTab : defaultDetailTab(for: entry)
+
+    return VStack(spacing: 0) {
+      Capsule()
+        .fill(foreground.opacity(0.14))
+        .frame(width: 32, height: 3)
+        .padding(.top, 5)
+        .padding(.bottom, 4)
+
+      HStack(spacing: 10) {
+        HStack(spacing: 8) {
+          logStatusIndicator(entry.status)
           Text(entry.compactTitle)
             .font(
               .system(
-                size: entry.isMonospaceTitle ? 13 : 14, weight: .semibold,
+                size: entry.isMonospaceTitle ? 12.5 : 13.5, weight: .semibold,
                 design: entry.isMonospaceTitle ? .monospaced : .default)
             )
             .textSelection(.enabled)
-            .lineLimit(2)
+            .lineLimit(1)
             .truncationMode(.tail)
-          HStack(spacing: 6) {
+          logKindBadge(entry.entryKind)
+          HStack(spacing: 5) {
             Text(statusText(for: entry.status))
               .fontWeight(.medium)
               .foregroundStyle(statusColor(for: entry.status))
@@ -383,9 +891,9 @@ struct DesktopView: View {
               Text("·")
               Text(duration).monospacedDigit()
             }
-            if let cwd = entry.workingDirectory {
+            if let location = entry.displayLocation {
               Text("·")
-              Text(cwd)
+              Text(location)
                 .font(.system(size: 11.5, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -401,172 +909,197 @@ struct DesktopView: View {
             Button("Stop") { model.stopRemoteProcess(pid: pid) }
               .buttonStyle(LogActionButtonStyle(destructive: true))
           }
+          if let threadId = entry.threadId {
+            Button("Open thread") { model.openThread(id: threadId) }
+              .buttonStyle(LogActionButtonStyle(destructive: false))
+          }
           Button(copiedLogId == entry.id ? "Copied" : "Copy") {
             copyLogEntry(entry)
           }
           .buttonStyle(LogActionButtonStyle(destructive: false))
+
+          Button {
+            selectedLogId = nil
+          } label: {
+            Image(systemName: "chevron.down")
+              .font(.system(size: 11, weight: .semibold))
+              .foregroundStyle(muted)
+              .frame(width: 26, height: 26)
+              .background(
+                hoveredCollapseDetail
+                  ? Color(red: 0.976, green: 0.980, blue: 0.984) : .clear,
+                in: RoundedRectangle(cornerRadius: 6))
+          }
+          .buttonStyle(.plain)
+          .onHover { hoveredCollapseDetail = $0 }
+          .accessibilityLabel("Close detail panel")
         }
       }
-      .padding(.horizontal, 20)
-      .padding(.vertical, 15)
+      .padding(.horizontal, 16)
+      .padding(.bottom, 8)
+
+      HStack(spacing: 4) {
+        ForEach(availableTabs, id: \.self) { tab in
+          let isActive = activeTab == tab
+          Button(tab.label) {
+            selectedDetailTab = tab
+          }
+          .buttonStyle(.plain)
+          .font(.system(size: 12, weight: .medium))
+          .foregroundStyle(isActive ? .white : muted)
+          .padding(.horizontal, 10)
+          .frame(height: 24)
+          .background(
+            isActive ? foreground : .clear,
+            in: RoundedRectangle(cornerRadius: 6))
+        }
+        Spacer()
+        if let threadLabel = entry.displayThreadLabel {
+          Text(threadLabel)
+            .font(.system(size: 11.5))
+            .foregroundStyle(muted)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.bottom, 8)
       .overlay(alignment: .bottom) {
-        Rectangle().fill(foreground.opacity(0.085)).frame(height: 1 / displayScale)
+        Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
       }
 
       ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          if entry.shouldShowCommandSection, let commandText = entry.displayCommand {
-            commandDisclosureCard(entry, commandText: commandText)
-          }
-          switch entry.content {
-          case .output(let text, let errorText, let truncatedPath):
-            logOutputBlock(text: text, errorText: errorText, running: entry.status == .running)
-            if let truncatedPath {
-              HStack {
-                Text("Output truncated")
-                  .font(.system(size: 12))
-                  .foregroundStyle(muted)
-                Spacer()
-                Button("Reveal in Finder") {
-                  model.revealLogFile(at: truncatedPath)
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
-              }
-              .padding(.horizontal, 12)
-              .padding(.vertical, 9)
-              .background(
-                Color(red: 0.980, green: 0.976, blue: 0.969),
-                in: RoundedRectangle(cornerRadius: 8)
-              )
-              .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                  .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
-              }
-            }
-          case .details(let rows):
-            VStack(spacing: 0) {
-              ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                if index > 0 {
-                  Rectangle().fill(foreground.opacity(0.085)).frame(height: 1 / displayScale)
-                }
-                HStack(spacing: 12) {
-                  Text(row.label)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(row.value.isEmpty ? foreground : muted)
-                    .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 10) {
+          switch activeTab {
+          case .output:
+            if case .output(let text, let errorText, let truncatedPath) = entry.content {
+              logOutputBlock(text: text, errorText: errorText, running: entry.status == .running)
+              if let truncatedPath {
+                HStack {
+                  Text("Output truncated")
+                    .font(.system(size: 12))
+                    .foregroundStyle(muted)
                   Spacer()
-                  if !row.value.isEmpty {
-                    Text(row.value)
-                      .font(.system(size: 12, design: .monospaced))
-                      .foregroundStyle(foreground)
-                      .textSelection(.enabled)
+                  Button("Reveal in Finder") {
+                    model.revealLogFile(at: truncatedPath)
                   }
+                  .buttonStyle(.plain)
+                  .font(.system(size: 12, weight: .semibold))
+                  .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                  Color(red: 0.980, green: 0.976, blue: 0.969),
+                  in: RoundedRectangle(cornerRadius: 8)
+                )
+                .overlay {
+                  RoundedRectangle(cornerRadius: 8)
+                    .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+                }
               }
             }
-            .background(.white, in: RoundedRectangle(cornerRadius: 9))
-            .overlay {
-              RoundedRectangle(cornerRadius: 9)
-                .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
+
+          case .command:
+            if let commandText = entry.displayCommand {
+              VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                  Spacer()
+                  Button(copiedCommandLogId == entry.id ? "Copied" : "Copy command") {
+                    copyCommandText(entry, commandText: commandText)
+                  }
+                  .buttonStyle(LogActionButtonStyle(destructive: false))
+                }
+                Text(commandText)
+                  .font(.system(size: 12, design: .monospaced))
+                  .foregroundStyle(foreground)
+                  .lineSpacing(3)
+                  .textSelection(.enabled)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .padding(12)
+                  .background(
+                    Color(red: 0.976, green: 0.980, blue: 0.984),
+                    in: RoundedRectangle(cornerRadius: 8)
+                  )
+                  .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                      .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
+                  }
+              }
             }
+
+          case .details:
+            logDetailsCard(entry, dividerThickness: dividerThickness)
           }
         }
-        .padding(20)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(.white)
   }
-  private func commandDisclosureCard(_ entry: CommandLogEntry, commandText: String) -> some View {
-    let canExpand = entry.canExpandCommand
-    let isExpanded = canExpand && expandedCommandLogId == entry.id
-    let lineCount = entry.commandLineCount
-    let label = lineCount > 1 ? "Command · \(lineCount) lines" : "Command"
-    return VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 10) {
-        if canExpand {
-          Button {
-            expandedCommandLogId = isExpanded ? nil : entry.id
-          } label: {
-            HStack(spacing: 6) {
-              Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(muted)
-                .frame(width: 10)
-              Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(muted)
-            }
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-        } else {
-          Text(label)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(muted)
-        }
-        Spacer()
-        Button(copiedCommandLogId == entry.id ? "Copied" : "Copy command") {
-          copyCommandText(entry, commandText: commandText)
-        }
-        .buttonStyle(.plain)
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(muted)
-        if canExpand {
-          Button(isExpanded ? "Collapse" : "Expand") {
-            expandedCommandLogId = isExpanded ? nil : entry.id
-          }
-          .buttonStyle(.plain)
-          .font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
-        }
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8)
 
-      Rectangle()
-        .fill(foreground.opacity(0.085))
-        .frame(height: 1 / displayScale)
+  private func detailTabs(for entry: CommandLogEntry) -> [LogDetailTab] {
+    var tabs: [LogDetailTab] = []
+    if case .output = entry.content {
+      tabs.append(.output)
+    }
+    if let commandText = entry.displayCommand, !commandText.isEmpty {
+      tabs.append(.command)
+    }
+    tabs.append(.details)
+    return tabs
+  }
 
-      if isExpanded {
-        let previewHeight = min(220, max(64, CGFloat(max(lineCount, 3)) * 18 + 24))
-        ScrollView {
-          Text(commandText)
-            .font(.system(size: 12, design: .monospaced))
-            .foregroundStyle(foreground)
-            .lineSpacing(3)
+  private func logDetailsCard(_ entry: CommandLogEntry, dividerThickness: CGFloat) -> some View {
+    var rows: [CommandLogDetailRow] = []
+    if let threadLabel = entry.displayThreadLabel {
+      rows.append(CommandLogDetailRow(id: "meta:thread", label: "Thread", value: threadLabel))
+    }
+    rows.append(CommandLogDetailRow(id: "meta:type", label: "Type", value: entry.entryKind.label))
+    rows.append(
+      CommandLogDetailRow(id: "meta:status", label: "Status", value: statusText(for: entry.status)))
+    if let exitCode = entry.exitCode {
+      rows.append(
+        CommandLogDetailRow(id: "meta:exit", label: "Exit code", value: "\(exitCode)"))
+    }
+    if let location = entry.displayLocation {
+      rows.append(CommandLogDetailRow(id: "meta:location", label: "Directory", value: location))
+    }
+    if let duration = entry.durationText() {
+      rows.append(CommandLogDetailRow(id: "meta:duration", label: "Duration", value: duration))
+    }
+    if case .details(let extraRows) = entry.content {
+      rows.append(contentsOf: extraRows)
+    }
+
+    return VStack(spacing: 0) {
+      ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+        if index > 0 {
+          Rectangle().fill(foreground.opacity(0.085)).frame(height: dividerThickness)
+        }
+        HStack(spacing: 12) {
+          Text(row.label)
+            .font(.system(size: 12.5))
+            .foregroundStyle(row.value.isEmpty ? foreground : muted)
             .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
+          Spacer()
+          if !row.value.isEmpty {
+            Text(row.value)
+              .font(.system(size: 12, design: .monospaced))
+              .foregroundStyle(foreground)
+              .textSelection(.enabled)
+          }
         }
-        .frame(height: previewHeight)
-        .background(.white)
-      } else {
-        Text(commandText)
-          .font(.system(size: 12, design: .monospaced))
-          .foregroundStyle(foreground)
-          .lineSpacing(3)
-          .lineLimit(2)
-          .truncationMode(.tail)
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 12)
-          .padding(.vertical, 10)
-          .background(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
       }
     }
-    .background(
-      Color(red: 0.980, green: 0.976, blue: 0.969),
-      in: RoundedRectangle(cornerRadius: 8)
-    )
-    .clipShape(RoundedRectangle(cornerRadius: 8))
+    .background(.white, in: RoundedRectangle(cornerRadius: 9))
     .overlay {
-      RoundedRectangle(cornerRadius: 8)
-        .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
+      RoundedRectangle(cornerRadius: 9)
+        .stroke(foreground.opacity(0.085), lineWidth: dividerThickness)
     }
   }
   private func copyCommandText(_ entry: CommandLogEntry, commandText: String) {
@@ -945,5 +1478,189 @@ extension View {
     padding(10).frame(minHeight: 58).background(
       Color(red: 0.977, green: 0.980, blue: 0.984), in: RoundedRectangle(cornerRadius: 7)
     ).overlay { RoundedRectangle(cornerRadius: 7).stroke(foreground.opacity(0.08), lineWidth: 1) }
+  }
+}
+
+private enum LogDetailTab: Hashable {
+  case output
+  case command
+  case details
+
+  var label: String {
+    switch self {
+    case .output: return "Output"
+    case .command: return "Command"
+    case .details: return "Details"
+    }
+  }
+}
+
+private enum SplitResizeAxis {
+  case horizontal
+  case vertical
+
+  var cursor: NSCursor {
+    switch self {
+    case .horizontal: return .resizeLeftRight
+    case .vertical: return .resizeUpDown
+    }
+  }
+
+  var accessibilityLabel: String {
+    switch self {
+    case .horizontal: return "Resize logs sidebar"
+    case .vertical: return "Resize logs detail panel"
+    }
+  }
+
+  func coordinate(of point: NSPoint) -> CGFloat {
+    switch self {
+    case .horizontal: return point.x
+    case .vertical: return point.y
+    }
+  }
+}
+
+private struct LogsSplitResizeHandle: NSViewRepresentable {
+  let axis: SplitResizeAxis
+  let onDragStart: () -> Void
+  let onDragChanged: (CGFloat) -> Void
+  let onDragEnded: (CGFloat) -> Void
+  let onDragCancelled: () -> Void
+  let onDoubleClick: () -> Void
+  let onHoverChanged: (Bool) -> Void
+
+  func makeNSView(context: Context) -> LogsSplitResizeHandleView {
+    let view = LogsSplitResizeHandleView(axis: axis)
+    applyCallbacks(to: view)
+    return view
+  }
+
+  func updateNSView(_ nsView: LogsSplitResizeHandleView, context: Context) {
+    nsView.axis = axis
+    applyCallbacks(to: nsView)
+  }
+
+  private func applyCallbacks(to view: LogsSplitResizeHandleView) {
+    view.onDragStart = onDragStart
+    view.onDragChanged = onDragChanged
+    view.onDragEnded = onDragEnded
+    view.onDragCancelled = onDragCancelled
+    view.onDoubleClick = onDoubleClick
+    view.onHoverChanged = onHoverChanged
+  }
+}
+
+private final class LogsSplitResizeHandleView: NSView {
+  var axis: SplitResizeAxis {
+    didSet {
+      if oldValue != axis {
+        setAccessibilityLabel(axis.accessibilityLabel)
+        window?.invalidateCursorRects(for: self)
+      }
+    }
+  }
+  var onDragStart: (() -> Void)?
+  var onDragChanged: ((CGFloat) -> Void)?
+  var onDragEnded: ((CGFloat) -> Void)?
+  var onDragCancelled: (() -> Void)?
+  var onDoubleClick: (() -> Void)?
+  var onHoverChanged: ((Bool) -> Void)?
+
+  private var trackingArea: NSTrackingArea?
+  private var dragStartCoord: CGFloat?
+  private var didDrag = false
+  private var isHovered = false
+
+  init(axis: SplitResizeAxis) {
+    self.axis = axis
+    super.init(frame: .zero)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.splitter)
+    setAccessibilityLabel(axis.accessibilityLabel)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    addCursorRect(bounds, cursor: axis.cursor)
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let existing = trackingArea { removeTrackingArea(existing) }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self,
+      userInfo: nil)
+    addTrackingArea(area)
+    trackingArea = area
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
+    if newWindow == nil {
+      dragStartCoord = nil
+      didDrag = false
+      isHovered = false
+    }
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    isHovered = true
+    onHoverChanged?(true)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    isHovered = false
+    if dragStartCoord == nil {
+      onHoverChanged?(false)
+    }
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2 {
+      dragStartCoord = nil
+      didDrag = false
+      onDoubleClick?()
+      return
+    }
+    dragStartCoord = axis.coordinate(of: NSEvent.mouseLocation)
+    didDrag = false
+    axis.cursor.set()
+    onDragStart?()
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let start = dragStartCoord else { return }
+    didDrag = true
+    axis.cursor.set()
+    onDragChanged?(axis.coordinate(of: NSEvent.mouseLocation) - start)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard let start = dragStartCoord else { return }
+    let dragged = didDrag
+    dragStartCoord = nil
+    didDrag = false
+    if dragged {
+      onDragEnded?(axis.coordinate(of: NSEvent.mouseLocation) - start)
+    } else {
+      onDragCancelled?()
+    }
+    let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+    isHovered = inside
+    onHoverChanged?(inside)
+    window?.invalidateCursorRects(for: self)
+    if !inside {
+      NSCursor.arrow.set()
+    }
   }
 }

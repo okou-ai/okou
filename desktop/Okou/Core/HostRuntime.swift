@@ -63,7 +63,29 @@ public struct CommandLog: Identifiable, Sendable {
   public let startedAt: Date
   public var completedAt: Date?
   public var response: JSONValue?
+  public let threadId: String?
+  public let threadTitle: String?
   public var status: String { response?["status"].string ?? "running" }
+
+  public init(
+    id: String,
+    kind: String,
+    payload: JSONValue,
+    startedAt: Date,
+    completedAt: Date? = nil,
+    response: JSONValue? = nil,
+    threadId: String? = nil,
+    threadTitle: String? = nil
+  ) {
+    self.id = id
+    self.kind = kind
+    self.payload = payload
+    self.startedAt = startedAt
+    self.completedAt = completedAt
+    self.response = response
+    self.threadId = threadId
+    self.threadTitle = threadTitle
+  }
 }
 
 public enum HostAuthorityFailure: Sendable {
@@ -735,7 +757,9 @@ public actor HostRuntime {
               CommandLog(
                 id: command.id, kind: command.kind.rawValue,
                 payload: try JSONValue(encoding: command.payload),
-                startedAt: Date()), at: 0)
+                startedAt: Date(),
+                threadId: command.threadId,
+                threadTitle: command.threadTitle), at: 0)
             state.commands = Array(state.commands.prefix(100))
             state.lastCommand = Date()
             await publish()

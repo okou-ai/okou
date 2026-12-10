@@ -116,6 +116,8 @@ export interface OpenRequest {
   readonly service?: PipeServiceKind;
   readonly args?: readonly string[];
   readonly reason?: string;
+  readonly threadId?: string;
+  readonly threadTitle?: string;
 }
 
 export function encodeOpenRequest(request: OpenRequest): Uint8Array {
@@ -188,12 +190,22 @@ export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   if (!parsedArgs.ok) return null;
   const parsedReason = parseOptionalOpenReason(record.reason);
   if (!parsedReason.ok) return null;
+  const parsedThreadId = parseOptionalOpenReason(record.threadId);
+  if (!parsedThreadId.ok) return null;
+  const parsedThreadTitle = parseOptionalOpenReason(record.threadTitle);
+  if (!parsedThreadTitle.ok) return null;
   return {
     v: record.v,
     port: record.port,
     ...(service !== undefined ? { service } : {}),
     ...(parsedArgs.value !== undefined ? { args: parsedArgs.value } : {}),
     ...(parsedReason.value !== undefined ? { reason: parsedReason.value } : {}),
+    ...(parsedThreadId.value !== undefined
+      ? { threadId: parsedThreadId.value }
+      : {}),
+    ...(parsedThreadTitle.value !== undefined
+      ? { threadTitle: parsedThreadTitle.value }
+      : {}),
   };
 }
 

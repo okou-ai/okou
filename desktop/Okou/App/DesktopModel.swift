@@ -62,6 +62,9 @@ final class DesktopModel: ObservableObject {
   @Published var floatingPreviewEnabled = true
   @Published var showDiagnostics = false
   @Published var windowMode: WindowMode = .status
+  @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
+  @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
+  @Published var logsClearedBefore: Date?
   @Published var remoteActivityEntries: [CommandLogEntry] = []
   private var remoteActivityWatcher: RemoteActivityWatcher?
   private var remoteActivityRefreshTask: Task<Void, Never>?
@@ -91,9 +94,11 @@ final class DesktopModel: ObservableObject {
   }
   var online: Bool { ["online", "connecting", "recovering", "stopping"].contains(runtime.status) }
   var logEntries: [CommandLogEntry] {
-    CommandLogEntry.buildTimeline(
+    let entries = CommandLogEntry.buildTimeline(
       commands: runtime.commands,
       remoteEntries: remoteActivityEntries)
+    guard let clearedBefore = logsClearedBefore else { return entries }
+    return entries.filter { $0.status == .running || $0.startedAt >= clearedBefore }
   }
   var statusLabel: String {
     [
@@ -122,6 +127,8 @@ final class DesktopModel: ObservableObject {
       rejected: preferences.bool("desktopUpdateRequired")
         && preferences.string("desktopRejectedVersion") == version)
     keepAwake = preferences.bool("keepAwakeEnabled")
+    logsSidebarWidth = CGFloat(LogsLayout.persistedSidebarWidth(from: preferences))
+    logsDetailHeight = CGFloat(LogsLayout.persistedDetailHeight(from: preferences))
     let previewEnabled = preferences.bool("floatingPreviewEnabled", default: true)
     floatingPreviewEnabled = previewEnabled
     let preview = FloatingPreviewController(
@@ -451,6 +458,31 @@ final class DesktopModel: ObservableObject {
     windowMode = mode
     if mode == .logs { refreshRemoteActivity() }
     didChange?()
+  }
+  func setLogsSidebarWidth(_ width: CGFloat) {
+    let sanitized = CGFloat(LogsLayout.clampedSidebarWidth(Double(width), containerWidth: 0))
+    if logsSidebarWidth != sanitized {
+      logsSidebarWidth = sanitized
+    }
+    try? preferences.set(LogsLayout.sidebarWidthKey, .number(Double(sanitized)))
+  }
+  func setLogsDetailHeight(_ height: CGFloat) {
+    let sanitized = CGFloat(LogsLayout.clampedDetailHeight(Double(height), containerHeight: 0))
+    if logsDetailHeight != sanitized {
+      logsDetailHeight = sanitized
+    }
+    try? preferences.set(LogsLayout.detailHeightKey, .number(Double(sanitized)))
+  }
+  func clearLogEntries() {
+    logsClearedBefore = Date()
+  }
+  func openThread(id: String) {
+    let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let url = configuration.platformUrl
+      .appendingPathComponent("chat")
+      .appendingPathComponent(trimmed)
+    NSWorkspace.shared.open(url)
   }
   func refreshRemoteActivity() {
     if remoteActivityWatcher?.isWatching != true {

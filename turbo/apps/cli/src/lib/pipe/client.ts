@@ -85,12 +85,18 @@ export async function connectPipe(
   return connection;
 }
 
+export interface PipeThreadMetadata {
+  readonly threadId?: string;
+  readonly threadTitle?: string;
+}
+
 function forwardSocket(
   connection: PipeConnection,
   socket: Socket,
   remotePort: number,
   log: (message: string) => void,
   reason?: string,
+  thread?: PipeThreadMetadata,
 ): void {
   socket.pause();
   let stream: PipeStream | null = null;
@@ -104,6 +110,8 @@ function forwardSocket(
       v: PIPE_PROTOCOL_VERSION,
       port: remotePort,
       ...(reason ? { reason } : {}),
+      ...(thread?.threadId ? { threadId: thread.threadId } : {}),
+      ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
     })
     .then(
       (opened) => {
@@ -143,11 +151,12 @@ export async function serveForward(
   remotePort: number,
   log: (message: string) => void,
   reason?: string,
+  thread?: PipeThreadMetadata,
 ): Promise<Server> {
   // Half-close is forwarded as END, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {
-    forwardSocket(connection, socket, remotePort, log, reason);
+    forwardSocket(connection, socket, remotePort, log, reason, thread);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

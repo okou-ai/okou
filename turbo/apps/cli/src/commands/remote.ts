@@ -539,6 +539,12 @@ remoteCommand
             remotePort,
             log,
             options.reason,
+            {
+              threadId:
+                (grant.threadId ?? process.env.OKOU_CHAT_THREAD_ID?.trim()) ||
+                undefined,
+              threadTitle: grant.threadTitle,
+            },
           );
         } catch (error) {
           connection.close("Could not bind local forward port");

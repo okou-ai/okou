@@ -63,6 +63,7 @@ pub enum PipeHostMode {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct OpenRequest {
     v: u32,
     port: u16,
@@ -72,6 +73,10 @@ struct OpenRequest {
     args: Option<Vec<String>>,
     #[serde(default)]
     reason: Option<String>,
+    #[serde(default)]
+    thread_id: Option<String>,
+    #[serde(default)]
+    thread_title: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -389,7 +394,13 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     let mut streams: HashMap<u32, StreamSlot> = HashMap::new();
 
     let mut paired = false;
-    let mut forward_activity: Option<(String, String, Option<String>)> = None;
+    let mut forward_activity: Option<(
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )> = None;
     let mut live = false;
     let pair_deadline = Instant::now() + PIPE_PAIR_TIMEOUT;
     let mut last_peer_heard = Instant::now();
@@ -528,7 +539,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                                 started_at: started_at.clone(),
                                                 ..Default::default()
                                             });
-                                            forward_activity = Some((id, started_at, None));
+                                            forward_activity = Some((id, started_at, None, None, None));
                                         }
                                     }
                                 }
@@ -665,6 +676,8 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                                     frame.stream_id,
                                                     req.args.unwrap_or_default(),
                                                     req.reason,
+                                                    req.thread_id,
+                                                    req.thread_title,
                                                     to_local_rx,
                                                     inbound_buffered,
                                                     outbound_tx.clone(),
@@ -688,27 +701,62 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                             && req.service.is_none()
                                             && req.port == allowed_port =>
                                     {
-                                        if let Some(reason) = req
-                                            .reason
-                                            .as_deref()
-                                            .map(str::trim)
-                                            .filter(|s| !s.is_empty())
-                                            && let Some((id, started_at, saved_reason)) =
-                                                forward_activity.as_mut()
-                                            && saved_reason.is_none()
+                                        if let Some((
+                                            id,
+                                            started_at,
+                                            saved_reason,
+                                            saved_thread_id,
+                                            saved_thread_title,
+                                        )) = forward_activity.as_mut()
                                         {
-                                            let owned = reason.to_string();
-                                            *saved_reason = Some(owned.clone());
-                                            append_activity_record(&PipeActivityRecord {
-                                                id: id.clone(),
-                                                kind: "pipe",
-                                                status: "running",
-                                                reason: Some(owned),
-                                                host: Some("localhost".to_string()),
-                                                port: Some(allowed_port),
-                                                started_at: started_at.clone(),
-                                                ..Default::default()
-                                            });
+                                            let next_reason = req
+                                                .reason
+                                                .as_deref()
+                                                .map(str::trim)
+                                                .filter(|s| !s.is_empty());
+                                            let next_thread_id = req
+                                                .thread_id
+                                                .as_deref()
+                                                .map(str::trim)
+                                                .filter(|s| !s.is_empty());
+                                            let next_thread_title = req
+                                                .thread_title
+                                                .as_deref()
+                                                .map(str::trim)
+                                                .filter(|s| !s.is_empty());
+                                            let mut updated = false;
+                                            if saved_reason.is_none()
+                                                && let Some(reason) = next_reason
+                                            {
+                                                *saved_reason = Some(reason.to_string());
+                                                updated = true;
+                                            }
+                                            if saved_thread_id.is_none()
+                                                && let Some(tid) = next_thread_id
+                                            {
+                                                *saved_thread_id = Some(tid.to_string());
+                                                updated = true;
+                                            }
+                                            if saved_thread_title.is_none()
+                                                && let Some(title) = next_thread_title
+                                            {
+                                                *saved_thread_title = Some(title.to_string());
+                                                updated = true;
+                                            }
+                                            if updated {
+                                                append_activity_record(&PipeActivityRecord {
+                                                    id: id.clone(),
+                                                    kind: "pipe",
+                                                    status: "running",
+                                                    reason: saved_reason.clone(),
+                                                    thread_id: saved_thread_id.clone(),
+                                                    thread_title: saved_thread_title.clone(),
+                                                    host: Some("localhost".to_string()),
+                                                    port: Some(allowed_port),
+                                                    started_at: started_at.clone(),
+                                                    ..Default::default()
+                                                });
+                                            }
                                         }
                                         let (to_local_tx, to_local_rx) =
                                             mpsc::channel(STREAM_INBOUND_CHANNEL_CAPACITY);
@@ -861,12 +909,14 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     for (_, slot) in streams {
         slot.close_with_reset();
     }
-    if let Some((id, started_at, reason)) = forward_activity {
+    if let Some((id, started_at, reason, thread_id, thread_title)) = forward_activity {
         append_activity_record(&PipeActivityRecord {
             id,
             kind: "pipe",
             status: "succeeded",
             reason,
+            thread_id,
+            thread_title,
             host: Some("localhost".to_string()),
             port: Some(allowed_port),
             started_at,
