@@ -161,7 +161,6 @@
     <string name="banking_title">個人銀行存取</string>
     <string name="banking_scope">唯讀存取 · 自動化執行已關閉</string>
     <string name="banking_check">檢查狀態</string>
-    <string name="banking_retry">重試</string>
     <string name="banking_continue">繼續</string>
     <string name="banking_connect">連接銀行</string>
     <string name="banking_review">選擇帳戶</string>

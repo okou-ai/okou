@@ -7,10 +7,14 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
-import androidx.compose.foundation.layout.padding
+import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceToolListItemShapes
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,9 +25,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun BankingAccessSheet(
@@ -103,15 +108,22 @@ internal fun BankingAccessSheet(
             )
         },
     ) {
-        androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp)) {
-            ConversationActionText(request.reason)
-            ConversationActionText(stringResource(R.string.banking_scope))
-            BankingStatusNote(state, key)
-        }
+        val rowColors =
+            ListItemDefaults.colors(
+                containerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+            )
+        val rowShape = workspaceToolListItemShapes().focusedShape
+        val focusColor = MaterialTheme.colorScheme.onSurface
+        ConversationActionText(request.reason)
+        ConversationActionText(stringResource(R.string.banking_scope))
+        BankingStatusNote(state, key)
         for (institution in state.status?.connection?.repairInstitutions.orEmpty()) key(
             institution.institutionLoginId,
         ) {
             ListItem(
+                modifier = Modifier.fillMaxWidth(),
+                colors = rowColors,
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
                     TextButton(
@@ -122,45 +134,54 @@ internal fun BankingAccessSheet(
                     }
                 },
             ) {
-                Text(institution.institutionName ?: stringResource(R.string.banking_institution))
+                Text(
+                    institution.institutionName?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.banking_institution),
+                )
             }
         }
         if (showEditor) {
             if (healthy.isEmpty()) {
-                androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp)) {
-                    ConversationActionText(stringResource(R.string.banking_no_accounts))
-                    TextButton(
-                        onClick = { model.startConnect(key) },
-                        enabled = enabled,
-                    ) {
-                        Text(stringResource(R.string.banking_connect))
-                    }
+                ConversationActionText(stringResource(R.string.banking_no_accounts))
+                TextButton(
+                    onClick = { model.startConnect(key) },
+                    enabled = enabled,
+                ) {
+                    Text(stringResource(R.string.banking_connect))
                 }
             }
             for (account in healthy) key(account.id) {
                 val checked = account.id in ids
+                val details =
+                    listOfNotNull(
+                            account.institutionName?.takeIf { it.isNotBlank() },
+                            account.type?.takeIf { it.isNotBlank() },
+                            account.last4
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let {
+                                    stringResource(R.string.banking_last_four, it)
+                                },
+                        )
+                        .joinToString(" · ")
                 ListItem(
                     modifier =
-                        Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox) {
-                            selected = if (checked) ids - account.id else ids + account.id
-                        },
-                    supportingContent = {
-                        Text(
-                            listOfNotNull(
-                                    account.institutionName,
-                                    account.type,
-                                    account.last4?.let {
-                                        stringResource(R.string.banking_last_four, it)
-                                    },
-                                )
-                                .joinToString(" · "),
-                        )
-                    },
+                        Modifier.fillMaxWidth()
+                            .clip(rowShape)
+                            .updateFocusOutline(rowShape, focusColor, keyboardOnly = true)
+                            .toggleable(checked, enabled = enabled, role = Role.Checkbox) {
+                                selected = if (checked) ids - account.id else ids + account.id
+                            },
+                    colors = rowColors,
+                    supportingContent = details.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
                     trailingContent = {
                         Checkbox(checked, onCheckedChange = null, enabled = enabled)
                     },
                 ) {
-                    Text(account.name ?: stringResource(R.string.settings_account))
+                    Text(
+                        account.name?.takeIf { it.isNotBlank() }
+                            ?: account.institutionName?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.settings_account),
+                    )
                 }
             }
             ConnectorPolicyMenuRow(

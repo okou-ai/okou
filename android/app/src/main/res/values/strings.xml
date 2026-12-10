@@ -163,14 +163,13 @@
     <string name="banking_title">Personal banking access</string>
     <string name="banking_scope">Read-only access · Automation runs off</string>
     <string name="banking_check">Check status</string>
-    <string name="banking_retry">Try again</string>
     <string name="banking_continue">Continue</string>
     <string name="banking_connect">Connect bank</string>
     <string name="banking_review">Select accounts</string>
     <string name="banking_manage">Manage</string>
     <string name="banking_unconfirmed">Couldn’t confirm the change. Check status before trying again.</string>
     <string name="banking_followup_unconfirmed">Couldn’t confirm the follow-up. Check status before continuing.</string>
-    <string name="banking_write_failed">Couldn’t update access. Your selection is preserved.</string>
+    <string name="banking_write_failed">Couldn’t update access. Your selection is kept.</string>
     <string name="banking_read_failed">Couldn’t load banking access.</string>
     <string name="banking_pending">Waiting for bank connection…</string>
     <string name="banking_connect_failed">Bank connection failed. Connect again to continue.</string>

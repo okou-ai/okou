@@ -162,7 +162,6 @@
     <string name="banking_title">व्यक्तिगत बैंकिंग ऐक्सेस</string>
     <string name="banking_scope">केवल पढ़ने का ऐक्सेस · ऑटोमेशन बंद</string>
     <string name="banking_check">स्थिति जाँचें</string>
-    <string name="banking_retry">फिर कोशिश करें</string>
     <string name="banking_continue">जारी रखें</string>
     <string name="banking_connect">बैंक कनेक्ट करें</string>
     <string name="banking_review">खाते चुनें</string>

@@ -161,7 +161,6 @@
     <string name="banking_title">個人銀行へのアクセス</string>
     <string name="banking_scope">読み取り専用 · 自動実行はオフ</string>
     <string name="banking_check">状態を確認</string>
-    <string name="banking_retry">再試行</string>
     <string name="banking_continue">続行</string>
     <string name="banking_connect">銀行を接続</string>
     <string name="banking_review">口座を選択</string>

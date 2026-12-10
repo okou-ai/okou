@@ -163,7 +163,6 @@
     <string name="banking_title">Accès bancaire personnel</string>
     <string name="banking_scope">Lecture seule · Automatisations désactivées</string>
     <string name="banking_check">Vérifier le statut</string>
-    <string name="banking_retry">Réessayer</string>
     <string name="banking_continue">Continuer</string>
     <string name="banking_connect">Connecter une banque</string>
     <string name="banking_review">Choisir les comptes</string>
@@ -185,7 +184,7 @@
     <string name="banking_duration">Durée d’accès</string>
     <string name="banking_change">Modifier</string>
     <string name="banking_revoke">Révoquer</string>
-    <string name="banking_revoke_title">Révoquer l’accès bancaire ?</string>
+    <string name="banking_revoke_title">Révoquer l’accès bancaire\u202F?</string>
     <string name="banking_revoke_body">Okou perdra l’accès aux comptes sélectionnés dans cet espace de travail. La connexion bancaire sera conservée.</string>
     <string name="banking_hour">1 heure</string>
     <string name="banking_day">24 heures</string>

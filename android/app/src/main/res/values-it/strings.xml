@@ -163,7 +163,6 @@
     <string name="banking_title">Accesso bancario personale</string>
     <string name="banking_scope">Sola lettura · Automazioni disattivate</string>
     <string name="banking_check">Controlla stato</string>
-    <string name="banking_retry">Riprova</string>
     <string name="banking_continue">Continua</string>
     <string name="banking_connect">Collega banca</string>
     <string name="banking_review">Seleziona conti</string>

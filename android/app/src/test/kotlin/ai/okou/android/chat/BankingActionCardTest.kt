@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -186,7 +189,7 @@ class BankingActionCardTest {
                 api.connectUrl = "https://credential@connect.finicity.com/fixture"
                 compose.onNodeWithText("Connect bank").performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t update access. Your selection is preserved."),
+                    hasText("Couldn’t update access. Your selection is kept."),
                     5_000,
                 )
                 assertEquals(1, unavailable.get())
@@ -290,19 +293,55 @@ class BankingActionCardTest {
     }
 
     @Test
-    fun loadFailureRetriesLocallyAndDisabledBankingBecomesUnavailable() {
+    fun loadFailureRecoversWithoutManualRetryAndDisabledBankingBecomesUnavailable() {
         BankingApiFixture().use { api ->
             api.readStatus = 400
             val store = ViewModelStore()
             try {
                 render(api, store)
                 compose.waitUntilAtLeastOneExists(hasText("Couldn’t load banking access."), 5_000)
+                compose.onNodeWithText("Try again").assertDoesNotExist()
+                compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                 api.readStatus = 403
-                compose.onNodeWithText("Try again").performClick()
+                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                 compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 5_000)
                 compose.onNodeWithTag("conversation_unavailable_action_card").assertIsDisplayed()
             } finally {
                 compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() {
+        val instrumentation =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        compose.activityRule.scenario.recreate()
+        BankingApiFixture().use { api ->
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Select accounts"), 5_000)
+                compose.onNodeWithText("Select accounts").performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNodeWithText("Select accounts").assertIsFocused()
+                compose.onNodeWithText("Select accounts").performKeyInput { pressKey(Key.Enter) }
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Allow access").fetchSemanticsNodes().isEmpty()
+                }
+                compose.onNodeWithText("Select accounts").assertIsFocused()
+            } finally {
+                try {
+                    compose.runOnIdle { store.clear() }
+                } finally {
+                    instrumentation.resetInTouchMode()
+                }
             }
         }
     }

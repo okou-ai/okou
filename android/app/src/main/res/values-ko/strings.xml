@@ -161,7 +161,6 @@
     <string name="banking_title">개인 은행 접근</string>
     <string name="banking_scope">읽기 전용 · 자동화 실행 꺼짐</string>
     <string name="banking_check">상태 확인</string>
-    <string name="banking_retry">다시 시도</string>
     <string name="banking_continue">계속</string>
     <string name="banking_connect">은행 연결</string>
     <string name="banking_review">계좌 선택</string>

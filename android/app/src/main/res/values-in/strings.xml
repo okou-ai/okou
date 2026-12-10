@@ -161,7 +161,6 @@
     <string name="banking_title">Akses perbankan pribadi</string>
     <string name="banking_scope">Hanya baca · Otomatisasi nonaktif</string>
     <string name="banking_check">Periksa status</string>
-    <string name="banking_retry">Coba lagi</string>
     <string name="banking_continue">Lanjutkan</string>
     <string name="banking_connect">Hubungkan bank</string>
     <string name="banking_review">Pilih rekening</string>

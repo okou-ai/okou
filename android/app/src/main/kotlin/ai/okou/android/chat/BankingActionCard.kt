@@ -13,7 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +42,27 @@ internal fun BankingActionCard(
         }
     val state by model.state.collectAsStateWithLifecycle()
     var reviewing by remember(model, key) { mutableStateOf(false) }
+    val reviewFocus = remember(model, key) { FocusRequester() }
+    val manageFocus = remember(model, key) { FocusRequester() }
+    var reviewFocused by remember(model, key) { mutableStateOf(false) }
+    var manageFocused by remember(model, key) { mutableStateOf(false) }
+    var returnFocusTarget by remember(model, key) { mutableStateOf<FocusRequester?>(null) }
+    val inputMode = LocalInputModeManager.current
+    LaunchedEffect(reviewing) {
+        val target = returnFocusTarget
+        if (!reviewing && target != null) {
+            returnFocusTarget = null
+            if (inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
+            val fallback = if (target === reviewFocus) manageFocus else reviewFocus
+            try {
+                target.requestFocus()
+            } catch (_: IllegalStateException) {
+                try {
+                    fallback.requestFocus()
+                } catch (_: IllegalStateException) {}
+            }
+        }
+    }
     LifecycleResumeEffect(model, key) {
         model.activate(key, block.request)
         onPauseOrDispose { model.deactivate(key) }
@@ -64,51 +90,85 @@ internal fun BankingActionCard(
             BankingStatusNote(state, key)
             val ready = !state.busy && state.unconfirmed == null
             val sent = state.continuations[key.clientEventId] == BankingContinuation.Sent
-            ConversationActionButtons {
-                when {
-                    state.unconfirmed != null || state.status == null ->
-                        Button(onClick = model::refresh, enabled = !state.reading && !state.busy) {
-                            Text(
-                                stringResource(
-                                    if (state.unconfirmed != null) R.string.banking_check
-                                    else R.string.banking_retry,
-                                ),
-                            )
-                        }
-                    state.continuations[key.clientEventId] == BankingContinuation.Unconfirmed ->
-                        Button(onClick = model::refresh, enabled = !state.reading && !state.busy) {
-                            Text(stringResource(R.string.banking_check))
-                        }
-                    state.matches(block.request) && !sent ->
-                        Button(
-                            onClick = { model.continueRequest(key, block.request) },
-                            enabled = ready,
+            val hasPrimary = state.unconfirmed != null || state.status != null
+            val showManage =
+                state.status?.connection != null &&
+                    (state.matches(block.request) || state.unconfirmed != null)
+            if (hasPrimary || showManage) {
+                ConversationActionButtons {
+                    when {
+                        state.unconfirmed != null ->
+                            Button(
+                                onClick = model::refresh,
+                                enabled = !state.reading && !state.busy,
+                            ) {
+                                Text(stringResource(R.string.banking_check))
+                            }
+                        state.status == null -> Unit
+                        state.continuations[key.clientEventId] == BankingContinuation.Unconfirmed ->
+                            Button(
+                                onClick = model::refresh,
+                                enabled = !state.reading && !state.busy,
+                            ) {
+                                Text(stringResource(R.string.banking_check))
+                            }
+                        state.matches(block.request) && !sent ->
+                            Button(
+                                onClick = { model.continueRequest(key, block.request) },
+                                enabled = ready,
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (state.busy) R.string.composer_sending
+                                        else R.string.banking_continue,
+                                    ),
+                                )
+                            }
+                        state.status?.connection == null ->
+                            Button(
+                                onClick = { model.startConnect(key) },
+                                enabled = ready,
+                            ) {
+                                Text(stringResource(R.string.banking_connect))
+                            }
+                        !state.matches(block.request) ->
+                            Button(
+                                onClick = {
+                                    returnFocusTarget =
+                                        if (
+                                            reviewFocused &&
+                                                inputMode.inputMode == InputMode.Keyboard
+                                        )
+                                            reviewFocus
+                                        else null
+                                    reviewing = true
+                                },
+                                modifier =
+                                    Modifier.focusRequester(reviewFocus).onFocusChanged {
+                                        reviewFocused = it.isFocused
+                                    },
+                                enabled = ready,
+                            ) {
+                                Text(stringResource(R.string.banking_review))
+                            }
+                    }
+                    if (showManage) {
+                        OutlinedButton(
+                            onClick = {
+                                returnFocusTarget =
+                                    if (manageFocused && inputMode.inputMode == InputMode.Keyboard)
+                                        manageFocus
+                                    else null
+                                reviewing = true
+                            },
+                            modifier =
+                                Modifier.focusRequester(manageFocus).onFocusChanged {
+                                    manageFocused = it.isFocused
+                                },
+                            enabled = !state.busy,
                         ) {
-                            Text(
-                                stringResource(
-                                    if (state.busy) R.string.composer_sending
-                                    else R.string.banking_continue,
-                                ),
-                            )
+                            Text(stringResource(R.string.banking_manage))
                         }
-                    state.status?.connection == null ->
-                        Button(
-                            onClick = { model.startConnect(key) },
-                            enabled = ready,
-                        ) {
-                            Text(stringResource(R.string.banking_connect))
-                        }
-                    else ->
-                        Button(onClick = { reviewing = true }, enabled = ready) {
-                            Text(stringResource(R.string.banking_review))
-                        }
-                }
-                if (
-                    state.status?.connection != null &&
-                        (state.matches(block.request) || state.unconfirmed != null)
-                ) {
-                    OutlinedButton(onClick = { reviewing = true }, enabled = !state.busy) {
-                        Text(stringResource(R.string.banking_manage))
                     }
                 }
             }

@@ -1023,8 +1023,9 @@ action card. Show **Personal banking access**, the requested purpose verbatim,
 and **Read-only access · Automation runs off**. Malformed or cross-chat links
 remain unavailable; links in tables remain ordinary links. A first read uses
 the shared 250ms static skeleton. Retain usable content during refresh. Show a
-local load failure with Try again; a disabled banking feature is unavailable
-and does not sign out the workspace.
+local load failure and refresh on reopening, foreground return, or an access
+update; a disabled banking feature is unavailable and does not sign out the
+workspace.
 
 Connect bank opens Mastercard Data Connect in Chrome Custom Tabs. Never embed
 bank credentials. A returned connection URL is consumed once. On return to the

@@ -161,7 +161,6 @@
     <string name="banking_title">个人银行访问</string>
     <string name="banking_scope">只读访问 · 自动化运行已关闭</string>
     <string name="banking_check">检查状态</string>
-    <string name="banking_retry">重试</string>
     <string name="banking_continue">继续</string>
     <string name="banking_connect">连接银行</string>
     <string name="banking_review">选择账户</string>
