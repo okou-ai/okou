@@ -338,12 +338,12 @@ internal fun MailReviewPanel(
                 },
                 openAttachment = { attachment = it },
             )
-        } else if (batch != null) {
+        } else {
             val pendingReturn = returnRow
             if (
                 pendingReturn != null &&
                     LocalWorkspacePaneInteractive.current &&
-                    batch.drafts.none { it.mailDraftId == pendingReturn }
+                    batch?.drafts.orEmpty().none { it.mailDraftId == pendingReturn }
             ) {
                 val inputMode = LocalInputModeManager.current
                 LaunchedEffect(pendingReturn) {
@@ -351,69 +351,76 @@ internal fun MailReviewPanel(
                     returnRow = null
                 }
             }
-            val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
-            Text(
-                pluralStringResource(R.plurals.mail_review_progress, sent, sent, batch.drafts.size),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            for (member in batch.drafts) {
-                val mailId = member.mailDraftId
-                key(mailId) {
-                    val item = entries[mailId]
-                    val selectedRow = returnRow == mailId
-                    val rowFocus = remember(mailId) { FocusRequester() }
-                    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                    if (selectedRow && LocalWorkspacePaneInteractive.current) {
-                        LaunchedEffect(mailId) {
-                            if (keyboard) rowFocus.requestFocus()
-                            returnRow = null
+            if (batch != null) {
+                val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
+                Text(
+                    pluralStringResource(
+                        R.plurals.mail_review_progress,
+                        sent,
+                        sent,
+                        batch.drafts.size,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (member in batch.drafts) {
+                    val mailId = member.mailDraftId
+                    key(mailId) {
+                        val item = entries[mailId]
+                        val selectedRow = returnRow == mailId
+                        val rowFocus = remember(mailId) { FocusRequester() }
+                        val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+                        if (selectedRow && LocalWorkspacePaneInteractive.current) {
+                            LaunchedEffect(mailId) {
+                                if (keyboard) rowFocus.requestFocus()
+                                returnRow = null
+                            }
                         }
+                        val rowStatus = mailDraftStatusLabel(item, member)
+                        SettingsRow(
+                            title =
+                                item?.draft?.subjectLabel()
+                                    ?: stringResource(R.string.mail_review_draft),
+                            leading = {},
+                            supportingText = stringResource(rowStatus),
+                            supportingTextColor =
+                                if (rowStatus == R.string.mail_review_reconnect_required)
+                                    MaterialTheme.colorScheme.error
+                                else Color.Unspecified,
+                            modifier =
+                                Modifier.clip(MailPanelRowShape)
+                                    .testTag("mail-review-batch-row")
+                                    .then(
+                                        if (member.available) Modifier.focusRequester(rowFocus)
+                                        else
+                                            Modifier.updateFocusOutline(
+                                                    MailPanelRowShape,
+                                                    MaterialTheme.colorScheme.onSurface,
+                                                    keyboardOnly = true,
+                                                )
+                                                .focusRequester(rowFocus)
+                                                .focusable()
+                                                .semantics(mergeDescendants = true) {},
+                                    ),
+                            onClick =
+                                if (member.available) {
+                                    {
+                                        model.refreshOnReviewEntry(mailId)
+                                        selected = mailId
+                                    }
+                                } else null,
+                        )
                     }
-                    val rowStatus = mailDraftStatusLabel(item, member)
-                    SettingsRow(
-                        title =
-                            item?.draft?.subjectLabel()
-                                ?: stringResource(R.string.mail_review_draft),
-                        leading = {},
-                        supportingText = stringResource(rowStatus),
-                        supportingTextColor =
-                            if (rowStatus == R.string.mail_review_reconnect_required)
-                                MaterialTheme.colorScheme.error
-                            else Color.Unspecified,
-                        modifier =
-                            Modifier.clip(MailPanelRowShape)
-                                .testTag("mail-review-batch-row")
-                                .then(
-                                    if (member.available) Modifier.focusRequester(rowFocus)
-                                    else
-                                        Modifier.updateFocusOutline(
-                                                MailPanelRowShape,
-                                                MaterialTheme.colorScheme.onSurface,
-                                                keyboardOnly = true,
-                                            )
-                                            .focusRequester(rowFocus)
-                                            .focusable()
-                                            .semantics(mergeDescendants = true) {},
-                                ),
-                        onClick =
-                            if (member.available) {
-                                {
-                                    model.refreshOnReviewEntry(mailId)
-                                    selected = mailId
-                                }
-                            } else null,
-                    )
                 }
+            } else if (batchEntry?.failed == true) {
+                MailReviewNotice(
+                    if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
+                    else R.string.chat_list_first_load_failed,
+                    isError = !batchEntry.unavailable,
+                )
+            } else {
+                ConversationActionSkeleton(review, "mail-review-batch-skeleton")
             }
-        } else if (batchEntry?.failed == true) {
-            MailReviewNotice(
-                if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
-                else R.string.chat_list_first_load_failed,
-                isError = !batchEntry.unavailable,
-            )
-        } else {
-            ConversationActionSkeleton(review, "mail-review-batch-skeleton")
         }
     }
     SettingsSheet(

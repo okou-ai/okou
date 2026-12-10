@@ -81,6 +81,25 @@ class MailDraftModelTest {
                 MailDraftStatus.SENT,
                 model.batches.value[mailBatchId]?.batch?.drafts?.first()?.draftStatus,
             )
+
+            // A canonical QUEUED send response confirms queueing without leaving an unconfirmed
+            // write error while still locking further writes.
+            model.activate(listOf(secondMailId))
+            runCurrent()
+            val second = fixture.drafts.getValue(secondMailId)
+            fixture.onSend = { it.copy(status = MailDraftStatus.QUEUED) }
+            model.send(secondMailId, second)
+            advanceUntilIdle()
+            val queuedSend = checkNotNull(model.state.value[secondMailId])
+            assertEquals(MailDraftStatus.QUEUED, queuedSend.draft?.status)
+            assertEquals(null, queuedSend.error)
+            assertFalse(queuedSend.canSend)
+            assertFalse(queuedSend.canDelete)
+            assertTrue(model.recoverWrites().isEmpty())
+            assertEquals(
+                MailDraftStatus.QUEUED,
+                model.batches.value[mailBatchId]?.batch?.drafts?.get(1)?.draftStatus,
+            )
         }
     }
 
