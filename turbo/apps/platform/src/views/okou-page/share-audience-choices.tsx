@@ -61,14 +61,12 @@ type AudienceOption = ReturnType<typeof useAudienceOptions>[number];
 function ShareAudienceSelect({
   options,
   selected,
-  current,
   saving,
   unavailable,
   onChange,
 }: {
   readonly options: readonly AudienceOption[];
   readonly selected: HostedSiteVisibility | undefined;
-  readonly current: AudienceOption | undefined;
   readonly saving: boolean;
   readonly unavailable: boolean;
   readonly onChange: (visibility: HostedSiteVisibility) => void;
@@ -94,18 +92,11 @@ function ShareAudienceSelect({
           return $.artifacts.sharing.accessLabel;
         })}
         aria-busy={saving}
-        className="min-w-0 flex-1"
+        className="-ml-1.5 inline-flex h-6 w-auto max-w-full gap-1 rounded-md border-0 bg-transparent px-1.5 py-0 text-sm font-medium text-foreground shadow-none hover:bg-state-hover"
       >
-        {current && (
-          <current.Icon
-            size={16}
-            aria-hidden="true"
-            className="shrink-0 text-muted-foreground"
-          />
-        )}
-        <SelectValue />
+        <SelectValue className="w-auto" />
       </SelectTrigger>
-      <SelectContent align="start" className="min-w-64">
+      <SelectContent align="start" className="w-72">
         {options.map(({ value, Icon, label, description }) => {
           return (
             <SelectItem
@@ -116,7 +107,7 @@ function ShareAudienceSelect({
               aria-description={description}
               className="items-start"
             >
-              <span className="flex items-start gap-2">
+              <span className="flex items-start gap-2.5">
                 <Icon
                   size={16}
                   aria-hidden="true"
@@ -139,8 +130,8 @@ function ShareAudienceSelect({
 
 /**
  * Audience selection is a data-input setting rather than view navigation, so it
- * uses the standard DS `Select` paired inline with `ShareRoleSelect` when an
- * audience-wide role applies.
+ * pairs an inline DS `Select` (icon + audience + description) with the shared
+ * `ShareRoleSelect` when an audience-wide role applies.
  */
 export function ShareAudienceChoices({
   selected: saved,
@@ -173,6 +164,7 @@ export function ShareAudienceChoices({
   const current = options.find((option) => {
     return option.value === selected;
   });
+  const CurrentIcon = current?.Icon ?? LockKeyhole;
   return (
     <>
       <h3 className="mb-2 text-sm font-medium">
@@ -180,43 +172,50 @@ export function ShareAudienceChoices({
           return $.artifacts.people.scope;
         })}
       </h3>
-      <div className="flex items-center gap-2">
-        <ShareAudienceSelect
-          options={options}
-          selected={selected}
-          current={current}
-          saving={saving}
-          unavailable={unavailable}
-          onChange={(visibility) => {
-            onChange(visibility);
-          }}
-        />
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-gray-50 text-muted-foreground"
+        >
+          <CurrentIcon size={16} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <ShareAudienceSelect
+            options={options}
+            selected={selected}
+            saving={saving}
+            unavailable={unavailable}
+            onChange={(visibility) => {
+              onChange(visibility);
+            }}
+          />
+          {current && (
+            <p className="flex items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+              <span className="min-w-0 truncate">{current.description}</span>
+              {saving && (
+                <Loader2
+                  size={12}
+                  aria-hidden="true"
+                  className="shrink-0 animate-spin"
+                />
+              )}
+            </p>
+          )}
+        </div>
         {role && selected && selected !== "private" && (
           <ShareRoleSelect
-            triggerVariant="field"
             value={role}
             label={current?.label ?? ""}
             disabled={unavailable || saving}
+            className="-mr-1.5"
             onChange={(next) => {
               return onChange(selected, next);
             }}
           />
         )}
       </div>
-      {current && (
-        <p className="mt-1.5 flex items-center gap-1.5 text-xs leading-5 text-muted-foreground">
-          <span className="min-w-0 truncate">{current.description}</span>
-          {saving && (
-            <Loader2
-              size={12}
-              aria-hidden="true"
-              className="shrink-0 animate-spin"
-            />
-          )}
-        </p>
-      )}
       {(!role || selected !== "public") && (
-        <div className="-mx-4 mt-4 border-t border-border px-4 pt-4">
+        <div className="mt-4">
           {role && (
             <h3 className="mb-2 text-sm font-medium">
               {t(($) => {
