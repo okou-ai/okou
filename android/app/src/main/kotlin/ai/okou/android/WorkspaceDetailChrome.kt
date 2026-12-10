@@ -193,6 +193,7 @@ internal fun WorkspaceTwoPaneLayout(
     hubDetail: Boolean = false,
     animateNavigation: Boolean = true,
     predictiveBack: WorkspacePredictiveBackSpec? = null,
+    startPreview: WorkspaceBackPreview? = null,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
@@ -224,6 +225,7 @@ internal fun WorkspaceTwoPaneLayout(
             viewport = viewport,
             retainBackPreviews = listWidth == null,
             captureBackPreview = target.start,
+            sharedBackPreview = startPreview,
             direction = frame.direction,
             underlayKey = gesture?.previousKey,
         )

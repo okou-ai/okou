@@ -86,11 +86,18 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun sourceSearchRemainsLiveUntilBackCompletes() {
+    fun phoneSearchKeepsTheHomePreviewAfterReturningFromAChatResult() {
         val input = startOnList()
         compose.onNodeWithTag("workspace_search_entry").performClick()
         val query = compose.onNodeWithTag("chat_search_query")
         query.performTextReplacement("personal")
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        query.assertDoesNotExist()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        query.assertIsDisplayed().assertTextContains("personal")
+
         val expanded = query.getUnclippedBoundsInRoot()
         drag(input)
         assertTrue(query.getUnclippedBoundsInRoot().width < expanded.width)
@@ -101,6 +108,26 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.runOnIdle { input.backCompleted() }
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
         query.assertDoesNotExist()
+    }
+
+    @Test
+    fun recreatedSearchKeepsItsToolbarAndQueryDuringBack() {
+        startOnList()
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("personal")
+        compose.activityRule.scenario.recreate()
+        val query = compose.onNodeWithTag("chat_search_query")
+        waitUntilMainIdle(10_000) {
+            compose.onAllNodesWithTag("chat_search_query").fetchSemanticsNodes().isNotEmpty()
+        }
+        query.assertTextContains("personal")
+        val expanded = query.getUnclippedBoundsInRoot()
+        val input = attachBackInput()
+        drag(input)
+        assertEquals(expanded, query.getUnclippedBoundsInRoot())
+        query.assertTextContains("personal")
+        compose.runOnIdle { input.backCompleted() }
+        compose.onNodeWithTag("chat_list").assertIsDisplayed()
     }
 
     @Test
