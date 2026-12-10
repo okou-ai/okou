@@ -60,7 +60,7 @@ import { clerk$, createClerkReadContext } from "../external/clerk";
 import { listAllUserOrganizationMemberships } from "../external/clerk-organization-lists";
 import { db$, type ReadonlyDb } from "../external/db";
 import { rawChatEventRowFromDbRow } from "./chat-event-row-read.service";
-import { READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS } from "../../lib/chat-event-snapshot-upgrade";
+import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import {
   discordExportKindSchema,
   nextDiscordUserExportKind,
@@ -318,14 +318,12 @@ const collectThread$ = command(
       .where(
         and(
           eq(chatEventSnapshots.chatThreadId, threadRoot.id),
-          inArray(chatEventSnapshots.archiveSchemaVersion, [
-            ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
-          ]),
+          eq(
+            chatEventSnapshots.archiveSchemaVersion,
+            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+          ),
         ),
       )
-      // Chat Event V9 transition (removed in Release 3): until a thread's V9
-      // Snapshot is published, export its V8 object; metadata records its version.
-      .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
       .limit(1)
       .as("export_head");
     const lastEvent = db
@@ -620,19 +618,20 @@ function buildExportMessageRootCtes(
       .where(and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)))
       .limit(1),
   );
-  const head = db.$with("export_message_head").as(
-    db
-      .select(messageSnapshotFields)
-      .from(chatEventSnapshots)
-      .innerJoin(owned, eq(chatEventSnapshots.chatThreadId, owned.id))
-      .where(
-        inArray(chatEventSnapshots.archiveSchemaVersion, [
-          ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
-        ]),
-      )
-      .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
-      .limit(1),
-  );
+  const head = db
+    .$with("export_message_head")
+    .as(
+      db
+        .select(messageSnapshotFields)
+        .from(chatEventSnapshots)
+        .innerJoin(owned, eq(chatEventSnapshots.chatThreadId, owned.id))
+        .where(
+          eq(
+            chatEventSnapshots.archiveSchemaVersion,
+            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+          ),
+        ),
+    );
   return { owned, head };
 }
 

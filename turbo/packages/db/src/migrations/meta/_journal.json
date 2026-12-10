@@ -4523,6 +4523,13 @@
       "when": 1796851395504,
       "tag": "1724_drop_retired_remote_toggle_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 1725,
+      "version": "7",
+      "when": 1796867552778,
+      "tag": "1725_retire_v8_chat_event_snapshots",
+      "breakpoints": true
     }
   ]
 }
