@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,6 +60,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -176,6 +178,98 @@ class SettingsModalLayoutTest {
             }
         }
         panel.assertDoesNotExist()
+    }
+
+    @Test
+    fun sheetReplacesPeerContentInPlaceAndMirrorsCompactDrillDownInRtl() {
+        val step = mutableStateOf("Preview")
+        val scale = mutableFloatStateOf(1f)
+        compose.setContent {
+            val page = step.value
+            val height = if (page == "Preview") 96.dp else 216.dp
+            fun pageContent(): @Composable ColumnScope.() -> Unit = {
+                Text(page, Modifier.fillMaxWidth().height(height))
+            }
+            OkouTheme(false) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl,
+                    LocalPlatformAnimationScale provides scale,
+                ) {
+                    SettingsSheet(
+                        title = "Share",
+                        onDismiss = {},
+                        modifier = Modifier.testTag("share-sheet"),
+                        contentKey = page,
+                        animateSize = true,
+                        navigationDepth = if (page == "Access") 1 else 0,
+                        content = pageContent(),
+                    )
+                }
+            }
+        }
+
+        val sheet = compose.onNodeWithTag("share-sheet")
+        val preview = compose.onNodeWithText("Preview")
+        val link = compose.onNodeWithText("Link")
+        val access = compose.onNodeWithText("Access")
+        fun sheetHeight() = sheet.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        val previewLeft = preview.getUnclippedBoundsInRoot().left
+        val previewHeight = sheetHeight()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            fun drawFrames(count: Int) {
+                repeat(count) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
+
+            fun show(page: String) {
+                compose.runOnIdle { step.value = page }
+                drawFrames(3)
+            }
+
+            show("Link")
+            preview.assertDoesNotExist()
+            assertEquals(previewLeft, link.getUnclippedBoundsInRoot().left)
+            drawFrames(3)
+            val growingHeight = sheetHeight()
+            compose.mainClock.advanceTimeBy(250)
+            val linkBounds = link.getUnclippedBoundsInRoot()
+            val settledHeight = sheetHeight()
+            assertTrue(
+                "Expected a height between $previewHeight and $settledHeight, saw $growingHeight",
+                growingHeight > previewHeight && growingHeight < settledHeight,
+            )
+
+            show("Access")
+            link.assertDoesNotExist()
+            val pushOffset = linkBounds.left - access.getUnclippedBoundsInRoot().left
+            assertTrue(pushOffset > 0.dp && pushOffset <= 20.dp)
+            compose.mainClock.advanceTimeBy(200)
+            assertEquals(linkBounds, access.getUnclippedBoundsInRoot())
+
+            show("Link")
+            access.assertDoesNotExist()
+            val popOffset = link.getUnclippedBoundsInRoot().left - linkBounds.left
+            assertTrue(popOffset > 0.dp && popOffset <= 20.dp)
+            compose.mainClock.advanceTimeBy(200)
+            assertEquals(linkBounds, link.getUnclippedBoundsInRoot())
+
+            compose.runOnIdle { scale.floatValue = 0f }
+            show("Preview")
+            link.assertDoesNotExist()
+            assertEquals(previewLeft, preview.getUnclippedBoundsInRoot().left)
+            assertEquals(previewHeight, sheetHeight())
+
+            show("Access")
+            preview.assertDoesNotExist()
+            assertEquals(linkBounds, access.getUnclippedBoundsInRoot())
+            assertEquals(settledHeight, sheetHeight())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

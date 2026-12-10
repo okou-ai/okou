@@ -529,6 +529,31 @@ translation, accelerating fade-out for the first 90ms and decelerating
 fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
 return follows the same visual path from the current progress.
 
+### Adaptive panel transitions
+
+Within a `SettingsSheet`, a child level and its parent use
+`WorkspacePageMotion.Compact`. Supply the actual hierarchy as
+`navigationDepth`. A depth increase pushes the source 20dp toward start and
+brings the destination in from 20dp toward end. A depth decrease reverses
+those directions. At 1×, run the horizontal shared-axis transition over
+200ms (Short4) with standard translation easing `(0.2, 0, 0, 1)`, 72ms of
+accelerating fade-out, and 128ms of decelerating fade-in. Mirror in RTL and
+reverse an interrupted return from the current progress.
+
+Only the active level receives touch, keyboard focus, accessibility actions,
+and Snackbar feedback during the transition. Keep the heading and footer
+with that level. When Back appears or disappears, fade it in its fixed slot
+in the sheet or centered dialog. Keep the short-window full-screen Back
+visible during the transition. If the header must scroll with the content
+to keep controls reachable, replace the body in place.
+
+Replace same-level states or substeps in place without horizontal
+translation. This includes changes between equal depths and panels with a
+single level. For either kind of change, use `animateSize = true` to animate
+necessary height changes, anchored to the sheet bottom or the dialog center.
+The full-screen panel keeps its window bounds. At zero animation scale,
+settle both content and height immediately.
+
 ## Icons
 
 Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight

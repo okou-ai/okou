@@ -729,7 +729,11 @@ confirmation. A failed scope save keeps the draft and restores Save under the
 shared write rules. If the link becomes unavailable, clear its actions and keep the
 original chat accessible. Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
-operation or the link result returns to the original chat.
+operation, the link result, or Manage access returns to the original chat.
+
+Preview updates in place to Link created, with an anchored height change.
+Manage access opens as a child of Link created, and Back returns to Link
+created with the [shared compact panel transition](../shared/components.md#motion).
 
 ### Share acceptance
 
@@ -744,9 +748,11 @@ operation or the link result returns to the original chat.
   URL and actions remain reachable. With Create link focused, scroll through
   a long preview and back and verify that focus stays on Create link. Cover
   short and wide windows as well.
-- Create one link, show its confirmed scope, copy it and open the native
-  chooser. Change access on the same link. Finish and recover the original
-  reading anchor and keyboard focus.
+- Create one link and verify its confirmed scope and the in-place height
+  change. Open Manage access and go Back. Verify the compact push and pop
+  and that input and focus belong to the active level. Repeat at zero
+  animation scale. Copy the link, open the native chooser, and change access
+  on the same link. Finish and recover the original reading anchor and focus.
 - Reject a clipboard write in Link created. Verify the inline error keeps the
   address and action positions stable. Retry and verify the error clears on
   both Android 12L and Android 13 or later.
@@ -949,16 +955,16 @@ rows have a keyboard focus outline and a 24dp `OnSurfaceVariant` end
 chevron. Unavailable rows omit the activation action and chevron.
 
 Keep header Back available, including in the compact top app bar in a short
-window. Focus Back on keyboard entry into the panel or a draft. Header and
-system Back return from a batch draft to the same batch scroll position and restore
-keyboard focus to the originating row. Back at the batch root or in
-single-draft review closes the panel. A bottom-sheet drag,
-outside-scrim tap or keyboard Escape in a modal window dismisses directly to
-the conversation source. Between a batch and a draft, use compact horizontal
-shared-axis motion (200ms, 20dp, with 72ms exit and 128ms entry). Mirror the
-motion in RTL and update directly with reduced motion. Allow addresses,
-subjects, actions and errors to wrap at 320dp and 200% font scale in light and
-dark modes.
+window. Focus Back on keyboard entry into the panel or a draft. Use the
+[shared compact panel transition](../shared/components.md#motion) to open a
+draft and return to the batch, with anchored height changes and immediate
+settlement at zero animation scale. Header and system Back return from a
+batch draft to the same batch scroll position and restore keyboard focus to
+the originating row. Back at the batch root or in single-draft review closes
+the panel. A bottom-sheet drag, outside-scrim tap or keyboard Escape in a
+modal window dismisses directly to the conversation source. Allow addresses,
+subjects, actions and errors to wrap at 320dp and 200% font scale in light
+and dark modes.
 
 Show the provider, From, recipients, subject, body and available attachments.
 Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values

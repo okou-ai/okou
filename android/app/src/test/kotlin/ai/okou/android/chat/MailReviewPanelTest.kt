@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.resolvePalette
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -144,6 +146,76 @@ class MailReviewPanelTest {
             compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
         } finally {
             compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h620dp")
+    fun returningFromDraftRestoresBatchScrollAndFocusedRowAtBothMotionScales() {
+        val fixture =
+            Fixture(
+                batchEnabled = true,
+                precedingUnavailable = List(16) { index -> "unavailable-$index" },
+            )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val resolver = compose.activity.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalScale = Settings.Global.getString(resolver, setting)
+        instrumentation.setInTouchMode(false)
+        try {
+            Settings.Global.putFloat(resolver, setting, 1f)
+            content(fixture)
+            val batchCard =
+                hasTestTag("mail-review-card") and hasText("Release campaign") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(batchCard, 10_000)
+            compose.onNode(batchCard).performClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            val draftRow = hasTestTag("mail-review-batch-row") and hasText("Quarterly follow-up")
+            compose.waitUntilAtLeastOneExists(draftRow, 10_000)
+            val row = compose.onNode(draftRow)
+            row.performScrollTo().assertIsDisplayed()
+            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val rowBounds = row.getUnclippedBoundsInRoot()
+            val detail = compose.onNodeWithText("Review this email before sending.")
+            val back = compose.onNodeWithContentDescription("Back")
+
+            for (scale in listOf(1f, 0f)) {
+                compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                compose.waitForIdle()
+                compose.mainClock.autoAdvance = false
+                try {
+                    row.performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    row.assertDoesNotExist()
+                    val enteringLeft = detail.getUnclippedBoundsInRoot().left
+                    compose.mainClock.advanceTimeBy(300)
+                    val settledLeft = detail.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(settledLeft, enteringLeft)
+                    else assertTrue(enteringLeft > settledLeft)
+
+                    back.performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    detail.assertDoesNotExist()
+                    val popLeft = row.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(rowBounds.left, popLeft)
+                    else assertTrue(popLeft < rowBounds.left)
+                    compose.mainClock.advanceTimeBy(300)
+                    row.assertIsDisplayed().assertIsFocused()
+                    assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        } finally {
+            try {
+                Settings.Global.putString(resolver, setting, originalScale)
+            } finally {
+                try {
+                    instrumentation.resetInTouchMode()
+                } finally {
+                    compose.runOnIdle { fixture.close() }
+                }
+            }
         }
     }
 
@@ -703,11 +775,14 @@ class MailReviewPanelTest {
                 val enabled by fixture.model.batchEnabled.collectAsStateWithLifecycle()
                 var open by remember { mutableStateOf<Pair<MailReviewLink, String>?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
-                CompositionLocalProvider(
-                    LocalMailDrafts provides fixture.model,
-                    LocalInputModeManager provides
-                        if (keyboard) KeyboardInput else LocalInputModeManager.current,
-                ) {
+                val providers =
+                    if (keyboard)
+                        arrayOf(
+                            LocalMailDrafts provides fixture.model,
+                            LocalInputModeManager provides KeyboardInput,
+                        )
+                    else arrayOf(LocalMailDrafts provides fixture.model)
+                CompositionLocalProvider(*providers) {
                     Column {
                         HistoryMarkdown(
                             source =
@@ -769,6 +844,7 @@ class MailReviewPanelTest {
         var readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
         private val sendFailure: ApiFailure? = null,
+        private val precedingUnavailable: List<String> = emptyList(),
         moreDrafts: Map<String, MailDraft> = emptyMap(),
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
@@ -828,7 +904,9 @@ class MailReviewPanelTest {
         override suspend fun getBatch(id: String): MailDraftBatch {
             batchReads += id
             batchFailure?.let { throw it }
-            return mailBatch(drafts + (unavailableMailId to null))
+            return mailBatch(
+                precedingUnavailable.associateWith { null } + drafts + (unavailableMailId to null),
+            )
         }
 
         override suspend fun send(id: String): MailDraft {
