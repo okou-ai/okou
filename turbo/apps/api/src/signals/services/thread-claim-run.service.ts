@@ -3934,6 +3934,7 @@ function pendingLaunchActivePublication(
       (SELECT ${attribution.runId} FROM ${attribution}) = ${context.rowsArgs.identity.runId}::uuid
       THEN '0' ELSE '__TX0263_ATTRIBUTION__' END)::integer >= 0
     THEN ${returnedCteId(context.insertedRun)} ELSE NULL END`;
+  const { metadata } = args.commit.persistence.rows;
   return pendingLaunchInsertSql(
     activeAgentRuns,
     {
@@ -3946,6 +3947,24 @@ function pendingLaunchActivePublication(
       // Reuse the liveness clock used by Runner claim, not creation metadata.
       lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,
       createdAt: sql`CASE WHEN ${barrier} >= 0 THEN ${context.createdAt.toISOString()}::timestamp ELSE NULL END`,
+      status: "pending",
+      triggerSource: metadata.triggerSource,
+      autonomyBudget: metadata.autonomyBudget,
+      prompt: context.rowsArgs.content.prompt,
+      storageMounts: [context.rowsArgs.memoryMount],
+      launchSnapshot: context.rowsArgs.launchSnapshot,
+      runnerGroup: context.rowsArgs.runnerGroup,
+      apiStartedAt: metadata.apiStartedAt,
+      firstAssistantEventAcknowledgedAt:
+        metadata.firstAssistantEventAcknowledgedAt,
+      modelProvider: metadata.modelProvider,
+      modelProviderId: metadata.modelProviderId,
+      modelProviderCredentialScope: metadata.modelProviderCredentialScope,
+      selectedModel: metadata.selectedModel,
+      modelRuntimeProvider: metadata.modelRuntimeProvider,
+      modelRuntimeModel: metadata.modelRuntimeModel,
+      builtInModelKeyId: metadata.builtInModelKeyId,
+      selectedImageModel: metadata.selectedImageModel,
     },
     ["runId"],
     sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,

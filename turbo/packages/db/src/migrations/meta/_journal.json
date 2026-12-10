@@ -4586,6 +4586,13 @@
       "when": 1796901636792,
       "tag": "1733_drop_projects_connection_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 1734,
+      "version": "7",
+      "when": 1796903461012,
+      "tag": "1734_expand_active_agent_runs_runtime_columns",
+      "breakpoints": true
     }
   ]
 }
