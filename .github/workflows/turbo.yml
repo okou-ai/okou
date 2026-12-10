@@ -2452,14 +2452,6 @@ jobs:
           .github/scripts/runner/with-runner-lifecycle-lock.sh \
             .github/scripts/runner/reconcile-and-start-runner-groups.sh
 
-      - name: Run ephemeral task through Runner ingress
-        timeout-minutes: 2
-        env:
-          OFFICIAL_RUNNER_SECRET: ${{ secrets.OFFICIAL_RUNNER_SECRET }}
-          RUNNER_RECEIPT: ${{ steps.start.outputs.runner-receipt }}
-          SELECTED_HOST: ${{ needs.select-runner-placement.outputs.host }}
-        run: bash crates/runner/tests/behavior/runner-behavior-ephemeral-task.sh
-
   # Prepare the runner identities and API credentials once, then fan runner
   # coverage across no more than twelve non-empty file-balanced shards.
   cli-e2e-03-runner-prepare:
@@ -2631,6 +2623,7 @@ jobs:
       - deploy-api
       - deploy-runner-prepare
       - deploy-runner-start
+      - select-runner-placement
       - cli-e2e-03-runner-prepare
       - cli-e2e-03-runner-bootstrap
     if: |
@@ -2654,6 +2647,7 @@ jobs:
       E2E_RUNNER_SHARD_INDEX: ${{ matrix.index }}
       E2E_RUNNER_SHARD_TOTAL: ${{ strategy.job-total }}
       E2E_RUNNER_TEST_FILES_JSON: ${{ toJSON(matrix.files) }}
+      E2E_RUNNER_CONTROL_TEST: tests/03-runner/run-t27-ephemeral-task.bats
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2705,15 +2699,30 @@ jobs:
           ' <<<"$E2E_RUNNER_TEST_FILES_JSON" >/dev/null
           test_count="$(jq 'length' <<<"$E2E_RUNNER_TEST_FILES_JSON")"
           echo "Runner E2E shard ${E2E_RUNNER_SHARD_INDEX}/${E2E_RUNNER_SHARD_TOTAL} has ${test_count} file(s)"
+      - name: Run Runner control ingress E2E
+        if: contains(matrix.files, env.E2E_RUNNER_CONTROL_TEST)
+        timeout-minutes: 3
+        shell: bash
+        env:
+          OFFICIAL_RUNNER_SECRET: ${{ secrets.OFFICIAL_RUNNER_SECRET }}
+          RUNNER_RECEIPT: ${{ needs.deploy-runner-start.outputs.runner-receipt }}
+          SELECTED_HOST: ${{ needs.select-runner-placement.outputs.host }}
+        run: |
+          cd e2e
+          result_directory="results/runner-${E2E_RUNNER_SHARD_INDEX}"
+          mkdir -p "$result_directory"
+          BATS_TEST_TIMEOUT=160 ./test/libs/bats/bin/bats -T --formatter junit \
+            "$E2E_RUNNER_CONTROL_TEST" | tee "$result_directory/ephemeral-task.xml"
       - name: Run runner E2E tests (shard ${{ matrix.index }})
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t test_files < <(jq -er '.[]' <<<"$E2E_RUNNER_TEST_FILES_JSON")
-          if (( ${#test_files[@]} == 0 )); then
-            echo "::error::Runner E2E shard has no test files"
-            exit 1
+          selected_files=$(jq -r --arg control "$E2E_RUNNER_CONTROL_TEST" \
+            '.[] | select(. != $control)' <<<"$E2E_RUNNER_TEST_FILES_JSON")
+          if [[ -z "$selected_files" ]]; then
+            exit 0
           fi
+          mapfile -t test_files <<<"$selected_files"
 
           cd e2e
           for test_file in "${test_files[@]}"; do
