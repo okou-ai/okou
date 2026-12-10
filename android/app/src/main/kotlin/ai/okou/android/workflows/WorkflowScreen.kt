@@ -292,7 +292,22 @@ internal fun WorkflowDetailHost(
         }
     }
 
-    fun pageContent(): @Composable () -> Unit = {
+    WorkspacePageHost(
+        WorkflowPage(route.id, editing?.draft?.pageKey.takeIf { detail != null && model != null }),
+        currentWindowSizeDp(),
+        modifier.fillMaxSize(),
+        direction = { from, to ->
+            when {
+                from.workflowId != to.workflowId -> null
+                from.editorKey == null && to.editorKey != null -> WorkspacePageDirection.Push
+                from.editorKey != null && to.editorKey == null -> WorkspacePageDirection.Pop
+                else -> null
+            }
+        },
+        contentKey = {
+            it.editorKey?.let { key -> "editor:${it.workflowId}:$key" } ?: "detail:${it.workflowId}"
+        },
+    ) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             if (!wide || editing != null) {
                 WorkspaceDetailTopBar(
@@ -372,23 +387,6 @@ internal fun WorkflowDetailHost(
             }
         }
     }
-    WorkspacePageHost(
-        WorkflowPage(route.id, editing?.draft?.pageKey.takeIf { detail != null && model != null }),
-        currentWindowSizeDp(),
-        modifier.fillMaxSize(),
-        direction = { from, to ->
-            when {
-                from.workflowId != to.workflowId -> null
-                from.editorKey == null && to.editorKey != null -> WorkspacePageDirection.Push
-                from.editorKey != null && to.editorKey == null -> WorkspacePageDirection.Pop
-                else -> null
-            }
-        },
-        contentKey = {
-            it.editorKey?.let { key -> "editor:${it.workflowId}:$key" } ?: "detail:${it.workflowId}"
-        },
-        content = pageContent(),
-    )
 }
 
 private data class WorkflowPage(val workflowId: String?, val editorKey: String?)

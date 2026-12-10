@@ -15,7 +15,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -312,8 +311,20 @@ internal fun MailReviewPanel(
             }
         } else null
 
-    // Give the outgoing page its own content during the shared-axis exit.
-    fun pageContent(): @Composable ColumnScope.() -> Unit = {
+    SettingsSheet(
+        title = title,
+        onDismiss = dismiss,
+        modifier = Modifier.testTag("mail-review-panel"),
+        actions = writeActions,
+        pinActions = true,
+        retainedScroll = batchScroll.takeIf { id == null },
+        contentKey = id ?: review,
+        showBack = true,
+        onBack = detailBack,
+        backFocus = backFocus,
+        animateSize = true,
+        navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
+    ) {
         if (batchLink != null && !focusedBatchOpen) {
             val inputMode = LocalInputModeManager.current
             LaunchedEffect(review) {
@@ -419,21 +430,6 @@ internal fun MailReviewPanel(
             }
         }
     }
-    SettingsSheet(
-        title = title,
-        onDismiss = dismiss,
-        modifier = Modifier.testTag("mail-review-panel"),
-        actions = writeActions,
-        pinActions = true,
-        retainedScroll = batchScroll.takeIf { id == null },
-        contentKey = id ?: review,
-        showBack = true,
-        onBack = detailBack,
-        backFocus = backFocus,
-        animateSize = true,
-        navigationDepth = batchLink?.let { if (id == null) 0 else 1 },
-        content = pageContent(),
-    )
     deleteConfirmation?.let { reviewed ->
         if (id != null) {
             OkouConfirmationDialog(

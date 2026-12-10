@@ -467,7 +467,6 @@ internal fun ChatConnectorOptionsButton(
                 }
             }
         } else null
-    // Create a body for this page's values so its last composition can finish drawing on exit.
     fun pageContent(): @Composable ColumnScope.() -> Unit = {
         if (showingWorkflow) {
             ComposerWorkflowPickerContent(
