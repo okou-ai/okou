@@ -114,7 +114,7 @@ function ShareAudienceSelect({
               label={label}
               aria-label={label}
               aria-description={description}
-              className="items-start py-2"
+              className="items-start"
             >
               <span className="flex items-start gap-2">
                 <Icon
