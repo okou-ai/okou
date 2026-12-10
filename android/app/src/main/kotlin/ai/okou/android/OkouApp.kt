@@ -1067,6 +1067,7 @@ internal fun OkouApp(
     }
 
     fun clearConnectorSelection() {
+        pendingPermissionExit = null
         connectorOpeningRow = null
         connectorDirectory.slug = null
         connectors?.select(null)
@@ -1182,6 +1183,7 @@ internal fun OkouApp(
         handoff?.cancel()
         handoff = null
         pendingHubDiscard = null
+        pendingPermissionExit = null
         previousArtifactQuery = ArtifactQuery()
         artifactRefreshAnnouncements.retain(emptyList())
         if (!preserveArtifactPage) {
@@ -1878,6 +1880,7 @@ internal fun OkouApp(
         dismissComposerOptionsFor(shareOriginComposerKey)
         leaveConnectorHubSource()
         chatConnectorVisit = null
+        connectorPermissionsReturnKey = null
         workflowConnectorVisit = null
         workflowConnectionReturn = null
         connectors?.select(null)
