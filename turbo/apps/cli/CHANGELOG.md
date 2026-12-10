@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.7.0](https://github.com/okou-ai/okou/compare/cli-v11.6.0...cli-v11.7.0) (2026-12-10)
+
+
+### Features
+
+* **desktop:** redesign logs with thread sidebar, table, and bottom detail panel ([#55516](https://github.com/okou-ai/okou/issues/55516)) ([3c56d6f](https://github.com/okou-ai/okou/commit/3c56d6f1c90b2a4a338fb93700a2f1a779fb3df6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.15.0
+    * @okouai/core bumped to 8.938.1
+    * @okouai/pi-agent-runtime bumped to 1.54.19
+
 ## [11.6.0](https://github.com/okou-ai/okou/compare/cli-v11.5.0...cli-v11.6.0) (2026-12-10)
 
 

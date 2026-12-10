@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.2.0...okou-gateway-v1.3.0) (2026-12-10)
+
+
+### Features
+
+* **desktop:** redesign logs with thread sidebar, table, and bottom detail panel ([#55516](https://github.com/okou-ai/okou/issues/55516)) ([3c56d6f](https://github.com/okou-ai/okou/commit/3c56d6f1c90b2a4a338fb93700a2f1a779fb3df6))
+
 ## [1.2.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.1.0...okou-gateway-v1.2.0) (2026-12-10)
 
 

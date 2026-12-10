@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.124.0](https://github.com/okou-ai/okou/compare/android-v0.123.0...android-v0.124.0) (2026-12-10)
+
+
+### Features
+
+* **android:** support @ mentions for chats and projects in composer ([#55532](https://github.com/okou-ai/okou/issues/55532)) ([12bcca9](https://github.com/okou-ai/okou/commit/12bcca910bbd74d8b91257f09d2e55d5cfadc26c))
+
+
+### Bug Fixes
+
+* **android:** report notification routing failures and protect share handoff (closes [#55440](https://github.com/okou-ai/okou/issues/55440)) ([#55475](https://github.com/okou-ai/okou/issues/55475)) ([fc00d44](https://github.com/okou-ai/okou/commit/fc00d44dac41aeddf9244619ecb7b5adf68ac638))
+
+
+### Refactoring
+
+* **android:** split update storage and recover corrupt preferences ([#55529](https://github.com/okou-ai/okou/issues/55529)) ([19cbf87](https://github.com/okou-ai/okou/commit/19cbf87c8d0b2a4f18c106d871ce441c5402df2a))
+
 ## [0.123.0](https://github.com/okou-ai/okou/compare/android-v0.122.2...android-v0.123.0) (2026-12-10)
 
 
