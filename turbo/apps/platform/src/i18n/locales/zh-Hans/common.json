@@ -2690,7 +2690,6 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
-        "reportPrompt": "描述报告的主题、目标读者和可用资料。",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
@@ -3467,7 +3466,6 @@
         "document": "文档",
         "image": "图片",
         "presentation": "演示文稿",
-        "report": "报告",
         "visualization": "可视化",
         "website": "网站",
         "workflow": "工作流"

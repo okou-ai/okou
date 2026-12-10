@@ -2690,7 +2690,6 @@
       "add": "新增",
       "configureModel": "配置模型",
       "create": {
-        "reportPrompt": "描述報告的主題、目標讀者和可用資料。",
         "slideCount": "投影片數量",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}} 頁"
@@ -3467,7 +3466,6 @@
         "document": "文件",
         "image": "圖片",
         "presentation": "簡報",
-        "report": "報告",
         "visualization": "視覺化",
         "website": "網站",
         "workflow": "工作流"

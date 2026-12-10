@@ -2697,7 +2697,6 @@
       "add": "जोड़ें",
       "configureModel": "मॉडल कॉन्फ़िगर करें",
       "create": {
-        "reportPrompt": "अपनी रिपोर्ट का विषय, पाठक और स्रोत बताएं।",
         "slideCount": "स्लाइड की संख्या",
         "slideCountAuto": "स्वचालित",
         "slideCountRange": "{{range}} स्लाइड"
@@ -3490,7 +3489,6 @@
         "document": "दस्तावेज़",
         "image": "चित्र",
         "presentation": "स्लाइड",
-        "report": "रिपोर्ट",
         "visualization": "विज़ुअलाइज़ेशन",
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"

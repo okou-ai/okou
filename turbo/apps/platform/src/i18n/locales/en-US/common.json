@@ -2697,7 +2697,6 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
-        "reportPrompt": "Describe the topic, audience, and sources for your report.",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
@@ -3490,7 +3489,6 @@
         "document": "Document",
         "image": "Image",
         "presentation": "Presentation",
-        "report": "Report",
         "visualization": "Chart",
         "website": "Website",
         "workflow": "Workflow"
