@@ -103,6 +103,7 @@ class ElicitationActionModelTest {
             val rejected = model.observe(form).first()
             assertEquals(ElicitationProblem.WriteFailed, rejected.entry.problem)
             assertEquals(JsonPrimitive("Ada"), rejected.editor?.draft?.get("name"))
+            assertEquals("ElicitationEditor", rejected.editor.toString())
             assertTrue(rejected.entry.canRespond)
             api.send = {}
             model.submit(form, "form")

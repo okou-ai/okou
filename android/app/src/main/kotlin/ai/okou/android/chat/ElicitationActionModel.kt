@@ -64,7 +64,9 @@ internal data class ElicitationEditor(
     val source: String,
     val draft: Map<String, JsonElement>,
     val showValidation: Boolean = false,
-)
+) {
+    override fun toString() = "ElicitationEditor"
+}
 
 internal data class ElicitationCardState(
     val entry: ElicitationEntry,
