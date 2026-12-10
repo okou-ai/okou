@@ -2408,6 +2408,7 @@
       "sendingDescription": "भेजने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Outlook देखें।",
       "sentToast": "ईमेल भेजा गया",
       "status": {
+        "bounced": "वापस आया",
         "deleted": "हटाए गए",
         "draft": "मसौदा",
         "queued": "कतार में",

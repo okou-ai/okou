@@ -2408,6 +2408,7 @@
       "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
       "sentToast": "Email sent",
       "status": {
+        "bounced": "Bounced",
         "deleted": "Deleted",
         "draft": "Draft",
         "queued": "Queued",
