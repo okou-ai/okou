@@ -30,8 +30,8 @@ Apply these questions in order:
 3. **Does a Guest program or CLI ask for a Runner-owned service on the current
    assignment, with a bounded request/result?** Use the one-request-per-connection
    RPC on port **52001**. Add an explicitly authorized method/consumer, not a
-   new port. `run.usage`, `ssh.*`, and `vnc.*` belong here; file methods use the
-   existing opt-in binary stream contract.
+   new port. `run.usage`, `ssh.*`, `vnc.*`, and the `browser.*` control operations
+   belong here. File methods use the existing opt-in binary stream contract.
 4. **Does the Guest need a long-lived stream to the Runner's Browser CDP
    proxy?** Use port **52002** (`BROWSER_CDP_VSOCK_PORT`). It has its own lazy
    listener so CDP WebSockets do not occupy the one-shot RPC dispatcher or its
