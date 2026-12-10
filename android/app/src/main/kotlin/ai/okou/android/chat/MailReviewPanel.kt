@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -13,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -275,43 +277,8 @@ internal fun MailReviewPanel(
                 selected = null
             }
         } else null
-    SettingsSheet(
-        title = title,
-        onDismiss = dismiss,
-        modifier = Modifier.testTag("mail-review-panel"),
-        retainedScroll = batchScroll.takeIf { id == null },
-        contentKey = id ?: review,
-        animateSize = true,
-        navigationDepth = if (batchLink != null) (if (id != null) 1 else 0) else null,
-        fullScreenInShortWindow = true,
-        onBack = detailBack,
-        pinActions = true,
-        actions = {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                TextButton(onClick = dismiss) {
-                    Text(stringResource(R.string.chat_feedback_dismiss))
-                }
-                if (batchAllowsWrite && entry?.showWriteActions == true && draft != null) {
-                    TextButton(
-                        onClick = { deleteConfirmation = draft },
-                        enabled = entry.canDelete,
-                    ) {
-                        Text(stringResource(R.string.mail_review_delete))
-                    }
-                    Button(
-                        onClick = { model.send(checkNotNull(id), draft) },
-                        enabled = entry.canSend,
-                    ) {
-                        Text(stringResource(R.string.composer_send))
-                    }
-                }
-            }
-        },
-    ) {
+    // Give the outgoing page its own content during the shared-axis exit.
+    fun pageContent(): @Composable ColumnScope.() -> Unit = {
         if (id != null) {
             MailDraftDetails(
                 model,
@@ -336,7 +303,7 @@ internal fun MailReviewPanel(
                     val selectedRow = returnRow == mailId
                     val rowFocus = remember(mailId) { FocusRequester() }
                     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                    if (selectedRow) {
+                    if (selectedRow && LocalWorkspacePaneInteractive.current) {
                         LaunchedEffect(mailId) {
                             if (keyboard) rowFocus.requestFocus()
                             returnRow = null
@@ -376,6 +343,44 @@ internal fun MailReviewPanel(
             ConversationActionSkeleton(review, "mail-review-batch-skeleton")
         }
     }
+    SettingsSheet(
+        title = title,
+        onDismiss = dismiss,
+        modifier = Modifier.testTag("mail-review-panel"),
+        retainedScroll = batchScroll.takeIf { id == null },
+        contentKey = id ?: review,
+        animateSize = true,
+        navigationDepth = if (batchLink != null) (if (id != null) 1 else 0) else null,
+        fullScreenInShortWindow = true,
+        onBack = detailBack,
+        pinActions = true,
+        actions = {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(onClick = dismiss) {
+                    Text(stringResource(R.string.chat_feedback_dismiss))
+                }
+                if (batchAllowsWrite && entry?.showWriteActions == true && draft != null) {
+                    TextButton(
+                        onClick = { deleteConfirmation = draft },
+                        enabled = entry.canDelete,
+                    ) {
+                        Text(stringResource(R.string.mail_review_delete))
+                    }
+                    Button(
+                        onClick = { model.send(checkNotNull(id), draft) },
+                        enabled = entry.canSend,
+                    ) {
+                        Text(stringResource(R.string.composer_send))
+                    }
+                }
+            }
+        },
+        content = pageContent(),
+    )
     deleteConfirmation?.let { reviewed ->
         if (id != null) {
             OkouConfirmationDialog(

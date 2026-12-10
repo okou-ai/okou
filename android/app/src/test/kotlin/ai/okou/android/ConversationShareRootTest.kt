@@ -7,8 +7,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
 import android.provider.Settings
+import android.view.KeyEvent
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -36,6 +39,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,6 +48,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -245,6 +250,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             panelAction("Create link").performClick()
             awaitText("Link created")
 
+            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
             val back =
                 compose.onNode(
                     hasContentDescription("Back") and
@@ -257,6 +263,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             back.assertIsFocused()
             for (scale in listOf(1f, 0f)) {
                 compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                compose.waitForIdle()
                 compose.mainClock.autoAdvance = false
                 try {
                     manage.performScrollTo().performClick()
@@ -272,6 +279,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     back.performClick()
                     compose.mainClock.advanceTimeBy(48)
                     compose.onNodeWithText("Who can view").assertDoesNotExist()
+                    val popLeft = currentAccess.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(linkBounds.left, popLeft)
+                    else assertTrue(popLeft < linkBounds.left)
                     compose.mainClock.advanceTimeBy(300)
                     assertEquals(linkBounds, currentAccess.getUnclippedBoundsInRoot())
                     back.assertIsFocused()
@@ -279,10 +289,71 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     compose.mainClock.autoAdvance = true
                 }
             }
+
+            manage.performScrollTo().performClick()
+            awaitText("Who can view")
+            compose.runOnIdle {
+                (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            }
+            awaitText("Link created")
+            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+            back.assertIsFocused()
+
+            manage.performScrollTo().performClick()
+            awaitText("Who can view")
+            compose.runOnIdle {
+                val activeDialog = ShadowDialog.getLatestDialog()
+                activeDialog.dispatchKeyEvent(
+                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE),
+                )
+                activeDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+            }
+            compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+            awaitText("Keep this draft")
         } finally {
-            Settings.Global.putString(resolver, setting, originalScale)
-            instrumentation.resetInTouchMode()
+            try {
+                Settings.Global.putString(resolver, setting, originalScale)
+            } finally {
+                instrumentation.resetInTouchMode()
+            }
         }
+    }
+
+    @Test
+    fun phoneManageAccessBackStaysInSheetAndSheetDismissClosesToChat() {
+        ConversationShareApiFixture(app.fixture)
+        openConversation()
+        compose.onNodeWithContentDescription("Share reply").performClick()
+        panelAction("Create link").performClick()
+        awaitText("Link created")
+
+        val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        awaitText("Who can view")
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+
+        // Header Back returns to Link created inside the same expanded bottom sheet.
+        compose
+            .onNode(
+                hasContentDescription("Back") and
+                    hasAnyAncestor(hasTestTag("conversation_share_panel")),
+            )
+            .performClick()
+        awaitText("Link created")
+        compose.onNodeWithText("Copy link").assertIsDisplayed()
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+
+        // Dismissing the bottom sheet from Manage access closes directly to the chat.
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        awaitText("Who can view")
+        compose
+            .onNode(
+                hasContentDescription("Drag handle") and
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+        awaitText("Keep this draft")
     }
 
     @Test

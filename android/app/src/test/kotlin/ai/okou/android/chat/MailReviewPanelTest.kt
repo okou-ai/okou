@@ -130,6 +130,7 @@ class MailReviewPanelTest {
 
             for (scale in listOf(1f, 0f)) {
                 compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                compose.waitForIdle()
                 compose.mainClock.autoAdvance = false
                 try {
                     row.performClick()
@@ -142,6 +143,11 @@ class MailReviewPanelTest {
                     else assertTrue(enteringLeft > settledLeft)
 
                     back.performClick()
+                    compose.mainClock.advanceTimeBy(48)
+                    detail.assertDoesNotExist()
+                    val popLeft = row.getUnclippedBoundsInRoot().left
+                    if (scale == 0f) assertEquals(rowBounds.left, popLeft)
+                    else assertTrue(popLeft < rowBounds.left)
                     compose.mainClock.advanceTimeBy(300)
                     row.assertIsDisplayed().assertIsFocused()
                     assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
@@ -150,9 +156,15 @@ class MailReviewPanelTest {
                 }
             }
         } finally {
-            Settings.Global.putString(resolver, setting, originalScale)
-            instrumentation.resetInTouchMode()
-            compose.runOnIdle { fixture.close() }
+            try {
+                Settings.Global.putString(resolver, setting, originalScale)
+            } finally {
+                try {
+                    instrumentation.resetInTouchMode()
+                } finally {
+                    compose.runOnIdle { fixture.close() }
+                }
+            }
         }
     }
 

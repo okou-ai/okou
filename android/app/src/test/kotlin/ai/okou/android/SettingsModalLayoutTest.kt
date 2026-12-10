@@ -180,6 +180,9 @@ class SettingsModalLayoutTest {
         compose.setContent {
             val page = step.value
             val height = if (page == "Preview") 96.dp else 216.dp
+            fun pageContent(): @Composable ColumnScope.() -> Unit = {
+                Text(page, Modifier.fillMaxWidth().height(height))
+            }
             OkouTheme(false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -192,9 +195,8 @@ class SettingsModalLayoutTest {
                         contentKey = page,
                         animateSize = true,
                         navigationDepth = if (page == "Access") 1 else 0,
-                    ) {
-                        Text(page, Modifier.fillMaxWidth().height(height))
-                    }
+                        content = pageContent(),
+                    )
                 }
             }
         }
@@ -245,11 +247,19 @@ class SettingsModalLayoutTest {
             access.assertDoesNotExist()
             val popOffset = link.getUnclippedBoundsInRoot().left - linkBounds.left
             assertTrue(popOffset > 0.dp && popOffset <= 20.dp)
+            compose.mainClock.advanceTimeBy(200)
+            assertEquals(linkBounds, link.getUnclippedBoundsInRoot())
 
             compose.runOnIdle { scale.floatValue = 0f }
-            show("Access")
+            show("Preview")
             link.assertDoesNotExist()
+            assertEquals(previewLeft, preview.getUnclippedBoundsInRoot().left)
+            assertEquals(previewHeight, sheetHeight())
+
+            show("Access")
+            preview.assertDoesNotExist()
             assertEquals(linkBounds, access.getUnclippedBoundsInRoot())
+            assertEquals(settledHeight, sheetHeight())
         } finally {
             compose.mainClock.autoAdvance = true
         }

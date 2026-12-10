@@ -729,7 +729,7 @@ confirmation. A failed scope save keeps the draft and restores Save under the
 shared write rules. If the link becomes unavailable, clear its actions and keep the
 original chat accessible. Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
-operation or the link result returns to the original chat.
+operation, the link result, or Manage access returns to the original chat.
 
 Preview updates in place to Link created, with an anchored height change.
 Manage access opens as a child of Link created, and Back returns to Link
@@ -951,9 +951,9 @@ window. Allow addresses, subjects, actions and errors to wrap at 320dp and
 200% font scale in light and dark modes.
 
 Use the [shared compact panel transition](../shared/components.md#motion)
-to open a draft and return to the batch. Verify Back restores the batch
-scroll position and originating row's keyboard focus at 1× and zero
-animation scale.
+to open a draft and return to the batch, with anchored height changes and
+immediate settlement at zero animation scale. Back restores the batch scroll
+position and originating row's keyboard focus.
 
 Show the provider, From, recipients, subject, body and available attachments.
 Render safe text formatting natively and load CID images only from the
