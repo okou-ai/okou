@@ -480,7 +480,7 @@ final class DesktopModel: ObservableObject {
     let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
     let url = configuration.platformUrl
-      .appendingPathComponent("chat")
+      .appendingPathComponent("chats")
       .appendingPathComponent(trimmed)
     NSWorkspace.shared.open(url)
   }

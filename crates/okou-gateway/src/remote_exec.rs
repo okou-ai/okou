@@ -965,3 +965,18 @@ pub(crate) async fn serve_rsync_stream(
         ..Default::default()
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RemoteExecRequest;
+
+    #[test]
+    fn remote_exec_request_deserializes_camel_case_thread_metadata() {
+        let req: RemoteExecRequest = serde_json::from_str(
+            r#"{"jobId":"job-1","command":"echo hi","reason":"Run check","threadId":"thread-xyz","threadTitle":"PR verify","maxTransferBytes":1024}"#,
+        )
+        .expect("valid remote exec request");
+        assert_eq!(req.thread_id.as_deref(), Some("thread-xyz"));
+        assert_eq!(req.thread_title.as_deref(), Some("PR verify"));
+    }
+}

@@ -398,6 +398,7 @@ describe("Desktop Shell command pipeline", () => {
           id: expectShellQueued(allowedCreate).commandId,
           hostId: host.hostId,
           kind: "shell.cmd",
+          threadId: run.threadId,
         });
         const secretOutput = "secret-shell-output-token";
         await fixture.computerUse.completeComputerUseCommandWith(

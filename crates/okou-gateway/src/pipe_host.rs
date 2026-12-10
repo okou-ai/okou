@@ -1432,4 +1432,15 @@ mod tests {
             let _ = fs::remove_dir_all(parent);
         }
     }
+
+    #[test]
+    fn open_request_deserializes_camel_case_thread_metadata() {
+        let req: OpenRequest = serde_json::from_str(
+            r#"{"v":1,"port":3000,"service":"rsync","reason":"Sync","threadId":"thread-abc","threadTitle":"Build logs"}"#,
+        )
+        .expect("valid open request");
+        assert_eq!(req.reason.as_deref(), Some("Sync"));
+        assert_eq!(req.thread_id.as_deref(), Some("thread-abc"));
+        assert_eq!(req.thread_title.as_deref(), Some("Build logs"));
+    }
 }

@@ -364,14 +364,12 @@ async function handleExecRequest(
     },
   };
 
-  const resolvedThreadId =
-    (thread?.threadId ?? process.env.OKOU_CHAT_THREAD_ID?.trim()) || undefined;
   const wireReq: RemoteExecRequest = {
     jobId,
     command: req.command,
     ...(req.cwd !== undefined ? { cwd: req.cwd } : {}),
     ...(req.reason !== undefined ? { reason: req.reason } : {}),
-    ...(resolvedThreadId !== undefined ? { threadId: resolvedThreadId } : {}),
+    ...(thread?.threadId !== undefined ? { threadId: thread.threadId } : {}),
     ...(thread?.threadTitle !== undefined
       ? { threadTitle: thread.threadTitle }
       : {}),
@@ -397,8 +395,6 @@ async function handleRsyncRequest(
 ): Promise<void> {
   socket.pause();
   let stream: PipeStream;
-  const resolvedThreadId =
-    (thread?.threadId ?? process.env.OKOU_CHAT_THREAD_ID?.trim()) || undefined;
   try {
     stream = await connection.openStream({
       v: PIPE_PROTOCOL_VERSION,
@@ -406,7 +402,7 @@ async function handleRsyncRequest(
       service: "rsync",
       args: req.args,
       ...(req.reason !== undefined ? { reason: req.reason } : {}),
-      ...(resolvedThreadId !== undefined ? { threadId: resolvedThreadId } : {}),
+      ...(thread?.threadId !== undefined ? { threadId: thread.threadId } : {}),
       ...(thread?.threadTitle !== undefined
         ? { threadTitle: thread.threadTitle }
         : {}),

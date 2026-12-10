@@ -100,9 +100,7 @@ Notes:
               log,
               undefined,
               {
-                threadId:
-                  (grant.threadId ?? process.env.OKOU_CHAT_THREAD_ID?.trim()) ||
-                  undefined,
+                threadId: grant.threadId,
                 threadTitle: grant.threadTitle,
               },
             );
