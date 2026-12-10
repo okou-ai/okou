@@ -106,34 +106,34 @@ function forwardSocket(
       ...(reason ? { reason } : {}),
     })
     .then(
-    (opened) => {
-      if (socket.destroyed) {
-        opened.reset("The local connection closed");
-        return;
-      }
-      stream = opened;
-      opened.handlers = {
-        onData: deliverTo(socket, opened),
-        onEnd: () => {
-          socket.end();
-        },
-        onReset: (message) => {
-          log(`connection reset: ${message}`);
+      (opened) => {
+        if (socket.destroyed) {
+          opened.reset("The local connection closed");
+          return;
+        }
+        stream = opened;
+        opened.handlers = {
+          onData: deliverTo(socket, opened),
+          onEnd: () => {
+            socket.end();
+          },
+          onReset: (message) => {
+            log(`connection reset: ${message}`);
+            socket.destroy();
+          },
+        };
+        socket.resume();
+        void pumpToStream(socket, opened).catch(() => {
           socket.destroy();
-        },
-      };
-      socket.resume();
-      void pumpToStream(socket, opened).catch(() => {
+        });
+      },
+      (error: unknown) => {
+        log(
+          `could not open remote port ${remotePort}: ${error instanceof Error ? error.message : String(error)}`,
+        );
         socket.destroy();
-      });
-    },
-    (error: unknown) => {
-      log(
-        `could not open remote port ${remotePort}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      socket.destroy();
-    },
-  );
+      },
+    );
 }
 
 /** Listens on a sandbox loopback port and forwards each connection. */
