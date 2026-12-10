@@ -50,6 +50,10 @@ internal fun BankingAccessSheet(
         (selected ?: state.activeGrant?.accountIds?.toSet() ?: healthy.map { it.id }.toSet())
             .intersect(healthy.map { it.id }.toSet())
     val enabled = !state.busy && state.unconfirmed == null && !state.disabled
+    val continuation = state.continuations[key.clientEventId]
+    val needsCheck =
+        state.unconfirmed != null ||
+            (!showEditor && continuation == BankingContinuation.Unconfirmed)
     LaunchedEffect(state.busy, state.unconfirmed, state.writeFailed, submitting) {
         if (submitting && !state.busy) {
             if (state.unconfirmed == null && !state.writeFailed && state.matches(request))
@@ -69,10 +73,9 @@ internal fun BankingAccessSheet(
                 confirmLabel =
                     stringResource(
                         when {
-                            state.continuations[key.clientEventId] == BankingContinuation.Sending ->
-                                R.string.composer_sending
+                            continuation == BankingContinuation.Sending -> R.string.composer_sending
                             state.busy -> R.string.settings_saving
-                            state.unconfirmed != null -> R.string.banking_check
+                            needsCheck -> R.string.banking_check
                             showEditor -> R.string.banking_allow
                             else -> R.string.banking_continue
                         },
@@ -80,7 +83,7 @@ internal fun BankingAccessSheet(
                 cancel = dismiss,
                 confirm = {
                     when {
-                        state.unconfirmed != null -> model.refresh()
+                        needsCheck -> model.refresh()
                         showEditor -> {
                             submitting = true
                             model.saveGrant(key, request, ids, duration)
@@ -91,11 +94,9 @@ internal fun BankingAccessSheet(
                 confirmEnabled =
                     !state.busy &&
                         !state.disabled &&
-                        (if (state.unconfirmed != null) !state.reading
+                        (if (needsCheck) !state.reading
                         else if (showEditor) ids.isNotEmpty()
-                        else
-                            state.matches(request) &&
-                                state.continuations[key.clientEventId] != BankingContinuation.Sent),
+                        else state.matches(request) && continuation != BankingContinuation.Sent),
                 confirmLayoutLabels =
                     listOf(
                         stringResource(R.string.banking_allow),
@@ -218,7 +219,7 @@ internal fun BankingAccessSheet(
             }
         }
     }
-    if (confirmingRevoke)
+    if (confirmingRevoke && state.activeGrant != null)
         OkouConfirmationDialog(
             title = stringResource(R.string.banking_revoke_title),
             confirm = stringResource(R.string.banking_revoke),
@@ -226,7 +227,6 @@ internal fun BankingAccessSheet(
             onConfirm = {
                 confirmingRevoke = false
                 model.revokeGrant(key)
-                editing = true
             },
             confirmEnabled = enabled,
             destructive = true,

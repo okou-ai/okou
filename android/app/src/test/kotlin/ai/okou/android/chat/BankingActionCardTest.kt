@@ -345,4 +345,73 @@ class BankingActionCardTest {
             }
         }
     }
+
+    @Test
+    fun sentFollowupShowsOnlyManageAndCountsOnlyHealthyGrantedAccounts() {
+        BankingApiFixture().use { api ->
+            val base = bankingStatusFixture(granted = true, repair = true)
+            api.status =
+                base.copy(
+                    grant =
+                        base.grant!!.copy(
+                            accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                            expiresAt = "not-an-iso-instant",
+                        ),
+                )
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Accounts with access: 1").assertIsDisplayed()
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+                compose.onNodeWithText("Manage").assertIsDisplayed()
+                compose.onNodeWithText("Select accounts").assertDoesNotExist()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun unconfirmedFollowupShowsCheckStatusInSheetAndFailedRevokeStaysOnSummary() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            api.composer.rejectSend = true
+            val store = ViewModelStore()
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
+                api.mutationStatus = 400
+                compose.onNodeWithText("Revoke").performClick()
+                compose.onAllNodesWithText("Revoke").onLast().performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t update access. Your selection is kept."),
+                    5_000,
+                )
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
+                }
+                compose.onNodeWithText("Allow access").assertDoesNotExist()
+                compose.onNodeWithText("Change").assertIsDisplayed()
+
+                compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t confirm the follow-up. Check status before continuing."),
+                    5_000,
+                )
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Check status").fetchSemanticsNodes().size == 2
+                }
+                compose.onAllNodesWithText("Check status").onLast().assertIsEnabled().performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
+                }
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
 }

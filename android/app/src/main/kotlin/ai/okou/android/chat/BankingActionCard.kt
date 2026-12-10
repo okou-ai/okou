@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
+import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
 import ai.okou.android.openWebLink
+import android.text.format.DateUtils
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -22,6 +25,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.time.Instant
 
 internal val LocalBankingActions = staticCompositionLocalOf<BankingActionModel?> { null }
 
@@ -119,7 +123,11 @@ internal fun BankingActionCard(
                             ) {
                                 Text(
                                     stringResource(
-                                        if (state.busy) R.string.composer_sending
+                                        if (
+                                            state.continuations[key.clientEventId] ==
+                                                BankingContinuation.Sending
+                                        )
+                                            R.string.composer_sending
                                         else R.string.banking_continue,
                                     ),
                                 )
@@ -179,48 +187,45 @@ internal fun BankingActionCard(
 
 @Composable
 internal fun BankingStatusNote(state: BankingState, key: BankingCardKey) {
-    val label =
+    val continuation = state.continuations[key.clientEventId]
+    val note =
         when {
-            state.unconfirmed != null -> R.string.banking_unconfirmed
-            state.continuations[key.clientEventId] == BankingContinuation.Sent ->
-                R.string.chat_remote_followup_sent
-            state.continuations[key.clientEventId] == BankingContinuation.Unconfirmed ->
-                R.string.banking_followup_unconfirmed
-            state.writeFailed -> R.string.banking_write_failed
-            state.failed -> R.string.banking_read_failed
-            state.status?.grant?.status ==
-                ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus.EXPIRED ->
-                R.string.connector_access_expired
-            state.pendingConnection -> R.string.banking_pending
-            state.status?.session?.status ==
-                ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus.FAILED ->
-                R.string.banking_connect_failed
+            state.unconfirmed != null -> R.string.banking_unconfirmed to true
+            continuation == BankingContinuation.Unconfirmed ->
+                R.string.banking_followup_unconfirmed to true
+            state.writeFailed -> R.string.banking_write_failed to true
+            state.failed -> R.string.banking_read_failed to true
+            continuation == BankingContinuation.Sent -> R.string.chat_remote_followup_sent to false
+            state.status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED ->
+                R.string.connector_access_expired to false
+            state.pendingConnection -> R.string.banking_pending to false
+            state.status?.session?.status == BankingWorkspaceStatusSessionStatus.FAILED ->
+                R.string.banking_connect_failed to false
             state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
-                R.string.banking_repair_needed
+                R.string.banking_repair_needed to false
             else -> null
         }
-    if (label != null)
+    if (note != null) {
         RecoveryNote(
-            stringResource(label),
-            error =
-                state.unconfirmed != null ||
-                    state.failed ||
-                    state.writeFailed ||
-                    state.continuations[key.clientEventId] == BankingContinuation.Unconfirmed,
+            stringResource(note.first),
+            error = note.second,
+            announced = true,
         )
+    }
     val grant = state.activeGrant
-    if (grant != null) {
-        RecoveryNote(stringResource(R.string.banking_active, grant.accountIds.size))
-        grant.expiresAt?.let { expiry ->
-            val instant = kotlin.time.Instant.parse(expiry)
-            val formatted =
-                android.text.format.DateUtils.formatDateTime(
-                    LocalContext.current,
-                    instant.toEpochMilliseconds(),
-                    android.text.format.DateUtils.FORMAT_SHOW_DATE or
-                        android.text.format.DateUtils.FORMAT_SHOW_TIME,
-                )
-            RecoveryNote(stringResource(R.string.banking_expires, formatted))
-        }
+    val activeCount = state.activeGrantAccountIds.size
+    if (grant != null && activeCount > 0) {
+        RecoveryNote(stringResource(R.string.banking_active, activeCount))
+        grant.expiresAt
+            ?.let { expiry -> runCatching { Instant.parse(expiry) }.getOrNull() }
+            ?.let { instant ->
+                val formatted =
+                    DateUtils.formatDateTime(
+                        LocalContext.current,
+                        instant.toEpochMilliseconds(),
+                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+                    )
+                RecoveryNote(stringResource(R.string.banking_expires, formatted))
+            }
     }
 }

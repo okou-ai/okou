@@ -149,7 +149,9 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
             }
             if (mutationStatus != 200)
                 return@response jsonResponse(
-                        """{"error":{"code":"REQUEST_FAILED","message":"Request failed"}}""",
+                        if (mutationStatus == 403)
+                            """{"error":{"code":"FORBIDDEN","message":"Banking is not enabled"}}"""
+                        else """{"error":{"code":"REQUEST_FAILED","message":"Request failed"}}""",
                     )
                     .setResponseCode(mutationStatus)
             if (path.endsWith("/connect-sessions"))

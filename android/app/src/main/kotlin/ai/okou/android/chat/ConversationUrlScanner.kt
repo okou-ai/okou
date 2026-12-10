@@ -803,7 +803,7 @@ internal fun classifyConversationActionUrl(
             ConversationActionBlock.Banking(
                 value,
                 BankingAccessRequest(
-                    context.threadId,
+                    context.threadId.lowercase(Locale.ROOT),
                     reason,
                     checkNotNull(searchUrl.queryParameter("callbackPrompt")),
                 ),

@@ -512,4 +512,240 @@ class BankingActionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun unconfirmedFollowupStaysCheckableAcrossPassiveChangesAndNotifiesWhenRecorded() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                api.composer.rejectSend = true
+                val accepted = AtomicInteger()
+                val changes = MutableSharedFlow<Unit>()
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        changes,
+                        { accepted.incrementAndGet() },
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertEquals(
+                    BankingContinuation.Unconfirmed,
+                    model.state.value.continuations[key.clientEventId],
+                )
+                val passiveRead = kotlinx.coroutines.CompletableDeferred<Unit>()
+                api.beforeRead = { passiveRead.complete(Unit) }
+                changes.emit(Unit)
+                passiveRead.await()
+                api.beforeRead = {}
+                model.state.first { !it.reading }
+                assertEquals(
+                    BankingContinuation.Unconfirmed,
+                    model.state.value.continuations[key.clientEventId],
+                )
+                model.refresh()
+                model.state.first {
+                    it.continuations[key.clientEventId] == BankingContinuation.Ready && !it.reading
+                }
+                model.continueRequest(key, bankingRequest)
+                model.state.first { !it.busy }
+                assertEquals(
+                    BankingContinuation.Unconfirmed,
+                    model.state.value.continuations[key.clientEventId],
+                )
+                api.composer.inputs[key.clientEventId] =
+                    kotlinx.serialization.json.buildJsonObject {
+                        put(
+                            "threadId",
+                            kotlinx.serialization.json.JsonPrimitive(bankingRequest.threadId),
+                        )
+                    }
+                model.refresh()
+                model.state.first {
+                    it.continuations[key.clientEventId] == BankingContinuation.Sent && !it.reading
+                }
+                assertEquals(1, accepted.get())
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun disabledOrUnauthenticatedWritesStopFollowupReadsAnd429DoesNotLock() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                val sessionErrors = mutableListOf<ApiFailure>()
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        sessionErrors::add,
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                val readsBefore = api.requests.count { it.method == "GET" }
+
+                api.mutationStatus = 429
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertNull(model.state.value.unconfirmed)
+                assertTrue(model.state.value.writeFailed)
+
+                api.mutationStatus = 403
+                val readsBefore403 = api.requests.count { it.method == "GET" }
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertTrue(model.state.value.disabled)
+                assertTrue(sessionErrors.isEmpty())
+                assertEquals(readsBefore403, api.requests.count { it.method == "GET" })
+
+                api.readStatus = 200
+                model.refresh()
+                model.state.first { !it.reading && it.status != null }
+                api.mutationStatus = 401
+                val readsBefore401 = api.requests.count { it.method == "GET" }
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertEquals(1, sessionErrors.size)
+                assertEquals(readsBefore401, api.requests.count { it.method == "GET" })
+                assertTrue(readsBefore >= 1)
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun receiptForbiddenDoesNotDisableBankingAndGrantCountExcludesRepairAccounts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                val base = bankingStatusFixture(granted = true, repair = true)
+                api.status =
+                    base.copy(
+                        grant =
+                            base.grant!!.copy(
+                                accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                            ),
+                    )
+                val previousHandler = api.composer.chats.commandResponse
+                api.composer.chats.commandResponse = { request ->
+                    if (request.requestUrl?.encodedPath.orEmpty().contains("/inputs/"))
+                        ai.okou.android
+                            .jsonResponse(
+                                """{"error":{"code":"FORBIDDEN","message":"Chat forbidden"}}""",
+                            )
+                            .setResponseCode(403)
+                    else previousHandler(request)
+                }
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        MutableSharedFlow(),
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                assertFalse(model.state.value.disabled)
+                assertTrue(model.state.value.failed)
+                assertEquals(setOf(BANK_ACCOUNT), model.state.value.activeGrantAccountIds)
+                assertTrue(model.state.value.matches(bankingRequest))
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun successfulWritesSkipDuplicateReadsAndLaterRefreshClearsWriteFailed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                val changes = MutableSharedFlow<Unit>()
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.composer.service,
+                        changes,
+                        {},
+                        { throw it },
+                    )
+                track(store, model)
+                model.activate(key, bankingRequest)
+                model.state.first { !it.reading }
+                val readsAfterInit = api.requests.count { it.method == "GET" }
+
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy && it.matches(bankingRequest) }
+                assertEquals(readsAfterInit, api.requests.count { it.method == "GET" })
+
+                api.mutationStatus = 400
+                model.saveGrant(
+                    key,
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertTrue(model.state.value.writeFailed)
+
+                api.mutationStatus = 200
+                changes.emit(Unit)
+                model.state.first { !it.writeFailed && !it.reading }
+                assertFalse(model.state.value.writeFailed)
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }
