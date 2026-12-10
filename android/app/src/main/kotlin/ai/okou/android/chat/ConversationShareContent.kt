@@ -336,11 +336,9 @@ internal fun ConversationShareSheet(
                 }
             }
             ConversationSharePanel.Link -> {
-                if (LocalWorkspacePaneInteractive.current) {
-                    LaunchedEffect(busy) {
-                        if (!busy && inputMode.inputMode == InputMode.Keyboard)
-                            panelFocus.requestFocus()
-                    }
+                LaunchedEffect(busy) {
+                    if (!busy && inputMode.inputMode == InputMode.Keyboard)
+                        panelFocus.requestFocus()
                 }
                 state.link?.let { link ->
                     key(link.id) {

@@ -185,9 +185,6 @@ class SettingsModalLayoutTest {
         compose.setContent {
             val page = step.value
             val height = if (page == "Preview") 96.dp else 216.dp
-            fun pageContent(): @Composable ColumnScope.() -> Unit = {
-                Text(page, Modifier.fillMaxWidth().height(height))
-            }
             OkouTheme(false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -200,8 +197,9 @@ class SettingsModalLayoutTest {
                         contentKey = page,
                         animateSize = true,
                         navigationDepth = if (page == "Access") 1 else 0,
-                        content = pageContent(),
-                    )
+                    ) {
+                        Text(page, Modifier.fillMaxWidth().height(height))
+                    }
                 }
             }
         }

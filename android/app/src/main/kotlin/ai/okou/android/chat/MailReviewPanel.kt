@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
@@ -315,7 +314,7 @@ internal fun MailReviewPanel(
 
     // Give the outgoing page its own content during the shared-axis exit.
     fun pageContent(): @Composable ColumnScope.() -> Unit = {
-        if (batchLink != null && !focusedBatchOpen && LocalWorkspacePaneInteractive.current) {
+        if (batchLink != null && !focusedBatchOpen) {
             val inputMode = LocalInputModeManager.current
             LaunchedEffect(review) {
                 focusedBatchOpen = true
@@ -323,10 +322,8 @@ internal fun MailReviewPanel(
             }
         }
         if (id != null) {
-            if (LocalWorkspacePaneInteractive.current) {
-                val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                LaunchedEffect(id) { if (keyboard) backFocus.requestFocus() }
-            }
+            val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+            LaunchedEffect(id) { if (keyboard) backFocus.requestFocus() }
             MailDraftDetails(
                 model,
                 id,
@@ -342,7 +339,6 @@ internal fun MailReviewPanel(
             val pendingReturn = returnRow
             if (
                 pendingReturn != null &&
-                    LocalWorkspacePaneInteractive.current &&
                     batch?.drafts.orEmpty().none { it.mailDraftId == pendingReturn }
             ) {
                 val inputMode = LocalInputModeManager.current
@@ -370,7 +366,7 @@ internal fun MailReviewPanel(
                         val selectedRow = returnRow == mailId
                         val rowFocus = remember(mailId) { FocusRequester() }
                         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                        if (selectedRow && LocalWorkspacePaneInteractive.current) {
+                        if (selectedRow) {
                             LaunchedEffect(mailId) {
                                 if (keyboard) rowFocus.requestFocus()
                                 returnRow = null
