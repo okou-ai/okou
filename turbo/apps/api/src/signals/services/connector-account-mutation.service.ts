@@ -57,7 +57,12 @@ type ConnectorConnectionTarget =
       readonly kind: "builtin";
       readonly connectorSlug: string;
       readonly identity:
-        | { readonly kind: "local"; readonly issuer?: string }
+        | {
+            readonly kind: "local";
+            readonly issuer?: string;
+            readonly oauthRequestedScopes?: readonly string[];
+            readonly oauthGrantedScopes?: readonly string[];
+          }
         | {
             readonly kind: "external";
             readonly issuer?: string;
@@ -136,8 +141,12 @@ export function connectorConnectionIdentityValues(
             externalId: null,
             externalUsername: null,
             externalEmail: null,
-            oauthScopes: null,
-            oauthGrantedScopes: null,
+            oauthScopes: target.identity.oauthRequestedScopes
+              ? JSON.stringify(target.identity.oauthRequestedScopes)
+              : null,
+            oauthGrantedScopes: target.identity.oauthGrantedScopes
+              ? JSON.stringify(target.identity.oauthGrantedScopes)
+              : null,
           };
   return { ...values, externalIssuer: target.identity.issuer ?? "" };
 }

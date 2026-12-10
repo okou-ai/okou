@@ -513,7 +513,7 @@ const linkGithubIntegrationAfterConnectorConnect$ = command(
       {
         installRecordId: installation.id,
         userId: args.identity.userId,
-        knownGithubUserId: args.token.userInfo.id,
+        knownGithubUserId: args.token.userInfo?.id,
       },
       signal,
     );
@@ -613,7 +613,7 @@ const completeOAuthCallback$ = command(
           return !granted.has(scope);
         }) ||
         !token.outputs.refreshToken ||
-        !token.userInfo.id ||
+        !token.userInfo?.id ||
         !(token.expiresIn && token.expiresIn > 0)
       ) {
         return redirectWithError(

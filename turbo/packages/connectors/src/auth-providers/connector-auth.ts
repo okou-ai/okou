@@ -54,6 +54,7 @@ import {
   appStoreConnectTeamKeyProvider,
   appStoreConnectIndividualKeyProvider,
 } from "./connectors/app-store-connect/provider";
+import { expensifyProvider } from "./connectors/expensify/provider";
 import { airtableProvider } from "./connectors/airtable/provider";
 import { asanaProvider } from "./connectors/asana/provider";
 import { awsProvider } from "./connectors/aws/provider";
@@ -1004,6 +1005,7 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   authCodeRefreshProviderEntry("datadog", "oauth", datadogProvider),
   authCodeRefreshProviderEntry("docusign", "oauth", docusignProvider),
   authCodeRefreshProviderEntry("dropbox", "oauth", dropboxProvider),
+  authCodeRefreshProviderEntry("expensify", "oauth", expensifyProvider),
   authCodeRefreshProviderEntry("figma", "oauth", figmaProvider),
   authCodeTokenRevokeProviderEntry("github", "oauth", githubProvider),
   authCodeRefreshProviderEntry("gmail", "oauth", gmailProvider),

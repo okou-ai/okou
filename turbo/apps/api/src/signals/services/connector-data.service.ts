@@ -2077,7 +2077,7 @@ async function prepareConnectorTokenState(
 function isExplicitReconnectIdentityMismatch(
   account: ConnectorAccountMutationIntent,
   existing: (StoredConnectorRow & { readonly externalIssuer: string }) | null,
-  nextExternalId: string,
+  nextExternalId: string | null,
   nextIdentityNamespace?: string,
 ): boolean {
   return (
@@ -2101,7 +2101,7 @@ export interface PreparedBuiltinConnectorTokenConnection {
   readonly snapshot: ConnectorRuntimeSelection;
   readonly connectorTokenState: PreparedBuiltinConnectorTokenState;
   readonly featureSwitchContext: FeatureSwitchContext;
-  readonly userInfo: ExternalUserInfo;
+  readonly userInfo: ExternalUserInfo | null;
   readonly oauthRequestedScopes: readonly string[];
   readonly oauthGrantedScopes: readonly string[];
   readonly tokenExpiresAt: Date | null;
@@ -2135,15 +2135,22 @@ function builtinConnectorTokenConnectionValues(
       target: {
         kind: "builtin" as const,
         connectorSlug: connection.runtimeMethod.connectorSlug,
-        identity: {
-          kind: "external" as const,
-          issuer: connection.userInfo.identityNamespace,
-          externalId: connection.userInfo.id,
-          externalUsername: connection.userInfo.username,
-          externalEmail: connection.userInfo.email,
-          oauthRequestedScopes: connection.oauthRequestedScopes,
-          oauthGrantedScopes: connection.oauthGrantedScopes,
-        },
+        identity:
+          connection.userInfo === null
+            ? {
+                kind: "local" as const,
+                oauthRequestedScopes: connection.oauthRequestedScopes,
+                oauthGrantedScopes: connection.oauthGrantedScopes,
+              }
+            : {
+                kind: "external" as const,
+                issuer: connection.userInfo.identityNamespace,
+                externalId: connection.userInfo.id,
+                externalUsername: connection.userInfo.username,
+                externalEmail: connection.userInfo.email,
+                oauthRequestedScopes: connection.oauthRequestedScopes,
+                oauthGrantedScopes: connection.oauthGrantedScopes,
+              },
       },
     },
     credentials: {
@@ -2161,7 +2168,7 @@ interface BuiltinConnectorTokenConnectionArgs {
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly snapshot: ConnectorRuntimeSelection;
   readonly outputs: BuiltinConnectorTokenOutputValues;
-  readonly userInfo: ExternalUserInfo;
+  readonly userInfo: ExternalUserInfo | null;
   readonly oauthRequestedScopes: readonly string[];
   readonly oauthGrantedScopes: readonly string[];
   readonly expiresIn?: number;
@@ -2194,7 +2201,7 @@ function tokenCleanupResult(
   pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null,
 ) {
   const pendingGoogleCalendarWatchStop =
-    existing && existing.externalId !== args.userInfo.id
+    existing && existing.externalId !== (args.userInfo?.id ?? null)
       ? (args.calendarCleanup.find((candidate) => {
           return (
             candidate.connectorId === existing.id &&
@@ -2222,11 +2229,11 @@ export function builtinConnectorTokenMutationValues(
     allowSiblings: true,
     matchExternalPrincipal: connectorConnectionPrincipalValue(
       args.runtimeMethod.connectorSlug,
-      args.userInfo.username,
+      args.userInfo?.username ?? null,
     ),
-    matchExternalIssuer: args.userInfo.identityNamespace,
+    matchExternalIssuer: args.userInfo?.identityNamespace,
     matchExternalId:
-      args.account.intent === "add" ? args.userInfo.id : undefined,
+      args.account.intent === "add" ? args.userInfo?.id : undefined,
   };
 }
 export const prepareBuiltinConnectorTokenConnection$ = command(
@@ -2235,6 +2242,12 @@ export const prepareBuiltinConnectorTokenConnection$ = command(
     args: BuiltinConnectorTokenConnectionArgs,
     signal: AbortSignal,
   ): Promise<PreparedBuiltinConnectorTokenConnection> => {
+    if (
+      args.userInfo === null &&
+      args.runtimeMethod.connectorSlug !== "expensify"
+    ) {
+      throw new Error("This connector requires an external account identity");
+    }
     const outputMetadata = connectorTokenOutputMetadataForAuthMethod({
       runtimeMethod: args.runtimeMethod,
     });
@@ -2292,7 +2305,7 @@ export const prepareBuiltinConnectorTokenConnection$ = command(
         );
       signal.throwIfAborted();
       for (const account of accounts) {
-        if (account.externalId === args.userInfo.id) {
+        if (account.externalId === args.userInfo?.id) {
           continue;
         }
         const pending = await set(
@@ -2371,7 +2384,7 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
         orgId: prepared.orgId,
         userId: prepared.userId,
         connectorSlug: prepared.runtimeMethod.connectorSlug,
-        email: prepared.userInfo.email,
+        email: prepared.userInfo?.email ?? null,
       },
       signal,
     );
@@ -2481,8 +2494,8 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
       isExplicitReconnectIdentityMismatch(
         args.account,
         existing,
-        args.userInfo.id,
-        args.userInfo.identityNamespace,
+        args.userInfo?.id ?? null,
+        args.userInfo?.identityNamespace,
       )
     ) {
       return {
@@ -2536,7 +2549,7 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
         accountRevision,
         credentials: values.credentials,
         reconciliation:
-          existing === null
+          existing === null || args.userInfo === null
             ? null
             : connectionIdentity(existing, args.userInfo),
         projection: {
@@ -2545,7 +2558,8 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
           connectorSlug: args.runtimeMethod.connectorSlug,
           previousId: existing?.id ?? null,
           principalChanged:
-            existing !== null && existing.externalId !== args.userInfo.id,
+            existing !== null &&
+            existing.externalId !== (args.userInfo?.id ?? null),
           projections,
         },
       },
