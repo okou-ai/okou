@@ -227,6 +227,59 @@ class BrowserUserActionModelTest {
         }
     }
 
+    @Test
+    fun expiredAndBadRequestAndPreflightConflictSettleEntryStateCleanly() = runTest {
+        withModel { api, model, _ ->
+            api.apply = {
+                jsonResponse(
+                        """{"error":{"code":"BROWSER_USER_ACTION_EXPIRED","message":"Gone"}}""",
+                    )
+                    .setResponseCode(410)
+            }
+            model.open(request, "card")
+            model.settled { it.editor?.form != null }
+            model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
+            model.submit(request)
+            val expired = model.settled { it.problem == BrowserActionProblem.Expired }
+            assertNull(expired.editor)
+            assertNull(expired.pendingWrite)
+            assertEquals(BrowserFollowup.Ready, expired.followup)
+            assertTrue(model.recoverEntries().isEmpty())
+            val posts = api.requests.count { it.method == "POST" }
+            model.open(request, "card")
+            model.cancel(request)
+            model.continueRequest(request)
+            assertEquals(posts, api.requests.count { it.method == "POST" })
+        }
+        withModel { api, model, _ ->
+            api.apply = {
+                jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Bad"}}""")
+                    .setResponseCode(400)
+            }
+            model.open(request, "card")
+            model.settled { it.editor?.form != null }
+            model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
+            model.submit(request)
+            val bad = model.settled { it.problem == BrowserActionProblem.WriteFailed }
+            assertNull(bad.editor)
+            assertNull(bad.pendingWrite)
+            assertTrue(model.recoverEntries().isEmpty())
+        }
+        withModel { api, model, _ ->
+            api.preflight = {
+                api.response = api.response.copy(state = ActionState.STALE)
+                jsonResponse(
+                        """{"error":{"code":"BROWSER_USER_ACTION_CONFLICT","message":"Stale"}}""",
+                    )
+                    .setResponseCode(409)
+            }
+            model.open(request, "card")
+            val stale = model.settled { it.action?.state == ActionState.STALE }
+            assertNull(stale.editor)
+            assertNull(stale.problem)
+        }
+    }
+
     private suspend fun TestScope.withModel(
         recovered: Map<String, BrowserActionRecovery> = emptyMap(),
         initialState: ActionState = ActionState.PENDING,

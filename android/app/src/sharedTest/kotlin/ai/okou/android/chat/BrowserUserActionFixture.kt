@@ -93,6 +93,7 @@ internal class BrowserUserActionFixture(simulateHistory: Boolean = true) : Close
     @Volatile var response = browserInputResponse()
     @Volatile var beforeRead: () -> Unit = {}
     @Volatile var readFailure: MockResponse? = null
+    @Volatile var preflight: () -> MockResponse = { jsonResponse(Json.encodeToString(response)) }
     @Volatile var prepareUrl: String? = null
     @Volatile var apply: () -> MockResponse = { settled(BrowserUserActionResponseState.SUCCEEDED) }
     @Volatile var cancel: () -> MockResponse = { settled(BrowserUserActionResponseState.CANCELLED) }
@@ -114,7 +115,7 @@ internal class BrowserUserActionFixture(simulateHistory: Boolean = true) : Close
                     beforeRead()
                     readFailure ?: jsonResponse(Json.encodeToString(response))
                 }
-                "/preflight" -> jsonResponse(Json.encodeToString(response))
+                "/preflight" -> preflight()
                 "/apply" -> apply()
                 "/cancel" -> cancel()
                 "/files/prepare" ->
