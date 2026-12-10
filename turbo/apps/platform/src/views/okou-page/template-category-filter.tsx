@@ -5,10 +5,11 @@ import { Tabs, TabsList, TabsTrigger } from "@okouai/ui";
  * A category is a pill rather than a tab: it narrows the choices below
  * instead of switching what the tray offers, so it stays a step lighter than
  * the tray's own tabs. The open one takes the segment control's raised fill,
- * which lifts off the tray's tint without a track.
+ * which lifts off the tray's tint without a track. Its weight stays that of
+ * the rest, so choosing a category never resizes a pill or shifts the line.
  */
 const CATEGORY_PILL =
-  "h-8 rounded-full px-3 text-[13px] font-normal focus-visible:ring-inset data-active:bg-segment-selected data-active:font-medium data-active:shadow-segment-selected";
+  "h-8 rounded-full px-3 text-[13px] font-normal focus-visible:ring-inset data-active:bg-segment-selected data-active:shadow-segment-selected";
 
 /**
  * The window under a category line: the tray's window less the line and the

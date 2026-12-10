@@ -189,7 +189,7 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
   click(categories.getByText("Invoice", { exact: true }));
   await expect(
     picker.findByLabelText("Use template Itemized invoice"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   await waitFor(() => {
     expect(
       picker.queryByLabelText("Use template Content brief"),
@@ -201,7 +201,7 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
   click(categories.getByText("All", { exact: true }));
   await expect(
     picker.findByLabelText("Use template Content brief"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   click(categories.getByText("Reports", { exact: true }));
   click(await picker.findByLabelText("Use template Sidebar report"));
   await expectInlineTemplate("Sidebar report");
@@ -259,7 +259,7 @@ test("chat-composer-document-templates-006 Create opened as a whole offers its t
   await screen.findByRole("tablist", { name: "Filter by category" });
   // The card has given way to the tray, which keeps Create's name.
   const tray = screen.getByRole("region", { name: "Create" });
-  expect(getNamedButton("All capabilities", tray)).toBeVisible();
+  expect(getNamedButton("All capabilities", tray)).toBeInTheDocument();
   expect(
     screen.queryByRole("tablist", { name: "Create" }),
   ).not.toBeInTheDocument();

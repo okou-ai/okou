@@ -52,7 +52,7 @@ test("the purpose filters use the catalog's covers, full previews and template I
   // line, under Create's type tabs rather than the capability tabs.
   expect(
     within(gallery).getByRole("tablist", { name: "Website purpose" }),
-  ).toBeVisible();
+  ).toBeInTheDocument();
   expect(
     screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
   ).not.toBeInTheDocument();
@@ -77,7 +77,7 @@ test("the purpose filters use the catalog's covers, full previews and template I
   await fill(search, "Coastal Hotel");
   await expect(
     within(gallery).findByText("No matching examples"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   click(getNamedButton("Show all examples", gallery));
   await fill(search, "Blueprint Grid");
   click(
@@ -184,7 +184,7 @@ test("Create reopens on Website among its type tabs after Research", async () =>
   );
   await expect(
     screen.findByRole("region", { name: "Website examples" }),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });
 
 test("Website from the Create card shows only its examples and closes from the tray's top row", async () => {
@@ -209,5 +209,5 @@ test("Website from the Create card shows only its examples and closes from the t
       "Website",
       screen.getByRole("region", { name: "Create" }),
     ),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });

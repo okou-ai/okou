@@ -246,7 +246,7 @@ function WebsiteExampleCard({
         />
         <span
           aria-hidden
-          className="pointer-events-none absolute bottom-2 left-2 hidden items-center gap-1 rounded-md bg-card px-2 py-1 text-xs font-medium text-foreground group-focus-visible/tile:inline-flex motion-safe:transition-opacity [@media(hover:hover)]:group-hover/tile:inline-flex"
+          className="pointer-events-none absolute bottom-2 left-2 hidden items-center gap-1 rounded-md bg-card px-2 py-1 text-xs font-medium text-foreground group-focus-visible/tile:inline-flex [@media(hover:hover)]:group-hover/tile:inline-flex"
         >
           {useLabel} <ArrowUpRight size={13} />
         </span>

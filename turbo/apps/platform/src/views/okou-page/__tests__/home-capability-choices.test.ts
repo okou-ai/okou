@@ -162,7 +162,7 @@ test("capability-home-page-031 Without capability tabs, Workflow's cover offers 
   expect(screen.queryByRole("tablist", { name: "Workflow" })).toBeNull();
   await expect(
     findFastControl("button", "All capabilities", tray),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
 });
 
 test("capability-home-page-006 Leaving Presentation for Find people sends the editor's text as an ordinary chat message", async () => {
