@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.35](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.34...guest-control-client-v0.24.35) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline prepared-storage initial and decoded_tail batches ([#55430](https://github.com/okou-ai/okou/issues/55430)) ([516e6f8](https://github.com/okou-ai/okou/commit/516e6f8e4b5f3a9bc1c9d6edfee246b99e9587a6))
+
 ## [0.24.34](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.33...guest-control-client-v0.24.34) (2026-12-10)
 
 

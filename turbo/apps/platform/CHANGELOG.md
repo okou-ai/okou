@@ -14,6 +14,31 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1255.1](https://github.com/okou-ai/okou/compare/app-v0.1255.0...app-v0.1255.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **app:** align the for you progress bar with the card on wide pages ([#55442](https://github.com/okou-ai/okou/issues/55442)) ([c54504f](https://github.com/okou-ai/okou/commit/c54504fb157edf8e30094034ce22a40359222e10))
+* **app:** prevent tray close button clipping and enable staff categories ([#55460](https://github.com/okou-ai/okou/issues/55460)) ([0958d38](https://github.com/okou-ai/okou/commit/0958d38fb01e203a8539ebe498ed163c9684a963))
+* **app:** restore computer setup in the connector menu ([#55456](https://github.com/okou-ai/okou/issues/55456)) ([f2e6c79](https://github.com/okou-ai/okou/commit/f2e6c79d51e3adc8f52b0b0c8809b6d1fa3cc45f))
+* **platform:** replace audience tabs with select and align share popover layout ([#55337](https://github.com/okou-ai/okou/issues/55337)) ([ee6b216](https://github.com/okou-ai/okou/commit/ee6b216896de531e562a4e38f0efecc4bafed9eb))
+
+
+### Refactoring
+
+* **app:** remove the composer report tab and its feature switch ([#55450](https://github.com/okou-ai/okou/issues/55450)) ([6a8c845](https://github.com/okou-ai/okou/commit/6a8c8450f6f4ef58d4daf90c01a2dfc8e4b713fa))
+* remove the abandoned composer quick actions feature ([#55457](https://github.com/okou-ai/okou/issues/55457)) ([b385cae](https://github.com/okou-ai/okou/commit/b385caeb6b5f64a5e4ef5867c81b79538b7f38d0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.1
+    * @okouai/core bumped to 8.936.0
+    * @okouai/ui bumped to 1.28.1
+
 ## [0.1255.0](https://github.com/okou-ai/okou/compare/app-v0.1254.1...app-v0.1255.0) (2026-12-10)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.3](https://github.com/okou-ai/okou/compare/sandbox-v0.30.2...sandbox-v0.30.3) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline prepared-storage initial and decoded_tail batches ([#55430](https://github.com/okou-ai/okou/issues/55430)) ([516e6f8](https://github.com/okou-ai/okou/commit/516e6f8e4b5f3a9bc1c9d6edfee246b99e9587a6))
+
 ## [0.30.2](https://github.com/okou-ai/okou/compare/sandbox-v0.30.1...sandbox-v0.30.2) (2026-12-10)
 
 

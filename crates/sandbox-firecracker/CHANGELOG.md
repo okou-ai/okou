@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.1](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.0...sandbox-firecracker-v0.56.1) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline prepared-storage initial and decoded_tail batches ([#55430](https://github.com/okou-ai/okou/issues/55430)) ([516e6f8](https://github.com/okou-ai/okou/commit/516e6f8e4b5f3a9bc1c9d6edfee246b99e9587a6))
+
 ## [0.56.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.55.2...sandbox-firecracker-v0.56.0) (2026-12-10)
 
 

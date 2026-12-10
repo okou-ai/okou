@@ -1,5 +1,30 @@
 # Changelog
 
+## [8.936.0](https://github.com/okou-ai/okou/compare/core-v8.935.0...core-v8.936.0) (2026-12-10)
+
+
+### Features
+
+* **core:** roll out chatFollowupV2 to all users ([#55441](https://github.com/okou-ai/okou/issues/55441)) ([c767490](https://github.com/okou-ai/okou/commit/c7674901ce059b4b6737e82f533d6bc3c543e11c))
+
+
+### Bug Fixes
+
+* **app:** prevent tray close button clipping and enable staff categories ([#55460](https://github.com/okou-ai/okou/issues/55460)) ([0958d38](https://github.com/okou-ai/okou/commit/0958d38fb01e203a8539ebe498ed163c9684a963))
+
+
+### Refactoring
+
+* **app:** remove the composer report tab and its feature switch ([#55450](https://github.com/okou-ai/okou/issues/55450)) ([6a8c845](https://github.com/okou-ai/okou/commit/6a8c8450f6f4ef58d4daf90c01a2dfc8e4b713fa))
+* remove the abandoned composer quick actions feature ([#55457](https://github.com/okou-ai/okou/issues/55457)) ([b385cae](https://github.com/okou-ai/okou/commit/b385caeb6b5f64a5e4ef5867c81b79538b7f38d0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.1
+
 ## [8.935.0](https://github.com/okou-ai/okou/compare/core-v8.934.0...core-v8.935.0) (2026-12-10)
 
 

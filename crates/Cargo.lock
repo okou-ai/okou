@@ -2043,7 +2043,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.119.14"
+version = "0.119.15"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.7.17"
+version = "0.7.18"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2127,7 +2127,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.24.34"
+version = "0.24.35"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.293"
+version = "0.12.294"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -4180,7 +4180,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.263.1"
+version = "0.263.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4271,7 +4271,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.30.8"
+version = "0.30.9"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4318,7 +4318,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.12.71"
+version = "0.12.72"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -4343,7 +4343,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.19.37"
+version = "0.19.38"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4375,7 +4375,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.8.5"
+version = "0.8.6"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4407,7 +4407,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.27.5"
+version = "0.27.6"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4452,7 +4452,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.35.2"
+version = "0.35.3"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.13.18"
+version = "0.13.19"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4600,7 +4600,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.32.26"
+version = "0.32.27"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4651,7 +4651,7 @@ dependencies = [
 
 [[package]]
 name = "runner-types"
-version = "0.23.5"
+version = "0.23.6"
 dependencies = [
  "api-contracts",
  "guest-contracts",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.30.2"
+version = "0.30.3"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -4936,7 +4936,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.56.0"
+version = "0.56.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4974,7 +4974,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-mock"
-version = "0.18.2"
+version = "0.18.3"
 dependencies = [
  "async-trait",
  "guest-contracts",
