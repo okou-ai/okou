@@ -1156,7 +1156,11 @@ describe("Chat connector execution runs", () => {
         const secondExecution = await runs.nextReceivedExecution(runnerGroup);
         trackRun(secondExecution.runId);
         expect(secondExecution.runId).not.toBe(firstRun.runId);
-        expect(secondExecution.prompt).toBe(queuedPrompt);
+        expect(secondExecution.prompt).toContain(queuedPrompt);
+        expect(secondExecution.prompt).toContain("# Incomplete Rounds Context");
+        expect(secondExecution.appendSystemPrompt ?? "").not.toContain(
+          "# Incomplete Rounds Context",
+        );
 
         const secondEnv = secondExecution.environment ?? {};
         expect(secondEnv.OPENAI_TOKEN).toBeTruthy();
