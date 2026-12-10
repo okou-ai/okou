@@ -609,15 +609,15 @@ private fun ModelAccountRow(
     nowMillis: () -> Long,
 ) {
     val name = accountDisplayName(account, index)
-    val selection =
+    val isActive = account.isActive == true
+    val (selection, selectionWeight) =
         when {
-            account.isActive == true -> stringResource(R.string.settings_account_current)
-            account.needsReconnect -> stringResource(R.string.settings_account_reconnect)
-            switching -> stringResource(R.string.settings_account_switching)
-            else -> stringResource(R.string.settings_account_select)
+            isActive -> stringResource(R.string.settings_account_current) to FontWeight.SemiBold
+            account.needsReconnect -> stringResource(R.string.settings_account_reconnect) to null
+            switching -> stringResource(R.string.settings_account_switching) to null
+            else -> stringResource(R.string.settings_account_select) to null
         }
     val colors = MaterialTheme.colorScheme
-    val isActive = account.isActive == true
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
@@ -686,6 +686,7 @@ private fun ModelAccountRow(
                         selection,
                         color = foreground,
                         style = selectionStyle,
+                        fontWeight = selectionWeight,
                     )
                 }
             }

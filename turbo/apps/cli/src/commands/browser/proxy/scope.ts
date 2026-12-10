@@ -4,7 +4,7 @@ import {
   type CdpEvent,
 } from "@okouai/browser-extension-client";
 import { ControlWire, ProtocolError, record, scopedError } from "./wire";
-import type { ProxyExit } from "./diagnostic";
+import type { ProxyExit } from "../proxy-exit";
 
 export interface TargetInfo extends Record<string, unknown> {
   readonly targetId: string;

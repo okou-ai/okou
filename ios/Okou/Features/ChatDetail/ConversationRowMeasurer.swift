@@ -122,7 +122,6 @@ final class ConversationRowMeasurer<Content: View> {
       else { return nil }
     }
     var variant = namespace
-    if row.stacksImages { variant.append("image-stacks") }
     // The message actions add a fixed-height bar, so rows that show them keep separate heights.
     if actions { variant.append("message-actions") }
     return ConversationHeightDiskCache.Key(
@@ -310,7 +309,7 @@ final class ConversationRowMeasurer<Content: View> {
 
   private static var rendererVersion: String {
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-    return build + "/upstream-render-units-2/"
+    return build + "/upstream-render-units-3/"
       + ProcessInfo.processInfo.operatingSystemVersionString
   }
 

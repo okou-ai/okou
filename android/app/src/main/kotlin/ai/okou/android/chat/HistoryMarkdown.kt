@@ -187,6 +187,7 @@ private data class HistoryMarkdownLayoutInput(
     val source: String,
     val requireUrlTerminator: Boolean,
     val actionContext: ConversationActionContext?,
+    val readOnlyImageLabel: String?,
 )
 
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
@@ -205,8 +206,17 @@ internal fun HistoryMarkdown(
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     restoreLinkReply: (() -> Unit)? = null,
-) =
-    key(messageId, artifacts != null, artifacts?.images != null, links != null, code != null) {
+    readOnlyLabels: Boolean = false,
+) {
+    val readOnlyImageLabel = if (readOnlyLabels) stringResource(R.string.artifact_image) else null
+    key(
+        messageId,
+        artifacts != null,
+        artifacts?.images != null,
+        links != null,
+        code != null,
+        readOnlyImageLabel,
+    ) {
         val mailModel = LocalMailDrafts.current
         if (
             mailModel != null &&
@@ -222,7 +232,12 @@ internal fun HistoryMarkdown(
         val showCards = artifacts != null && !compactReply
         val (blocks, layoutCurrent) =
             rememberCurrentMarkdownLayout(
-                HistoryMarkdownLayoutInput(source, requireUrlTerminator, actionContext),
+                HistoryMarkdownLayoutInput(
+                    source,
+                    requireUrlTerminator,
+                    actionContext,
+                    readOnlyImageLabel,
+                ),
                 beforeParsedLayout,
             ) { input ->
                 historyMarkdownBlocks(
@@ -233,6 +248,7 @@ internal fun HistoryMarkdown(
                     showCode = code != null,
                     requireUrlTerminator = input.requireUrlTerminator,
                     actionContext = input.actionContext,
+                    readOnlyImageLabel = input.readOnlyImageLabel,
                 )
             }
         val hit = highlight?.target?.markdownBlockPath?.let(blocks::availableBlockPath)
@@ -305,6 +321,7 @@ internal fun HistoryMarkdown(
             code = code,
         )
     }
+}
 
 /** The first layout is needed during composition. Later updates can reuse its geometry. */
 @Composable
@@ -1328,6 +1345,7 @@ private fun historyMarkdownBlocks(
     showCode: Boolean = false,
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
+    readOnlyImageLabel: String? = null,
 ): List<HistoryMarkdownBlock> {
     val fenced = showCode && ("~~~" in source || "```" in source)
     val needsInlineSpans =
@@ -1354,6 +1372,7 @@ private fun historyMarkdownBlocks(
                 endings,
                 requireUrlTerminator,
                 actionContext,
+                readOnlyImageLabel,
             )
         }
         .toList()
@@ -1369,6 +1388,7 @@ private fun Node.historyMarkdownBlock(
     lineEndings: Lazy<List<String>>?,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
+    readOnlyImageLabel: String? = null,
 ): HistoryMarkdownBlock {
     if (lineEndings != null) {
         if (this is FencedCodeBlock) {
@@ -1387,6 +1407,7 @@ private fun Node.historyMarkdownBlock(
                             lineEndings,
                             requireUrlTerminator,
                             actionContext,
+                            readOnlyImageLabel,
                         )
                     }
                     .toList(),
@@ -1403,6 +1424,7 @@ private fun Node.historyMarkdownBlock(
                     seenArtifacts = seenArtifacts,
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
+                    readOnlyImageLabel = readOnlyImageLabel,
                 ),
             )
         is ListBlock -> {
@@ -1423,6 +1445,7 @@ private fun Node.historyMarkdownBlock(
                                         lineEndings,
                                         requireUrlTerminator,
                                         actionContext,
+                                        readOnlyImageLabel,
                                     )
                                 }
                                 .toList(),
@@ -1443,6 +1466,7 @@ private fun Node.historyMarkdownBlock(
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
                     actions = actions,
+                    readOnlyImageLabel = readOnlyImageLabel,
                 )
             val text = rendered.subSequence(0, rendered.text.trimEnd('\n').length)
             if (
@@ -1589,6 +1613,7 @@ private fun historyMarkdownRows(
     seenArtifacts: MutableSet<String>? = null,
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
+    readOnlyImageLabel: String? = null,
 ): List<List<HistoryMarkdownCell>> =
     table
         .markdownRows()
@@ -1608,6 +1633,7 @@ private fun historyMarkdownRows(
                                 requireUrlTerminator = requireUrlTerminator,
                                 actionContext = actionContext,
                                 inTable = true,
+                                readOnlyImageLabel = readOnlyImageLabel,
                             ),
                             images.orEmpty(),
                         ),
@@ -1838,6 +1864,7 @@ private fun renderHistoryMarkdownNode(
     actionContext: ConversationActionContext? = null,
     actions: MutableList<MarkdownAction>? = null,
     inTable: Boolean = false,
+    readOnlyImageLabel: String? = null,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
@@ -1895,6 +1922,7 @@ private fun renderHistoryMarkdownNode(
                             replyCopy = replyCopy,
                             requireUrlTerminator = requireUrlTerminator,
                             actionContext = actionContext,
+                            readOnlyImageLabel = readOnlyImageLabel,
                         )
                     for ((rowIndex, row) in rows.withIndex()) {
                         if (rowIndex > 0) append('\n')
@@ -1998,6 +2026,15 @@ private fun renderHistoryMarkdownNode(
                             !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
                         }
                     } else null
+                val readOnlyArtifact =
+                    if (
+                        readOnlyImageLabel != null &&
+                            replyCopy == null &&
+                            action == null &&
+                            artifact == null
+                    ) {
+                        parseMessageArtifact(node.destination)
+                    } else null
                 if (
                     literalOnlyDestination &&
                         artifact != null &&
@@ -2005,6 +2042,10 @@ private fun renderHistoryMarkdownNode(
                 ) {
                     append(artifact.defaultTitle)
                     addStringAnnotation("artifact", artifact.previewLink, start, length)
+                    return
+                }
+                if (literalOnlyDestination && readOnlyArtifact != null) {
+                    append(readOnlyArtifact.defaultTitle)
                     return
                 }
                 linkDepth++
@@ -2070,6 +2111,16 @@ private fun renderHistoryMarkdownNode(
                     if (length == start) append(node.destination)
                     addStringAnnotation(ConversationLinkAnnotation, node.destination, start, length)
                     return
+                }
+                if (readOnlyImageLabel != null && replyCopy == null) {
+                    if (readOnlyArtifact != null) {
+                        if (length == start) append(readOnlyArtifact.defaultTitle)
+                        return
+                    }
+                    if (conversationLink(node.destination) != null) {
+                        if (length == start) append(node.destination)
+                        return
+                    }
                 }
                 append(" (")
                 append(node.destination)
@@ -2153,6 +2204,22 @@ private fun renderHistoryMarkdownNode(
                         )
                         return
                     }
+                }
+                if (readOnlyImageLabel != null && images == null) {
+                    val fallbackLabel =
+                        when (artifact) {
+                            is MessageArtifact.AuthenticatedFile ->
+                                artifact.filename ?: readOnlyImageLabel
+                            is MessageArtifact.Reference ->
+                                if (artifact.mayRenderInlineMedia) readOnlyImageLabel
+                                else artifact.defaultTitle
+                            is MessageArtifact.PublishedFile,
+                            is MessageArtifact.PublishedSite,
+                            is MessageArtifact.HostedSite -> artifact.defaultTitle
+                            null -> readOnlyImageLabel
+                        }
+                    append(node.imageDescription().ifBlank { fallbackLabel })
+                    return
                 }
                 visitChildren(node)
                 append(" [")

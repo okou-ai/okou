@@ -3,6 +3,7 @@
 
 import type {
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
+  cronCheckMailBouncesContract as OriginalCronCheckMailBouncesContract,
   cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
@@ -43,6 +44,19 @@ export const cronBrowserReconcileContract: ClientDescriptor<
   reconcile: {
     method: "GET",
     path: "/api/cron/reconcile-browsers",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronCheckMailBouncesContract: ClientDescriptor<
+  typeof OriginalCronCheckMailBouncesContract
+> = {
+  check: {
+    method: "GET",
+    path: "/api/cron/check-mail-bounces",
     statuses: {
       200: true,
       401: true,

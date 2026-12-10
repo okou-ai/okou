@@ -32,37 +32,33 @@ final class ChatImageStackTests: XCTestCase {
     let projection = ConversationProjection(store: conversation.graph)
     projection.confirmHistory(history)
     let transcript = projection.currentValue
-    var list = ConversationRowProjection(
+    let list = ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: .init(items: transcript.items),
       isSending: false, models: nil)
     let layout = UICollectionViewFlowLayout()
     let collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     let dataSource = UICollectionViewDiffableDataSource<Int, String>(
       collectionView: collection, cellProvider: { _, _, _ in nil })
-    for stacked in [false, true] {
-      list.stacksImages = stacked
-      let rows = list.rows
-      let view = ConversationCollectionView(
-        rows: rows, markdown: conversation.messageMarkdown,
-        renderContext: { _ in
-          .init(webURL: conversation.webURL, action: nil, permissionMember: nil, artifacts: nil)
-        }, anchor: ConversationScrollAnchor(), scroll: ConversationCollectionScroll(),
-        followsBottom: false, phaseChanged: { _ in }, metricsChanged: { _ in },
-        rowsPresented: { _ in }, refresh: {}, content: { _, _ in EmptyView() })
-      var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
-      snapshot.appendSections([0])
-      snapshot.appendItems(rows.map(\.id))
-      await dataSource.applySnapshotUsingReloadData(snapshot)
-      let context = ConversationPositionInput(
-        source: view, collection: collection, dataSource: dataSource, layout: layout,
-        displayedRows: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) }),
-        displayedWidth: 0, displayedCategory: .unspecified, traits: collection.traitCollection,
-        stopped: false)
-      for id in ["first", "second", "caption", "third", "file", "fourth", "tomorrow"] {
-        let target = try XCTUnwrap(context.indexPath(for: id), id)
-        XCTAssertEqual(
-          dataSource.itemIdentifier(for: target), stacked && id == "second" ? "first" : id)
-      }
+    let rows = list.rows
+    let view = ConversationCollectionView(
+      rows: rows, markdown: conversation.messageMarkdown,
+      renderContext: { _ in
+        .init(webURL: conversation.webURL, action: nil, permissionMember: nil, artifacts: nil)
+      }, anchor: ConversationScrollAnchor(), scroll: ConversationCollectionScroll(),
+      followsBottom: false, phaseChanged: { _ in }, metricsChanged: { _ in },
+      rowsPresented: { _ in }, refresh: {}, content: { _, _ in EmptyView() })
+    var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+    snapshot.appendSections([0])
+    snapshot.appendItems(rows.map(\.id))
+    await dataSource.applySnapshotUsingReloadData(snapshot)
+    let context = ConversationPositionInput(
+      source: view, collection: collection, dataSource: dataSource, layout: layout,
+      displayedRows: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) }),
+      displayedWidth: 0, displayedCategory: .unspecified, traits: collection.traitCollection,
+      stopped: false)
+    for id in ["first", "second", "caption", "third", "file", "fourth", "tomorrow"] {
+      let target = try XCTUnwrap(context.indexPath(for: id), id)
+      XCTAssertEqual(dataSource.itemIdentifier(for: target), id == "second" ? "first" : id)
     }
   }
 
@@ -100,7 +96,7 @@ final class ChatImageStackTests: XCTestCase {
     let images = MessageArtifactBody.resources(content, resolve: viewer.resource)
     var cards: [MessageArtifactCard] = []
     MessageArtifactBody.forEachReplyPart(
-      in: content, stacksImages: true, resolve: viewer.resource,
+      in: content, resolve: viewer.resource,
       markdown: { _ in },
       card: { result in
         cards.append(result.view(viewer: viewer, images: images, group: nil, loadsContent: false))

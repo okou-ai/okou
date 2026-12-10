@@ -93,12 +93,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.IosChatImageStacks]: {
-    maintainer: "yuma@okou.ai",
-    description: "Stack consecutive chat images on iOS and swipe through them.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.IosConnectorAppAuthorization]: {
     maintainer: "yuma@okou.ai",
     description:
@@ -153,6 +147,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Review and send multiple email drafts in one card.",
     enabled: false,
     enabledUserHashes: ["032a75d8"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.MailBounceStatus]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Check emails sent through Gmail for bounced recipients.",
+    enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.McpFormElicitation]: {

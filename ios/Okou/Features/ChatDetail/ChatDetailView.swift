@@ -89,7 +89,6 @@ struct ChatDetailView: View {
     return ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: window,
       isSending: delivery.isSending, models: models,
-      stacksImages: models?.snapshot.switches?.stacksChatImages == true,
       timeline: ConversationTimeline(now: localDay, calendar: localCalendar, locale: locale)
     ).rows
   }
@@ -281,8 +280,7 @@ struct ChatDetailView: View {
       webURL: conversation.webURL,
       action: assistant ? messageActionContext(message, conversation: conversation) : nil,
       permissionMember: conversation.permissionActions.member,
-      artifacts: assistant ? conversation.artifacts : nil,
-      stacksImages: assistant && models?.snapshot.switches?.stacksChatImages == true)
+      artifacts: assistant ? conversation.artifacts : nil)
   }
 
   @ViewBuilder
@@ -297,8 +295,7 @@ struct ChatDetailView: View {
         .padding(.top, OkouSpace.xl)
     case .share(let group, let topSpacing):
       sharingRow(
-        group, interiorDates: row.interiorDates, motion: motion, loadsAttachments: anchor != nil,
-        stacksImages: row.stacksImages
+        group, interiorDates: row.interiorDates, motion: motion, loadsAttachments: anchor != nil
       )
       .background {
         if let anchor { ConversationRowAnchor(messageID: group.id, anchor: anchor) }
@@ -342,7 +339,7 @@ struct ChatDetailView: View {
           avatar: showsAvatar ? motion : nil, isWorkHistory: isWorkHistory,
           showsActions: showsActions,
           loadsAttachments: anchor != nil,
-          collapsedWorkSources: collapsedWorkSources, stacksImages: row.stacksImages,
+          collapsedWorkSources: collapsedWorkSources,
           followingImages: row.imageContinuations.flatMap(\.attachments))
       )
       .background {
@@ -382,7 +379,6 @@ struct ChatDetailView: View {
     let showsActions: Bool
     let loadsAttachments: Bool
     var collapsedWorkSources: [String] = []
-    var stacksImages = false
     var followingImages: [ChatMessageAttachment] = []
   }
 
@@ -401,7 +397,7 @@ struct ChatDetailView: View {
             message: message, webURL: conversation.webURL,
             viewer: conversation.attachmentViewer, loadsAttachments: presentation.loadsAttachments,
             voicePlayback: conversation.composer.voicePlayback,
-            stacksImages: presentation.stacksImages, followingImages: presentation.followingImages,
+            followingImages: presentation.followingImages,
             sendTransition: presentation.loadsAttachments ? scrolling.sendTransition : nil
           ) {
             if presentation.loadsAttachments, !conversation.sharing.isSelecting {
@@ -469,7 +465,7 @@ struct ChatDetailView: View {
           approvals: message.role == .assistant ? conversation.approvals : nil,
           artifacts: message.role == .assistant ? conversation.artifacts : nil,
           artifactGroup: conversation.artifactGroup(for: message.id),
-          stacksImages: presentation.stacksImages, loadsActions: presentation.loadsAttachments,
+          loadsActions: presentation.loadsAttachments,
           loadsDiagrams: presentation.loadsAttachments
         )
         .equatable()
@@ -487,7 +483,7 @@ struct ChatDetailView: View {
           hiddenSources: presentation.collapsedWorkSources, finalSource: message.text,
           markdown: conversation.messageMarkdown, viewer: conversation.artifacts,
           artifactGroup: conversation.artifactGroup(for: message.id),
-          loadsContent: presentation.loadsAttachments, stacksImages: presentation.stacksImages
+          loadsContent: presentation.loadsAttachments
         )
         .equatable()
         .padding(.leading, ConversationCollectionRow.assistantLeadingInset)
@@ -495,7 +491,7 @@ struct ChatDetailView: View {
       if !message.attachments.isEmpty {
         MessageAttachmentsView(
           attachments: message.attachments, viewer: conversation.attachmentViewer,
-          loadsThumbnail: presentation.loadsAttachments, stacksImages: presentation.stacksImages)
+          loadsThumbnail: presentation.loadsAttachments)
       }
       if presentation.showsActions {
         messageActions(for: message)
@@ -533,7 +529,7 @@ struct ChatDetailView: View {
 extension ChatDetailView {
   private func sharingRow(
     _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion,
-    loadsAttachments: Bool, stacksImages: Bool
+    loadsAttachments: Bool
   ) -> some View {
     ChatSharingRow(group: group, sharing: conversation.sharing) {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
@@ -545,7 +541,7 @@ extension ChatDetailView {
             message, pendingRetry: nil, isSending: false,
             presentation: MessageRowPresentation(
               avatar: index == 0 ? motion : nil, isWorkHistory: false, showsActions: false,
-              loadsAttachments: loadsAttachments, stacksImages: stacksImages))
+              loadsAttachments: loadsAttachments))
         }
       }
     }

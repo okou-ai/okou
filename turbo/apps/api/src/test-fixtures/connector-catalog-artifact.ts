@@ -671,6 +671,18 @@ const connectors = [
     ],
   }),
   connector({
+    connectorSlug: "expensify",
+    label: "Expensify",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "expensify",
+        prefix: "EXPENSIFY",
+        tokenEnvironmentNames: ["EXPENSIFY_TOKEN"],
+        scopes: ["integrations:api"],
+      }),
+    ],
+  }),
+  connector({
     connectorSlug: "asana",
     label: "Asana",
     authMethods: [

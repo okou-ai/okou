@@ -5,7 +5,6 @@
  */
 export enum FeatureSwitchKey {
   MarketingPrefill = "marketingPrefill",
-  IosChatImageStacks = "iosChatImageStacks",
   IosConnectorAppAuthorization = "iosConnectorAppAuthorization",
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
@@ -19,6 +18,7 @@ export enum FeatureSwitchKey {
   PrivateNetworkSettings = "privateNetworkSettings",
   PrivateNetworkDialog = "privateNetworkDialog",
   MailBatchSend = "mailBatchSend",
+  MailBounceStatus = "mailBounceStatus",
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   ChatThreadFork = "chatThreadFork",

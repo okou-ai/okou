@@ -1,5 +1,5 @@
 {
-  "id": "93b53d6f-dae9-48d9-8234-60c3f47fb653",
+  "id": "e2e2051f-adf1-42a4-9f13-722bfada9279",
   "prevId": "29745e12-18bc-4e74-8e30-db5c8086fd63",
   "version": "7",
   "dialect": "postgresql",
@@ -21737,6 +21737,18 @@
           "type": "timestamp",
           "primaryKey": false,
           "notNull": false
+        },
+        "bounces": {
+          "name": "bounces",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bounce_check_at": {
+          "name": "bounce_check_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -21793,6 +21805,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_mail_drafts_bounce_check_at": {
+          "name": "idx_mail_drafts_bounce_check_at",
+          "columns": [
+            {
+              "expression": "bounce_check_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "status = 'sent' AND bounce_check_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -28259,12 +28287,6 @@
         },
         "display_name": {
           "name": "display_name",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "short_name": {
-          "name": "short_name",
           "type": "varchar(128)",
           "primaryKey": false,
           "notNull": true

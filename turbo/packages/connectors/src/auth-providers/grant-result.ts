@@ -39,7 +39,7 @@ export interface ConnectorAuthProviderGrantResult<
    * request.
    */
   readonly scopes: readonly string[];
-  readonly userInfo: ConnectorAuthProviderGrantUserInfo;
+  readonly userInfo: ConnectorAuthProviderGrantUserInfo | null;
   readonly extraConnectorSecrets?: Readonly<Record<string, string>>;
 }
 

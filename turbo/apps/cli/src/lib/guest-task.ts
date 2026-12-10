@@ -17,16 +17,18 @@ export interface GuestTask {
   readonly handle: string;
   readonly pid: number;
   readonly child: ChildProcess;
+  readonly ready?: Readable;
   detach(): void;
   stop(): Promise<void>;
 }
 
 export interface GuestTaskLaunchOptions {
+  readonly stdin?: "ignore" | "pipe";
   readonly stdout: number | "ignore";
   readonly stderr: number | "ignore";
   readonly env: NodeJS.ProcessEnv;
-  /** Install application listeners synchronously, before native admission. */
-  readonly onSpawn?: (child: ChildProcess) => void;
+  /** Open a private application readiness channel on fd 4. */
+  readonly readyPipe?: boolean;
 }
 
 function observeClose(child: ChildProcess): Promise<number | null> {
@@ -116,6 +118,11 @@ export async function launchGuestTask(
   args: string[],
   output: number | GuestTaskLaunchOptions,
 ): Promise<GuestTask> {
+  const stdio: (number | "ignore" | "pipe")[] =
+    typeof output === "number"
+      ? ["ignore", output, output, "pipe"]
+      : [output.stdin ?? "pipe", output.stdout, output.stderr, "pipe"];
+  if (typeof output !== "number" && output.readyPipe) stdio.push("pipe");
   const child = spawn(
     GUEST_TASK_EXEC,
     ["--report-fd", "3", "--", program, ...args],
@@ -123,22 +130,21 @@ export async function launchGuestTask(
       // A task also needs its own process group to survive caller-group cleanup.
       detached: true,
       env: typeof output === "number" ? process.env : output.env,
-      stdio:
-        typeof output === "number"
-          ? ["ignore", output, output, "pipe"]
-          : output.onSpawn
-            ? ["pipe", output.stdout, output.stderr, "pipe", "ipc"]
-            : ["pipe", output.stdout, output.stderr, "pipe"],
+      stdio,
     },
   );
   const closed = observeClose(child);
   const report = child.stdio[3];
+  const applicationPipe = child.stdio[4];
+  const ready =
+    applicationPipe instanceof Readable ? applicationPipe : undefined;
+  // A pipe error may precede the placement report. Its reader observes it once admitted.
+  ready?.on("error", () => {});
   child.once("error", (error) => {
     if (report instanceof Readable) report.destroy(error);
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (typeof output !== "number") output.onSpawn?.(child);
     if (!(report instanceof Readable)) {
       throw new Error(
         "Guest task launcher did not open its private report pipe",
@@ -151,6 +157,7 @@ export async function launchGuestTask(
     return {
       ...startup,
       child,
+      ready,
       detach() {
         child.unref();
       },
@@ -165,6 +172,7 @@ export async function launchGuestTask(
     };
   } catch (error) {
     if (report instanceof Readable) report.destroy();
+    ready?.destroy();
     child.kill("SIGKILL");
     await waitForClose(closed);
     throw new Error(
