@@ -10,7 +10,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { workflowsRoutes } from "../workflows";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
@@ -32,7 +31,6 @@ const workflows = setupApp({ context, routes: workflowsRoutes })(
 );
 
 function installSigner() {
-  const issued = new Map<string, string[]>();
   context.mocks.s3.getSignedUrl.mockImplementation(
     (_client, command, signing) => {
       const original = apiTestS3PresignedUrl(command);
@@ -49,20 +47,19 @@ function installSigner() {
           "Expected the storage provider's expiration in seconds",
         );
       }
-      const key = command.input.Key;
-      const signatures = issued.get(key) ?? [];
       const url = new URL(original);
-      url.searchParams.set("sig", randomUUID());
       url.searchParams.set("X-Amz-Expires", String(signing.expiresIn));
-      signatures.push(url.href);
-      issued.set(key, signatures);
+      if ("signingDate" in signing && signing.signingDate instanceof Date) {
+        url.searchParams.set("X-Amz-Date", signing.signingDate.toISOString());
+      }
       return Promise.resolve(url.href);
     },
   );
-  return issued;
 }
 
-async function signedArchiveOwner(initialClock = now()) {
+async function signedArchiveOwner(
+  initialClock = Date.parse("2026-12-10T01:00:00.000Z"),
+) {
   const namespace = randomUUID().slice(0, 8);
   mockEnv("R2_USER_STORAGES_BUCKET_NAME", `test-storage-cache-${namespace}`);
   let clock = initialClock;
@@ -79,7 +76,7 @@ async function signedArchiveOwner(initialClock = now()) {
   });
   const { actor } = owner;
   const { objects } = installWorkflowVolumeS3Fixture(context);
-  const issued = installSigner();
+  installSigner();
   async function start(prompt: string) {
     const run = await owner.sendChatRun(actor, { prompt });
     return await owner.executionInput(run.runId);
@@ -153,7 +150,6 @@ async function signedArchiveOwner(initialClock = now()) {
       ]);
     });
     return {
-      key: `bundles/v1/${archive.sha256}.tar.gz`,
       skill(execution: RunnerExecutionInput) {
         const mounts = execution.startupInputs.contentBundles.skills.filter(
           (entry) => {
@@ -181,7 +177,6 @@ async function signedArchiveOwner(initialClock = now()) {
     actor,
     namespace,
     objects,
-    issued,
     start,
     cancel,
     fail,
@@ -253,9 +248,6 @@ test(
     const second = await scene.start("Read the same catalog on a fresh Run");
     expect(connector.skill(second)).toStrictEqual(reference);
     await scene.fail(second);
-    expect(scene.issued.get(connector.key)).toStrictEqual([
-      reference.bundle.downloadUrl,
-    ]);
   },
 );
 
@@ -280,10 +272,6 @@ test(
         downloadUrl: refreshed.bundle.downloadUrl,
       },
     });
-    expect(scene.issued.get(connector.key)).toStrictEqual([
-      reference.bundle.downloadUrl,
-      refreshed.bundle.downloadUrl,
-    ]);
   },
 );
 
@@ -350,26 +338,23 @@ test(
 );
 
 test(
-  "storage-presigned-url-cache-012 refreshes expired Workflow links without extending the lifetime on a prior cache hit",
+  "storage-presigned-url-cache-012 refreshes Workflow links at the UTC signing boundary",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const secondMs = 1000;
-    const scene = await signedArchiveOwner(
-      Math.floor(now() / secondMs) * secondMs,
-    );
+    const scene = await signedArchiveOwner();
     const name = await publishWorkflow(scene);
     const original = await scene.sampleSettledBundles(
       "Draft the first rollout update",
     );
     expect(original.skills).toContainEqual(expect.objectContaining({ name }));
     const hour = 3_600_000;
-    await scene.advance(43 * hour);
+    await scene.advance(22 * hour);
     await expect(
-      scene.sampleSettledBundles("Draft the update before expiry"),
+      scene.sampleSettledBundles("Draft the update in the same bucket"),
     ).resolves.toStrictEqual(original);
-    await scene.advance(6 * hour + secondMs);
+    await scene.advance(hour);
     const refreshed = await scene.sampleSettledBundles(
-      "Draft another update after expiry",
+      "Draft another update in the next bucket",
     );
     expect(
       refreshed.skills.map(({ name: skillName, bundle }) => {
@@ -395,6 +380,14 @@ test(
     expect(refreshed.instructions.downloadUrl).not.toBe(
       original.instructions.downloadUrl,
     );
+    expect(
+      new URL(original.instructions.downloadUrl).searchParams.get("X-Amz-Date"),
+    ).toBe("2026-12-10T00:00:00.000Z");
+    expect(
+      new URL(refreshed.instructions.downloadUrl).searchParams.get(
+        "X-Amz-Date",
+      ),
+    ).toBe("2026-12-11T00:00:00.000Z");
   },
 );
 

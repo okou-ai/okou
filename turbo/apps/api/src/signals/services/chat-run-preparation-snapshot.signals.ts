@@ -28,12 +28,14 @@ import {
   isNotNull,
   isNull,
   lt,
+  not,
   notExists,
   sql,
   type SQL,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { performance } from "node:perf_hooks";
+import { DEFAULT_RUNNER_PROFILE } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   array,
   boolean,
@@ -52,6 +54,7 @@ import {
   type PgQueryExecutionCapture,
 } from "../../lib/db-instrumentation";
 import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
+import { optionalEnv } from "../../lib/env";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
@@ -83,6 +86,12 @@ import {
   memberMemoryRevisionCondition,
 } from "./member-memory-head.service";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
+import {
+  directRunCandidateRowsSchema,
+  directRunCandidateRowsSql,
+  isOfficialRunnerGroup,
+  runnerReuseKey,
+} from "./runner-reuse-preference";
 
 /** The final publication can check a finite limit without reading a row back. */
 export function chatRunBelowCapacity(orgId: string, capacity: number) {
@@ -397,6 +406,25 @@ function pickedProjectReferences(
   );
 }
 
+function requestOwnedRunnerCandidatesSql(chatThreadId: string) {
+  const runnerGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
+  if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
+    return sql`NULL`;
+  }
+  return directRunCandidateRowsSql(
+    {
+      chatThreadId,
+      runnerGroup,
+      profile: DEFAULT_RUNNER_PROFILE,
+      reuseKey: runnerReuseKey(chatThreadId.toLowerCase()),
+      predecessorRunId: chatThreads.frameworkSessionRunId,
+    },
+    null,
+  );
+}
+
+const nullableRunnerCandidatesSchema = directRunCandidateRowsSchema.nullable();
+
 function preparationSnapshotQuery(
   db: ReadonlyDb,
   claim: { readonly orgId: string; readonly chatThreadId: string },
@@ -413,16 +441,30 @@ function preparationSnapshotQuery(
     capacity === 0 ? sql`true` : lt(occupancy.activeCount, capacity);
   const phoneGrant = pickedPhoneUseGrant(hasCapacity);
   const { chatThreadId, ...headFields } = head._.selectedFields;
+  const threadHasActiveRun = exists(
+    new QueryBuilder()
+      .select({ runId: activeAgentRuns.runId })
+      .from(activeAgentRuns)
+      .where(eq(activeAgentRuns.chatThreadId, claim.chatThreadId)),
+  );
+  const runnerCandidates = requestInput
+    ? sql`CASE WHEN ${and(
+        hasCapacity,
+        not(threadHasActiveRun),
+        isNotNull(chatThreads.id),
+        eq(head.id, requestInput.id),
+      )} THEN ${requestOwnedRunnerCandidatesSql(claim.chatThreadId)} END`
+    : sql`NULL`;
   return db
     .with(occupancy, head)
     .select({
       hasCapacity: sql`${hasCapacity}`.mapWith(pgBooleanDecoder),
-      threadHasActiveRun: exists(
-        new QueryBuilder()
-          .select({ runId: activeAgentRuns.runId })
-          .from(activeAgentRuns)
-          .where(eq(activeAgentRuns.chatThreadId, claim.chatThreadId)),
-      ).mapWith(pgBooleanDecoder),
+      threadHasActiveRun: threadHasActiveRun.mapWith(pgBooleanDecoder),
+      runnerCandidates: runnerCandidates.mapWith(
+        nullableDriverValueDecoder(
+          zodDriverValueDecoder(directRunCandidateRowsSchema),
+        ),
+      ),
       memory: memberMemoryHeadFields.memory,
       revision: memberMemoryHeadFields.revision,
       archiveCache: memberMemoryHeadFields.archiveCache,
@@ -485,6 +527,7 @@ function materializePreparationSnapshot(
   const snapshot = {
     hasCapacity: row.hasCapacity,
     threadHasActiveRun: row.threadHasActiveRun,
+    runnerCandidates: row.runnerCandidates,
     memoryHead: {
       memory: row.memory,
       revision: row.revision,
@@ -556,6 +599,7 @@ export const enqueuedChatPreparationSchema = object({
   predecessorImageModel: predecessorImageModelSchema.nullable(),
   titled: boolean(),
   promptHistory: promptHistorySchema,
+  runnerCandidates: nullableRunnerCandidatesSchema,
   isPlatformTaskThread: boolean(),
   threadWorkspaceHost: contextProjectionSchema(
     threadWorkspaceHostColumns,
@@ -607,6 +651,7 @@ export function enqueuedChatPreparationSql(
         'predecessorImageModel', ${predecessorImageModelSql()},
         'titled', ${threadTitled},
         'promptHistory', ${threadPromptHistorySql()},
+        'runnerCandidates', ${requestOwnedRunnerCandidatesSql(input.chatThreadId)},
         'isPlatformTaskThread', ${platformTaskThreadCondition({
           ...input,
           threadId: input.chatThreadId,

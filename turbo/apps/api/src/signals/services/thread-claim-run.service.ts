@@ -100,17 +100,20 @@ import {
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
 import { joinAll, safeSync, settle, tapError } from "../utils";
 import {
-  prepareDirectRunCandidates$,
+  warmCapturedDirectRunCandidates,
   prepareDirectRunInputs$,
   type DirectRunCandidateSnapshotRead,
   type DirectRunDispatchResult,
   type DirectRunInputsRead,
 } from "./direct-run-dispatch.service";
 import {
-  createExecutionBundleCache,
-  type AdmittedRunLaunch,
-  type DirectRunInput,
-  type ExecutionBundleUrlsRead,
+  isOfficialRunnerGroup,
+  runnerReuseKey,
+} from "./runner-reuse-preference";
+import type {
+  AdmittedRunLaunch,
+  DirectRunInput,
+  ExecutionBundleUrlsRead,
 } from "./direct-run-preparation.service";
 import type { ExecutionRuntimeResources } from "./execution-runtime-context";
 import { prepareExecutionNetworkPolicy$ } from "./run-execution-publication.service";
@@ -734,7 +737,9 @@ export interface ThreadClaimRunObjects {
   readonly threadHasActiveRun$: Computed<Promise<boolean>>;
   readonly hasFirstPickableChatEvent$: Computed<Promise<boolean>>;
   readonly orgHasCapacity$: Computed<Promise<boolean>>;
-  readonly executionBundleCache$: ReturnType<typeof createExecutionBundleCache>;
+  readonly executionBundles$: Computed<
+    Promise<ReturnType<typeof selectExecutionContentBundles> | null>
+  >;
   readonly prepareRunAdmission$: Command<
     {
       readonly context: Promise<ThreadRunContext | null>;
@@ -2137,7 +2142,6 @@ export function createThreadClaimRunObjects(
     const packagePlan = await get(runnerPackages$);
     return isRouteError(packagePlan) ? null : packagePlan;
   });
-  const executionBundleCache$ = createExecutionBundleCache(executionBundles$);
   /** The run token makes runner input a command; its result is passed on. */
   const prepareRunnerInput$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
@@ -2813,26 +2817,14 @@ export function createThreadClaimRunObjects(
         : null;
     })();
     const candidateSnapshot = (async () => {
-      const picked = await event;
+      const { pickedEvent, runnerCandidates } = await get(preparation$);
       signal.throwIfAborted();
-      if (!picked || requestInput?.id !== picked.id) {
+      if (!pickedEvent || runnerCandidates === null) {
         return null;
       }
-      const runnerGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
-      if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
-        return null;
-      }
-      return await set(
-        prepareDirectRunCandidates$,
-        {
-          chatThreadId: claim.chatThreadId,
-          runnerGroup,
-          profile: DEFAULT_PROFILE,
-          reuseKey: runnerReuseKey(claim.chatThreadId),
-          predecessorRunId: picked.thread.frameworkSessionRunId,
-        },
-        null,
-        signal,
+      return warmCapturedDirectRunCandidates(
+        runnerCandidates,
+        pickedEvent.thread.frameworkSessionRunId,
       );
     })();
     const context = (async () => {
@@ -2935,7 +2927,7 @@ export function createThreadClaimRunObjects(
     inputResources$,
     hasFirstPickableChatEvent$,
     orgHasCapacity$,
-    executionBundleCache$,
+    executionBundles$,
     prepareRunAdmission$,
     admitRun$,
     publishPendingRun$,
@@ -2944,10 +2936,6 @@ export function createThreadClaimRunObjects(
 }
 
 // --- Thread-private implementation: launch persistence ---
-
-function runnerReuseKey(chatThreadId: string): string {
-  return `thread:${chatThreadId}`;
-}
 
 interface LaunchRunIdentity {
   readonly runId: string;
@@ -3590,10 +3578,6 @@ function flushQueueFirstUncommittedTiming(args: {
 }
 
 // --- Private implementation: launch persistence ---
-
-function isOfficialRunnerGroup(group: string): boolean {
-  return group.split("/")[0] === "vm0";
-}
 
 function officialRunnerGroup(group: string | undefined): string {
   if (!group) {

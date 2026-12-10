@@ -13,6 +13,7 @@
   "include": [
     "src/lib/audit-context.ts",
     "src/lib/axiom-fetch.ts",
+    "src/lib/content-bundle-url-signing.ts",
     "src/lib/db-types.ts",
     "src/lib/integration-conversation-context.ts",
     "src/lib/env-schema.ts",

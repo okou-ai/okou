@@ -1,4 +1,4 @@
-import { enum as zEnum, type output } from "zod";
+import { array, boolean, enum as zEnum, object, type output } from "zod";
 import {
   RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS,
   type RunnerPreference,
@@ -25,15 +25,16 @@ import {
   type SQL,
   type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { command } from "ccstate";
 import {
-  nullableDriverValueDecoder,
-  pgBooleanDecoder,
-  zodEnumDriverValueDecoder,
-} from "../../lib/db-structured-result";
+  parseRawRows,
+  pgTimestampWithoutTimezoneToDateSchema,
+} from "../../lib/db-raw-rows";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
-import { db$ } from "../external/db";
+import { rawSqlReadDb$ } from "../external/db";
+import { contextJsonRows, contextProjectionSchema } from "./context-rowset";
 
 const RUNNER_REUSE_ROUTING_WINDOW_MS = 2000;
 const RUNNER_EXACT_SANDBOX_ROUTING_WINDOW_MS = Math.min(
@@ -236,10 +237,6 @@ interface RunnerReuseCandidate {
   readonly predecessorRunId: string | null;
 }
 
-const homeEvidenceDecoder = nullableDriverValueDecoder(
-  zodEnumDriverValueDecoder(predecessorHomeEvidenceKindSchema),
-);
-
 function advertisedReuseConditions(
   args: {
     readonly profile: string;
@@ -282,7 +279,7 @@ function runnerReuseCandidatePlan(args: {
   readonly shouldLookUpGenericReuse: boolean;
   readonly finalizingCompletedAfter: Date;
   readonly shouldLookUpFinalizingProducer: boolean;
-  readonly predecessorRunId: string | null;
+  readonly predecessorRunId: SQLWrapper;
 }) {
   const predecessorRunId = sql`${args.predecessorRunId}::uuid`;
   const {
@@ -340,34 +337,15 @@ function runnerReuseCandidatePlan(args: {
   END`;
   return {
     fields: {
-      runnerId: runnerState.runnerId,
-      heartbeatGeneration: runnerState.heartbeatGeneration,
-      hasAdvertisedPredecessorSandbox: sql`${exactSandboxCondition}`.mapWith(
-        pgBooleanDecoder,
-      ),
-      hasLocalFinalizingPredecessor:
-        sql`coalesce(${finalizingCondition}, false)`.mapWith(pgBooleanDecoder),
-      predecessorHomeEvidence: sql`${homeEvidence}`.mapWith(
-        homeEvidenceDecoder,
-      ),
-      predecessorRunnerHasActiveProducer:
-        sql`coalesce(${predecessorHome.activeProducer}, false)`.mapWith(
-          pgBooleanDecoder,
-        ),
-      predecessorRunnerDraining:
-        sql`coalesce(${predecessorHome.draining}, false)`.mapWith(
-          pgBooleanDecoder,
-        ),
-      candidateRunnerHasActiveProducer: sql`${producerCondition}`.mapWith(
-        pgBooleanDecoder,
-      ),
-      hasReusableSandbox: sql`${reusableCondition}`.mapWith(pgBooleanDecoder),
-      hasHomeCache: sql`${homeCondition}`.mapWith(pgBooleanDecoder),
-      hasPredecessorHostLocation:
-        sql`coalesce(${predecessorHome.hostLocation}, false)`.mapWith(
-          pgBooleanDecoder,
-        ),
-      predecessorCompletedAt: predecessorMeta.completedAt,
+      hasAdvertisedPredecessorSandbox: exactSandboxCondition,
+      hasLocalFinalizingPredecessor: sql`coalesce(${finalizingCondition}, false)`,
+      predecessorHomeEvidence: homeEvidence,
+      predecessorRunnerHasActiveProducer: sql`coalesce(${predecessorHome.activeProducer}, false)`,
+      predecessorRunnerDraining: sql`coalesce(${predecessorHome.draining}, false)`,
+      candidateRunnerHasActiveProducer: producerCondition,
+      hasReusableSandbox: reusableCondition,
+      hasHomeCache: homeCondition,
+      hasPredecessorHostLocation: sql`coalesce(${predecessorHome.hostLocation}, false)`,
     },
     joinCondition: and(
       eq(predecessorMeta.chatThreadId, sql`${args.chatThreadId}::uuid`),
@@ -436,6 +414,114 @@ export interface DirectRunCandidateSnapshotInput {
   readonly predecessorRunId: string | null;
 }
 
+export function runnerReuseKey(chatThreadId: string): string {
+  return `thread:${chatThreadId}`;
+}
+
+export function isOfficialRunnerGroup(group: string): boolean {
+  return group.split("/")[0] === "vm0";
+}
+
+const directRunCandidateColumns = Object.freeze({
+  runnerId: runnerState.runnerId,
+  heartbeatGeneration: runnerState.heartbeatGeneration,
+  hostname: runnerState.runnerHostname,
+  totalVcpu: runnerState.totalVcpu,
+  allocatedVcpu: runnerState.allocatedVcpu,
+  totalMemoryMb: runnerState.totalMemoryMb,
+  allocatedMemoryMb: runnerState.allocatedMemoryMb,
+  maxConcurrent: runnerState.maxConcurrent,
+  runningCount: runnerState.runningCount,
+});
+
+const directRunCandidateRowSchema = contextProjectionSchema(
+  directRunCandidateColumns,
+).and(
+  object({
+    predecessorCompletedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
+    hasAdvertisedPredecessorSandbox: boolean(),
+    hasLocalFinalizingPredecessor: boolean(),
+    predecessorHomeEvidence: predecessorHomeEvidenceKindSchema.nullable(),
+    predecessorRunnerHasActiveProducer: boolean(),
+    predecessorRunnerDraining: boolean(),
+    candidateRunnerHasActiveProducer: boolean(),
+    hasReusableSandbox: boolean(),
+    hasHomeCache: boolean(),
+    hasPredecessorHostLocation: boolean(),
+  }),
+);
+
+export const directRunCandidateRowsSchema = array(directRunCandidateRowSchema);
+export type DirectRunCandidateRows = output<
+  typeof directRunCandidateRowsSchema
+>;
+
+export function directRunCandidateRowsSql(
+  input: Omit<DirectRunCandidateSnapshotInput, "predecessorRunId"> & {
+    readonly predecessorRunId: SQLWrapper;
+  },
+  createdAt: Date | null,
+) {
+  if (input.profile !== DEFAULT_RUNNER_PROFILE) {
+    throw new Error("Unsupported direct Run profile");
+  }
+  const currentDate = nowDate();
+  const plan = runnerReuseCandidatePlan({
+    ...input,
+    ...runnerReuseLookupStages({ admittedAt: createdAt }, currentDate),
+    freshAfter: runnerReuseStateFreshAfter(currentDate),
+    finalizingCompletedAfter: new Date(
+      currentDate.getTime() - RUNNER_FINALIZING_COMPLETION_BRIDGE_MS,
+    ),
+  });
+  const fields = Object.entries({
+    ...directRunCandidateColumns,
+    heartbeatGeneration: sql`${runnerState.heartbeatGeneration}::text`,
+    predecessorCompletedAt: predecessorMeta.completedAt,
+    ...plan.fields,
+  }).flatMap(([name, value]) => {
+    return [sql`${name}::text`, sql`${value}`];
+  });
+  return contextJsonRows(
+    new QueryBuilder()
+      .select({
+        payload: sql`jsonb_build_object(${sql.join(fields, sql`, `)})`
+          .mapWith(zodDriverValueDecoder(directRunCandidateRowSchema))
+          .as("payload"),
+      })
+      .from(runnerState)
+      .leftJoin(predecessorMeta, plan.joinCondition)
+      .leftJoin(
+        predecessorRunnerState,
+        eq(predecessorRunnerState.runnerId, predecessorMeta.runnerId),
+      )
+      .where(plan.where)
+      .orderBy(...plan.orderBy),
+  );
+}
+
+export function observeDirectRunCandidates(rows: DirectRunCandidateRows) {
+  // Freeze one random tie-break permutation per snapshot so early connection
+  // warming and dispatch ranking agree on equal-headroom candidates.
+  const tieBreak = rows.map((_, index) => {
+    return index;
+  });
+  for (let i = tieBreak.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const a = tieBreak[i];
+    const b = tieBreak[j];
+    if (a !== undefined && b !== undefined) {
+      tieBreak[i] = b;
+      tieBreak[j] = a;
+    }
+  }
+  return { rows, tieBreak, observedAt: nowDate() };
+}
+
+const directRunCandidatesResultSchema = object({
+  candidates: directRunCandidateRowsSchema,
+});
+
 /** Read dispatchable processes and their reuse evidence in one snapshot. */
 export const readDirectRunCandidateSnapshot$ = command(
   async (
@@ -445,53 +531,19 @@ export const readDirectRunCandidateSnapshot$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (input.profile !== DEFAULT_RUNNER_PROFILE) {
-      throw new Error("Unsupported direct Run profile");
-    }
-    const currentDate = nowDate();
-    const plan = runnerReuseCandidatePlan({
-      ...input,
-      ...runnerReuseLookupStages({ admittedAt: createdAt }, currentDate),
-      freshAfter: runnerReuseStateFreshAfter(currentDate),
-      finalizingCompletedAfter: new Date(
-        currentDate.getTime() - RUNNER_FINALIZING_COMPLETION_BRIDGE_MS,
-      ),
-    });
-    const rows = await get(db$)
-      .select({
-        ...plan.fields,
-        hostname: runnerState.runnerHostname,
-        totalVcpu: runnerState.totalVcpu,
-        allocatedVcpu: runnerState.allocatedVcpu,
-        totalMemoryMb: runnerState.totalMemoryMb,
-        allocatedMemoryMb: runnerState.allocatedMemoryMb,
-        maxConcurrent: runnerState.maxConcurrent,
-        runningCount: runnerState.runningCount,
-      })
-      .from(runnerState)
-      .leftJoin(predecessorMeta, plan.joinCondition)
-      .leftJoin(
-        predecessorRunnerState,
-        eq(predecessorRunnerState.runnerId, predecessorMeta.runnerId),
-      )
-      .where(plan.where)
-      .orderBy(...plan.orderBy);
+    const candidates = directRunCandidateRowsSql(
+      { ...input, predecessorRunId: sql`${input.predecessorRunId}` },
+      createdAt,
+    );
+    const [row] = parseRawRows(
+      directRunCandidatesResultSchema,
+      await get(rawSqlReadDb$).execute(sql`SELECT ${candidates} AS candidates`),
+    );
     signal.throwIfAborted();
-    // Freeze one random tie-break permutation per snapshot so early connection
-    // warming and dispatch ranking agree on equal-headroom candidates.
-    const tieBreak = rows.map((_, index) => {
-      return index;
-    });
-    for (let i = tieBreak.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const a = tieBreak[i];
-      const b = tieBreak[j];
-      if (a !== undefined && b !== undefined) {
-        tieBreak[i] = b;
-        tieBreak[j] = a;
-      }
+    if (!row) {
+      throw new Error("Runner candidate query returned no row");
     }
-    return { rows, tieBreak, observedAt: nowDate() };
+    return observeDirectRunCandidates(row.candidates);
   },
 );
 

@@ -29,8 +29,7 @@ const L = logger("StoragePresignedUrlCache");
 type StoragePresignedUrlCacheScope =
   | "readonly_storage"
   | "presentation_template_preview"
-  | "private_artifact_preview"
-  | "content_bundle";
+  | "private_artifact_preview";
 
 export const STORAGE_PRESIGNED_URL_PRUNE_LIMIT = 2500;
 
@@ -40,8 +39,7 @@ const PRESENTATION_TEMPLATE_PREVIEW_PRESIGNED_URL_CACHE_POLICY =
 const PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_CACHE_POLICY =
   "private-artifact-preview-url-v1";
 // Leave enough time for Runner launch and archive downloads after cache selection.
-export const STORAGE_MANIFEST_PRESIGNED_URL_MIN_REMAINING_MS =
-  4 * 60 * 60 * 1000;
+const STORAGE_MANIFEST_PRESIGNED_URL_MIN_REMAINING_MS = 4 * 60 * 60 * 1000;
 const deletedCacheRowSchema = object({
   cacheKey: string(),
   scope: string(),
@@ -234,10 +232,9 @@ interface CacheSigningRequest extends StoragePresignedUrlSigningRequest {
 
 function cacheSigningOptions(args: CacheSigningRequest) {
   const privatePreview = args.request.scope === "private_artifact_preview";
-  const signingDate =
-    privatePreview || args.request.scope === "content_bundle"
-      ? new Date(Math.floor(args.issuedAt.getTime() / 1000) * 1000)
-      : undefined;
+  const signingDate = privatePreview
+    ? new Date(Math.floor(args.issuedAt.getTime() / 1000) * 1000)
+    : undefined;
   return {
     filename: privatePreview ? args.request.filename : undefined,
     signingDate,
@@ -253,10 +250,9 @@ function signedCacheValue(
   presignedUrl: string,
 ): StoragePresignedUrlCacheWrite {
   const privatePreview = args.request.scope === "private_artifact_preview";
-  const signingDate =
-    privatePreview || args.request.scope === "content_bundle"
-      ? new Date(Math.floor(args.issuedAt.getTime() / 1000) * 1000)
-      : undefined;
+  const signingDate = privatePreview
+    ? new Date(Math.floor(args.issuedAt.getTime() / 1000) * 1000)
+    : undefined;
   const expiresAt = expirationFromIssuedAt(
     signingDate ?? args.issuedAt,
     privatePreview ? PRESIGNED_URL_TTL_SECONDS : args.ttlSeconds,
