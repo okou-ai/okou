@@ -44,8 +44,11 @@ export function hasTemplateCategories(
   switches: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
 ): boolean {
   return (
-    task === "document" &&
-    switches?.[FeatureSwitchKey.ComposerDocumentTemplateCategories] === true
+    (task === "document" &&
+      switches?.[FeatureSwitchKey.ComposerDocumentTemplateCategories] ===
+        true) ||
+    (task === "website" &&
+      switches?.[FeatureSwitchKey.ComposerWebsiteExamples] === true)
   );
 }
 

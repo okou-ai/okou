@@ -12,6 +12,7 @@ export enum FeatureSwitchKey {
   ComposerPlaceholder = "composerPlaceholder",
   ComposerImageModelPicker = "composerImageModelPicker",
   ComposerDocumentTemplateCategories = "composerDocumentTemplateCategories",
+  ComposerWebsiteExamples = "composerWebsiteExamples",
   ComposerReport = "composerReport",
   ExpandedImageModels = "expandedImageModels",
   PhoneUse = "_phoneUse",

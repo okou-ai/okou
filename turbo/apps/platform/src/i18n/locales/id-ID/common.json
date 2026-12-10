@@ -3757,6 +3757,68 @@
       "unavailable": "Otorisasi tidak tersedia",
       "waiting": "Menunggu otorisasi"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Semua contoh",
+        "booking": "Pemesanan",
+        "product": "Situs produk",
+        "services": "Konsultasi",
+        "shop": "Belanja"
+      },
+      "categoryLabel": "Tujuan situs",
+      "defaultPrompt": "Buat situs web dengan templat ini.",
+      "empty": "Tidak ada contoh yang cocok",
+      "items": {
+        "black-slabs": {
+          "prompt": "Buat situs perangkat lunak operasional yang memuat kisah pelanggan, harga, dan tautan untuk memesan demo.",
+          "title": "Demo perangkat lunak"
+        },
+        "blueprint-grid": {
+          "prompt": "Buat situs klub padel yang memperkenalkan klub dan memungkinkan pemain memesan lapangan atau kelas.",
+          "title": "Pesan lapangan & kelas"
+        },
+        "coastal-hotel": {
+          "prompt": "Buat halaman produk yang menjelaskan fitur, membandingkan paket, dan mengajak pengunjung mencoba gratis.",
+          "title": "Paket & coba gratis"
+        },
+        "dot-matrix": {
+          "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
+          "title": "Konsultasi studio merek"
+        },
+        "frame-stack": {
+          "prompt": "Buat situs yang memperkenalkan fitur utama produk langkah demi langkah dan menawarkan uji coba gratis.",
+          "title": "Tur fitur produk"
+        },
+        "frosted-scatter": {
+          "prompt": "Buat situs produk yang menceritakan pengalaman pelanggan melalui foto dan menampilkan harga dengan jelas.",
+          "title": "Kisah pelanggan"
+        },
+        "gallery-wall": {
+          "prompt": "Buat halaman koleksi yang menampilkan produk dan mengajak pengunjung menjelajahi seluruh koleksi.",
+          "title": "Jelajahi koleksi produk"
+        },
+        "glass-bloom": {
+          "prompt": "Buat halaman produk dengan fitur unggulan, harga, dan jawaban atas pertanyaan umum.",
+          "title": "Ringkasan produk & FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Buat halaman produk yang menyajikan proyek pilihan sebagai studi kasus dan menautkan daftar harga.",
+          "title": "Studi kasus produk"
+        },
+        "sticker-pop": {
+          "prompt": "Buat halaman peluncuran yang memperkenalkan produk baru dan mengajak pengunjung mendaftar.",
+          "title": "Rilis produk & daftar"
+        },
+        "warm-cards": {
+          "prompt": "Buat situs produk dengan satu manfaat per kartu, contoh pelanggan, dan tautan ke harga.",
+          "title": "Sekilas manfaat produk"
+        }
+      },
+      "reset": "Lihat semua contoh",
+      "search": "Cari contoh",
+      "title": "Contoh situs web",
+      "use": "Gunakan contoh ini"
+    },
     "workflows": {
       "named": "Alur kerja {{title}}",
       "open": "Buka alur kerja {{title}}"

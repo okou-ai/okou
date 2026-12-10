@@ -17,6 +17,10 @@ import {
   openCustomTemplate$,
 } from "./custom-template-library.ts";
 
+export type ComposerWebsitePreview = BuiltinWebsiteTemplateItem & {
+  readonly examplePrompt?: string;
+};
+
 function createBasicComposerUiSignals() {
   const internalModelPickerOpen$ = state(false);
   const modelPickerOpen$ = computed((get) => {
@@ -75,7 +79,7 @@ function createTemplatePreviewSignals(
   const templatePreviewOpen$ = computed((get) => {
     return get(open$);
   });
-  const websiteItem$ = state<BuiltinWebsiteTemplateItem | null>(null);
+  const websiteItem$ = state<ComposerWebsitePreview | null>(null);
   const websiteLoaded$ = state(false);
   const websiteTemplatePreviewItem$ = computed((get) => {
     return get(websiteItem$);
@@ -87,7 +91,7 @@ function createTemplatePreviewSignals(
     set(websiteLoaded$, true);
   });
   const openWebsiteTemplatePreview$ = command(
-    ({ set }, item: BuiltinWebsiteTemplateItem) => {
+    ({ set }, item: ComposerWebsitePreview) => {
       set(websiteItem$, item);
       set(websiteLoaded$, false);
     },
@@ -217,7 +221,7 @@ type TemplateRecommendationPreview =
     }
   | {
       readonly type: "website";
-      readonly item: BuiltinWebsiteTemplateItem;
+      readonly item: ComposerWebsitePreview;
     }
   | {
       readonly type: "custom";

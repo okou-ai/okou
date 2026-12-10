@@ -92,6 +92,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Filter document templates by category in the web chat composer.",
     enabled: false,
   },
+  [FeatureSwitchKey.ComposerWebsiteExamples]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse and try website examples by purpose in the chat composer.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ComposerReport]: {
     maintainer: "bingjie@okou.ai",
     description: "Show the Report tab in the web composer.",

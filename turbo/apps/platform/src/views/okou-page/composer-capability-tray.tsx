@@ -27,6 +27,7 @@ import {
   Tabs,
   TabsContent,
 } from "@okouai/ui";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeCapability,
@@ -50,6 +51,7 @@ import {
   ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
   ComposerRail,
@@ -314,10 +316,17 @@ export function CapabilityTray({
     return (
       <Tabs value={group} className={trayClassName}>
         <div data-slot="capability-tray" className={CAPABILITY_TRAY_SURFACE}>
-          <ComposerDocumentTemplateCategories
-            signals={signals}
-            closeButton={closeButton}
-          />
+          {selected === "website" ? (
+            <ComposerWebsiteExamples
+              signals={signals}
+              closeButton={closeButton}
+            />
+          ) : (
+            <ComposerDocumentTemplateCategories
+              signals={signals}
+              closeButton={closeButton}
+            />
+          )}
         </div>
       </Tabs>
     );

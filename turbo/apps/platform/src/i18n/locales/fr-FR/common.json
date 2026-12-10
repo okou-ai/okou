@@ -3838,6 +3838,68 @@
       "unavailable": "Autorisation indisponible",
       "waiting": "En attente d’autorisation"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Tous les exemples",
+        "booking": "Réservations",
+        "product": "Sites produit",
+        "services": "Conseil",
+        "shop": "Shopping"
+      },
+      "categoryLabel": "Usage du site",
+      "defaultPrompt": "Crée un site web avec ce modèle.",
+      "empty": "Aucun exemple trouvé",
+      "items": {
+        "black-slabs": {
+          "prompt": "Crée un site pour un logiciel de gestion des opérations avec des témoignages clients, des tarifs et un lien pour réserver une démo.",
+          "title": "Démo de logiciel métier"
+        },
+        "blueprint-grid": {
+          "prompt": "Crée un site de club de padel qui présente le club et permet de réserver un terrain ou un cours.",
+          "title": "Réserver terrains et cours"
+        },
+        "coastal-hotel": {
+          "prompt": "Crée une page produit qui explique les fonctionnalités, compare les offres et propose un essai gratuit.",
+          "title": "Offres et essai gratuit"
+        },
+        "dot-matrix": {
+          "prompt": "Crée un site de studio de marque qui présente nos services et invite les prospects à réserver un entretien.",
+          "title": "Conseil en branding"
+        },
+        "frame-stack": {
+          "prompt": "Crée un site qui présente les principales fonctionnalités du produit et invite à le tester gratuitement.",
+          "title": "Visite guidée du produit"
+        },
+        "frosted-scatter": {
+          "prompt": "Crée un site produit qui illustre les histoires des clients avec des photos et affiche clairement les tarifs.",
+          "title": "Témoignages en photos"
+        },
+        "gallery-wall": {
+          "prompt": "Crée une page de collection qui présente les produits en images et invite à parcourir toute la collection.",
+          "title": "Découvrir une collection"
+        },
+        "glass-bloom": {
+          "prompt": "Crée une page produit avec ses points forts, ses tarifs et des réponses aux questions fréquentes.",
+          "title": "Présentation et FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Crée une page produit avec une sélection de projets présentés sous forme d’études de cas et un lien vers les tarifs.",
+          "title": "Études de cas produit"
+        },
+        "sticker-pop": {
+          "prompt": "Crée une page de lancement qui présente le nouveau produit et invite à s’inscrire.",
+          "title": "Lancement et inscription"
+        },
+        "warm-cards": {
+          "prompt": "Crée un site produit avec un avantage par carte, des exemples clients et un lien vers les tarifs.",
+          "title": "Atouts du produit"
+        }
+      },
+      "reset": "Voir tous les exemples",
+      "search": "Rechercher",
+      "title": "Exemples de sites",
+      "use": "Utiliser cet exemple"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Ouvrir le workflow {{title}}"

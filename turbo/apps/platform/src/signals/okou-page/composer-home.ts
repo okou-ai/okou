@@ -210,6 +210,41 @@ function createRememberedCreationTaskSignals(
   return { task$, remember$ };
 }
 
+function createTrayDismissActions(
+  internalVisible$: State<boolean>,
+  internalMenuOpen$: State<boolean>,
+  actions: WorkflowRecommendationActions,
+  syncLayout$: Command<Promise<void>, [AbortSignal]>,
+) {
+  const hide$ = command(({ set }) => {
+    set(internalVisible$, false);
+    set(internalMenuOpen$, false);
+  });
+  const useWebsiteExample$ = command(
+    async ({ set }, prompt: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(hide$);
+      set(actions.insertPrompt$, prompt);
+      set(actions.focusEditor$);
+      await set(actions.saveDraft$, signal);
+      signal.throwIfAborted();
+      await set(syncLayout$, signal);
+    },
+  );
+  const close$ = command(async ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(hide$);
+    const cleared = set(actions.clearPrompt$);
+    // The initiating capability control has unmounted; the composer remains.
+    set(actions.focusEditor$);
+    await set(syncLayout$, signal);
+    if (cleared) {
+      await set(actions.saveDraft$, signal);
+    }
+  });
+  return { close$, useWebsiteExample$ };
+}
+
 function createHomeDiscoverySignals(
   selectedTask$: Computed<ComposerTask | null>,
   openTask$: Command<void, [ComposerTask]>,
@@ -249,18 +284,6 @@ function createHomeDiscoverySignals(
       }
     },
   );
-  const close$ = command(async ({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(internalVisible$, false);
-    set(internalMenuOpen$, false);
-    const cleared = set(actions.clearPrompt$);
-    // The initiating capability control has unmounted; the composer remains.
-    set(actions.focusEditor$);
-    await set(layout.sync$, signal);
-    if (cleared) {
-      await set(actions.saveDraft$, signal);
-    }
-  });
   const openWorkflow$ = command(({ set }, kind: HomeWorkflowKind) => {
     set(creationTask.remember$);
     set(internalWorkflowKind$, kind);
@@ -324,7 +347,12 @@ function createHomeDiscoverySignals(
     layout,
     workflowKind$,
     show$,
-    close$,
+    ...createTrayDismissActions(
+      internalVisible$,
+      internalMenuOpen$,
+      actions,
+      layout.sync$,
+    ),
     dismissMenu$,
     openWorkflow$,
     openExplore$,
