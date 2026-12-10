@@ -528,25 +528,13 @@ private fun HistoryMarkdownBlocks(
                                 }
                                 val taskChecked = item.taskChecked
                                 if (taskChecked != null) {
-                                    val firstHeading =
-                                        (item.blocks.firstOrNull()
-                                                as? HistoryMarkdownBlock.Paragraph)
-                                            ?.heading ?: 0
-                                    val lineStyle =
-                                        when {
-                                            firstHeading == 1 && !compactReply ->
-                                                MaterialTheme.typography.titleLarge
-                                            firstHeading in 2..6 && !compactReply ->
-                                                MaterialTheme.typography.titleMedium
-                                            else -> contentStyle
-                                        }
                                     val iconBoxHeight =
                                         with(density) {
                                             val lineHeight =
-                                                if (lineStyle.lineHeight.isSpecified) {
-                                                    lineStyle.lineHeight
+                                                if (contentStyle.lineHeight.isSpecified) {
+                                                    contentStyle.lineHeight
                                                 } else {
-                                                    lineStyle.fontSize
+                                                    contentStyle.fontSize
                                                 }
                                             if (lineHeight.isSpecified) {
                                                 maxOf(20.dp, lineHeight.toDp())

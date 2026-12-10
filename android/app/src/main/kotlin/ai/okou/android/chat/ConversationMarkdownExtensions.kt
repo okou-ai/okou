@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import java.util.IdentityHashMap
 import org.commonmark.Extension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -7,6 +8,7 @@ import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.Block
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Emphasis
 import org.commonmark.node.ListItem
@@ -153,7 +155,7 @@ private fun isCjkPunctuation(codePoint: Int): Boolean =
         codePoint in 0x3000..0x303F ||
         codePoint in 0xFF00..0xFFEF
 
-private val taskListPrefixRegex = Regex("""^\\?\[[xX\s]]\\?\s+""")
+private val taskListPrefixRegex = Regex("""^\\?\[[xX\s]\\?]\s+""")
 
 internal fun fixTaskListSourceSpans(document: Node, source: String): Node =
     TaskListSourceSpanPostProcessor(source).process(document)
@@ -270,9 +272,12 @@ private fun computeCjkDelimiterFlanking(before: Int, after: Int): Pair<Boolean, 
     return (standardLeft || cjkLeft) to (standardRight || cjkRight)
 }
 
+private const val MaxCjkInlineNesting = 100
+
 private object CjkDelimiterPostProcessor : PostProcessor {
     private class Entry(
         val node: CjkDelimiter,
+        val order: Int,
         var prev: Entry? = null,
         var next: Entry? = null,
     )
@@ -288,25 +293,35 @@ private object CjkDelimiterPostProcessor : PostProcessor {
         return node
     }
 
-    private fun processContainer(parent: Node) {
+    private fun processContainer(parent: Node): Int {
         var child = parent.firstChild
         var head: Entry? = null
         var tail: Entry? = null
+        var nextOrder = 0
+        var maxChildDepth = 0
+        var nestingDepths: IdentityHashMap<Node, Int>? = null
         while (child != null) {
             val next = child.next
             if (child.firstChild != null) {
-                processContainer(child)
+                val depth = processContainer(child)
+                if (child !is Block) {
+                    val containerDepth = depth + 1
+                    (nestingDepths ?: IdentityHashMap<Node, Int>().also { nestingDepths = it })[
+                        child] = containerDepth
+                    if (containerDepth > maxChildDepth) maxChildDepth = containerDepth
+                }
             }
             if (child is CjkDelimiter) {
-                val entry = Entry(child, prev = tail)
+                val entry = Entry(child, order = nextOrder++, prev = tail)
                 if (tail != null) tail.next = entry else head = entry
                 tail = entry
             }
             child = next
         }
-        if (head == null) return
+        if (head == null) return if (parent is Block) 0 else maxChildDepth
 
-        val openersBottom = mutableMapOf<OpenerBottomKey, Entry?>()
+        val depths = nestingDepths ?: IdentityHashMap()
+        val openersBottom = mutableMapOf<OpenerBottomKey, Int>()
         var closer: Entry? = head
         while (closer != null) {
             if (!closer.node.canClose) {
@@ -320,10 +335,16 @@ private object CjkDelimiterPostProcessor : PostProcessor {
                     closerNode.originalLength % 3,
                     closerNode.canOpen,
                 )
-            val bottom = openersBottom[key]
+            val bottomOrder = openersBottom[key] ?: -1
             var opener = closer.prev
+            var scanEnd: Node = closerNode
+            var maxInnerDepth = 0
             var matched: Entry? = null
-            while (opener != null && opener !== bottom) {
+            while (opener != null && opener.order > bottomOrder) {
+                maxInnerDepth =
+                    maxOf(maxInnerDepth, nestingDepthOfSiblings(opener.node.next, scanEnd, depths))
+                scanEnd = opener.node
+                if (maxInnerDepth >= MaxCjkInlineNesting) break
                 val openerNode = opener.node
                 if (
                     openerNode.marker == closerNode.marker &&
@@ -337,7 +358,7 @@ private object CjkDelimiterPostProcessor : PostProcessor {
             }
 
             if (matched == null) {
-                openersBottom[key] = closer.prev
+                closer.prev?.let { prev -> openersBottom[key] = maxOf(bottomOrder, prev.order) }
                 val nextCloser = closer.next
                 if (!closerNode.canOpen) {
                     head = removeEntry(head, closer)
@@ -381,6 +402,9 @@ private object CjkDelimiterPostProcessor : PostProcessor {
             wrapper.sourceSpans = spans.sourceSpans
             mergeAdjacentTextChildren(wrapper)
             openerNode.insertAfter(wrapper)
+            val wrapperDepth = maxInnerDepth + 1
+            depths[wrapper] = wrapperDepth
+            if (wrapperDepth > maxChildDepth) maxChildDepth = wrapperDepth
 
             removeEntriesBetween(matched, closer)
             openerNode.length -= useDelims
@@ -410,6 +434,22 @@ private object CjkDelimiterPostProcessor : PostProcessor {
             remaining = next
         }
         mergeAdjacentTextChildren(parent)
+        return if (parent is Block) 0 else maxChildDepth
+    }
+
+    private fun nestingDepthOfSiblings(
+        first: Node?,
+        exclusiveEnd: Node,
+        depths: IdentityHashMap<Node, Int>,
+    ): Int {
+        var maxDepth = 0
+        var current = first
+        while (current != null && current !== exclusiveEnd) {
+            val depth = depths[current] ?: 0
+            if (depth > maxDepth) maxDepth = depth
+            current = current.next
+        }
+        return maxDepth
     }
 
     private fun canMatchDelimiters(opener: CjkDelimiter, closer: CjkDelimiter): Boolean {

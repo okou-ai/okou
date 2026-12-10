@@ -657,6 +657,52 @@ class ConversationMarkdownSyntaxTest {
         assertEquals(1, opened.size)
     }
 
+    @Test
+    fun cjkDelimiterProcessorCapsDeepNestingAndStaysLinearOnInterleavedDelimiters() {
+        val deepNested = "中 " + "*a ".repeat(250) + "a*".repeat(250) + " **「后续」**"
+        val deepRun = "中 " + "*".repeat(250) + "a" + "*".repeat(250)
+        val interleaved = "中 " + "* ".repeat(500) + "a~~ * ".repeat(500)
+
+        val deepDoc = parseHistoryMarkdownDocument(deepNested)
+        assertEquals(100, maxInlineDepth(deepDoc))
+        assertTrue(hasStrongEmphasis(deepDoc))
+
+        for (source in listOf(deepNested, deepRun, interleaved)) {
+            val doc = parseHistoryMarkdownDocument(source)
+            assertTrue(maxInlineDepth(doc) <= 100)
+            assertTrue(conversationMarkdownForCopy(source, imageLabel = "Image").isNotEmpty())
+            assertEquals(source, styleInstructionsMarkdown(source).text)
+            val excerpt = workspaceSearchMarkdownExcerpt(source, emptyList())
+            assertTrue(excerpt.text.isNotEmpty())
+        }
+    }
+
+    private fun maxInlineDepth(node: org.commonmark.node.Node, depth: Int = 0): Int {
+        val nextDepth =
+            when {
+                node is org.commonmark.node.Block -> 0
+                node.firstChild != null -> depth + 1
+                else -> depth
+            }
+        var max = nextDepth
+        var child = node.firstChild
+        while (child != null) {
+            max = maxOf(max, maxInlineDepth(child, nextDepth))
+            child = child.next
+        }
+        return max
+    }
+
+    private fun hasStrongEmphasis(node: org.commonmark.node.Node): Boolean {
+        if (node is org.commonmark.node.StrongEmphasis) return true
+        var child = node.firstChild
+        while (child != null) {
+            if (hasStrongEmphasis(child)) return true
+            child = child.next
+        }
+        return false
+    }
+
     private fun SemanticsNodeInteraction.annotatedText(): AnnotatedString =
         fetchSemanticsNode().config[SemanticsProperties.Text].single()
 
