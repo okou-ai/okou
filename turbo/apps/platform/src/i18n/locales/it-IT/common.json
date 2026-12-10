@@ -3838,6 +3838,67 @@
       "unavailable": "Autorizzazione non disponibile",
       "waiting": "In attesa di autorizzazione"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Tutti gli esempi",
+        "booking": "Prenotazioni",
+        "product": "Siti di prodotto",
+        "services": "Consulenze",
+        "shop": "Acquisti"
+      },
+      "categoryLabel": "Scopo del sito",
+      "empty": "Nessun esempio corrispondente",
+      "items": {
+        "black-slabs": {
+          "prompt": "Crea un sito per un software gestionale con storie di clienti, prezzi e un modo per prenotare una demo.",
+          "title": "Demo di software"
+        },
+        "blueprint-grid": {
+          "prompt": "Crea un sito che presenti il circolo di padel e permetta ai giocatori di prenotare un campo o una lezione.",
+          "title": "Prenota campi e lezioni"
+        },
+        "coastal-hotel": {
+          "prompt": "Crea una pagina prodotto che spieghi le funzioni, confronti i piani e inviti a iniziare una prova gratuita.",
+          "title": "Piani e prove gratuite"
+        },
+        "dot-matrix": {
+          "prompt": "Crea il sito di uno studio di branding che presenti i nostri servizi e inviti i potenziali clienti a prenotare una consulenza.",
+          "title": "Consulenze di branding"
+        },
+        "frame-stack": {
+          "prompt": "Crea un sito che illustri le funzioni principali del prodotto e inviti a provarlo gratis.",
+          "title": "Tour delle funzioni"
+        },
+        "frosted-scatter": {
+          "prompt": "Crea un sito di prodotto con storie dei clienti illustrate da foto e prezzi facili da trovare.",
+          "title": "Storie dei clienti in foto"
+        },
+        "gallery-wall": {
+          "prompt": "Crea una pagina che presenti i prodotti della collezione e inviti a scoprirla per intero.",
+          "title": "Esplorare una collezione"
+        },
+        "glass-bloom": {
+          "prompt": "Crea una pagina prodotto con le funzioni principali, i prezzi e le risposte alle domande frequenti.",
+          "title": "Panoramica e FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Crea una pagina prodotto con una selezione di progetti presentati come casi di studio e un link ai prezzi.",
+          "title": "Casi di studio"
+        },
+        "sticker-pop": {
+          "prompt": "Crea una pagina di lancio che presenti il nuovo prodotto e inviti i visitatori a iscriversi.",
+          "title": "Lancio e iscrizioni"
+        },
+        "warm-cards": {
+          "prompt": "Crea un sito di prodotto con un vantaggio per scheda, esempi dei clienti e un link ai prezzi.",
+          "title": "I vantaggi del prodotto"
+        }
+      },
+      "reset": "Mostra tutti gli esempi",
+      "search": "Cerca esempi",
+      "title": "Esempi di siti web",
+      "use": "Usa questo esempio"
+    },
     "workflows": {
       "named": "Flusso di lavoro {{title}}",
       "open": "Apri flusso di lavoro {{title}}"

@@ -3,6 +3,7 @@ import { sendComposerMessage } from "./chat-composer-template-gallery-test-helpe
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -130,6 +131,38 @@ test("capability-home-page-009 Moving focus from Create to Workflow selects the 
   await user.keyboard("{Enter}");
   await screen.findByRole("region", { name: "Schedule a task" });
   expect(workflow).toHaveAttribute("aria-selected", "true");
+});
+
+test("capability-home-page-031 Without capability tabs, Workflow's cover offers its kinds as tabs and a kind's own choice opens only that kind", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerTrayCategories]: true },
+  });
+  await screen.findByRole("region", { name: "Find people" });
+  await cover("Workflow");
+  const kinds = await screen.findByRole("tablist", { name: "Workflow" });
+  await screen.findByRole("region", { name: "Schedule a task" });
+  expect(queryFastControl("tab", "Create")).toBeNull();
+  const triggers = await findFastControl("tab", "Triggers", kinds);
+  click(triggers);
+  await waitFor(() => {
+    expect(triggers).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.queryByRole("region", { name: "Schedule a task" }),
+    ).toBeNull();
+  });
+  await closeTray();
+
+  const workflow = await screen.findByRole("region", { name: "Workflow" });
+  click(await findFastControl("button", "Advanced workflows", workflow));
+  await screen.findByRole("region", { name: "Advanced workflows" });
+  // The card has given way to the tray, which keeps Workflow's name.
+  const tray = screen.getByRole("region", { name: "Workflow" });
+  expect(screen.queryByRole("tablist", { name: "Workflow" })).toBeNull();
+  await expect(
+    findFastControl("button", "All capabilities", tray),
+  ).resolves.toBeInTheDocument();
 });
 
 test("capability-home-page-006 Leaving Presentation for Find people sends the editor's text as an ordinary chat message", async () => {

@@ -1,6 +1,12 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
+import { TabsContent } from "@okouai/ui";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import {
+  CATEGORY_FILTER_BODY,
+  TemplateCategoryFilter,
+} from "./template-category-filter.tsx";
 import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
@@ -227,16 +233,24 @@ function ComposerTemplateShelf({
   );
 }
 
-function ComposerDocumentTemplateRail({
-  signals,
-  templates,
-  items,
-  isLoading,
-}: {
+type DocumentCategory =
+  "all" | "custom" | BuiltinDocumentTemplateItem["category"];
+
+interface DocumentTemplateRailProps {
   readonly signals: ComposerSignals;
   readonly templates: readonly UserTemplateCatalogEntry[];
   readonly items: readonly BuiltinDocumentTemplateItem[];
-  readonly isLoading: boolean;
+  readonly isLoading?: boolean;
+}
+
+function ComposerDocumentTemplateRail({
+  signals,
+  category = "all",
+  templates,
+  items,
+  isLoading = false,
+}: DocumentTemplateRailProps & {
+  readonly category?: DocumentCategory;
 }) {
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplate$);
@@ -245,17 +259,21 @@ function ComposerDocumentTemplateRail({
   const pageSignal = useGet(pageSignal$);
   return (
     <ComposerRail
-      rail="templates:document:all"
+      rail={`templates:document:${category}`}
       itemWidth={200}
       items={[
-        <TemplateImportCard
-          key="import"
-          signals={signals}
-          kind="document"
-          onImported={() => {
-            setMode(null);
-          }}
-        />,
+        ...(category === "all"
+          ? [
+              <TemplateImportCard
+                key="import"
+                signals={signals}
+                kind="document"
+                onImported={() => {
+                  setMode(null);
+                }}
+              />,
+            ]
+          : []),
         ...templates.map((template) => {
           return (
             <ComposerTemplateCover
@@ -354,6 +372,92 @@ function ComposerDocumentRecommendations({
         items={builtinCatalog?.documents ?? []}
         isLoading={builtinLoading}
       />
+    </div>
+  );
+}
+
+/**
+ * Document's covers sorted into the catalog's categories, with Custom for the
+ * member's own uploads when there are any. The categories narrow the covers
+ * from one line above their window.
+ */
+export function ComposerDocumentTemplateCategories({
+  signals,
+}: {
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
+  const templates = useCustomTemplateRecommendations(signals, "document");
+  const { catalog, isLoading } = useBuiltinTemplateCatalog();
+  const items = catalog?.documents ?? [];
+  // The catalog grants management only to the uploader, including their
+  // organization-visible templates. Colleagues' shared documents stay in All.
+  const owned = templates.filter((template) => {
+    return template.canManage;
+  });
+  const categories = new Set(
+    items.map((item) => {
+      return item.category;
+    }),
+  );
+  const panels = [
+    { category: "all" as const, templates, items, isLoading },
+    ...(owned.length > 0
+      ? [{ category: "custom" as const, templates: owned, items: [] }]
+      : []),
+    ...Array.from(categories, (category) => {
+      return {
+        category,
+        templates: [],
+        items: items.filter((item) => {
+          return item.category === category;
+        }),
+      };
+    }),
+  ];
+  const categoryLabels = {
+    ...t(
+      ($) => {
+        return $.documentTemplates.categories;
+      },
+      { returnObjects: true },
+    ),
+    custom: t(($) => {
+      return $.templates.custom;
+    }),
+  };
+  return (
+    <div
+      role="group"
+      aria-label={t(($) => {
+        return $.chat.taskChips.shelf.document;
+      })}
+      aria-busy={isLoading || undefined}
+      className="flex min-w-0 flex-col"
+    >
+      <TemplateCategoryFilter
+        defaultValue="all"
+        label={t(($) => {
+          return $.ideation.categoryFilter;
+        })}
+        categories={panels.map(({ category }) => {
+          return { value: category, label: categoryLabels[category] };
+        })}
+      >
+        {panels.map((panel) => {
+          return (
+            <TabsContent
+              key={panel.category}
+              value={panel.category}
+              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+            >
+              <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
+                <ComposerDocumentTemplateRail signals={signals} {...panel} />
+              </CapabilityTrayBody>
+            </TabsContent>
+          );
+        })}
+      </TemplateCategoryFilter>
     </div>
   );
 }

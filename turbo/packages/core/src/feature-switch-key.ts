@@ -10,6 +10,7 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerPlaceholder = "composerPlaceholder",
   ComposerImageModelPicker = "composerImageModelPicker",
+  ComposerTrayCategories = "composerTrayCategories",
   ComposerReport = "composerReport",
   ExpandedImageModels = "expandedImageModels",
   PhoneUse = "_phoneUse",

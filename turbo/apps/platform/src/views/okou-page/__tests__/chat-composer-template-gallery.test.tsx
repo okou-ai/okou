@@ -2,7 +2,10 @@ import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
-import { findAction } from "./connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import {
   captureTemplateSubmission,
@@ -12,8 +15,10 @@ import {
 } from "./template-submission-fixtures.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { getNamedButton } from "./chat-attachment-test-helpers.ts";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
+  openCreateTab,
   openTemplateRecommendations,
   createTemplateGalleryHelpers,
   expectInlineTemplate,
@@ -21,6 +26,7 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import {
   chatThreadDraftContract,
@@ -155,23 +161,49 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(text: string, path = "/") {
+async function draft(text: string, trayCategories = false) {
   const chat = mockTemplateChat();
-  await setupPage({ context, path });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerTrayCategories]: trayCategories,
+    },
+  });
   const editor = await findComposerEditor();
   await fill(editor, text);
   return { chat, editor };
 }
 
-async function documentPicker() {
-  return within(await openTemplateRecommendations("Document"));
-}
-
 test("chat-composer-document-templates-002 sends Sidebar report with the existing brief only after submission", async () => {
   const brief = "Explain this proposal to my client.";
-  const { chat, editor } = await draft(brief);
-  const picker = await documentPicker();
-  click(picker.getByLabelText("Use template Sidebar report"));
+  const { chat, editor } = await draft(brief, true);
+  const picker = within(await openCreateTab("Document"));
+  const categories = within(
+    await picker.findByRole("tablist", { name: "Filter by category" }),
+  );
+  expect(categories.getByText("All", { exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  click(categories.getByText("Invoice", { exact: true }));
+  await expect(
+    picker.findByLabelText("Use template Itemized invoice"),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      picker.queryByLabelText("Use template Content brief"),
+    ).not.toBeInTheDocument();
+    expect(
+      picker.queryByLabelText("Import your own document"),
+    ).not.toBeInTheDocument();
+  });
+  click(categories.getByText("All", { exact: true }));
+  await expect(
+    picker.findByLabelText("Use template Content brief"),
+  ).resolves.toBeInTheDocument();
+  click(categories.getByText("Reports", { exact: true }));
+  click(await picker.findByLabelText("Use template Sidebar report"));
   await expectInlineTemplate("Sidebar report");
   expect(within(editor).getByText(brief, { exact: true })).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -203,8 +235,39 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
   });
 });
 
+test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
+  await draft("Keep this draft", true);
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  expect(
+    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
+  ).not.toBeInTheDocument();
+  click(await findAction("tab", "Document", types));
+  const picker = await screen.findByRole("group", {
+    name: "Document templates",
+  });
+  await within(picker).findByRole("tablist", { name: "Filter by category" });
+  expect(getAction("tab", "Document", types)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+
+  // The close control ends the tabs' row; the home's cards come back.
+  click(getNamedButton("All capabilities"));
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(getNamedButton("Document", create));
+  await screen.findByRole("tablist", { name: "Filter by category" });
+  // The card has given way to the tray, which keeps Create's name.
+  const tray = screen.getByRole("region", { name: "Create" });
+  expect(getNamedButton("All capabilities", tray)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("tablist", { name: "Create" }),
+  ).not.toBeInTheDocument();
+  expect(within(tray).queryByText("Document", { exact: true })).toBeNull();
+});
+
 async function openDocumentTray() {
-  const { editor } = await draft("Keep this draft", "/");
+  const { editor } = await draft("Keep this draft");
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Document", create));
   return editor;
@@ -229,6 +292,7 @@ test("chat-composer-document-templates-004 opens the document recommendation pre
 
 test("chat-composer-document-templates-005 attaches Itemized invoice directly from the tray", async () => {
   const editor = await openDocumentTray();
+  expect(screen.queryByLabelText("Filter by category")).not.toBeInTheDocument();
   click(await screen.findByLabelText("Use template Itemized invoice"));
   const attachment = await expectInlineTemplate("Itemized invoice");
   expect(editor).toContainElement(attachment);

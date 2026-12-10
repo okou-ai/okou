@@ -743,13 +743,17 @@ export function createComposerSignals(
     createComposerFeedbackModel(),
   );
   const create = createComposerCreateSignals(workflowComposer, ui);
-  const taskChips = createComposerTaskChipsSignals(create, {
-    insertTemplate$: workflowComposer.insertTemplate$,
-    insertPrompt$: workflowComposer.replacePromptText$,
-    clearPrompt$: workflowComposer.clearUnchangedPrompt$,
-    focusEditor$: workflowComposer.focus$,
-    saveDraft$: options.draft.save$,
-  });
+  const taskChips = createComposerTaskChipsSignals(
+    create,
+    {
+      insertTemplate$: workflowComposer.insertTemplate$,
+      insertPrompt$: workflowComposer.replacePromptText$,
+      clearPrompt$: workflowComposer.clearUnchangedPrompt$,
+      focusEditor$: workflowComposer.focus$,
+      saveDraft$: options.draft.save$,
+    },
+    workflowComposer.editor,
+  );
   const voice = createComposerVoiceInput(options, workflowComposer);
   const submission = createComposerSubmissionSignals(
     options,

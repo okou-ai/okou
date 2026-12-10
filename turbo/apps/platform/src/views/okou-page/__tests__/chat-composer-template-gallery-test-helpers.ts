@@ -47,6 +47,27 @@ export async function openTemplateRecommendations(
   });
 }
 
+/**
+ * With the tray categories switch, Create opened as a whole offers its types
+ * as the tray's tabs. Opens `task`'s tab and returns its panel.
+ */
+export async function openCreateTab(
+  task: "Presentation" | "Document" | "Website" | "Image",
+): Promise<HTMLElement> {
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  const tab = queryAllByRoleFast("tab", types).find((candidate) => {
+    return candidate.textContent?.trim() === task;
+  });
+  if (!tab) {
+    throw new Error(`Expected creation type ${task}`);
+  }
+  if (tab.getAttribute("aria-selected") !== "true") {
+    click(tab);
+  }
+  return await screen.findByRole("tabpanel", { name: task });
+}
+
 function presentationHtml(slideTitles: readonly string[]): string {
   return `<!doctype html><html><body>${slideTitles
     .map((title, index) => {

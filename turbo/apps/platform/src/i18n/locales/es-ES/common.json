@@ -3838,6 +3838,67 @@
       "unavailable": "Autorización no disponible",
       "waiting": "Esperando autorización"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Todos los ejemplos",
+        "booking": "Reservas",
+        "product": "Sitios de producto",
+        "services": "Consultoría",
+        "shop": "Compras"
+      },
+      "categoryLabel": "Finalidad del sitio",
+      "empty": "No hay ejemplos que coincidan",
+      "items": {
+        "black-slabs": {
+          "prompt": "Crea un sitio de software de operaciones con historias de clientes, precios y un enlace para reservar una demostración.",
+          "title": "Demo de software"
+        },
+        "blueprint-grid": {
+          "prompt": "Crea un sitio para un club de pádel donde se pueda conocer el club y reservar una pista o una clase.",
+          "title": "Pistas y clases de pádel"
+        },
+        "coastal-hotel": {
+          "prompt": "Crea una página de producto que explique las funciones, compare los planes e invite a iniciar una prueba gratuita.",
+          "title": "Planes y prueba gratis"
+        },
+        "dot-matrix": {
+          "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
+          "title": "Consultoría de marca"
+        },
+        "frame-stack": {
+          "prompt": "Crea un sitio que muestre paso a paso las funciones principales del producto e invite a probarlo gratis.",
+          "title": "Tour de funciones"
+        },
+        "frosted-scatter": {
+          "prompt": "Crea una web de producto con historias de clientes ilustradas con fotos y precios fáciles de encontrar.",
+          "title": "Historias en fotos"
+        },
+        "gallery-wall": {
+          "prompt": "Crea una página que muestre los productos de una colección e invite a explorarla entera.",
+          "title": "Explorar una colección"
+        },
+        "glass-bloom": {
+          "prompt": "Crea una página de producto con funciones destacadas, precios y respuestas a las preguntas frecuentes.",
+          "title": "Producto y FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Crea una página de producto que presente proyectos seleccionados como casos prácticos e incluya un enlace a los precios.",
+          "title": "Casos prácticos"
+        },
+        "sticker-pop": {
+          "prompt": "Crea una página que presente un producto nuevo e invite a registrarse.",
+          "title": "Lanzamiento y registro"
+        },
+        "warm-cards": {
+          "prompt": "Crea un sitio de producto con una ventaja por tarjeta, ejemplos de clientes y un enlace a los precios.",
+          "title": "Ventajas del producto"
+        }
+      },
+      "reset": "Ver todos los ejemplos",
+      "search": "Buscar ejemplos",
+      "title": "Ejemplos de sitios web",
+      "use": "Usar este ejemplo"
+    },
     "workflows": {
       "named": "Flujo de trabajo {{title}}",
       "open": "Abrir flujo de trabajo {{title}}"

@@ -3780,6 +3780,67 @@
       "unavailable": "Authorization unavailable",
       "waiting": "Waiting for authorization"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "All examples",
+        "booking": "Booking",
+        "product": "Product sites",
+        "services": "Services",
+        "shop": "Shopping"
+      },
+      "categoryLabel": "Website purpose",
+      "empty": "No matching examples",
+      "items": {
+        "black-slabs": {
+          "prompt": "Build a product site for operations software with customer stories, pricing, and a way to book a demo.",
+          "title": "Enterprise software demo"
+        },
+        "blueprint-grid": {
+          "prompt": "Build a padel club website where players can explore the club, book a court, or book a lesson.",
+          "title": "Court and lesson booking"
+        },
+        "coastal-hotel": {
+          "prompt": "Create a product landing page that explains the features, compares plans, and invites visitors to start a free trial.",
+          "title": "Plans and free trials"
+        },
+        "dot-matrix": {
+          "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
+          "title": "Brand studio consulting"
+        },
+        "frame-stack": {
+          "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
+          "title": "Product feature tour"
+        },
+        "frosted-scatter": {
+          "prompt": "Create a product site that pairs customer stories with photos and makes pricing easy to find.",
+          "title": "Customer photo stories"
+        },
+        "gallery-wall": {
+          "prompt": "Build a product collection page that shows the items and guides visitors to browse the collection.",
+          "title": "Shop a collection"
+        },
+        "glass-bloom": {
+          "prompt": "Build a product landing page with feature highlights, pricing, and answers to common questions.",
+          "title": "Product intro and FAQ"
+        },
+        "serif-stack": {
+          "prompt": "Create a product page that presents selected projects as case studies and links to pricing.",
+          "title": "Product case studies"
+        },
+        "sticker-pop": {
+          "prompt": "Create a launch page that introduces the new product and invites visitors to sign up.",
+          "title": "Launch page and signup"
+        },
+        "warm-cards": {
+          "prompt": "Create a product website with one key benefit per card, customer examples, and a link to pricing.",
+          "title": "Key product benefits"
+        }
+      },
+      "reset": "Show all examples",
+      "search": "Search examples",
+      "title": "Website examples",
+      "use": "Use this example"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Open workflow {{title}}"

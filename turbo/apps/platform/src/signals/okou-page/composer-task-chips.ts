@@ -1,7 +1,11 @@
+import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
 import { command, computed, state } from "ccstate";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ComposerTemplateAttachment } from "./tiptap-workflow-composer.ts";
+import type {
+  ComposerTemplateAttachment,
+  WorkflowComposerSignals,
+} from "./tiptap-workflow-composer.ts";
 import type { WorkflowRecommendationActions } from "./composer-workflow-recommendations.ts";
 import type {
   ComposerCreateMode,
@@ -25,6 +29,7 @@ function isComposerGeneralTask(
 export function createComposerTaskChipsSignals(
   create: ComposerCreateSignals,
   workflowActions: WorkflowRecommendationActions,
+  editor: WorkflowComposerSignals["editor"],
 ) {
   const internalGeneralTask$ = state<
     "workflow" | "website" | "visualization" | null
@@ -132,6 +137,11 @@ export function createComposerTaskChipsSignals(
     openTask$,
     selectTemplate$,
     visualization,
+    websiteExamples: createWebsiteExampleSignals(
+      editor,
+      workflowActions.insertTemplate$,
+      home.useWebsiteExample$,
+    ),
   };
 }
 

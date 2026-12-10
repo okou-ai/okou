@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   BookOpenCheck,
   Building2,
   ChartNoAxesCombined,
+  Clock,
   Handshake,
   Link2,
   Megaphone,
@@ -15,20 +16,22 @@ import {
   Podcast,
   Search,
   SlidersHorizontal,
+  Workflow,
   X,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import {
   Button,
   cn,
-  ScrollArea,
-  ScrollBar,
   SegmentControl,
   SegmentControlItem,
   surfaceVariants,
   Tabs,
   TabsContent,
 } from "@okouai/ui";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeCapability,
@@ -46,7 +49,12 @@ import {
 import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ComposerTaskTemplates } from "./composer-task-chips.tsx";
+import {
+  ComposerDocumentTemplateCategories,
+  ComposerTaskTemplates,
+} from "./composer-task-chips.tsx";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
   ComposerRail,
@@ -58,6 +66,7 @@ import {
   useComposerCapabilities,
   useCreateTabs,
 } from "./composer-capabilities.ts";
+import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 
 import {
   QuickActionsBody,
@@ -159,6 +168,21 @@ const CAPABILITY_TAB_INDICATOR = cn(
   "after:absolute after:bottom-0 after:left-full after:size-4 after:bg-[radial-gradient(circle_at_100%_0,transparent_15.5px,var(--capability-tray)_16px)]",
   "motion-safe:transition-[left,width] motion-safe:duration-300 motion-safe:ease-capability",
 );
+
+/** The tray slides up from behind the composer in its own tint. */
+const CAPABILITY_TRAY = cn(
+  "flex min-w-0 flex-col motion-safe:animate-capability-tray-in",
+  "[--capability-tray:color-mix(in_oklab,var(--color-foreground)_3%,var(--color-card))]",
+);
+/** The tray's tinted surface, under its tabs or on its own. */
+const CAPABILITY_TRAY_SURFACE =
+  "relative flex min-w-0 flex-col gap-4 rounded-t-3xl bg-(--capability-tray) px-4 pt-4 pb-10 outline-none sm:px-5";
+/**
+ * The corner squares as the indicator arrives at the first tab and rounds
+ * again as it leaves, on the indicator's own timing.
+ */
+const CAPABILITY_TRAY_CORNER =
+  "motion-safe:transition-[border-top-left-radius] motion-safe:duration-300 motion-safe:ease-capability";
 
 /**
  * The types are the shared segment control's trackless variant: the tray's
@@ -268,21 +292,36 @@ function CapabilityTabs({
  * composer sits on it and the covers keep the picker's own hairline, so it
  * needs no line to separate it from the page. The tint is one mix, so it holds
  * in Dark, where the ink is light.
- *
- * Its capability tabs sit on its top edge, the open one in its tint; the tray
- * is that tab's panel.
  */
-export function CapabilityTray({
-  signals,
-  selected,
-  closeButton,
-  className,
-}: {
+export function CapabilityTray(props: CapabilityTrayProps) {
+  const categories =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.ComposerTrayCategories
+    ] === true;
+  return categories ? (
+    <KindTabsTray {...props} />
+  ) : (
+    <CapabilityTabsTray {...props} />
+  );
+}
+
+interface CapabilityTrayProps {
   readonly signals: ComposerSignals;
   readonly selected: HomeTask;
   readonly closeButton: ReactNode;
   readonly className: string;
-}) {
+}
+
+/**
+ * The tray under its capability tabs, which sit on its top edge with the open
+ * one in its tint; the tray is that tab's panel.
+ */
+function CapabilityTabsTray({
+  signals,
+  selected,
+  closeButton,
+  className,
+}: CapabilityTrayProps) {
   const { t } = useTranslation();
   const tabs = useComposerCapabilities(signals);
   const open = useSet(signals.taskChips.home.openCapability$);
@@ -302,11 +341,7 @@ export function CapabilityTray({
         }
         detach(open(value, pageSignal), Reason.DomCallback);
       }}
-      className={cn(
-        "flex min-w-0 flex-col motion-safe:animate-capability-tray-in",
-        "[--capability-tray:color-mix(in_oklab,var(--color-foreground)_3%,var(--color-card))]",
-        className,
-      )}
+      className={cn(CAPABILITY_TRAY, className)}
     >
       <TabsPrimitive.List
         aria-label={t(($) => {
@@ -330,10 +365,8 @@ export function CapabilityTray({
         value={group}
         data-slot="capability-tray"
         className={cn(
-          "relative flex min-w-0 flex-col gap-4 rounded-t-3xl bg-(--capability-tray) px-4 pt-4 pb-10 outline-none sm:px-5",
-          // The corner squares as the indicator arrives at the first tab and
-          // rounds again as it leaves, on the indicator's own timing.
-          "motion-safe:transition-[border-top-left-radius] motion-safe:duration-300 motion-safe:ease-capability",
+          CAPABILITY_TRAY_SURFACE,
+          CAPABILITY_TRAY_CORNER,
           group === "search" && "rounded-tl-none",
         )}
       >
@@ -363,33 +396,12 @@ export function CapabilityTray({
             kind={selected}
             headerAction={closeButton}
           />
-        ) : selected === "report" ? (
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.chat.composer.create.reportPrompt;
-            })}
-          </p>
         ) : (
-          <CapabilityTrayBody
-            key={
-              selected === "quickActions"
-                ? (quickActions.selected ?? selected)
-                : selected
-            }
-          >
-            {selected === "quickActions" ? (
-              quickActions.selected && (
-                <QuickActionsBody
-                  model={quickActions}
-                  tool={quickActions.selected}
-                />
-              )
-            ) : selected === "workflow" ? (
-              <HomeWorkflowSuggestions signals={signals} />
-            ) : (
-              <ComposerTaskTemplates signals={signals} selected={selected} />
-            )}
-          </CapabilityTrayBody>
+          <CapabilityChoices
+            signals={signals}
+            selected={selected}
+            quickActions={quickActions}
+          />
         )}
       </TabsContent>
     </Tabs>
@@ -397,39 +409,226 @@ export function CapabilityTray({
 }
 
 /**
- * The tray's choices, in one window that keeps the same height for every
- * capability and type, so switching between them changes what is in the tray
- * and never moves the greeting above it. 240px above the tray's foot is what
- * Find people's two rows of cards take; a catalog taller than that scrolls
- * down inside the window instead of running sideways. Each type opens at its
- * top, so the window is keyed by the type it shows.
- *
- * The window runs down through the tray's bottom padding to the tray's foot,
- * which tucks under the composer: a row that does not fit slides under the
- * composer's edge, the way the page's own scroller does, rather than being cut
- * or faded short of it. The same padding sits inside the window instead, so a
- * window that fits, and one scrolled to its end, still stops its last row where
- * the tray's padding would. `ScrollArea.Root` stops at the top of that bottom
- * padding (`h-61`, 244px) while the viewport extends 40px past it (`h-71`,
- * 284px), so the overlay scrollbar track stays above the composer without any
- * per-caller offset override.
- *
- * The window also bleeds through the tray's side padding and puts it back
- * inside, so the overlay scrollbar sits in the tray's gutter rather than over
- * the covers. The 4px at the top is the room a card's focus ring needs, kept
- * inside the clip, and the window keeps its scroll to itself at either end.
+ * The tray without capability tabs: whichever entry opened it already named
+ * the capability. Create or Workflow opened as a whole offers its kinds as the
+ * tray's top-edge tabs, drawn as the capability tabs were, and the tray is the
+ * open tab's panel; a kind opened directly, from a card's choice or a type the
+ * slash search found, has the tray to itself. Either way the panel holds only
+ * that kind's choices, without a name over them, and the close control ends
+ * the top row whether or not tabs share it. With no header row, the panel
+ * gives that row's height to its window. Document and Website narrow their
+ * choices from a line of their own categories.
  */
-function CapabilityTrayBody({ children }: { readonly children: ReactNode }) {
+function KindTabsTray({
+  signals,
+  selected,
+  closeButton,
+  className,
+}: CapabilityTrayProps) {
+  const offered = useGet(signals.taskChips.home.kindTabs$);
+  const kinds = useTrayKinds(signals, selected);
+  const quickActions = useQuickActions(signals, selected === "quickActions");
+  const trayClassName = cn(
+    CAPABILITY_TRAY,
+    // Quick actions keep their tools in a row above the window.
+    selected === "quickActions"
+      ? "[--capability-tray-body:15.25rem]"
+      : "[--capability-tray-body:18.25rem]",
+    className,
+  );
+  const choices =
+    selected === "search" || selected === "research" ? (
+      <HomeExploreSuggestions signals={signals} kind={selected} />
+    ) : selected === "document" ? (
+      <ComposerDocumentTemplateCategories signals={signals} />
+    ) : selected === "website" ? (
+      <ComposerWebsiteExamples signals={signals} />
+    ) : (
+      <>
+        {selected === "quickActions" && (
+          <QuickActionsToolbar model={quickActions} />
+        )}
+        <CapabilityChoices
+          signals={signals}
+          selected={selected}
+          quickActions={quickActions}
+        />
+      </>
+    );
+  const close = (
+    <div className="ml-auto flex h-10 shrink-0 items-center pl-2">
+      {closeButton}
+    </div>
+  );
+  if (!offered || kinds.tabs === null) {
+    return (
+      <section aria-label={kinds.label} className={trayClassName}>
+        <div className="flex min-w-0">{close}</div>
+        <div data-slot="capability-tray" className={CAPABILITY_TRAY_SURFACE}>
+          {choices}
+        </div>
+      </section>
+    );
+  }
+  const { tabs } = kinds;
   return (
-    <ScrollArea.Root className="relative -mx-4 -mt-1 h-61 sm:-mx-5">
-      <ScrollArea.Viewport
-        focusable={false}
-        className="h-71 overscroll-contain px-4 pt-1 pb-10 sm:px-5"
+    <Tabs
+      value={tabs.value}
+      onValueChange={tabs.select}
+      className={trayClassName}
+    >
+      <div className="flex min-w-0 items-end">
+        <TabsPrimitive.List
+          aria-label={kinds.label}
+          // The last tab's concave corner hangs 16px past it; the end padding
+          // keeps the scroller from clipping it.
+          className="relative flex min-w-0 flex-1 items-end overflow-x-auto pr-4 [scrollbar-width:none]"
+        >
+          <TabsPrimitive.Indicator className={CAPABILITY_TAB_INDICATOR} />
+          {tabs.items.map(({ value, Icon, label }) => {
+            return (
+              <TabsPrimitive.Tab
+                key={value}
+                value={value}
+                className={CAPABILITY_TAB}
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </TabsPrimitive.Tab>
+            );
+          })}
+        </TabsPrimitive.List>
+        {close}
+      </div>
+      <TabsContent
+        value={tabs.value}
+        data-slot="capability-tray"
+        className={cn(
+          CAPABILITY_TRAY_SURFACE,
+          CAPABILITY_TRAY_CORNER,
+          tabs.value === tabs.items[0]?.value && "rounded-tl-none",
+        )}
       >
-        <ScrollArea.Content>{children}</ScrollArea.Content>
-      </ScrollArea.Viewport>
-      <ScrollBar />
-    </ScrollArea.Root>
+        {choices}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+const WORKFLOW_KIND_ICONS = {
+  scheduled: Clock,
+  triggers: Zap,
+  advanced: Workflow,
+} as const satisfies Record<HomeWorkflowKind, LucideIcon>;
+
+/**
+ * The tray's capability, which names the tray and its kinds' tabs, and the
+ * kinds a tray opened as a whole offers as those tabs: Create's types or
+ * Workflow's kinds. Explore and Quick actions have none, and Explore's cards
+ * already name their own region after the capability.
+ */
+function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
+  const { t } = useTranslation();
+  const copy = t(
+    ($) => {
+      return $.chat.capabilityHome;
+    },
+    { returnObjects: true },
+  );
+  const tasks = t(
+    ($) => {
+      return $.chat.taskChips.tasks;
+    },
+    { returnObjects: true },
+  );
+  const createTabs = useCreateTabs();
+  const openTask = useSet(signals.taskChips.home.openCreation$);
+  const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
+  const pageSignal = useGet(pageSignal$);
+  const workflowKind = useGet(signals.taskChips.home.workflowKind$);
+  if (selected === "search" || selected === "research") {
+    return { label: undefined, tabs: null };
+  }
+  if (selected === "quickActions") {
+    return { label: copy.quickActions.title, tabs: null };
+  }
+  if (selected === "workflow") {
+    return {
+      label: tasks.workflow,
+      tabs: {
+        value: workflowKind,
+        items: WORKFLOW_KINDS.map(({ kind }) => {
+          return {
+            value: kind,
+            Icon: WORKFLOW_KIND_ICONS[kind],
+            label: copy.workflow[kind].shortTitle,
+          };
+        }),
+        select: (kind: HomeWorkflowKind) => {
+          detach(openWorkflow(kind, pageSignal), Reason.DomCallback);
+        },
+      },
+    };
+  }
+  return {
+    label: copy.create.title,
+    tabs: {
+      value: selected,
+      items: createTabs.map(({ task }) => {
+        return {
+          value: task,
+          Icon: COMPOSER_CREATE_ICONS[task],
+          label: tasks[task],
+        };
+      }),
+      select: (task: ComposerTask) => {
+        detach(openTask(task, pageSignal), Reason.DomCallback);
+      },
+    },
+  };
+}
+
+/**
+ * The open kind's covers in the tray's window, keyed so each opens at its
+ * top. Report has no covers, only its prompt.
+ */
+function CapabilityChoices({
+  signals,
+  selected,
+  quickActions,
+}: {
+  readonly signals: ComposerSignals;
+  readonly selected: Exclude<HomeTask, HomeExploreKind>;
+  readonly quickActions: ReturnType<typeof useQuickActions>;
+}) {
+  const { t } = useTranslation();
+  if (selected === "report") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.composer.create.reportPrompt;
+        })}
+      </p>
+    );
+  }
+  return (
+    <CapabilityTrayBody
+      key={
+        selected === "quickActions"
+          ? (quickActions.selected ?? selected)
+          : selected
+      }
+    >
+      {selected === "quickActions" ? (
+        quickActions.selected && (
+          <QuickActionsBody model={quickActions} tool={quickActions.selected} />
+        )
+      ) : selected === "workflow" ? (
+        <HomeWorkflowSuggestions signals={signals} />
+      ) : (
+        <ComposerTaskTemplates signals={signals} selected={selected} />
+      )}
+    </CapabilityTrayBody>
   );
 }
 
@@ -472,6 +671,12 @@ function HomeActionCard({
   );
 }
 
+/**
+ * Find people's or Research's starting points. Under the capability tabs, a
+ * header line says what the capability finds and holds the tray's close
+ * control as `headerAction`; a tray that names the capability elsewhere and
+ * closes from its own top row leaves the line out and shows only the cards.
+ */
 function HomeExploreSuggestions({
   signals,
   kind,
@@ -479,7 +684,7 @@ function HomeExploreSuggestions({
 }: {
   readonly signals: ComposerSignals;
   readonly kind: HomeExploreKind;
-  readonly headerAction: ReactNode;
+  readonly headerAction?: ReactNode;
 }) {
   const { t } = useTranslation();
   const copy = t(
@@ -505,18 +710,20 @@ function HomeExploreSuggestions({
     >
       {/* The tab above names the capability, so the header line says what
           it finds instead of naming it twice. */}
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <p
-          key={kind}
-          className={cn(
-            "min-w-0 truncate pl-0.5 text-sm text-muted-foreground",
-            RAIL_ITEM_ENTER,
-          )}
-        >
-          {copy[kind].description}
-        </p>
-        {headerAction}
-      </div>
+      {headerAction !== undefined && (
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <p
+            key={kind}
+            className={cn(
+              "min-w-0 truncate pl-0.5 text-sm text-muted-foreground",
+              RAIL_ITEM_ENTER,
+            )}
+          >
+            {copy[kind].description}
+          </p>
+          {headerAction}
+        </div>
+      )}
       <CapabilityTrayBody key={kind}>
         <div className="grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3">
           {suggestions.map(({ id, title, Icon }, index) => {
