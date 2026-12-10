@@ -73,9 +73,9 @@ it("returns the rotated tokens and rejects a refresh response missing the replac
     refreshExpensifyToken(client, "refresh-0", signal),
   ).resolves.toEqual(issued);
   server.use(
-    http.post(tokenUrl, () =>
-      HttpResponse.json({ access_token: "access-2", expires_in: 7200 }),
-    ),
+    http.post(tokenUrl, () => {
+      return HttpResponse.json({ access_token: "access-2", expires_in: 7200 });
+    }),
   );
   await expect(
     refreshExpensifyToken(client, "refresh-1", signal),

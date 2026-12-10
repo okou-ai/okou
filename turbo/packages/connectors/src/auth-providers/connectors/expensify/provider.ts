@@ -9,10 +9,17 @@ import {
 export const expensifyProvider: AuthCodeConnectorAuthProvider<"expensify"> = {
   grant: {
     kind: "auth-code",
-    buildAuthUrl: ({ authClient, redirectUri, state }) =>
-      buildExpensifyAuthorizationUrl(authClient.clientId, redirectUri, state),
+    buildAuthUrl: ({ authClient, redirectUri, state }) => {
+      return buildExpensifyAuthorizationUrl(
+        authClient.clientId,
+        redirectUri,
+        state,
+      );
+    },
     async exchangeCode({ authClient, redirectUri, code, codeVerifier }) {
-      if (!codeVerifier) throw new Error("Missing Expensify PKCE verifier");
+      if (!codeVerifier) {
+        throw new Error("Missing Expensify PKCE verifier");
+      }
       const tokens = await exchangeExpensifyCode(
         authClient,
         redirectUri,

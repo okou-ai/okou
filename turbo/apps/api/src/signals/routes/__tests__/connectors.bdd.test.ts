@@ -2060,8 +2060,12 @@ describe("connectors BDD", () => {
       "expensify",
     );
     expect(accounts).toHaveLength(2);
-    const second = accounts.find((account) => account.displayName === "Second");
-    if (!second) throw new Error("Missing second Expensify connection");
+    const second = accounts.find((account) => {
+      return account.displayName === "Second";
+    });
+    if (!second) {
+      throw new Error("Missing second Expensify connection");
+    }
     expect(second).toMatchObject({ isDefault: false, externalId: null });
     await authorize("reconnect", {
       intent: "reconnect",
@@ -2073,9 +2077,13 @@ describe("connectors BDD", () => {
     );
     expect(after).toHaveLength(2);
     expect(
-      after.find((account) => account.id === first.id)?.tokenExpiresAt,
+      after.find((account) => {
+        return account.id === first.id;
+      })?.tokenExpiresAt,
     ).toBe(first.tokenExpiresAt);
-    const reconnected = after.find((account) => account.id === second.id);
+    const reconnected = after.find((account) => {
+      return account.id === second.id;
+    });
     expect(reconnected).toMatchObject({
       displayName: "Second",
       externalId: null,
