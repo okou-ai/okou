@@ -44,7 +44,7 @@ export const computerUseIllustrationImg = pageAssetUrl(
   "assets/computer-use-illustration-eecea534a3ac.png?v=568fa471",
 );
 export const computerUseInstallIllustrationImg = pageAssetUrl(
-  "assets/computer-use-install-sign-in-95dbf88a9019.webp",
+  "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
 );
 export const computerUsePermissionsIllustrationImg = pageAssetUrl(
   "assets/computer-use-permissions-online-adca1d72ee25.webp",

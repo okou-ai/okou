@@ -54,6 +54,7 @@ import {
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
+import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { openDeviceConnectionSetup$ } from "../../signals/remote-control-setup.ts";
 import {
@@ -68,6 +69,7 @@ import {
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   openRemoteDeviceRename$,
+  remoteDeviceComputerUseGuideOpen$,
   remoteDeviceCreation$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -75,6 +77,7 @@ import {
   renameRemoteDevice$,
   renameRemoteDeviceInline$,
   selectedRemoteDeviceId$,
+  setRemoteDeviceComputerUseGuideOpen$,
   setRemoteDeviceCreationOpen$,
   updateInlineDeviceRename$,
   updateRemoteDeviceAccess$,
@@ -88,6 +91,7 @@ import {
 } from "../../signals/remote-resource-detail.ts";
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
+import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import { AccessPolicyDropdown } from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
 import { RemoteDeviceConnectionActions } from "./remote-device-connection-actions.tsx";
@@ -720,10 +724,16 @@ function InlineDeviceNameForm({
   );
 }
 
-function AddDeviceConnectionActions() {
+function AddDeviceConnectionActions({
+  hasComputerUse,
+}: {
+  readonly hasComputerUse: boolean;
+}) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const [opening, openSetup] = useLoadableSet(openDeviceConnectionSetup$);
+  const computerUseGuideOpen = useGet(remoteDeviceComputerUseGuideOpen$);
+  const setComputerUseGuideOpen = useSet(setRemoteDeviceComputerUseGuideOpen$);
   const pending = opening.state === "loading";
   const items = [
     {
@@ -740,25 +750,57 @@ function AddDeviceConnectionActions() {
     },
   ];
   return (
-    <div className="flex items-center gap-1.5">
-      {items.map((item) => {
-        return (
+    <>
+      <div className="flex items-center gap-1.5">
+        {!hasComputerUse && (
           <Button
-            key={item.kind}
             type="button"
             variant="outline"
             size="sm"
             disabled={pending}
             onClick={() => {
-              detach(openSetup(item.kind, signal), Reason.DomCallback);
+              setComputerUseGuideOpen(true);
             }}
           >
             <Plus size={14} aria-hidden />
-            {item.label}
+            {t(($) => {
+              return $.remoteControlSetup.computerUse;
+            })}
           </Button>
-        );
-      })}
-    </div>
+        )}
+        {items.map((item) => {
+          return (
+            <Button
+              key={item.kind}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => {
+                detach(openSetup(item.kind, signal), Reason.DomCallback);
+              }}
+            >
+              <Plus size={14} aria-hidden />
+              {item.label}
+            </Button>
+          );
+        })}
+      </div>
+      {computerUseGuideOpen && (
+        <ComputerUseDownloadDialog
+          open
+          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+          onBack={() => {
+            setComputerUseGuideOpen(false);
+          }}
+          onOpenChange={(open) => {
+            if (!open) {
+              setComputerUseGuideOpen(false);
+            }
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -902,7 +944,11 @@ function RemoteDeviceDetails({
                 return $.remoteDevices.connections;
               })}
             </h3>
-            <AddDeviceConnectionActions />
+            <AddDeviceConnectionActions
+              hasComputerUse={device.connections.some(({ kind }) => {
+                return kind === "desktop";
+              })}
+            />
           </div>
           {device.connections.length ? (
             <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">

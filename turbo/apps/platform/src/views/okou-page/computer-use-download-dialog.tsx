@@ -95,9 +95,13 @@ function DesktopSetupVisual({
               : computerUsePermissionsIllustrationImg
           }
           alt=""
-          width={144}
-          height={144}
-          className="size-28 object-contain sm:size-36"
+          width={step === "install" ? 208 : 144}
+          height={step === "install" ? 127 : 144}
+          className={
+            step === "install"
+              ? "h-28 w-44 object-contain sm:h-32 sm:w-52"
+              : "size-28 object-contain sm:size-36"
+          }
         />
       </figure>
       {step === "install" && <DesktopDownload downloadUrl={downloadUrl} />}

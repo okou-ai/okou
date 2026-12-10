@@ -163,6 +163,11 @@ test("device cards omit connection counts and device details allow adding SSH or
   directoryRefresh.resolve();
   const personal = await screen.findByRole("dialog", { name: "Personal Mac" });
   expect(personal).toBe(createDialog);
+  const computerUseButton = await findFastControl(
+    "button",
+    "Computer use",
+    personal,
+  );
   await expect(
     findFastControl("button", "SSH", personal),
   ).resolves.toBeInTheDocument();
@@ -170,6 +175,15 @@ test("device cards omit connection counts and device details allow adding SSH or
     findFastControl("button", "VNC", personal),
   ).resolves.toBeInTheDocument();
   expect(queryFastControl("button", "Back", personal)).toBeNull();
+  click(computerUseButton);
+  const guideDialog = await screen.findByRole("dialog", {
+    name: /Install and sign in/i,
+  });
+  click(await findFastControl("button", "Cancel", guideDialog));
+  await waitFor(() => {
+    expect(guideDialog).not.toBeInTheDocument();
+  });
+  expect(personal).toBeVisible();
   click(await findFastControl("button", "Close", personal));
 
   const search = await screen.findByRole("textbox", { name: "Search devices" });
@@ -177,6 +191,13 @@ test("device cards omit connection counts and device details allow adding SSH or
   expect(queryFastControl("link", "Personal Mac")).toBeNull();
   click(await findFastControl("link", "Build Mac"));
   const sourceDialog = await screen.findByRole("dialog", { name: "Build Mac" });
+  expect(queryFastControl("button", "Computer use", sourceDialog)).toBeNull();
+  await expect(
+    findFastControl("button", "SSH", sourceDialog),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "VNC", sourceDialog),
+  ).resolves.toBeInTheDocument();
   expect(
     within(sourceDialog).queryByRole("textbox", { name: "Find connections" }),
   ).toBeNull();
