@@ -343,10 +343,7 @@ internal constructor(
         if (!conversationVisible) {
             conversationDebugRefreshedForVisit = false
         }
-        if (
-            !debugObserved ||
-                (visible == SettingsDestination.FeatureSwitches && !conversationVisible)
-        ) {
+        if (!debugObserved || visible == SettingsDestination.FeatureSwitches) {
             debugOptionsRead?.cancel()
             debugOptionsRead = null
         }
