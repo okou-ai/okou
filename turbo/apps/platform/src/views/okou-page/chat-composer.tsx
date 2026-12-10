@@ -152,6 +152,7 @@ import {
   type DefaultConnectorAccountMutationOptions,
   type CustomConnectorAccountMutationOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
+import { connectCustomConnectorAuthorizationAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
@@ -3778,6 +3779,37 @@ function ComposerConnectorDialogsSlot({
     defaultBuiltinConnectorAccountOptions(selectedConnector);
   const selectedCustomConnectorAccountOptions =
     defaultCustomConnectorAccountOptions(selectedCustomConnector);
+  const [customAuthorization, connectCustomAuthorization] = useLoadableSet(
+    connectCustomConnectorAuthorizationAndContinue$,
+  );
+  const customAuthorizing = customAuthorization.state === "loading";
+  const connectCustom = (connector: CustomConnectorResponse) => {
+    const accountOptions = defaultCustomConnectorAccountOptions(connector);
+    if (!accountOptions) {
+      return;
+    }
+    if (connector.authMode === "oauth" || connector.authMode === "automatic") {
+      detach(
+        connectCustomAuthorization(
+          {
+            connector,
+            account: accountOptions.account,
+            origin: {
+              kind: "composer",
+              hostKey: signals.connectorCompletion.connectHostKey,
+            },
+          },
+          pageSignal,
+        ),
+        Reason.DomCallback,
+      );
+      return;
+    }
+    updateConnectorUi({
+      showAddDialog: false,
+      selectedCustomConnectorId: connector.id,
+    });
+  };
 
   const connectorConnectHandlers = (
     connector: PlatformConnectorCatalogStatusItem,
@@ -3862,15 +3894,10 @@ function ComposerConnectorDialogsSlot({
           connectors={addDialogCatalogItems}
           customConnectors={addDialogCustomConnectors}
           customConnectorState={customConnectorState}
-          connecting={actions.connecting}
+          connecting={actions.connecting || customAuthorizing}
           isConnectorConnecting={actions.isConnectorConnecting}
           connectHandlers={connectorConnectHandlers}
-          onConnectCustom={(connector) => {
-            updateConnectorUi({
-              showAddDialog: false,
-              selectedCustomConnectorId: connector.id,
-            });
-          }}
+          onConnectCustom={connectCustom}
           onConfigurePermissions={(connectorSlug) => {
             const connector = addDialogCatalogItems.find((item) => {
               return item.slug === connectorSlug;
