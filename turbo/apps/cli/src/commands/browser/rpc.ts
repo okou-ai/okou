@@ -7,7 +7,7 @@ import {
   number,
   strictObject,
   string,
-  unknown,
+  unknown as zUnknown,
   type ZodType,
   type infer as zInfer,
 } from "zod";
@@ -43,7 +43,7 @@ const businessFailureSchema = strictObject({
 });
 const resultEnvelopeSchema = strictObject({
   type: literal("result"),
-  data: unknown(),
+  data: zUnknown(),
 });
 
 export type AttachedBrowser = zInfer<typeof browserSchema>;
