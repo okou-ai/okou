@@ -99,4 +99,6 @@
         <item quantity="many">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
         <item quantity="other">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
     </plurals>
+    <string name="conversation_task_completed">Terminé</string>
+    <string name="conversation_task_incomplete">Non terminé</string>
 </resources>

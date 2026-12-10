@@ -93,4 +93,6 @@
         <item quantity="one">“%2$s” से %1$d भाग फ़ॉरवर्ड किया गया</item>
         <item quantity="other">“%2$s” से %1$d भाग फ़ॉरवर्ड किए गए</item>
     </plurals>
+    <string name="conversation_task_completed">पूरा हुआ</string>
+    <string name="conversation_task_incomplete">पूरा नहीं हुआ</string>
 </resources>

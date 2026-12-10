@@ -21,10 +21,49 @@ corners, up to 85% of the column width, with 16dp horizontal / 8dp vertical
 padding. Use the full available text
 width for replies. Body uses Material 3 default `bodyLarge` (16/24sp), H1 uses
 `titleLarge` (22/28sp, weight 700), H2–H6 use `titleMedium` (16/24sp, weight
-700), and paragraph gap is 12dp. Wide tables scroll in their own frame with 14/20sp
-text, 8 × 12dp cell padding, 12dp corners and `SurfaceContainerHigh` header.
+700), inline code stays in plain `Monospace` with body text, and paragraph gap
+is 12dp. Wide tables scroll in their own frame with 14/20sp text, 8 × 12dp cell
+padding, 12dp corners and `SurfaceContainerHigh` header.
 Render visible user and Okou content, including JSON explicitly sent or
 received, and show quota or model state in its own UI.
+
+### Markdown formatting
+
+- **Strikethrough:** Support GFM double-tilde strikethrough (`~~text~~`) in
+  assistant prose, lists, quotes, tables, and Personal Instructions. Keep
+  single-tilde ranges (`~100 to ~200`) and single `~` characters inside URLs
+  literal. Combine `Underline` and `LineThrough` on struck-through links so
+  link affordance remains clear. Closed `~~…~~` wrappers around bare URLs can
+  promote during streaming just like emphasis wrappers.
+- **Task lists:** Support GFM read-only task lists (`- [x]`, `- [X]`, `- [ ]`,
+  nested task lists, and ordered task lists `1. [x]`). Render 20dp Material
+  Symbols Outlined `check_box` (`Primary`) and `check_box_outline_blank`
+  (`OnSurfaceVariant`) aligned to the first text line height, keeping normal
+  read-only colors rather than disabled checkbox alpha. Shift icons to
+  `OnSecondaryContainer` under Find highlights. Replace the bullet on unordered
+  task items and preserve the number before the icon on ordered task items.
+  Expose localized `Completed` / `Not completed` state descriptions to TalkBack
+  and emit `[x] ` / `[ ] ` (or `1. [x] `) when copying replies. In Personal
+  Instructions, highlight `[x] ` / `[ ] ` markers in `Monospace` while keeping
+  source offsets exact.
+- **CJK emphasis and strikethrough flanking:** Pair `*` / `**` / `***` and
+  `~~` markers adjacent to CJK characters or CJK/typographic punctuation
+  (`前**「初稿」**后`, `前**「初稿**后`, `甲**终稿」**乙`, `开*(复核)*关`,
+  `前~~「旧价」~~后`) with Web parity, while preserving code spans, fenced
+  code, backslash escapes, link destinations, bare URLs, pure-ASCII literal
+  markers (`file*.csv`, `a*(b)*c`), and incomplete streamed markers.
+- **Blockquotes:** Render every assistant Markdown `BlockQuote` as a structured
+  container with a full-height RTL-aware 2dp `OutlineVariant` start border,
+  12dp start padding, and `OnSurfaceVariant` body text, supporting multi-line
+  wraps, multi-paragraph quotes, nested quotes, headings, lists, tables, and
+  fenced code blocks. Shift border and text to `OnSecondaryContainer` under
+  Find highlights, and target inner blocks directly from workspace search.
+  Preserve standalone card-only quote border omission so a quote containing
+  only an artifact or action card renders without an orphan border.
+- **Horizontal rules:** Render Markdown thematic breaks (`---`, `***`, `___`)
+  as Material 3 `HorizontalDivider` (`OutlineVariant`, shifting to
+  `OnSecondaryContainer` when highlighted) while retaining a readable separator
+  in copied reply text.
 
 New chat uses a 68dp welcome avatar with a 22dp gap before the welcome
 title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
@@ -845,7 +884,7 @@ failure-card container (`Surface`, 1dp `OutlineVariant`, 16dp horizontal and
 12dp vertical padding, `titleMedium` title and `bodyMedium` `OnSurfaceVariant`
 description). Preserve surrounding prose when a card link shares a line, omit
 empty standalone outer wrapper decorations (`(…)`, `（…）`, `<…>`, `**…**`, or a
-bare quote marker), use 12dp spacing between text and cards and 8dp between
+standalone card-only quote border), use 12dp spacing between text and cards and 8dp between
 adjacent cards, and keep collapsed earlier replies compact.
 
 Artifacts, hosted pages and templates use their name, type and available
@@ -1623,6 +1662,13 @@ are reached through Find.
   past the previous viewport. Repeat with the refresh completing
   after Back, with the opening row removed, and with a manual focus
   move while a refresh is pending.
+- Verify GFM strikethrough (`~~old~~`, struck-through links, and literal
+  `~100 to ~200`), read-only task lists (checked/unchecked, nested, ordered,
+  TalkBack state, Copy output, and Full Code inside a task item), CJK emphasis
+  and strikethrough flanking beside quotes and brackets, structured full-border
+  blockquotes (wrapped lines, nested blocks, RTL mirroring, Find contrast, and
+  standalone card omission), and `HorizontalDivider` rules in light and dark
+  appearance, RTL, and 320dp at 200% font scale.
 - Fail refreshes with cached workflows and confirmed empty or partial
   Related Chats. Verify the Snackbar order and retained content.
   Cover the list with a preview, fail another section, and verify that

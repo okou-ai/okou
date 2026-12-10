@@ -175,6 +175,16 @@ internal fun ConversationLinkText(
                     append(text.subSequence(start, range.start))
                     val chat = link is ConversationLink.Chat
                     val opensInApp = chat || messageArtifactLink(range.item) != null
+                    val struckThrough =
+                        text.spanStyles.any { span ->
+                            span.start <= range.start &&
+                                span.end >= range.end &&
+                                span.item.textDecoration?.contains(TextDecoration.LineThrough) ==
+                                    true
+                        }
+                    val linkDecoration =
+                        if (struckThrough) CombinedLinkStrikeDecoration
+                        else TextDecoration.Underline
                     withLink(
                         LinkAnnotation.Clickable(
                             if (chat) "chat" else "web",
@@ -183,7 +193,7 @@ internal fun ConversationLinkText(
                                     SpanStyle(
                                         color = if (chat) onSurface else Color.Unspecified,
                                         fontWeight = FontWeight.SemiBold,
-                                        textDecoration = TextDecoration.Underline,
+                                        textDecoration = linkDecoration,
                                     ),
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
@@ -195,7 +205,7 @@ internal fun ConversationLinkText(
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
-                        append(text.subSequence(range.start, range.end))
+                        append(linkLabelWithCombinedDecorations(text, range.start, range.end))
                     }
                     start = range.end
                 }
@@ -266,6 +276,36 @@ internal fun ConversationLinkText(
         textAlign = alignment,
         inlineContent = icons,
         onTextLayout = { layout = it },
+    )
+}
+
+private val CombinedLinkStrikeDecoration =
+    TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+
+private fun linkLabelWithCombinedDecorations(
+    text: AnnotatedString,
+    start: Int,
+    end: Int,
+): AnnotatedString {
+    val slice = text.subSequence(start, end)
+    if (
+        slice.spanStyles.none {
+            it.item.textDecoration?.contains(TextDecoration.LineThrough) == true
+        }
+    ) {
+        return slice
+    }
+    return AnnotatedString(
+        text = slice.text,
+        spanStyles =
+            slice.spanStyles.map { span ->
+                if (span.item.textDecoration?.contains(TextDecoration.LineThrough) == true) {
+                    span.copy(item = span.item.copy(textDecoration = CombinedLinkStrikeDecoration))
+                } else {
+                    span
+                }
+            },
+        paragraphStyles = slice.paragraphStyles,
     )
 }
 

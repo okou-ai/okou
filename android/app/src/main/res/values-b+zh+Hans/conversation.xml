@@ -87,4 +87,6 @@
     <plurals name="conversation_feedback_forward_many">
         <item quantity="other">从「%2$s」转发了 %1$d 段内容</item>
     </plurals>
+    <string name="conversation_task_completed">已完成</string>
+    <string name="conversation_task_incomplete">未完成</string>
 </resources>

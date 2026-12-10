@@ -307,6 +307,8 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.commonmark)
     implementation(libs.commonmarkTables)
+    implementation(libs.commonmarkStrikethrough)
+    implementation(libs.commonmarkTaskListItems)
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
     implementation(libs.ably.device) {

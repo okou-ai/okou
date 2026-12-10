@@ -99,4 +99,6 @@
         <item quantity="many">%1$d partes reenviadas desde «%2$s»</item>
         <item quantity="other">%1$d partes reenviadas desde «%2$s»</item>
     </plurals>
+    <string name="conversation_task_completed">Completado</string>
+    <string name="conversation_task_incomplete">Sin completar</string>
 </resources>

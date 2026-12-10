@@ -1,6 +1,9 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.OkouTypography
+import ai.okou.android.chat.CachedCjkMarkdownParsers
+import ai.okou.android.chat.conversationMarkdownStrikethroughExtension
+import ai.okou.android.chat.conversationMarkdownTaskListExtension
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -14,9 +17,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
+import org.commonmark.node.CustomNode
 import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
@@ -25,7 +31,6 @@ import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.parser.IncludeSourceSpans
-import org.commonmark.parser.Parser
 
 @Composable
 internal fun rememberInstructionsMarkdown(source: String): OutputTransformation {
@@ -44,18 +49,30 @@ internal fun rememberInstructionsMarkdown(source: String): OutputTransformation 
     }
 }
 
-private val instructionsParser =
-    Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+private val instructionsParsers =
+    CachedCjkMarkdownParsers(
+        listOf(conversationMarkdownStrikethroughExtension, conversationMarkdownTaskListExtension),
+        IncludeSourceSpans.BLOCKS_AND_INLINES,
+    )
+
+private val linkWithStrikethroughDecoration =
+    TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
 
 internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildAnnotatedString {
     append(source)
     val code = SpanStyle(fontFamily = FontFamily.Monospace)
     val emphasis = SpanStyle(fontStyle = FontStyle.Italic)
     val bold = SpanStyle(fontWeight = FontWeight.Bold)
-    instructionsParser
+    val strikethrough = SpanStyle(textDecoration = TextDecoration.LineThrough)
+    val linkStyle = SpanStyle(textDecoration = TextDecoration.Underline)
+    val struckLinkStyle = SpanStyle(textDecoration = linkWithStrikethroughDecoration)
+    instructionsParsers
         .parse(source)
         .accept(
             object : AbstractVisitor() {
+                private var strikethroughDepth = 0
+                private var linkDepth = 0
+
                 override fun visit(node: Heading) {
                     val typography =
                         if (node.level == 1) OkouTypography.titleLarge
@@ -81,8 +98,29 @@ internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildA
 
                 override fun visit(node: IndentedCodeBlock) = style(node, code)
 
-                override fun visit(node: Link) =
-                    style(node, SpanStyle(textDecoration = TextDecoration.Underline))
+                override fun visit(node: Link) {
+                    linkDepth++
+                    try {
+                        style(node, if (strikethroughDepth > 0) struckLinkStyle else linkStyle)
+                    } finally {
+                        linkDepth--
+                    }
+                }
+
+                override fun visit(node: CustomNode) {
+                    when (node) {
+                        is Strikethrough -> {
+                            strikethroughDepth++
+                            try {
+                                style(node, if (linkDepth > 0) struckLinkStyle else strikethrough)
+                            } finally {
+                                strikethroughDepth--
+                            }
+                        }
+                        is TaskListItemMarker -> style(node, code)
+                        else -> visitChildren(node)
+                    }
+                }
 
                 private fun style(node: Node, style: SpanStyle) {
                     node.sourceSpans.forEach { span ->

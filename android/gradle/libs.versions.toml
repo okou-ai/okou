@@ -88,6 +88,8 @@ sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sql
 sqlite-host = { module = "androidx.sqlite:sqlite-bundled-jvm", version.ref = "sqlite" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 commonmarkTables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmarkStrikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+commonmarkTaskListItems = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 mermaid-compose = { module = "build.raft.mermaid:mermaid-compose", version.ref = "mermaid-native" }
 mermaid-layout = { module = "build.raft.mermaid:mermaid-layout-simple", version.ref = "mermaid-native" }
 ably-device = { module = "io.ably.pubsub:device", version.ref = "ably" }

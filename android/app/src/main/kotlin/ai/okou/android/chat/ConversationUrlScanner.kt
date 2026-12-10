@@ -319,6 +319,7 @@ internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?�
 internal fun needsUrlBoundaryContext(codePoint: Int): Boolean =
     codePoint == '*'.code ||
         codePoint == '_'.code ||
+        codePoint == '~'.code ||
         codePoint in 0xE0061..0xE007F ||
         isUrlGraphemeModifier(codePoint)
 
