@@ -362,7 +362,7 @@ matching the activity text and the
 [Okou completion mark](#completion-and-follow-ups).
 The accessible name is `Stop task`. Show Stop only in the activity row
 and let it scroll and clip with the message. Retain the row and 48dp end slot
-while a stop is being submitted. [Stop results](composer.md#send-and-queue)
+while a stop is being submitted. [Stop results](composer.md#queue-and-stop)
 govern confirmed and failed transitions.
 
 ### Summary and timeline
@@ -651,11 +651,13 @@ exhaustion without settled usage, remove the placeholder silently.
 
 Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with the title Credit usage and a Total credits row. Use locale-formatted
-tabular numbers. Combine Auto and presets under Okou, use the server name for
-recorded run models when available, identify generation models by product name,
-and merge managed capabilities such as Data Search. Stack label and value on
-narrow windows or with large fonts. Return keyboard focus to the usage action
-when the panel closes.
+tabular numbers. Group entries with the legacy ledger keys `auto` or
+`okou-1.0`, or with preset keys matching `@preset/*`, under `Okou`. Use the
+server name for recorded run models when available, identify generation models
+by product name, and merge managed capabilities such as Data Search. Stack
+label and value on narrow windows or at large font sizes using the
+[shared read-only stacking rule](settings.md#settings-layout). Return keyboard
+focus to the usage action when the panel closes.
 
 ### Reply action acceptance
 

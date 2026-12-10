@@ -174,7 +174,7 @@
     <string name="settings_open_source_licenses">Lisensi sumber terbuka</string>
     <string name="settings_licenses_search">Cari lisensi</string>
     <string name="settings_licenses_empty">Tidak ada lisensi yang cocok</string>
-    <string name="settings_licenses_unavailable">Lisensi bawaan tidak dapat dibaca.</string>
+    <string name="settings_licenses_unavailable">Lisensi bawaan tidak dapat dibaca</string>
     <string name="settings_license_name">Lisensi</string>
     <string name="settings_license_copyright">Hak cipta</string>
     <string name="settings_license_artifacts">Artefak</string>
