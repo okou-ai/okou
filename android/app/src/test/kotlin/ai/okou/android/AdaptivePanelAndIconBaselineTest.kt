@@ -713,6 +713,43 @@ class AdaptivePanelAndIconBaselineTest {
     }
 
     @Test
+    fun artifactCardUsesSharedHeaderAndSupportingChevronTint() {
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.width(360.dp).testTag("artifact-card-host")) {
+                    MessageArtifactCard(
+                        title = "Release notes",
+                        link = "/artifacts/report.md",
+                        turnKey = "turn-1",
+                        actions =
+                            ChatArtifactActions(
+                                open = { _, _ -> },
+                                restoreKey = null,
+                                restored = {},
+                            ),
+                    )
+                }
+            }
+        }
+
+        compose
+            .onNodeWithTag("artifact-card-host")
+            .assertWidthIsEqualTo(360.dp)
+            .assertHeightIsEqualTo(60.dp)
+        val titleStyle =
+            textStyleOf(compose.onNodeWithText("Release notes", useUnmergedTree = true))
+        assertEquals(14.sp, titleStyle.fontSize)
+        assertEquals(FontWeight.SemiBold, titleStyle.fontWeight)
+        val chevron = compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
+        chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+        val tint = resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurfaceVariant
+        assertTrue(
+            "Artifact chevron should render in OnSurfaceVariant",
+            tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
+        )
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp")
     fun paletteSelectionSheetUsesSingleColumnWhenChoiceRowChromeConstrainsWords() {
         compose.setContent {
