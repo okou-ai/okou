@@ -227,6 +227,17 @@ internal fun ChatComposerField(
         }
     }
     val workspaceSendPending = sendProjects != null && state.firstInputPending
+    val canChooseDestination =
+        sendProjects != null &&
+            !workspaceSendPending &&
+            entry.pending?.firstInput == null &&
+            entry.createdThreadId == null
+    LaunchedEffect(state.journal != null, canChooseDestination) {
+        if (state.journal != null && !canChooseDestination) {
+            destinationPanel = null
+            destinationReturn = null
+        }
+    }
     val destination =
         sendDestination
             ?: sendProjects
@@ -252,7 +263,12 @@ internal fun ChatComposerField(
                         selectionEnabled = !workspaceSendPending && state.journal != null,
                     )
                 }
-    if (sendProjects != null && state.journal != null && !workspaceSendPending) {
+    if (
+        canChooseDestination &&
+            state.journal != null &&
+            dismissOverlaysToken == 0 &&
+            !dismissChatOptions
+    ) {
         when (val panel = destinationPanel) {
             ComposerDestinationPanel.Picker ->
                 FirstInputDestinationSheet(
@@ -436,9 +452,6 @@ internal fun ChatComposerField(
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
-    LaunchedEffect(dismissChatOptions) {
-        if (dismissChatOptions) inputBeforeOptions = null
-    }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
             destinationPanel = null
@@ -678,7 +691,12 @@ internal fun ChatComposerField(
                         onRecoveryModelOpened = onRecoveryModelOpened,
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
-                        onChatOptionsDismissed = onChatOptionsDismissed,
+                        onChatOptionsDismissed = {
+                            destinationPanel = null
+                            destinationReturn = null
+                            inputBeforeOptions = null
+                            onChatOptionsDismissed()
+                        },
                         onOpen = {
                             inputBeforeOptions = latestInput.value.takeIf { inputFocused }
                         },

@@ -1861,6 +1861,9 @@ internal fun OkouApp(
                 ?: (target as? WorkspaceTarget.NewChat)?.let {
                     ComposerTarget(projectId = it.projectId).key
                 }
+                ?: ComposerTarget().key.takeIf {
+                    listWidth != null && target == WorkspaceTarget.List
+                }
         dismissComposerOptionsFor(shareOriginComposerKey)
         leaveConnectorHubSource()
         chatConnectorVisit = null

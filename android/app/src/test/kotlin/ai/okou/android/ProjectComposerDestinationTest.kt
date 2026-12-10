@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ProjectNameLimit
+import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
@@ -227,6 +228,59 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.activityRule.scenario.recreate()
         name.assertDoesNotExist()
         assertDestination("Interviews")
+
+        hint.performClick()
+        newProject.performClick()
+        assertEquals(
+            "Interviews",
+            name.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+        )
+        name.performTextReplacement("Interviews draft")
+        compose.activityRule.scenario.recreate()
+        name.assertTextContains("Interviews draft")
+        val secondDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+        compose.runOnIdle { secondDialog.onBackPressedDispatcher.onBackPressed() }
+        name.assertDoesNotExist()
+        assertDestination("Interviews")
+        hint.performClick()
+        newProject.performClick()
+        assertEquals(
+            "Interviews",
+            name.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
+        )
+    }
+
+    @Test
+    fun warmShareDismissesOpenProjectComposerNameEditorWithoutReopeningOnReturn() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        app.contextGate.countDown()
+        openProjectDraft("Research")
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val newProject = compose.onNodeWithText("New Project")
+        val name =
+            compose.onNode(
+                hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")),
+            )
+
+        hint.performClick()
+        newProject.assertIsDisplayed().performClick()
+        name.performTextInput("Stale name")
+
+        compose.runOnIdle { app.incomingShares.submit(IncomingShare(text = "Shared note")) }
+        compose.waitUntilExactlyOneExists(hasText("Shared note"), 10_000)
+        name.assertDoesNotExist()
+        assertDestination("Outside Projects")
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        openProjectDraft("Research")
+        assertDestination("Research")
+        name.assertDoesNotExist()
+        newProject.assertDoesNotExist()
+
+        hint.performClick()
+        newProject.assertIsDisplayed().performClick()
+        assertEquals("", name.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     @Test

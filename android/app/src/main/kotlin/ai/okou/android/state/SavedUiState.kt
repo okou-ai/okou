@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
+import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
@@ -160,24 +161,37 @@ private val ComposerDestinationPanelSaver =
                 is ComposerDestinationPanel.NewProject -> {
                     val field = panel.editor.field
                     val name = field.input.text.toString()
-                    listOf(
-                        name,
-                        field.focusedSelection.start,
-                        field.focusedSelection.end,
-                        field.overlongSubmission == name.trim(),
-                    )
+                    if (name.length > ComposerProjectNameInputLimit) emptyList()
+                    else {
+                        val selection = field.focusedSelection
+                        listOf(
+                            name,
+                            selection.start.coerceIn(0, name.length),
+                            selection.end.coerceIn(0, name.length),
+                            field.overlongSubmission == name.trim(),
+                        )
+                    }
                 }
             }
         },
         restore = { saved ->
             when (val name = saved.firstOrNull()) {
                 true -> ComposerDestinationPanel.Picker
-                is String -> {
-                    val editor = ProjectCreationEditor(restoreFocus = false, initialName = name)
-                    editor.field.focusedSelection = TextRange(saved[1] as Int, saved[2] as Int)
-                    if (saved[3] == true) editor.field.submitProjectName()
-                    ComposerDestinationPanel.NewProject(editor)
-                }
+                is String ->
+                    if (name.length > ComposerProjectNameInputLimit) null
+                    else {
+                        val start =
+                            (saved.getOrNull(1) as? Int ?: name.length).coerceIn(0, name.length)
+                        val end = (saved.getOrNull(2) as? Int ?: start).coerceIn(0, name.length)
+                        val editor =
+                            ProjectCreationEditor(
+                                restoreFocus = false,
+                                initialName = name,
+                                initialSelection = TextRange(start, end),
+                            )
+                        if (saved.getOrNull(3) == true) editor.field.submitProjectName()
+                        ComposerDestinationPanel.NewProject(editor)
+                    }
                 else -> null
             }
         },
