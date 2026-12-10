@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -205,7 +206,7 @@ private fun validElicitationUri(value: String): Boolean {
     // Like Zod's URL check, accept absolute URLs, including opaque schemes such as mailto.
     val normalized = value.trim { it <= ' ' }.replace("\t", "").replace("\n", "").replace("\r", "")
     val parts = uriScheme.matchEntire(normalized) ?: return false
-    val scheme = parts.groupValues[1].lowercase()
+    val scheme = parts.groupValues[1].lowercase(Locale.ROOT)
     val target = parts.groupValues[2]
     return when (scheme) {
         "http",
@@ -213,12 +214,17 @@ private fun validElicitationUri(value: String): Boolean {
         "ftp",
         "ws",
         "wss" -> validNetworkElicitationUri("http:$target")
-        "file" ->
-            if (target.startsWith("//") && !target.startsWith("///")) {
-                "http:$target".toHttpUrlOrNull()?.let {
-                    it.username.isEmpty() && it.password.isEmpty()
-                } == true
-            } else true
+        "file" -> {
+            if (!target.startsWith("//")) return true
+            val authority =
+                target.substring(2).substringBefore('/').substringBefore('?').substringBefore('#')
+            if (authority.isEmpty()) return true
+            val url = "http:$target".toHttpUrlOrNull() ?: return false
+            !authority.substringAfterLast(']').contains(':') &&
+                url.username.isEmpty() &&
+                url.password.isEmpty() &&
+                validNetworkElicitationHost(url.host)
+        }
         else -> {
             // Opaque paths and paths without authority have no host to validate.
             if (!target.startsWith("//")) return true
@@ -231,6 +237,10 @@ private fun validElicitationUri(value: String): Boolean {
 
 private fun validNetworkElicitationUri(value: String): Boolean {
     val host = value.toHttpUrlOrNull()?.host ?: return false
+    return validNetworkElicitationHost(host)
+}
+
+private fun validNetworkElicitationHost(host: String): Boolean {
     val parts = host.removeSuffix(".").split('.')
     val last = parts.last()
     // The Web URL parser interprets a numeric final host segment as IPv4.

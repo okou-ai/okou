@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -226,6 +227,40 @@ class McpElicitationValidationTest {
             ),
             json(wire.lines()[3]),
         )
+    }
+
+    @Test
+    fun validatesFileUriAuthoritiesLocaleIndependently() {
+        val schema =
+            elicitationFixtureRequest(""""reference":{"type":"string","format":"uri"}""")
+                .payload
+                .schema
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            for (valid in listOf("file://", "file:///tmp/report", "file://[::1]/tmp/report")) {
+                val result =
+                    validateElicitationDraft(schema, mapOf("reference" to JsonPrimitive(valid)))
+                assertTrue(valid, result.issues.isEmpty())
+            }
+            for (invalid in
+                listOf(
+                    "FILE://user:pass@host/path",
+                    "file://host:80/path",
+                    "file://[::1]:80/path",
+                    "file://example.123/path",
+                )) {
+                val result =
+                    validateElicitationDraft(schema, mapOf("reference" to JsonPrimitive(invalid)))
+                assertEquals(
+                    invalid,
+                    ElicitationIssueCode.InvalidFormat,
+                    result.issues["reference"]?.code,
+                )
+            }
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     private fun json(input: String) = Json.parseToJsonElement(input).jsonObject
