@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -74,10 +75,13 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.onNode(hasSetTextAction()).performTextInput("fixture password")
+            compose.onNodeWithContentDescription("Show password").performClick()
+            compose.onNodeWithContentDescription("Hide password").assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
             compose.onNodeWithText("Enter input").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Site password (required)"), 5_000)
+            compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
             val apply = compose.onNodeWithText("Apply input")
             apply.assertIsDisplayed()
             apply.assertIsNotEnabled()

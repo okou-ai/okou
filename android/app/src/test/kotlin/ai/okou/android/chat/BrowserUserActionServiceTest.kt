@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.InterruptedIOException
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -181,6 +183,7 @@ class BrowserUserActionServiceTest {
         val releaseRead = CountDownLatch(1)
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
+        var scopeJob: Job? = null
         try {
             BrowserUserActionFixture().use { api ->
                 MockWebServer().use { storage ->
@@ -208,6 +211,7 @@ class BrowserUserActionServiceTest {
                             {},
                             { throw it },
                         )
+                    scopeJob = checkNotNull(model.viewModelScope.coroutineContext[Job])
                     store.put("browser", model)
                     suspend fun settled(check: (BrowserActionEntry) -> Boolean) =
                         checkNotNull(
@@ -274,6 +278,8 @@ class BrowserUserActionServiceTest {
                 }
             }
         } finally {
+            store.clear()
+            scopeJob?.join()
             Dispatchers.resetMain()
         }
     }

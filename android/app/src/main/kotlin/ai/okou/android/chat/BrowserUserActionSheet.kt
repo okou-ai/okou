@@ -102,13 +102,15 @@ internal fun BrowserUserActionSheet(
             stringResource(R.string.browser_input_checking_website),
             stringResource(R.string.banking_check),
         )
+    val secure =
+        entry.action?.hasSensitiveFields == true || form?.action?.hasSensitiveFields == true
     val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = entry.action?.title ?: stringResource(R.string.browser_input_title),
         onDismiss = dismiss,
         modifier = Modifier.testTag("browser-input-sheet"),
         contentKey = request.token,
-        secure = entry.action?.hasSensitiveFields == true,
+        secure = secure,
         dismissible = !locked,
         pinActions = true,
         actions = {
@@ -174,7 +176,7 @@ internal fun BrowserUserActionSheet(
                             entry.operation == null ||
                                 entry.operation == BrowserActionOperation.Reading,
                         invalid = field.key in invalid.orEmpty(),
-                        secure = entry.action?.hasSensitiveFields == true,
+                        secure = secure,
                         change = { model.edit(request, field.key, it) },
                         pickFiles = { model.pickFiles(request, field.key, it) },
                         pickerUnavailable = { model.pickerUnavailable(request) },

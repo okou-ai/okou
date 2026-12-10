@@ -174,6 +174,8 @@ private fun BrowserTextField(
         } else null
     if (field.fieldKind == FieldKind.PASSWORD) {
         var reveal by remember { mutableStateOf(false) }
+        LaunchedEffect(enabled) { if (!enabled) reveal = false }
+        val shown = enabled && reveal
         OutlinedSecureTextField(
             state = state,
             modifier = Modifier.fillMaxWidth(),
@@ -182,7 +184,7 @@ private fun BrowserTextField(
             label = { Text(label) },
             inputTransformation = InputTransformation.maxLengthReject(length),
             textObfuscationMode =
-                if (enabled && reveal) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             keyboardOptions =
                 KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             isError = invalid,
@@ -191,10 +193,10 @@ private fun BrowserTextField(
                 IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
                     Icon(
                         painterResource(
-                            if (reveal) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                            if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
                         ),
                         stringResource(
-                            if (reveal) R.string.browser_input_hide_password
+                            if (shown) R.string.browser_input_hide_password
                             else R.string.browser_input_show_password,
                         ),
                     )

@@ -5,11 +5,13 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKin
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -369,6 +371,7 @@ class BrowserUserActionModelTest {
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
+        var scopeJob: Job? = null
         try {
             BrowserUserActionFixture().use { api ->
                 api.response = browserInputResponse(state = initialState, fields = listOf(password))
@@ -382,6 +385,7 @@ class BrowserUserActionModelTest {
                         { throw it },
                         recovered,
                     )
+                scopeJob = checkNotNull(model.viewModelScope.coroutineContext[Job])
                 store.put("browser", model)
                 try {
                     model.mount(request)
@@ -393,6 +397,8 @@ class BrowserUserActionModelTest {
                 }
             }
         } finally {
+            store.clear()
+            scopeJob?.join()
             Dispatchers.resetMain()
         }
     }
