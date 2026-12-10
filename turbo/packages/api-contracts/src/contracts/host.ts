@@ -283,6 +283,9 @@ export const hostedSiteFilesResponseSchema = object({
   deploymentVersion: number().int().positive().optional(),
   artifactUrl: artifactUrlSchema.optional(),
   aliasUrl: url().optional(),
+  // Older API rollback targets omit expiry; current grants expose it for renewal.
+  // Require it once that API is neither serving nor retained for rollback (#55493).
+  downloadExpiresAt: iso.datetime().optional(),
   fileCount: number().int().nonnegative(),
   size: number().int().nonnegative(),
   files: array(hostedSiteDownloadFileSchema),
@@ -583,6 +586,21 @@ export const hostContract = c.router({
       500: apiErrorSchema,
     },
     summary: "Complete a static hosted-site deployment",
+  },
+  publicFiles: {
+    method: "GET",
+    path: "/api/host/sites/:publicSlug/public-files",
+    pathParams: object({ publicSlug: hostedSitePublicSlugSchema }),
+    query: object({ hostname: string().min(1).max(253) }),
+    responses: {
+      200: hostedSiteFilesResponseSchema,
+      400: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "List original files of an anonymously readable hosted publication",
   },
   files: {
     method: "GET",

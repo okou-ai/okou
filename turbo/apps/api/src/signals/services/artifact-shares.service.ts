@@ -222,7 +222,7 @@ const authorizedLegacySharePolicy$ = command(
     { set },
     args: {
       readonly id: string;
-      readonly userId: string;
+      readonly userId?: string;
       readonly expectedTarget?: ArtifactShareTarget;
       readonly allowPrivateOwner?: boolean;
       readonly allowPublic?: boolean;
@@ -253,7 +253,8 @@ const authorizedLegacySharePolicy$ = command(
     }
     if (
       !(args.allowPublic && policy.audience === "public") &&
-      !(await set(currentShareMember$, policy.orgId, args.userId, signal))
+      (!args.userId ||
+        !(await set(currentShareMember$, policy.orgId, args.userId, signal)))
     ) {
       return null;
     }
@@ -400,7 +401,7 @@ const signLegacySharePolicyDownload$ = command(
     args: {
       readonly policy: ArtifactSharePolicy;
       readonly candidate: ShareCandidate;
-      readonly userId: string;
+      readonly userId?: string;
     },
     signal: AbortSignal,
   ): Promise<ArtifactDownloadResponse | null> => {
@@ -476,7 +477,7 @@ export const resolveArtifactShareDownload$ = command(
   async (
     { set },
     args: {
-      readonly userId: string;
+      readonly userId?: string;
       readonly selector:
         | { readonly kind: "share"; readonly id: string }
         | {
@@ -493,6 +494,7 @@ export const resolveArtifactShareDownload$ = command(
   ): Promise<ArtifactDownloadResponse | null> => {
     if (args.selector.kind === "target") {
       if (
+        !args.userId ||
         args.expectedKind === "html" ||
         args.selector.target.kind !== "file"
       ) {
@@ -559,7 +561,7 @@ export const resolveHostedSitePublicationDownload$ = command(
     args: {
       readonly publicSlug: string;
       readonly layout: LinkLayout;
-      readonly userId: string;
+      readonly userId?: string;
     },
     signal: AbortSignal,
   ) => {
@@ -824,7 +826,6 @@ export const lookupPublicArtifactUrl$ = command(
           },
           manifest: target.manifest,
           prefix: `shared-artifacts/${policy.publicBrand}/${target.snapshotId}/${target.id}`,
-          attachment: true,
         },
         signal,
       );
@@ -834,7 +835,7 @@ export const lookupPublicArtifactUrl$ = command(
       if (!downloadUrl) {
         return { unavailable: "publication_entry_missing" } as const;
       }
-      return { url: source.url, preview: source.preview, downloadUrl };
+      return { url: source.url, preview: source.preview, downloadUrl, site };
     }
     if (candidate.target.kind !== "file") {
       throw new Error("Artifact share target does not match its publication");

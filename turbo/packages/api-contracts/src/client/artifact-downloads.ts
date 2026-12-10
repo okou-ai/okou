@@ -7,6 +7,16 @@ import type { ClientDescriptor } from "./types";
 export const artifactDownloadsContract: ClientDescriptor<
   typeof OriginalArtifactDownloadsContract
 > = {
+  publicFiles: {
+    method: "GET",
+    path: "/api/artifact-references/:reference/public-files",
+    statuses: {
+      200: true,
+      400: true,
+      404: true,
+      500: true,
+    },
+  },
   download: {
     method: "GET",
     path: "/api/artifact-references/:reference/download",

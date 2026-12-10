@@ -1,3 +1,4 @@
+import { captureDownloadFailure } from "./hosted-download-grant-boundaries.ts";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -600,9 +601,18 @@ test("chat-attachment-artifact-viewer-024 a failed publication listing reports f
     });
   });
   const browser = context.mocks.browser.blobDownload();
+  const sentry = captureDownloadFailure(context);
   await downloadSite();
-  await expect(screen.findByText("Download failed")).resolves.toBeVisible();
+  await expect(
+    screen.findByText("Download failed"),
+  ).resolves.toBeInTheDocument();
   expect(browser.downloads).toStrictEqual([]);
+  expect(sentry.reports).toContainEqual(
+    expect.objectContaining({
+      type: "message",
+      message: "Hosted publication download failed",
+    }),
+  );
 });
 test("chat-attachment-artifact-viewer-025 a single-page publication downloads the original page directly", async () => {
   const listed = context.mocks.deferred<void>();
