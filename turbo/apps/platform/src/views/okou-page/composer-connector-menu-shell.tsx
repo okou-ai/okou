@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Search, X } from "lucide-react";
-import { Button, cn, Input, PopoverClose } from "@okouai/ui";
+import { Monitor, Plus, Search, X } from "lucide-react";
+import { Button, cn, Input, PopoverClose, PopoverItem } from "@okouai/ui";
 
 function ConnectorSearch({
   search,
@@ -78,24 +78,38 @@ function ConnectorSearch({
   );
 }
 
-function AddConnectors({ onOpen }: { readonly onOpen: () => void }) {
+function ConnectionSetupActions({
+  onOpenAddDialog,
+  onOpenComputerUse,
+}: {
+  readonly onOpenAddDialog: () => void;
+  readonly onOpenComputerUse: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div className="flex shrink-0 flex-col p-1">
       <PopoverClose
         render={
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 px-2 py-1.5 rounded-md text-sm text-foreground hover:bg-state-hover transition-colors"
-            onClick={onOpen}
-          >
+          <PopoverItem onClick={onOpenAddDialog}>
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-border/60 text-muted-foreground">
               <Plus size={13} />
             </span>
             {t(($) => {
               return $.chat.connectors.addConnectors;
             })}
-          </button>
+          </PopoverItem>
+        }
+      />
+      <PopoverClose
+        render={
+          <PopoverItem onClick={onOpenComputerUse}>
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
+              <Monitor size={16} aria-hidden />
+            </span>
+            {t(($) => {
+              return $.chat.computerUse.connectMyComputer;
+            })}
+          </PopoverItem>
         }
       />
     </div>
@@ -113,6 +127,7 @@ export function ComposerConnectorMenuShell({
   search,
   onSearchChange,
   onOpenAddDialog,
+  onOpenComputerUse,
   contentRole = "list",
   contentLabel,
   contentKey,
@@ -127,6 +142,7 @@ export function ComposerConnectorMenuShell({
   readonly search: string;
   readonly onSearchChange: (search: string) => void;
   readonly onOpenAddDialog: () => void;
+  readonly onOpenComputerUse: () => void;
   readonly contentRole?: "list" | "group";
   readonly contentLabel?: string;
   readonly contentKey?: string;
@@ -193,7 +209,10 @@ export function ComposerConnectorMenuShell({
           <div className="mx-3 shrink-0 border-t border-border/50" />
         </div>
       )}
-      <AddConnectors onOpen={onOpenAddDialog} />
+      <ConnectionSetupActions
+        onOpenAddDialog={onOpenAddDialog}
+        onOpenComputerUse={onOpenComputerUse}
+      />
       {footer}
     </div>
   );

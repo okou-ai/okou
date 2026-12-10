@@ -2019,7 +2019,7 @@
       "macosRequirement": "Erfordert einen Apple Silicon Mac mit macOS 14 oder neuer. Intel-Macs werden nicht unterstützt.",
       "offline": "Offline",
       "setupSteps": {
-        "chatDescription": "Öffnen Sie Konnektoren im Chat-Eingabefeld und aktivieren Sie Ihr Gerät unter Ihr Computer.",
+        "chatDescription": "Öffne die Integrationen im Chat-Eingabefeld und erlaube unter „Remote-Geräte“ den Zugriff auf deinen Computer.",
         "chatTitle": "Im Chat aktivieren",
         "done": "Fertig",
         "installDescription": "Installieren und öffnen Sie {{desktopProductName}}. Verwenden Sie dasselbe Konto und denselben Arbeitsbereich wie in der Web-App.",

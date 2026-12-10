@@ -2012,7 +2012,7 @@
       "macosRequirement": "需要搭载 Apple 芯片、运行 macOS 14 或更高版本的 Mac，不支持 Intel Mac。",
       "offline": "离线",
       "setupSteps": {
-        "chatDescription": "打开聊天输入框的「连接器」，开启「你的电脑」中的设备开关。",
+        "chatDescription": "打开聊天输入框中的连接器，在“远程设备”中允许访问你的电脑。",
         "chatTitle": "在聊天中启用",
         "done": "完成",
         "installDescription": "安装并打开 {{desktopProductName}}，使用与网页相同的账号和工作区。",

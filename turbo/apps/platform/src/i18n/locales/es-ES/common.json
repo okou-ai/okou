@@ -2050,7 +2050,7 @@
       "macosRequirement": "Requiere un Mac Apple Silicon con macOS 14 o más reciente. No se soportan Macs Intel.",
       "offline": "Sin conexión",
       "setupSteps": {
-        "chatDescription": "Abre Conectores en el cuadro del chat y activa tu dispositivo en Tu ordenador.",
+        "chatDescription": "Abre Conectores en el cuadro de mensajes y permite el acceso a tu ordenador en Dispositivos remotos.",
         "chatTitle": "Actívalo en el chat",
         "done": "Listo",
         "installDescription": "Instala y abre {{desktopProductName}}. Usa la misma cuenta y espacio de trabajo que en la web.",

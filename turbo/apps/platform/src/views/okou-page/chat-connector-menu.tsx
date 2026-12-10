@@ -401,6 +401,9 @@ export function ChatConnectorMenu({
   const previous = useLastResolved(accounts.overview$);
   const ui = useGet(signals.connector.connectorUiState$);
   const searchConnectors = useSet(signals.connector.searchConnectors$);
+  const setComputerUseDownloadDialogOpen = useSet(
+    signals.computer.setComputerUseDownloadDialogOpen$,
+  );
   const entries =
     overview.state === "hasData" ? overview.data : (previous ?? []);
   const showSearch = bounded || entries.length > 20;
@@ -428,6 +431,9 @@ export function ChatConnectorMenu({
       search={ui.popoverSearch}
       onSearchChange={searchConnectors}
       onOpenAddDialog={onOpenAddDialog}
+      onOpenComputerUse={() => {
+        setComputerUseDownloadDialogOpen(true);
+      }}
       footer={footer}
       contentKey={`overview:${ui.popoverSearch}`}
     >

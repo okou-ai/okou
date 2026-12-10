@@ -2033,6 +2033,7 @@ function ConnectorsPopoverButton({
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
   const setTriggerRef = useSet(signals.connector.setTriggerRef$);
+  const triggerElement = useGet(signals.connector.triggerElement$);
   const phoneUseSetupOpen = useGet(signals.connector.phoneUseSetupOpen$);
   const downloadDialogOpen = useGet(
     signals.computer.computerUseDownloadDialogOpen$,
@@ -2104,6 +2105,9 @@ function ConnectorsPopoverButton({
           downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
           open={downloadDialogOpen}
           onOpenChange={setDownloadDialogOpen}
+          finalFocus={() => {
+            return triggerElement;
+          }}
         />
       )}
       {phoneUseSetupOpen && <PhoneUseSetupDialog signals={signals.connector} />}

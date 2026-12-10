@@ -2019,7 +2019,7 @@
       "macosRequirement": "Requires an Apple silicon Mac with macOS 14 or newer. Intel Macs aren't supported.",
       "offline": "Offline",
       "setupSteps": {
-        "chatDescription": "Open Connectors in the chat message box and turn on your device under Your computer.",
+        "chatDescription": "Open Connectors in the chat message box, then allow access to your computer under Remote devices.",
         "chatTitle": "Enable it in chat",
         "done": "Done",
         "installDescription": "Install and open {{desktopProductName}}. Use the same account and workspace as the web app.",

@@ -1,4 +1,5 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
+import type { ComponentProps } from "react";
 import {
   RemoteBackButton,
   RemoteCancelButton,
@@ -128,11 +129,13 @@ export function ComputerUseDownloadDialog({
   onOpenChange,
   onBack,
   downloadUrl,
+  finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onBack?: () => void;
   downloadUrl: string;
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -140,6 +143,7 @@ export function ComputerUseDownloadDialog({
         maxWidth={560}
         scrollable={false}
         contentClassName="flex flex-col"
+        finalFocus={finalFocus}
       >
         <ComputerUseGuideContent downloadUrl={downloadUrl} onBack={onBack} />
       </DialogContent>
