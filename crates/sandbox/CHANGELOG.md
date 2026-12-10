@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.2](https://github.com/okou-ai/okou/compare/sandbox-v0.30.1...sandbox-v0.30.2) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline multi-batch guest storage apply with bounded 1-deep 0x2a framing ([#55351](https://github.com/okou-ai/okou/issues/55351)) ([0644c18](https://github.com/okou-ai/okou/commit/0644c187b56731ed4aed6fb8f5004b586ed27e37))
+
 ## [0.30.1](https://github.com/okou-ai/okou/compare/sandbox-v0.30.0...sandbox-v0.30.1) (2026-12-09)
 
 
