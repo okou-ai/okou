@@ -291,6 +291,35 @@ function SubscriptionTokenChartXAxis({
   );
 }
 
+function tooltipPlacement(
+  activeIndex: number,
+  columnCount: number,
+): {
+  readonly className: string;
+  readonly style: { readonly left?: string; readonly right?: string };
+} {
+  if (columnCount <= 1) {
+    return {
+      className: "-translate-x-1/2",
+      style: { left: "50%" },
+    };
+  }
+  if (activeIndex >= columnCount / 2) {
+    return {
+      className: "mr-2",
+      style: {
+        right: `${((columnCount - activeIndex - 0.5) / columnCount) * 100}%`,
+      },
+    };
+  }
+  return {
+    className: "ml-2",
+    style: {
+      left: `${((activeIndex + 0.5) / columnCount) * 100}%`,
+    },
+  };
+}
+
 function SubscriptionTokenChartPlot({
   columns,
   yTicks,
@@ -315,12 +344,14 @@ function SubscriptionTokenChartPlot({
           return column.bucket.bucketKey === hoveredBucketKey;
         });
   const activeColumn = activeIndex >= 0 ? (columns[activeIndex] ?? null) : null;
-  const tooltipOnLeft = activeIndex >= columns.length / 2;
+  const placement =
+    activeColumn !== null
+      ? tooltipPlacement(activeIndex, columns.length)
+      : null;
 
   return (
     <div
       className="relative flex-1"
-      data-testid="subscription-token-usage-plot"
       onMouseLeave={() => {
         setHoveredBucketKey(null);
       }}
@@ -381,19 +412,11 @@ function SubscriptionTokenChartPlot({
         })}
       </div>
 
-      {activeColumn !== null && (
+      {activeColumn !== null && placement !== null && (
         <div
-          className={`pointer-events-none absolute top-2 z-10 ${tooltipOnLeft ? "mr-2" : "ml-2"}`}
+          className={`pointer-events-none absolute top-2 z-10 ${placement.className}`}
           data-testid="subscription-token-usage-tooltip"
-          style={
-            tooltipOnLeft
-              ? {
-                  right: `${((columns.length - activeIndex) / columns.length) * 100}%`,
-                }
-              : {
-                  left: `${((activeIndex + 1) / columns.length) * 100}%`,
-                }
-          }
+          style={placement.style}
         >
           <SubscriptionTokenChartTooltip
             bucket={activeColumn.bucket}
