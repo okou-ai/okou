@@ -36,8 +36,11 @@ internal class ChatRenameEditor(
     }
 }
 
-internal class WorkspaceNameField(initialName: String = "") {
-    val input = TextFieldState(initialText = initialName)
+internal class WorkspaceNameField(
+    initialName: String = "",
+    initialSelection: TextRange = TextRange(initialName.length),
+) {
+    val input = TextFieldState(initialText = initialName, initialSelection = initialSelection)
     var focusedSelection: TextRange = input.selection
     var overlongSubmission by mutableStateOf<String?>(null)
         private set
@@ -58,8 +61,9 @@ internal class ProjectCreationEditor(
     var restoreFocus: Boolean,
     initialName: String = "",
     val fromThreadId: String? = null,
+    initialSelection: TextRange = TextRange(initialName.length),
 ) {
-    val field = WorkspaceNameField(initialName)
+    val field = WorkspaceNameField(initialName, initialSelection)
 }
 
 /** Retains workspace name forms and their focus destinations across Activity recreation. */

@@ -267,6 +267,10 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
   expect(
     within(card).getByTestId("subscription-token-total"),
   ).toHaveTextContent("248.8K");
+  expect(
+    within(card).getByTestId("subscription-token-cache-hit-rate"),
+  ).toHaveTextContent("92.3%");
+  expect(within(card).getByText("225K / 243.8K input")).toBeVisible();
   const user = userEvent.setup();
   const chart = within(card).getByTestId("subscription-token-usage-chart");
   expect(chart).toBeInTheDocument();
@@ -277,10 +281,13 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
   const tooltip = within(chart).getByTestId("subscription-token-usage-tooltip");
   expect(within(tooltip).getByText("10:00")).toBeInTheDocument();
   expect(within(tooltip).getByText("248.8K tokens")).toBeInTheDocument();
+  expect(within(tooltip).getByText("Cache 92.3%")).toBeInTheDocument();
   expect(within(tooltip).getByText("GPT 6.2 Sol")).toBeInTheDocument();
   expect(within(tooltip).getByText("180K")).toBeInTheDocument();
+  expect(within(tooltip).getByText("Cache 93.2%")).toBeInTheDocument();
   expect(within(tooltip).getByText("Claude Opus 5.5")).toBeInTheDocument();
   expect(within(tooltip).getByText("68.8K")).toBeInTheDocument();
+  expect(within(tooltip).getByText("Cache 89.8%")).toBeInTheDocument();
   await user.unhover(bar);
   expect(
     within(chart).queryByTestId("subscription-token-usage-tooltip"),
@@ -288,8 +295,10 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
   const modelList = within(card).getByTestId("subscription-token-model-list");
   expect(within(modelList).getByText("GPT 6.2 Sol")).toBeVisible();
   expect(within(modelList).getByText("180K tokens")).toBeVisible();
+  expect(within(modelList).getByText("Cache 93.2%")).toBeVisible();
   expect(within(modelList).getByText("Claude Opus 5.5")).toBeVisible();
   expect(within(modelList).getByText("68.8K tokens")).toBeVisible();
+  expect(within(modelList).getByText("Cache 89.8%")).toBeVisible();
 
   const threadTitle = await within(dialog).findByText("Daily model review");
   expect(
@@ -308,6 +317,10 @@ test("usage-subscription-tokens-ui-002 renames Credit usage to Usage, shows tota
   expect(
     within(dialog).getByTestId("subscription-token-total"),
   ).toHaveTextContent("540K");
+  expect(
+    within(dialog).getByTestId("subscription-token-cache-hit-rate"),
+  ).toHaveTextContent("88.6%");
+  expect(within(dialog).getByText("465K / 525K input")).toBeVisible();
   expect(seenRanges).toStrictEqual(["today", "7d"]);
 
   // Team usage tab stays unaffected (no subscription token card)

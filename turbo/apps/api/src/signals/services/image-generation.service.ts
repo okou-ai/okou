@@ -37,6 +37,7 @@ const IMAGE_IO_EDGE_MULTIPLE = 16;
 const IMAGE_IO_MAX_ASPECT_RATIO = 3;
 const NANO_BANANA_2_MODEL = "fal-ai/nano-banana-2";
 const NANO_BANANA_2_LITE_MODEL = "google/nano-banana-2-lite";
+const NANO_BANANA_3_MODEL = "google/gemini-nano-banana-3";
 const NANO_BANANA_2_MAX_SOURCE_IMAGE_URLS = 14;
 const FLUX_2_PRO_MODEL = "fal-ai/flux-2-pro";
 const FLUX_2_PRO_MAX_SOURCE_IMAGE_URLS = 9;
@@ -210,6 +211,34 @@ const IMAGE_MODEL_CONFIGS = {
       "8:1",
       "1:8",
     ],
+  },
+  [NANO_BANANA_3_MODEL]: {
+    ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
+    alias: "nano-banana-3",
+    endpointId: "google/nano-banana-3",
+    imageToImageEndpointId: "google/nano-banana-3/edit",
+    microUsdPerUnit: 1_000_000,
+    sizeParameter: "aspect_ratio",
+    aspectRatios: [
+      "auto",
+      "21:9",
+      "16:9",
+      "3:2",
+      "4:3",
+      "5:4",
+      "1:1",
+      "4:5",
+      "3:4",
+      "2:3",
+      "9:16",
+      "4:1",
+      "1:4",
+      "8:1",
+      "1:8",
+    ],
+    supportsBackground: true,
+    supportsTransparentBackground: true,
+    supportsMaskImage: true,
   },
   "black-forest-labs/flux-3-1-image": {
     ...EXPANDED_FAL_IMAGE_MODEL_CONFIG,
@@ -748,6 +777,9 @@ function validateImageSize(
   if (size === "auto") {
     return null;
   }
+  if (model === NANO_BANANA_3_MODEL && (size === "1K" || size === "2K")) {
+    return null;
+  }
 
   const parsed = parseSize(size);
   if (!parsed) {
@@ -760,6 +792,9 @@ function validateImageSize(
   const pixels = width * height;
   const modelConfig = IMAGE_MODEL_CONFIGS[model];
 
+  if (model === NANO_BANANA_3_MODEL && pixels > 2048 * 2048) {
+    return badRequest("Nano Banana 3 currently supports 1K and 2K output");
+  }
   if (longEdge > IMAGE_IO_MAX_EDGE) {
     return badRequest(
       `Unsupported image size: ${size}; max edge is ${IMAGE_IO_MAX_EDGE}px`,
@@ -932,6 +967,15 @@ function parseImageOutputOptions(
       `outputCompression is not supported for ${modelConfig.alias}`,
     );
   }
+  if (
+    modelConfig.alias === "nano-banana-3" &&
+    background === "transparent" &&
+    outputFormat !== "png"
+  ) {
+    return badRequest(
+      "Nano Banana 3 transparent backgrounds require png output",
+    );
+  }
   if (background === "transparent" && outputFormat === "jpeg") {
     return badRequest("transparent backgrounds require png or webp output");
   }
@@ -1056,7 +1100,8 @@ function parseSourceImageUrls(
       ? 16
       : modelConfig.alias === "nano-banana-2" ||
           modelConfig.alias === "nano-banana-2-lite" ||
-          modelConfig.alias === "nano-banana-2.1"
+          modelConfig.alias === "nano-banana-2.1" ||
+          modelConfig.alias === "nano-banana-3"
         ? NANO_BANANA_2_MAX_SOURCE_IMAGE_URLS
         : modelConfig.alias === "flux-2-pro"
           ? FLUX_2_PRO_MAX_SOURCE_IMAGE_URLS
@@ -1466,6 +1511,12 @@ function falAspectRatio(options: ImageOptions): string {
   const config = IMAGE_MODEL_CONFIGS[options.model];
   const ratios =
     "aspectRatios" in config ? config.aspectRatios : FAL_IMAGE_ASPECT_RATIOS;
+  if (
+    options.model === NANO_BANANA_3_MODEL &&
+    (options.size === "1K" || options.size === "2K")
+  ) {
+    return "1:1";
+  }
   if (options.size === "auto") {
     if ("aspectRatios" in config) {
       return config.aspectRatios[0];
@@ -1546,6 +1597,24 @@ export interface ImageProviderReferences {
   readonly maskImageUrl: string | undefined;
 }
 
+function falResolutionInput(options: ImageOptions): Record<string, unknown> {
+  switch (IMAGE_MODEL_CONFIGS[options.model].alias) {
+    case "flux-3.1-image": {
+      return { resolution: falResolutionTier(options.size).toLowerCase() };
+    }
+    case "nano-banana-2.1":
+    case "nano-banana-3": {
+      return { resolution: falResolutionTier(options.size) };
+    }
+    case "nano-banana-2": {
+      return { resolution: "1K" };
+    }
+    default: {
+      return {};
+    }
+  }
+}
+
 function falImageInput(
   options: ImageOptions,
   references: ImageProviderReferences,
@@ -1562,13 +1631,10 @@ function falImageInput(
     !("sendsOutputFormat" in modelConfig && !modelConfig.sendsOutputFormat)
       ? { output_format: options.outputFormat }
       : {}),
-    ...(modelConfig.alias === "flux-3.1-image"
-      ? { resolution: falResolutionTier(options.size).toLowerCase() }
+    ...falResolutionInput(options),
+    ...(options.model === NANO_BANANA_3_MODEL
+      ? { limit_generations: true }
       : {}),
-    ...(modelConfig.alias === "nano-banana-2.1"
-      ? { resolution: falResolutionTier(options.size) }
-      : {}),
-    ...(options.model === NANO_BANANA_2_MODEL ? { resolution: "1K" } : {}),
     ...falQualityInput(options, modelConfig),
     ...(modelConfig.supportsBackground
       ? { background: options.background }
@@ -1589,7 +1655,9 @@ function falImageInput(
       ? falSourceImageInput(modelConfig, references.sourceImageUrls)
       : {}),
     ...(modelConfig.supportsMaskImage && references.maskImageUrl
-      ? { mask_image_url: references.maskImageUrl }
+      ? options.model === NANO_BANANA_3_MODEL
+        ? { mask_url: references.maskImageUrl }
+        : { mask_image_url: references.maskImageUrl }
       : {}),
     ...(modelConfig.supportsImagePromptStrength &&
     options.imagePromptStrength !== undefined
@@ -1599,6 +1667,9 @@ function falImageInput(
 }
 
 function falResolutionTier(size: string): "1K" | "2K" {
+  if (size === "2K") {
+    return "2K";
+  }
   const dimensions = parseSize(size);
   return dimensions && dimensions.width * dimensions.height > 2_100_000
     ? "2K"

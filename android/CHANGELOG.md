@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.122.2](https://github.com/okou-ai/okou/compare/android-v0.122.1...android-v0.122.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **android:** preserve for you attachment skips and reconcile suggestion sends ([#55454](https://github.com/okou-ai/okou/issues/55454)) ([acb9ed7](https://github.com/okou-ai/okou/commit/acb9ed7b486bdde4e917b2ff77f84301e8c994af))
+
+
+### Performance Improvements
+
+* **android:** remove buildSrc and defer license dependency resolution ([#55465](https://github.com/okou-ai/okou/issues/55465)) ([e5df00a](https://github.com/okou-ai/okou/commit/e5df00ab349e5a35eaf0c72435339f3b24bf3ffc))
+
 ## [0.122.1](https://github.com/okou-ai/okou/compare/android-v0.122.0...android-v0.122.1) (2026-12-10)
 
 

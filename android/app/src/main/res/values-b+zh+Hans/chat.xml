@@ -68,7 +68,6 @@
     <string name="chat_project_create_checking_status">正在核对创建结果</string>
     <string name="chat_project_create_failed">未能创建项目，名称已保留</string>
     <string name="chat_project_name_too_long">项目名称不能超过 %1$d 个字符</string>
-    <string name="chat_project_rename_rejected">无法重命名项目。</string>
     <string name="chat_project_rename_save">保存</string>
     <string name="chat_project_rename_pending">正在重命名项目…</string>
     <string name="chat_move_project">移动聊天</string>

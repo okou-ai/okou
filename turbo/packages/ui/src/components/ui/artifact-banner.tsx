@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { buttonVariants } from "./button";
+import { ProgressRing } from "./progress-ring";
 
 /** Presentation only: identities, permissions and actions belong to the caller. */
 export function ArtifactBanner({
@@ -106,9 +107,17 @@ export function HostedSiteBannerActions({
           type="button"
           data-okou-banner-download=""
           aria-label="Download"
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "icon-sm" }),
+            "group",
+          )}
         >
-          <Download size={16} aria-hidden />
+          <Download size={16} aria-hidden className="group-aria-busy:hidden" />
+          <ProgressRing
+            label="Download"
+            percent={null}
+            className="hidden group-aria-busy:inline-flex"
+          />
         </button>
       )}
       <button

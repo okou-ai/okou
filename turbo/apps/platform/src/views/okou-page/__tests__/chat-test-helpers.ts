@@ -312,7 +312,7 @@ function initialMockThreadModelSelection(
  */
 export function mockThreadFollowups(
   context: TestContext,
-  followups: Readonly<Record<string, ChatThreadFollowup>>,
+  followups: Readonly<Record<string, ChatThreadFollowup | null>>,
   options: {
     /** Holds the answer for a user event id until the promise settles. */
     readonly gates?: Readonly<Record<string, Promise<void>>>;
@@ -327,11 +327,16 @@ export function mockThreadFollowups(
       if (gate) {
         await withSignal(gate);
       }
-      const followup = followups[body.userEventId] ?? null;
+      const hasEntry = Object.hasOwn(followups, body.userEventId);
+      const followup = hasEntry ? (followups[body.userEventId] ?? null) : null;
       return respond(200, {
         userEventId: body.userEventId,
         followup,
-        status: followup ? "available" : "ineligible",
+        status: followup
+          ? "available"
+          : hasEntry
+            ? "unavailable"
+            : "ineligible",
       });
     },
   );

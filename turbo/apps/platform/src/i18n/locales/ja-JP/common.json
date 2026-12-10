@@ -6081,6 +6081,7 @@
           "gptImage26Sunburst": "複雑な構図も細部まで描写",
           "nanoBanana21": "シーンが変わっても被写体を維持",
           "nanoBanana2Lite": "少ないクレジットで下書き作成",
+          "nanoBanana3": "透過素材とマスクによる精密な編集",
           "qwenImage3": "中国語と多言語の文字表現",
           "recraft41Vector": "編集できるベクター画像",
           "seedream55": "背景が透明な画像を生成"
@@ -6711,6 +6712,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "入力 {{input}} · 出力 {{output}} · キャッシュ {{cache}}",
+      "cacheHitRateShort": "キャッシュ {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} 入力",
+      "cacheHitRateTitle": "キャッシュヒット率",
       "emptyBillingPeriod": "サブスクリプションのトークン使用量に対応する請求期間がありません。",
       "emptyRange": "この期間にサブスクリプションのトークン使用量はありません。",
       "loadError": "サブスクリプションのトークン使用量を読み込めませんでした。",
@@ -7376,8 +7380,7 @@
         "onlyMeHelp": "自分だけがアクセスできます",
         "ownerHelp": "アクセス権の変更と削除ができるのは自分だけです。",
         "sharedHelp": "アクセス権の変更と削除ができるのは所有者だけです。",
-        "viewerHelp": "メンバーは使用とコピーができます",
-        "workspaceRole": "ワークスペース · {{role}}"
+        "viewerHelp": "メンバーは使用とコピーができます"
       },
       "delete": {
         "confirm": "{{title}} とバインドされたすべてのオートメーションが削除されます。",

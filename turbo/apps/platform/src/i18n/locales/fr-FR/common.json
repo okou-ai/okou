@@ -6191,6 +6191,7 @@
           "gptImage26Sunburst": "Compositions complexes et détaillées",
           "nanoBanana21": "Garder le même sujet d’une scène à l’autre",
           "nanoBanana2Lite": "Brouillons à moindre coût en crédits",
+          "nanoBanana3": "Visuels transparents et retouches précises par masque",
           "qwenImage3": "Texte en chinois et en plusieurs langues",
           "recraft41Vector": "Graphismes vectoriels modifiables",
           "seedream55": "Images à fond transparent"
@@ -6826,6 +6827,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Entrée {{input}} · Sortie {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} entrée",
+      "cacheHitRateTitle": "Taux de succès du cache",
       "emptyBillingPeriod": "Aucune période de facturation active pour la consommation de jetons d’abonnement.",
       "emptyRange": "Aucune consommation de jetons d’abonnement sur cette période.",
       "loadError": "Impossible de charger la consommation de jetons d’abonnement.",
@@ -7499,8 +7503,7 @@
         "onlyMeHelp": "Vous seul avez accès",
         "ownerHelp": "Vous seul pouvez modifier l’accès ou supprimer ce workflow.",
         "sharedHelp": "Seul le propriétaire peut modifier l’accès ou supprimer ce workflow.",
-        "viewerHelp": "Les membres peuvent utiliser et copier",
-        "workspaceRole": "Espace de travail · {{role}}"
+        "viewerHelp": "Les membres peuvent utiliser et copier"
       },
       "delete": {
         "confirm": "{{title}} et toutes les automatisations associées seront supprimés.",

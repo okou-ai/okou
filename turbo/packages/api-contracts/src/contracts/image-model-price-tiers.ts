@@ -16,6 +16,7 @@ export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
   "bytedance-seed/seedream-5-5": "$$",
   "krea/krea-2-large": "$$$",
   "google/gemini-nano-banana-2.1": "$$",
+  "google/gemini-nano-banana-3": "$$",
   "black-forest-labs/flux-3-1-image": "$$",
   "openai/gpt-image-2.6-sunburst": "$$$",
   "gpt-image-2": "$$$",

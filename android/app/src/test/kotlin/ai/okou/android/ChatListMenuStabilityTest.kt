@@ -332,6 +332,73 @@ class ChatListMenuStabilityTest {
     }
 
     @Test
+    fun archivedProjectCannotStartAChatInArchivedOrMuted() {
+        val archivedProject =
+            ConfirmedProject(
+                MENU_PROJECT,
+                "Research",
+                MENU_TEST_DATE,
+                MENU_TEST_DATE,
+                archived = true,
+            )
+        val projects =
+            ProjectListUiState(
+                rows = listOf(archivedProject),
+                phase = ChatReadPhase.Ready,
+                source = ChatListSource.Network,
+                hasArchiveMetadata = true,
+            )
+        val archived =
+            ChatListUiState(
+                filter = ChatListFilter.Archived,
+                listPhase = ChatReadPhase.Ready,
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+                projectList = projects,
+            )
+        val muted =
+            archived.copy(
+                filter = ChatListFilter.Muted,
+                threads =
+                    listOf(
+                        chat(MENU_CHAT_A, "Muted chat")
+                            .copy(projectId = MENU_PROJECT, muted = true),
+                    ),
+            )
+        val uiState = mutableStateOf(archived)
+        val newChats = mutableListOf<String?>()
+        setChatListContent(
+            uiState,
+            expandProjects = setOf(MENU_PROJECT),
+            newChat = { newChats += it },
+        )
+        val newInProject = compose.onNodeWithText("New chat in this Project")
+        val projectRow = compose.onNodeWithText("Research")
+        compose.onNodeWithText("No chats in this Project.").assertIsDisplayed()
+        newInProject.assertDoesNotExist()
+
+        for (filterState in listOf(archived, muted)) {
+            compose.runOnIdle { uiState.value = filterState }
+            projectRow.performTouchInput { swipe(center, center + Offset(100.dp.toPx(), 0f)) }
+            compose.runOnIdle { assertTrue(newChats.isEmpty()) }
+            projectRow.performSemanticsAction(SemanticsActions.OnLongClick)
+            newInProject.assertDoesNotExist()
+            compose.onNodeWithText("Restore Project").assertIsDisplayed().performClick()
+        }
+
+        compose.runOnIdle {
+            uiState.value =
+                muted.copy(
+                    projectList =
+                        projects.copy(rows = listOf(archivedProject.copy(archived = false))),
+                )
+        }
+        projectRow.performSemanticsAction(SemanticsActions.OnLongClick)
+        newInProject.assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(MENU_PROJECT), newChats) }
+    }
+
+    @Test
     fun workspaceToolbarMenusStayOpenAcrossBackgroundUpdateChangesAndCloseWhenInvalid() {
         val showFilter = mutableStateOf(true)
         val filterEnabled = mutableStateOf(true)
@@ -823,6 +890,8 @@ class ChatListMenuStabilityTest {
         chatActionsEnabled: androidx.compose.runtime.State<Boolean> = mutableStateOf(true),
         newChatEnabled: androidx.compose.runtime.State<Boolean> = mutableStateOf(true),
         performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
+        expandProjects: Set<String> = emptySet(),
+        newChat: (String?) -> Unit = {},
     ) {
         compose.setContent {
             OkouTheme {
@@ -842,7 +911,6 @@ class ChatListMenuStabilityTest {
                     renameProject = { _, _ -> },
                     setProjectArchived = { _, _ -> false },
                     stepProject = { _, _ -> false },
-                    renamingProjectId = null,
                     renameFocus = null,
                     onRenameFocusFinished = {},
                     requestDeleteProject = {},
@@ -850,7 +918,7 @@ class ChatListMenuStabilityTest {
                     projectExpansion = null,
                     listState = listState,
                     undoReturnFocus = undoReturnFocus,
-                    newChat = {},
+                    newChat = newChat,
                     showInbox = {},
                     selectedChatId = null,
                     wide = false,
@@ -860,7 +928,7 @@ class ChatListMenuStabilityTest {
                     startupSyncPending = false,
                     startupPending = false,
                     startupRecovery = null,
-                    dismissProjectRenameRejection = {},
+                    expandProjects = expandProjects,
                     feedback = {},
                 )
             }

@@ -18,6 +18,7 @@ describe("resolveImageModel", () => {
     ["nano-banana-2", "fal-ai/nano-banana-2"],
     ["nano-banana2", "fal-ai/nano-banana-2"],
     ["nano-banana2-lite", "google/nano-banana-2-lite"],
+    ["nano-banana-3", "google/gemini-nano-banana-3"],
   ])("resolves supported model %s to %s", (model, expected) => {
     expect(resolveImageModel(model)).toBe(expected);
   });

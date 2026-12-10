@@ -6191,6 +6191,7 @@
           "gptImage26Sunburst": "Composizioni complesse e dettagliate",
           "nanoBanana21": "Lo stesso soggetto in scene diverse",
           "nanoBanana2Lite": "Bozze con meno crediti",
+          "nanoBanana3": "Immagini trasparenti e modifiche precise con maschere",
           "qwenImage3": "Testo in cinese e in altre lingue",
           "recraft41Vector": "Grafiche vettoriali modificabili",
           "seedream55": "Immagini con sfondo trasparente"
@@ -6826,6 +6827,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} ingresso",
+      "cacheHitRateTitle": "Tasso di hit cache",
       "emptyBillingPeriod": "Nessun periodo di fatturazione attivo per il consumo di token dell’abbonamento.",
       "emptyRange": "Nessun consumo di token dell’abbonamento in questo intervallo.",
       "loadError": "Impossibile caricare il consumo di token dell’abbonamento.",
@@ -7499,8 +7503,7 @@
         "onlyMeHelp": "Solo tu puoi accedere",
         "ownerHelp": "Solo tu puoi modificare l’accesso o eliminare questo workflow.",
         "sharedHelp": "Solo il proprietario può modificare l’accesso o eliminare questo workflow.",
-        "viewerHelp": "I membri possono usare e copiare",
-        "workspaceRole": "Spazio di lavoro · {{role}}"
+        "viewerHelp": "I membri possono usare e copiare"
       },
       "delete": {
         "confirm": "{{title}} e tutte le automazioni associate verranno eliminate.",

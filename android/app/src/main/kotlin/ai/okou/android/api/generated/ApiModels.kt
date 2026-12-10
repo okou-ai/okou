@@ -14875,6 +14875,7 @@ enum class UpdateDefaultModelPreferenceSelectedImageModel {
     @SerialName("bytedance-seed/seedream-5-5") BYTEDANCE_SEED_SEEDREAM_5_5,
     @SerialName("krea/krea-2-large") KREA_KREA_2_LARGE,
     @SerialName("google/gemini-nano-banana-2.1") GOOGLE_GEMINI_NANO_BANANA_2_1,
+    @SerialName("google/gemini-nano-banana-3") GOOGLE_GEMINI_NANO_BANANA_3,
     @SerialName("black-forest-labs/flux-3-1-image") BLACK_FOREST_LABS_FLUX_3_1_IMAGE,
     @SerialName("openai/gpt-image-2.6-sunburst") OPENAI_GPT_IMAGE_2_6_SUNBURST,
 }
@@ -14907,6 +14908,7 @@ enum class UpdateImageModelPreferenceSelectedImageModel {
     @SerialName("bytedance-seed/seedream-5-5") BYTEDANCE_SEED_SEEDREAM_5_5,
     @SerialName("krea/krea-2-large") KREA_KREA_2_LARGE,
     @SerialName("google/gemini-nano-banana-2.1") GOOGLE_GEMINI_NANO_BANANA_2_1,
+    @SerialName("google/gemini-nano-banana-3") GOOGLE_GEMINI_NANO_BANANA_3,
     @SerialName("black-forest-labs/flux-3-1-image") BLACK_FOREST_LABS_FLUX_3_1_IMAGE,
     @SerialName("openai/gpt-image-2.6-sunburst") OPENAI_GPT_IMAGE_2_6_SUNBURST,
 }

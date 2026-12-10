@@ -1,0 +1,312 @@
+{
+  "preference": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "modelSettings": {
+        "additionalProperties": {
+          "additionalProperties": false,
+          "properties": {
+            "effort": {
+              "anyOf": [
+                {
+                  "enum": ["low", "medium", "high", "xhigh", "max", "ultra"],
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "extra",
+                    "max",
+                    "ultracode"
+                  ],
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "default": {},
+        "propertyNames": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "selectedExpandedImageModel": {
+        "enum": [
+          "recraft/recraft-v4.1-vector",
+          "bytedance-seed/seedream-5-5",
+          "krea/krea-2-large",
+          "google/gemini-nano-banana-2.1",
+          "black-forest-labs/flux-3-1-image",
+          "openai/gpt-image-2.6-sunburst"
+        ],
+        "type": "string"
+      },
+      "selectedImageModel": {
+        "anyOf": [
+          {
+            "enum": [
+              "gpt-image-2",
+              "gpt-image-2.5-flare",
+              "gpt-image-2.5-sunburst",
+              "fal-ai/flux-pro/v1.1",
+              "fal-ai/flux-pro/v1.1-ultra",
+              "fal-ai/flux-2-pro",
+              "alibaba/qwen-image-3/text-to-image",
+              "ideogram/v4",
+              "fal-ai/bytedance/seedream/v4/text-to-image",
+              "fal-ai/nano-banana-2",
+              "google/nano-banana-2-lite"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "selectedModel": {
+        "anyOf": [
+          {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "serviceTier": {
+        "anyOf": [
+          {
+            "enum": ["priority"],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "updatedAt": {
+        "type": ["string", "null"]
+      }
+    },
+    "required": [
+      "selectedModel",
+      "serviceTier",
+      "modelSettings",
+      "selectedImageModel",
+      "updatedAt"
+    ],
+    "type": "object"
+  },
+  "models": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "models": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "enum": ["available", "reconnect_required", "plan_restricted"],
+              "type": "string"
+            },
+            "defaultEffort": {
+              "anyOf": [
+                {
+                  "enum": ["low", "medium", "high", "xhigh", "max", "ultra"],
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "extra",
+                    "max",
+                    "ultracode"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "efforts": {
+              "items": {
+                "anyOf": [
+                  {
+                    "enum": ["low", "medium", "high", "xhigh", "max", "ultra"],
+                    "type": "string"
+                  },
+                  {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "extra",
+                      "max",
+                      "ultracode"
+                    ],
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "fastMultiplier": {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "id": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "provider": {
+              "enum": ["built-in", "claude", "codex", "antigravity"],
+              "type": "string"
+            },
+            "shortName": {
+              "type": "string"
+            },
+            "tiers": {
+              "items": {
+                "enum": ["priority", "ultrafast"],
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": ["id", "name", "provider"],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "preference": {
+        "additionalProperties": false,
+        "properties": {
+          "modelSettings": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "effort": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                        "ultra"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "extra",
+                        "max",
+                        "ultracode"
+                      ],
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "default": {},
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "selectedExpandedImageModel": {
+            "enum": [
+              "recraft/recraft-v4.1-vector",
+              "bytedance-seed/seedream-5-5",
+              "krea/krea-2-large",
+              "google/gemini-nano-banana-2.1",
+              "black-forest-labs/flux-3-1-image",
+              "openai/gpt-image-2.6-sunburst"
+            ],
+            "type": "string"
+          },
+          "selectedImageModel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gpt-image-2",
+                  "gpt-image-2.5-flare",
+                  "gpt-image-2.5-sunburst",
+                  "fal-ai/flux-pro/v1.1",
+                  "fal-ai/flux-pro/v1.1-ultra",
+                  "fal-ai/flux-2-pro",
+                  "alibaba/qwen-image-3/text-to-image",
+                  "ideogram/v4",
+                  "fal-ai/bytedance/seedream/v4/text-to-image",
+                  "fal-ai/nano-banana-2",
+                  "google/nano-banana-2-lite"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selectedModel": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serviceTier": {
+            "anyOf": [
+              {
+                "enum": ["priority"],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": [
+          "selectedModel",
+          "serviceTier",
+          "modelSettings",
+          "selectedImageModel"
+        ],
+        "type": "object"
+      }
+    },
+    "required": ["preference", "models"],
+    "type": "object"
+  }
+}

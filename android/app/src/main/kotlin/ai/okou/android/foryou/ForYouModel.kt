@@ -484,17 +484,13 @@ internal constructor(
         skip: AttachmentSkip?,
     ) {
         val target = ComposerTarget(suggestionId = card.id)
-        val draft = composer.uiState.value
         val newSubmission = attempt.pending == null && attempt.receipt == null
         val chat =
             if (newSubmission) card.content.customOption.threadId?.let { source(it) } else null
         requireCurrent()
-        if (newSubmission) {
-            mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
-            check(draft.canSend(target) && draft.attachmentSkip(target) == skip)
-        }
+        if (newSubmission) mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
         check(
-            composer.sendSuggestion(target, chat?.id, card.content.title, "custom") {
+            composer.sendSuggestion(target, chat?.id, card.content.title, "custom", skip) { draft ->
                 card.customMessage(
                     draft.entry(target).text,
                     draft.attachments(target).mapNotNull {

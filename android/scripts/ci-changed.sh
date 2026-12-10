@@ -25,7 +25,7 @@ while IFS= read -r -d '' path; do
   esac
   case "$path" in
     android/*.gradle | android/*.gradle.kts | android/gradle.properties | android/*/gradle.properties | \
-      android/gradle/* | android/buildSrc/* | android/gradlew | android/gradlew.bat | android/version.txt | \
+      android/gradle/* | android/gradlew | android/gradlew.bat | android/version.txt | \
       android/scripts/version-code.sh | android/scripts/ci-changed.sh | \
       .github/scripts/checks/changed-base-ref.sh | .github/workflows/android.yml)
       shallow_discovery=true

@@ -123,7 +123,8 @@ command open the same anchored `DropdownMenu` immediately. Begin with the
 first action. The row already displays its name. Chat actions include pin,
 pin order, eligible read toggle, rename, move, mute, archive and delete.
 Project actions include new chat inside, rename, archive or restore, order
-and delete as availability allows.
+and delete as availability allows. Archived Projects omit the new-chat
+action in their menu and expanded empty row, including in Muted.
 
 In a left-to-right list, swipe a chat right for read/unread and left for
 archive/restore. Swipe a Project header right for `New chat` with the
@@ -241,6 +242,9 @@ Use the latest toggle if recovery finishes after the user has changed it.
   rename and delete actions on other Projects, while keeping one naming
   submission and one organization operation at a time. A rejected operation
   restores only its own unconfirmed change and reports its own failure.
+  Keep Move chat available on unrelated chats. Hide it for a chat whose
+  displayed or last confirmed membership is in the deleting Project until
+  the deletion settles for that chat.
 - The Filter menu opens New Project even when the list is empty. Use
   `create_new_folder` in the standard 24dp leading icon slot. Use the shared
   adaptive panel, an outlined field labelled `Project name`, and the
@@ -262,14 +266,14 @@ Use the latest toggle if recovery finishes after the user has changed it.
   different name starts a new creation. On confirmation close the panel
   and show one expanded new Project at its server order. Switch to Inbox
   from other filters, scroll into view if needed, and focus the new row.
-  Keep the detail pane's chat, position and draft. An expanded empty
+  Keep the detail pane's chat, position and draft. An expanded empty active
   Project offers `New chat in this Project`. Creating a Project with a
   new chat uses [first-send confirmation](composer.md#first-send-confirmation).
 - Rename Project uses the same naming panel. Rename Chat shows current
   name in the field with accessibility name `New name`. Saving uses
   `Saving…` in place. Confirmation closes the form and updates list,
   search and app bars. Failure keeps new input and confirmed title and
-  uses field guidance `Couldn’t save. Your changes are kept.`.
+  uses field guidance `Couldn’t save. Your changes are kept.` in the form.
 - Project deletion uses the same destructive confirmation flow as
   [Delete Chat](#list-writes-and-undo): explain that its chats move outside
   Projects and running tasks continue. Confirming closes the dialog
@@ -495,6 +499,8 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 - Hold or retry deletion of Project A, then rename and delete Project B from
   its menu. Settle the requests in either order, including rejecting one;
   preserve the other Project's pending state, confirmed changes and children.
+  Move an unrelated chat while the delete is held. A chat detached from
+  Project A gains its move action after confirmed detachment or rollback.
   Prevent duplicate deletion of the same Project. While a reorder or archive
   is pending, allow unrelated Project actions but keep its source/target and
   repeated organization submissions protected through completion.
@@ -538,8 +544,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   draft. Verify only the header moves, the editor opens once with that Project
   as the default destination, and the draft and expansion survive Back.
   Drag in the opposite direction and verify the header stays stationary and
-  keeps its expansion state. Tap it and verify expansion toggles. Check RTL,
-  a short swipe, and an archived Project.
+  keeps its expansion state. Tap it and verify expansion toggles. Check RTL
+  and a short swipe. Check that an archived Project has no new-chat action
+  on swipe or in its menu in Archived and Muted, including when its empty
+  group is expanded in Archived.
 - Commit a chat archive from Inbox and restore from Archived. Verify there
   is no release snap, only the affected slot closes, and adjacent items settle
   at their new locations. In Muted, verify a retained row returns in place.

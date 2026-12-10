@@ -5,12 +5,15 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.chat.ProjectNameLimit
 import ai.okou.android.chat.SearchMessageAnchor
 import android.os.Bundle
 import android.os.Parcel
@@ -29,6 +32,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -279,6 +283,51 @@ class SavedUiPayloadTest {
             assertEquals("", search.state.text.toString())
             assertEquals("", search.committedText)
         }
+    }
+
+    @Test
+    fun composerDestinationPanelRoundTripsThroughParcelAndDropsOversizedInput() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var panel: MutableState<ComposerDestinationPanel?>
+        restoration.setContent {
+            ThroughParcel {
+                val state = rememberComposerDestinationPanel("new:")
+                SideEffect { panel = state }
+            }
+        }
+        compose.runOnIdle { panel.value = ComposerDestinationPanel.Picker }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(ComposerDestinationPanel.Picker, panel.value)
+            val raw = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
+            val editor =
+                ProjectCreationEditor(
+                    restoreFocus = false,
+                    initialName = raw,
+                    initialSelection = TextRange(2, 6),
+                )
+            editor.field.submitProjectName()
+            panel.value = ComposerDestinationPanel.NewProject(editor)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            val restored = panel.value as ComposerDestinationPanel.NewProject
+            val expected = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
+            assertEquals(expected, restored.editor.field.input.text.toString())
+            assertEquals(TextRange(2, 6), restored.editor.field.input.selection)
+            assertEquals(TextRange(2, 6), restored.editor.field.focusedSelection)
+            assertEquals(expected.trim(), restored.editor.field.overlongSubmission)
+
+            panel.value =
+                ComposerDestinationPanel.NewProject(
+                    ProjectCreationEditor(
+                        restoreFocus = false,
+                        initialName = "x".repeat(ComposerProjectNameInputLimit + 1),
+                    ),
+                )
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertNull(panel.value) }
     }
 
     @Composable

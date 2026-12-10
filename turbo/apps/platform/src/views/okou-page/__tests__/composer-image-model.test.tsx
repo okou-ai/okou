@@ -115,6 +115,7 @@ test.each([
       ["GPT Image 2.6 Sunburst $$$ Pro", "Detailed, complex compositions"],
       ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
       ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes"],
+      ["Nano Banana 3 $$", "Transparent assets and precise masked edits"],
       ["Seedream 5.5 $$", "Images with transparent backgrounds"],
       ["Recraft V4.1 Vector $$$ Pro", "Editable vector graphics"],
       ["Qwen Image 3 $$", "Chinese and multilingual text"],

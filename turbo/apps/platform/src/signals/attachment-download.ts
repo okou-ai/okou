@@ -1,4 +1,8 @@
-import { command } from "ccstate";
+import { command, computed, state } from "ccstate";
+import {
+  readDownloadBlob,
+  type DownloadProgress,
+} from "@okouai/core/download-progress";
 import { artifactDownloadsContract } from "@okouai/api-contracts/client/artifact-downloads";
 import { hostContract } from "@okouai/api-contracts/client/host";
 import { isHostedSiteDocument } from "@okouai/api-contracts/validators/host";
@@ -25,13 +29,35 @@ import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-d
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
+import { pageVersion$ } from "./page-signal.ts";
 
 const log = logger("okou-attachment-download");
 
 type AttachmentDownload = {
   readonly filename: string;
   readonly url: string;
+  readonly onProgress?: DownloadProgress;
 };
+
+// Transfer measurements belong to the page and are released when each read ends.
+const transferProgressState$ = computed((get) => {
+  get(pageVersion$);
+  return state<
+    ReadonlyMap<
+      object,
+      { readonly url: string; readonly percent: number | null }
+    >
+  >(new Map());
+});
+
+export const attachmentDownloadProgress$ = computed((get) => {
+  const transfers = get(get(transferProgressState$));
+  return new Map(
+    Array.from(transfers.values(), ({ url, percent }) => {
+      return [url, percent] as const;
+    }),
+  );
+});
 
 function hostedPublicationUrl(url: string): URL | null {
   if (!isHostedSiteUrl(url)) {
@@ -185,12 +211,14 @@ async function saveHostedPublication(
     filename,
     resourceUrl,
     read,
+    onProgress,
   }: {
     readonly site: HostedSiteFilesResponse;
     readonly requestedFile:
       HostedSiteFilesResponse["files"][number] | undefined;
     readonly filename: string;
     readonly resourceUrl: string;
+    readonly onProgress: DownloadProgress | undefined;
     readonly read: (url: string | URL, owner: AbortSignal) => Promise<Response>;
   },
   signal: AbortSignal,
@@ -206,7 +234,11 @@ async function saveHostedPublication(
     if (!response.ok) {
       throw new Error("Hosted download member is unavailable");
     }
-    const blob = await response.blob();
+    const blob = await readDownloadBlob(
+      response,
+      { size: selected.size, onProgress },
+      signal,
+    );
     signal.throwIfAborted();
     triggerBlobDownload(blob, filename, signal);
     return;
@@ -225,6 +257,7 @@ async function saveHostedPublication(
       }),
       baseUrl: resourceUrl,
       read,
+      onProgress,
       write: (chunk) => {
         chunks.push(chunk);
       },
@@ -302,6 +335,8 @@ const downloadHostedPublication$ = command(
             return [memberUrl(file, resourceUrl), file.path];
           }),
         );
+        // Concurrent readers share the same in-flight reauthorization.
+        let renewal: Promise<void> | undefined;
         const read = async (
           url: string | URL,
           owner: AbortSignal,
@@ -310,24 +345,29 @@ const downloadHostedPublication$ = command(
             current.downloadExpiresAt &&
             Date.parse(current.downloadExpiresAt) <= now() + 30_000
           ) {
-            const renewed = await set(
-              hostedPublication$,
-              args.attachment,
-              args.siteUrl,
-              args.audience,
-              owner,
-            );
-            if (!renewed || !samePublication(site, renewed)) {
-              throw new Error(
-                "Hosted publication changed or is no longer available",
+            renewal ??= (async () => {
+              const renewed = await set(
+                hostedPublication$,
+                args.attachment,
+                args.siteUrl,
+                args.audience,
+                owner,
               );
-            }
-            current = renewed;
-            members = new Map(
-              current.files.map((file) => {
-                return [file.path, file];
-              }),
-            );
+              if (!renewed || !samePublication(site, renewed)) {
+                throw new Error(
+                  "Hosted publication changed or is no longer available",
+                );
+              }
+              current = renewed;
+              members = new Map(
+                current.files.map((file) => {
+                  return [file.path, file];
+                }),
+              );
+            })().finally(() => {
+              renewal = undefined;
+            });
+            await renewal;
           }
           const path = originalPaths.get(String(url));
           const file = path ? members.get(path) : undefined;
@@ -345,6 +385,7 @@ const downloadHostedPublication$ = command(
             site,
             requestedFile,
             filename: args.attachment.filename,
+            onProgress: args.attachment.onProgress,
             resourceUrl,
             read,
           },
@@ -376,7 +417,7 @@ const downloadHostedPublication$ = command(
  * Authorize each download independently of its preview. Signed attachments
  * use browser delivery; unmanaged URLs retain the CORS-readable blob path.
  */
-export const downloadAttachmentContent$ = command(
+const performAttachmentDownload$ = command(
   async (
     { set },
     attachment: AttachmentDownload,
@@ -427,7 +468,6 @@ export const downloadAttachmentContent$ = command(
     }
     await downloadAttachmentUrl(
       source.kind === "managed" ? source.downloadUrl : resourceUrl,
-      signal,
       attachment.filename,
       source.kind === "managed" ||
         (audience === "app" &&
@@ -437,7 +477,47 @@ export const downloadAttachmentContent$ = command(
           }) === "file")
         ? "native"
         : "blob",
+      attachment.onProgress,
+      signal,
     );
+  },
+);
+
+export const downloadAttachmentContent$ = command(
+  async (
+    { get, set },
+    attachment: Omit<AttachmentDownload, "onProgress">,
+    audience: "app" | "public",
+    signal: AbortSignal,
+  ) => {
+    const progress$ = get(transferProgressState$);
+    const transfer = {};
+    return await set(
+      performAttachmentDownload$,
+      {
+        ...attachment,
+        onProgress: (percent) => {
+          signal.throwIfAborted();
+          set(progress$, (current) => {
+            if (current.get(transfer)?.percent === percent) {
+              return current;
+            }
+            return new Map(current).set(transfer, {
+              url: attachment.url,
+              percent,
+            });
+          });
+        },
+      },
+      audience,
+      signal,
+    ).finally(() => {
+      set(progress$, (current) => {
+        const remaining = new Map(current);
+        remaining.delete(transfer);
+        return remaining;
+      });
+    });
   },
 );
 

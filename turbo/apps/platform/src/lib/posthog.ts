@@ -575,10 +575,13 @@ function recommendedFollowupGenerationTypes(
   });
 }
 
+export type RecommendedFollowupLayout =
+  "presentation-actions" | "followup-placeholder";
+
 export function captureRecommendedFollowupsShown(args: {
   readonly threadId: string;
   readonly messageId: string;
-  readonly layout: "presentation-actions";
+  readonly layout: RecommendedFollowupLayout;
   readonly followups: readonly RecommendedFollowupTelemetryItem[];
 }): void {
   runPostHog(() => {
@@ -604,10 +607,11 @@ export function captureRecommendedFollowupsShown(args: {
 export function captureRecommendedFollowupSelected(args: {
   readonly threadId: string;
   readonly messageId: string;
-  readonly layout: "presentation-actions";
+  readonly layout: RecommendedFollowupLayout;
   readonly followupIndex: number;
   readonly followupCount: number;
   readonly followup: RecommendedFollowupTelemetryItem;
+  readonly acceptMethod?: "button" | "tab";
 }): void {
   runPostHog(() => {
     posthog.capture("chat_recommended_followup_selected", {
@@ -618,6 +622,7 @@ export function captureRecommendedFollowupSelected(args: {
       followup_count: args.followupCount,
       followup_kind: args.followup.kind,
       generation_type: args.followup.generationType,
+      ...(args.acceptMethod ? { accept_method: args.acceptMethod } : {}),
     });
   });
 }

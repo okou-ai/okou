@@ -4,6 +4,10 @@ import { fetchResource } from "../../lib/resource-fetch.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { rewritePlatformHostname } from "@okouai/core/platform-service-origin";
 import { timeout } from "signal-timers";
+import {
+  readDownloadBlob,
+  type DownloadProgress,
+} from "@okouai/core/download-progress";
 
 import { resolvePlatformOriginForTarget } from "../../signals/api-base.ts";
 import { isAllowedDevArtifactFetchUrl } from "../../lib/dev-artifact-fetch-url.ts";
@@ -230,6 +234,7 @@ function createDownloadAnchor(
 // browsers ignore it for CDN image URLs and open the asset instead.
 async function fetchBlobForDownload(
   url: string,
+  onProgress: DownloadProgress | undefined,
   signal: AbortSignal,
 ): Promise<Blob | null> {
   const fetchUrl = publicAttachmentUrl(url);
@@ -247,7 +252,7 @@ async function fetchBlobForDownload(
     if (!res.ok) {
       throw new Error(`fetch failed: ${String(res.status)}`);
     }
-    return await res.blob();
+    return await readDownloadBlob(res, { onProgress }, signal);
   } catch (error) {
     throwIfAbort(error);
     log.warn("downloadUrl: fetch failed", error);
@@ -257,9 +262,10 @@ async function fetchBlobForDownload(
 
 export async function downloadAttachmentUrl(
   url: string,
-  signal: AbortSignal,
   filename: string,
   mode: "blob" | "native",
+  onProgress: DownloadProgress | undefined,
+  signal: AbortSignal,
 ): Promise<void> {
   if (mode === "native") {
     signal.throwIfAborted();
@@ -270,7 +276,7 @@ export async function downloadAttachmentUrl(
     anchor.remove();
     return;
   }
-  const blob = await fetchBlobForDownload(url, signal);
+  const blob = await fetchBlobForDownload(url, onProgress, signal);
   if (blob !== null) {
     triggerBlobDownload(blob, filename, signal);
     return;

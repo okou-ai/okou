@@ -732,7 +732,7 @@ class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun customDirectionCanSendToExistingChatWithoutTheFailedAttachment() {
+    fun skippedDirectionAttachmentStaysRemovedAfterRejectionAndResend() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination("Personal chat")
@@ -741,6 +741,7 @@ class ForYouRootTest : ForYouRootFixture() {
         val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
         val submitted = CountDownLatch(1)
         val release = CountDownLatch(1)
+        feed.composer.rejectSend = true
         feed.composer.beforeSendReturn = {
             submitted.countDown()
             release.await()
@@ -753,20 +754,20 @@ class ForYouRootTest : ForYouRootFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 submitted.count == 0L
             }
-            attachment.assertIsDisplayed().assertIsNotEnabled()
+            attachment.assertDoesNotExist()
         } finally {
             release.countDown()
         }
 
-        val nextCard = compose.onNodeWithText(NEXT_SUGGESTION_TITLE)
-        val failure = compose.onNodeWithText(label(R.string.for_you_action_failed))
-        compose.waitUntil(10_000) {
-            nextCard.fetchSemanticsNodeOrNull() != null ||
-                failure.fetchSemanticsNodeOrNull() != null
-        }
-        nextCard.assertIsDisplayed()
-        assertNoSnackbar()
-        assertEquals(1, feed.composer.requests.count { it.path == "/api/chat/events" })
+        awaitText(label(R.string.composer_first_send_rejected))
+        compose.onNodeWithTag("message_input").assertTextContains(SUGGESTION_NOTE)
+        attachment.assertDoesNotExist()
+        assertTrue(feed.composer.inputs.isEmpty())
+
+        feed.composer.rejectSend = false
+        compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        assertEquals(2, feed.composer.requests.count { it.path == "/api/chat/events" })
         val send = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
         val parts = send.getValue("userMessage").jsonObject.getValue("parts").jsonArray

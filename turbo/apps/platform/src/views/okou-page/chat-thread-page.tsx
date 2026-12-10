@@ -200,7 +200,6 @@ import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
   captureChatWorkHistoryExpanded,
   captureRecommendedFollowupSelected,
-  captureRecommendedFollowupsShown,
 } from "../../lib/posthog.ts";
 import { buildCreditUsageDisplayRows } from "../../lib/credit-usage-display.ts";
 import {
@@ -322,7 +321,7 @@ import {
   STRUCTURED_INLINE_REFERENCE_CLASS,
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
-import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
+import { reportRecommendedFollowupsShown } from "./recommended-followup-source.ts";
 import {
   defaultPresentationActions,
   emptyPresentationActions$,
@@ -3761,42 +3760,6 @@ function ScrollToBottomWorkingDots() {
       })}
     </span>
   );
-}
-
-function recommendedFollowupShownKey(
-  source: RecommendedFollowupSource,
-): string {
-  return [
-    source.eventId,
-    source.followups.length,
-    ...source.followups.map((followup) => {
-      return `${followup.kind}:${followup.generationType ?? ""}`;
-    }),
-  ].join("|");
-}
-
-function reportRecommendedFollowupsShown(
-  element: HTMLDivElement | null,
-  source: RecommendedFollowupSource,
-  threadId: string,
-  layout: "presentation-actions",
-): void {
-  if (!element) {
-    return;
-  }
-
-  const shownKey = recommendedFollowupShownKey(source);
-  if (element.dataset.followupsShownKey === shownKey) {
-    return;
-  }
-  element.dataset.followupsShownKey = shownKey;
-
-  captureRecommendedFollowupsShown({
-    threadId,
-    messageId: source.eventId,
-    layout,
-    followups: source.followups,
-  });
 }
 
 /**

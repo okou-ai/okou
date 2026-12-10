@@ -159,7 +159,11 @@ with tempfile.TemporaryDirectory() as temp:
     scripts.mkdir()
     shutil.copyfile(root / 'android/scripts/check.sh', scripts / 'check.sh')
     python = work / 'python3'
-    python.write_text('#!/usr/bin/env bash\nexit 0\n')
+    python.write_text('''#!/usr/bin/env bash
+if [[ "$1" == scripts/generate-open-source-licenses.test.py ]]; then
+    printf '%s\\n' "$1"
+fi
+''')
     python.chmod(0o755)
     gradlew = work / 'gradlew'
     gradlew.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\nexit "${GRADLE_EXIT:-0}"\n')
@@ -177,13 +181,17 @@ with tempfile.TemporaryDirectory() as temp:
                             text=True, capture_output=True)
     assert result.returncode == 7, result.stderr
     assert result.stdout.splitlines() == [
-        'spotlessCheck', ':buildSrc:test', ':app:testDebugUnitTest', ':app:lintDebug',
+        'scripts/generate-open-source-licenses.test.py',
+        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
         ':app:assembleDebug', '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--stacktrace',
     ], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True)
-    assert local.splitlines() == ['spotlessCheck', ':buildSrc:test', ':app:testDebugUnitTest',
-                                  ':app:lintDebug', ':app:assembleDebug', '--no-daemon']
+    assert local.splitlines() == [
+        'scripts/generate-open-source-licenses.test.py',
+        'spotlessCheck', ':app:testDebugUnitTest', ':app:lintDebug',
+        ':app:assembleDebug', '--no-daemon',
+    ], local
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)

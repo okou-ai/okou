@@ -16,21 +16,8 @@ import {
   stylesheet,
 } from "./hosted-download-boundaries.ts";
 
-export function serveGrantedPublication(
-  context: TestContext,
-  options: {
-    readonly single?: boolean;
-    readonly imageRoute?: boolean;
-    readonly slow?: "renew" | "revoked" | "redeployed";
-    readonly publicPage?: boolean;
-  } = {},
-) {
-  const start = new Date("2026-12-10T00:00:00Z").getTime();
-  mockNow(start, context.signal);
-  const siteId = crypto.randomUUID();
-  const deploymentId = crypto.randomUUID();
-  const origin = `https://dpl-${deploymentId}.okou.app`;
-  const files = [
+export function grantedPublicationMembers() {
+  return [
     {
       path: "/index.html",
       contentType: "text/html",
@@ -41,12 +28,43 @@ export function serveGrantedPublication(
       contentType: "text/css",
       bytes: new TextEncoder().encode(stylesheet),
     },
-    {
-      path: options.imageRoute ? "/image" : "/assets/cat.png",
-      contentType: "image/png",
-      bytes: catPng,
-    },
-  ].slice(0, options.single ? 1 : 3);
+    { path: "/assets/cat.png", contentType: "image/png", bytes: catPng },
+    ...Array.from({ length: 6 }, (_, index) => {
+      return {
+        path: `/assets/module-${index}.js`,
+        contentType: "application/javascript",
+        bytes: new TextEncoder().encode(`export const value = ${index};`),
+      };
+    }),
+  ];
+}
+
+export function serveGrantedPublication(
+  context: TestContext,
+  options: {
+    readonly single?: boolean;
+    readonly imageRoute?: boolean;
+    readonly slow?: "renew" | "revoked" | "redeployed";
+    readonly publicPage?: boolean;
+    readonly multiBatch?: boolean;
+  } = {},
+) {
+  const start = new Date("2026-12-10T00:00:00Z").getTime();
+  mockNow(start, context.signal);
+  const siteId = crypto.randomUUID();
+  const deploymentId = crypto.randomUUID();
+  const origin = `https://dpl-${deploymentId}.okou.app`;
+  const files = grantedPublicationMembers()
+    .slice(0, options.single ? 1 : options.multiBatch || options.slow ? 9 : 3)
+    .map((file) => {
+      return {
+        ...file,
+        path:
+          options.imageRoute && file.path === "/assets/cat.png"
+            ? "/image"
+            : file.path,
+      };
+    });
   function metadata(): HostedSiteFilesResponse {
     const renewed = now() > start;
     const token = (renewed ? "b" : "a").repeat(48);
@@ -82,17 +100,27 @@ export function serveGrantedPublication(
       : respond(200, metadata());
   });
   context.mocks.api(hostContract.publicFiles, ({ respond }) => {
-    return respond(200, metadata());
+    return now() > start && options.slow === "revoked"
+      ? respond(404, {
+          error: { code: "NOT_FOUND", message: "Access revoked" },
+        })
+      : respond(200, metadata());
   });
   context.mocks.api(artifactDownloadsContract.publicFiles, ({ respond }) => {
-    return respond(200, metadata());
+    return now() > start && options.slow === "revoked"
+      ? respond(404, {
+          error: { code: "NOT_FOUND", message: "Access revoked" },
+        })
+      : respond(200, metadata());
   });
   context.mocks.api(hostContract.sitePreview, ({ respond }) => {
     return respond(200, { url: publication, expiresAt: null });
   });
+  const firstBatch = options.slow ? context.mocks.deferred<void>() : null;
+  let firstBatchReads = 0;
   context.mocks.http.get(
     `${origin}/.okou/download/:token`,
-    ({ params, request }) => {
+    async ({ params, request }) => {
       if (params.token === "a".repeat(48) && now() >= start + 300_000) {
         return new HttpResponse(null, { status: 404 });
       }
@@ -103,8 +131,13 @@ export function serveGrantedPublication(
       if (!file) {
         return new HttpResponse(null, { status: 404 });
       }
-      if (options.slow && path === "/index.html") {
-        mockNow(start + 301_000, context.signal);
+      if (firstBatch && params.token === "a".repeat(48)) {
+        firstBatchReads += 1;
+        if (firstBatchReads === 4) {
+          mockNow(start + 301_000, context.signal);
+          firstBatch.resolve();
+        }
+        await firstBatch.promise;
       }
       return new HttpResponse(file.bytes, {
         headers: { "Content-Type": file.contentType },

@@ -73,16 +73,8 @@ function artifactMentionDestinationPredicate(
   actor: ArtifactMentionActor,
   destination: ArtifactMentionDestination | undefined,
 ) {
-  if (!destination) {
+  if (!destination || "projectId" in destination) {
     return or(isNull(chatThreads.projectId), eq(projects.archived, false));
-  }
-  if ("projectId" in destination) {
-    return destination.projectId === null
-      ? isNull(chatThreads.projectId)
-      : and(
-          eq(projects.id, destination.projectId),
-          eq(projects.archived, false),
-        );
   }
   const qb = new QueryBuilder();
   return exists(
@@ -95,7 +87,6 @@ function artifactMentionDestinationPredicate(
           eq(destinationThread.userId, actor.userId),
           eq(destinationThread.orgId, actor.orgId),
           eq(destinationThread.hidden, false),
-          sql`${destinationThread.projectId} is not distinct from ${chatThreads.projectId}`,
         ),
       ),
   );

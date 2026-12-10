@@ -6110,6 +6110,7 @@
           "gptImage26Sunburst": "Detailed, complex compositions",
           "nanoBanana21": "Keep subjects consistent across scenes",
           "nanoBanana2Lite": "Drafts for fewer credits",
+          "nanoBanana3": "Transparent assets and precise masked edits",
           "qwenImage3": "Chinese and multilingual text",
           "recraft41Vector": "Editable vector graphics",
           "seedream55": "Images with transparent backgrounds"
@@ -6742,6 +6743,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} input",
+      "cacheHitRateTitle": "Cache hit rate",
       "emptyBillingPeriod": "No active billing period for subscription token usage.",
       "emptyRange": "No subscription token usage in this time range.",
       "loadError": "Could not load subscription token usage.",
@@ -7408,8 +7412,7 @@
         "onlyMeHelp": "Only you can access",
         "ownerHelp": "Only you can change access or delete this workflow.",
         "sharedHelp": "Only the owner can change access or delete this workflow.",
-        "viewerHelp": "Members can use and copy",
-        "workspaceRole": "Workspace · {{role}}"
+        "viewerHelp": "Members can use and copy"
       },
       "delete": {
         "confirm": "{{title}} and all bound automations will be deleted.",

@@ -1863,6 +1863,9 @@ internal fun OkouApp(
                 ?: (target as? WorkspaceTarget.NewChat)?.let {
                     ComposerTarget(projectId = it.projectId).key
                 }
+                ?: ComposerTarget().key.takeIf {
+                    listWidth != null && target == WorkspaceTarget.List
+                }
         dismissComposerOptionsFor(shareOriginComposerKey)
         leaveConnectorHubSource()
         chatConnectorVisit = null
@@ -2047,16 +2050,7 @@ internal fun OkouApp(
         }
     }
 
-    val pendingChats by
-        remember(composerInput) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                composerInput?.value?.pendingNewChats().orEmpty()
-            }
-        }
-    val provisionalChats =
-        remember(pendingChats, list.acceptedNewChats) {
-            (pendingChats + list.acceptedNewChats).distinctBy { it.threadId }
-        }
+    val provisionalChats = list.acceptedNewChats
     val awaitingCreatedChat =
         target is WorkspaceTarget.Chat &&
             thread == null &&

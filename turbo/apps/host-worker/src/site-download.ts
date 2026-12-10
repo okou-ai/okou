@@ -19,6 +19,7 @@ export async function siteDownloadResponse(
     readonly files: readonly {
       readonly path: string;
       readonly contentType: string;
+      readonly size: number;
     }[];
   },
   readFile: (path: string) => Promise<Response>,
