@@ -26,7 +26,7 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.projectHistory
-import ai.okou.android.chat.rememberComposerWorkflowPickerState
+import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
@@ -443,7 +443,7 @@ class WorkspaceChromeAndSkeletonTest {
             compose.setContent {
                 OkouTheme(false) {
                     InterceptPlatformTextInput(ime.interceptor) {
-                        val pickerState = rememberComposerWorkflowPickerState()
+                        val pickerState = rememberComposerSuggestionPickerState()
                         key(remountGeneration) {
                             ComposerWorkflowPickerContent(
                                 catalog = catalog,

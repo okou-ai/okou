@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,7 +90,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
@@ -110,8 +113,8 @@ import kotlinx.coroutines.withContext
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
     other != null && text == other.text && selection == other.selection
 
-private data class CompactWorkflowVisit(
-    val token: WorkflowToken,
+private data class CompactSuggestionVisit<T>(
+    val token: T,
     val draft: TextFieldValue,
     val keyboardVisible: Boolean,
 )
@@ -173,6 +176,7 @@ internal fun ChatComposerField(
     val state by model.uiState.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val entry = state.entry(target)
+    val mentions = state.mentions(target)
     val attachments = state.attachments(target)
     val draftKey = state.draftKey(target)
     val input =
@@ -307,6 +311,27 @@ internal fun ChatComposerField(
         destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
             ?: label
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
+    val draftDisplay =
+        remember(shortWindow, mentions, colors.secondaryContainer, colors.onSecondaryContainer) {
+            val base = if (shortWindow) CompactDraftDisplay else VisualTransformation.None
+            if (mentions.isEmpty()) base
+            else
+                VisualTransformation { original ->
+                    val display = AnnotatedString.Builder(base.filter(original).text)
+                    val style =
+                        SpanStyle(
+                            color = colors.onSecondaryContainer,
+                            background = colors.secondaryContainer,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    for (mention in normalizeMentions(original.text, mentions)) display.addStyle(
+                        style,
+                        mention.start,
+                        mention.end,
+                    )
+                    TransformedText(display.toAnnotatedString(), OffsetMapping.Identity)
+                }
+        }
     val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
     val textPadding =
         when {
@@ -355,11 +380,17 @@ internal fun ChatComposerField(
     val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
         workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
-    val workflowToken =
-        if (editingEnabled && workflowCatalog != null && inputFocused)
-            input.value.activeWorkflowToken()
+    val canSuggest = editingEnabled && inputFocused && !dismissChatOptions
+    val mentionToken =
+        if (canSuggest && model.mentionSource != null) input.value.activeMentionToken(mentions)
         else null
-    var dismissedWorkflowInput by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
+    val workflowToken =
+        if (canSuggest && workflowCatalog != null && mentionToken == null)
+            input.value.activeWorkflowToken()?.takeUnless { token ->
+                mentions.any { it.start < token.range.max && it.end > token.range.min }
+            }
+        else null
+    var dismissedSuggestionInput by remember(target.key) { mutableStateOf<TextFieldValue?>(null) }
     var workflowAnchor by remember(target.key) { mutableStateOf(IntRect.Zero) }
     val workflowOwner = remember(target.key) { Any() }
     var composerBounds by remember(target.key) { mutableStateOf(Rect.Zero) }
@@ -378,17 +409,23 @@ internal fun ChatComposerField(
             workflowCandidates.recent.isNotEmpty(),
         )
     var compactWorkflow by
-        remember(model, target.key) { mutableStateOf<CompactWorkflowVisit?>(null) }
-    var restoreWorkflowKeyboard by remember(model, target.key) { mutableStateOf<Boolean?>(null) }
-    val workflowDismissed = input.value.sameDraftPosition(dismissedWorkflowInput)
-    val workflowSuggestionsAvailable =
-        workflowToken != null &&
-            !workflowDismissed &&
+        remember(model, target.key) { mutableStateOf<CompactSuggestionVisit<WorkflowToken>?>(null) }
+    var compactMention by
+        remember(model, target.key) { mutableStateOf<CompactSuggestionVisit<MentionToken>?>(null) }
+    var restoreSuggestionKeyboard by remember(model, target.key) { mutableStateOf<Boolean?>(null) }
+    val suggestionDismissed = input.value.sameDraftPosition(dismissedSuggestionInput)
+    val suggestionsAvailable =
+        !suggestionDismissed &&
+            compactWorkflow == null &&
+            compactMention == null &&
             conversationSnackbar?.currentSnackbarData == null
-    val workflowOpen =
-        workflowSuggestionsAvailable && workflowHeight != null && compactWorkflow == null
+    val mentionHeight =
+        if (mentionToken != null) mentionPanelHeight(workflowAnchor, appBarHeight) else null
+    val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
+    val mentionOpen = suggestionsAvailable && mentionToken != null && mentionHeight != null
+    val suggestionOpen = workflowOpen || mentionOpen
     val compactToken = workflowToken.takeIf {
-        workflowSuggestionsAvailable &&
+        suggestionsAvailable &&
             workflowHeight == null &&
             workflowAnchor.width > 0 &&
             input.value.composition == null
@@ -399,23 +436,48 @@ internal fun ChatComposerField(
             if (
                 current.composition == null &&
                     current.activeWorkflowToken() == compactToken &&
-                    !current.sameDraftPosition(dismissedWorkflowInput)
+                    !current.sameDraftPosition(dismissedSuggestionInput)
             ) {
-                compactWorkflow = CompactWorkflowVisit(compactToken, current, imeVisible)
+                compactWorkflow = CompactSuggestionVisit(compactToken, current, imeVisible)
             }
         }
     }
-    LaunchedEffect(restoreWorkflowKeyboard) {
-        val wasVisible = restoreWorkflowKeyboard ?: return@LaunchedEffect
+    val compactMentionToken = mentionToken.takeIf {
+        suggestionsAvailable &&
+            mentionHeight == null &&
+            workflowAnchor.width > 0 &&
+            input.value.composition == null
+    }
+    LaunchedEffect(compactMentionToken) {
+        val token = compactMentionToken ?: return@LaunchedEffect
+        val current = latestInput.value
+        if (
+            current.composition == null &&
+                current.activeMentionToken(model.uiState.value.mentions(target)) == token &&
+                !current.sameDraftPosition(dismissedSuggestionInput)
+        ) {
+            compactMention = CompactSuggestionVisit(token, current, imeVisible)
+        }
+    }
+    LaunchedEffect(restoreSuggestionKeyboard) {
+        val wasVisible = restoreSuggestionKeyboard ?: return@LaunchedEffect
         if (editingEnabled && editorFocus.requestFocus() && wasVisible) keyboard?.show()
-        restoreWorkflowKeyboard = null
+        restoreSuggestionKeyboard = null
     }
-    fun dismissWorkflow() {
-        dismissedWorkflowInput = latestInput.value
+    LaunchedEffect(editingEnabled) {
+        if (!editingEnabled) {
+            dismissedSuggestionInput = latestInput.value
+            compactWorkflow = null
+            compactMention = null
+            restoreSuggestionKeyboard = null
+        }
     }
-    if (workflowOpen && workflowOverlay != null) {
+    fun dismissSuggestions() {
+        dismissedSuggestionInput = latestInput.value
+    }
+    if (suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
-            workflowOverlay.register(workflowOwner, composerBounds, ::dismissWorkflow)
+            workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
@@ -423,13 +485,50 @@ internal fun ChatComposerField(
         if (!editingEnabled) return
         val editor = latestInput
         if (token != null && editor.value.activeWorkflowToken() != token) return
-        val updated = editor.value.insertWorkflow(item.name, token)
-        dismissedWorkflowInput = updated
+        val previous = editor.value
+        val updated = previous.insertWorkflow(item.name, token)
+        dismissedSuggestionInput = updated
         editor.replace(updated)
-        if (updated.text != editor.value.text) model.edit(target, updated.text)
+        if (updated.text != previous.text) {
+            val range = token?.range ?: TextRange(previous.selection.max)
+            val mentions = model.uiState.value.mentions(target)
+            model.edit(
+                target,
+                updated.text,
+                mentions.afterTextEdit(
+                    range.min,
+                    range.max,
+                    updated.text.length - previous.text.length + range.length,
+                ),
+            )
+        }
     }
+    fun chooseMention(item: ComposerMentionTarget, token: MentionToken) {
+        if (!editingEnabled) return
+        val editor = latestInput
+        val current = model.uiState.value
+        val spans = current.mentions(target)
+        if (
+            current.entry(target).text != editor.value.text ||
+                editor.value.activeMentionToken(spans) != token
+        )
+            return
+        val updated = insertMention(editor.value, spans, token, item)
+        dismissedSuggestionInput = updated.value
+        editor.replace(updated.value)
+        model.edit(target, updated.value.text, updated.mentions)
+    }
+    val mentionSource = if (mentionOpen) currentComposerMentionSource(model) else null
+    val mentionQuery = mentionToken?.query.orEmpty()
+    val mentionCandidates =
+        remember(mentionSource, mentionQuery) {
+            mentionSource?.candidates(mentionQuery).orEmpty()
+        }
+    val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
+    var highlightedMention by
+        remember(target.key, mentionToken) { mutableStateOf<ComposerMentionTarget?>(null) }
     val workflowVisitToken =
-        compactWorkflow?.token ?: workflowToken.takeUnless { workflowDismissed }
+        compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
     val workflowStart = workflowVisitToken?.range?.start
     LaunchedEffect(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
@@ -437,12 +536,15 @@ internal fun ChatComposerField(
     LaunchedEffect(workflowOpen, workflowQuery) {
         if (workflowOpen) workflowPosition.requestScrollToItem(0)
     }
+    LaunchedEffect(mentionOpen, mentionQuery) {
+        mentionPosition?.requestScrollToItem(0)
+    }
     var keyboardWasVisible by remember(target.key) { mutableStateOf(false) }
     LaunchedEffect(imeVisible) {
-        if (keyboardWasVisible && !imeVisible && workflowOpen) dismissWorkflow()
+        if (keyboardWasVisible && !imeVisible && suggestionOpen) dismissSuggestions()
         keyboardWasVisible = imeVisible
     }
-    BackHandler(enabled = workflowOpen && !imeVisible, onBack = ::dismissWorkflow)
+    BackHandler(enabled = suggestionOpen && !imeVisible, onBack = ::dismissSuggestions)
     val latestAttachments by rememberUpdatedState(attachments)
     var requestedImage by remember(target, draftKey) { mutableStateOf<DraftImageRequest?>(null) }
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
@@ -464,9 +566,12 @@ internal fun ChatComposerField(
             restoreSendFocus = false
             attachmentConfirmation = null
             compactWorkflow = null
-            restoreWorkflowKeyboard = null
+            compactMention = null
+            restoreSuggestionKeyboard = null
             val current = latestInput.value
-            latestInput.replace(current.copy(selection = TextRange(current.text.length)))
+            val reset = current.copy(selection = TextRange(current.text.length))
+            dismissedSuggestionInput = reset
+            latestInput.replace(reset)
         }
     }
     val sendEnabled = sendAvailable && state.canSend(target)
@@ -542,9 +647,15 @@ internal fun ChatComposerField(
     LaunchedEffect(target, followup, hasDraft) {
         if (followup == null || !hasDraft) return@LaunchedEffect
         val editor = latestInput
-        val updated = insertConversationFollowup(editor.value.text, followup)
-        editor.replace(updated)
-        if (updated.text != editor.value.text) model.edit(target, updated.text)
+        val previous = editor.value
+        val spans = model.uiState.value.mentions(target)
+        val updated = insertConversationFollowup(previous.text, followup)
+        if (updated.text == previous.text) {
+            editor.replace(applyComposerTextEdit(previous, spans, updated).value)
+        } else {
+            editor.replace(updated)
+            model.edit(target, updated.text, spans)
+        }
         onFollowupInserted()
         editorFocus.requestFocus()
     }
@@ -699,6 +810,7 @@ internal fun ChatComposerField(
                         },
                         onOpen = {
                             inputBeforeOptions = latestInput.value.takeIf { inputFocused }
+                            dismissSuggestions()
                         },
                         onRestoreEditor = {
                             val previous = inputBeforeOptions
@@ -723,14 +835,22 @@ internal fun ChatComposerField(
                         ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
                     // Scroll state saved by Compose belongs to this orientation.
                     key(shortWindow) {
+                        var previousInput = input.value
                         BasicTextField(
                             value = input.value,
                             onValueChange = {
                                 // A retiring field can clear its selection while focus moves.
                                 if (editingEnabled && shortWindow == currentShortWindow) {
-                                    if (input.edit(it)) model.edit(target, it.text)
-                                    if (!it.sameDraftPosition(dismissedWorkflowInput))
-                                        dismissedWorkflowInput = null
+                                    val spans = model.uiState.value.mentions(target)
+                                    val edit =
+                                        if (spans.isEmpty()) null
+                                        else applyComposerTextEdit(previousInput, spans, it)
+                                    val updated = edit?.value ?: it
+                                    previousInput = updated
+                                    if (input.edit(updated))
+                                        model.edit(target, updated.text, edit?.mentions.orEmpty())
+                                    if (!updated.sameDraftPosition(dismissedSuggestionInput))
+                                        dismissedSuggestionInput = null
                                 }
                             },
                             modifier =
@@ -745,24 +865,58 @@ internal fun ChatComposerField(
                                             inputFocused &&
                                                 !it.isFocused &&
                                                 compactWorkflow == null &&
-                                                restoreWorkflowKeyboard == null
+                                                compactMention == null &&
+                                                restoreSuggestionKeyboard == null
                                         )
-                                            dismissedWorkflowInput = null
+                                            dismissedSuggestionInput = null
                                         inputFocused = it.isFocused
                                     }
                                     .onPreviewKeyEvent { event ->
                                         if (
-                                            !workflowOpen ||
+                                            !suggestionOpen ||
                                                 latestInput.value.composition != null ||
                                                 event.type != KeyEventType.KeyDown
                                         )
                                             return@onPreviewKeyEvent false
+                                        if (event.key == Key.Escape) {
+                                            dismissSuggestions()
+                                            return@onPreviewKeyEvent true
+                                        }
+                                        if (mentionOpen && mentionPosition != null) {
+                                            val index = mentionCandidates.indexOfFirst {
+                                                it.target == highlightedMention
+                                            }
+                                            when (event.key) {
+                                                Key.Enter,
+                                                Key.NumPadEnter -> {
+                                                    val item =
+                                                        mentionCandidates.getOrNull(index)
+                                                            ?: return@onPreviewKeyEvent false
+                                                    chooseMention(item.target, mentionToken)
+                                                }
+                                                Key.DirectionDown,
+                                                Key.DirectionUp -> {
+                                                    if (mentionCandidates.isEmpty())
+                                                        return@onPreviewKeyEvent false
+                                                    val next =
+                                                        nextCandidate(
+                                                            index,
+                                                            mentionCandidates.size,
+                                                            event.key,
+                                                        )
+                                                    highlightedMention =
+                                                        mentionCandidates[next].target
+                                                    mentionPosition.revealCandidate(next)
+                                                }
+                                                else -> return@onPreviewKeyEvent false
+                                            }
+                                            return@onPreviewKeyEvent true
+                                        }
                                         val rows = workflowCandidates.rows
                                         val index = rows.indexOfFirst {
                                             it.workflow.id == highlightedWorkflow
                                         }
                                         when (event.key) {
-                                            Key.Escape -> dismissWorkflow()
                                             Key.Enter,
                                             Key.NumPadEnter -> {
                                                 val item =
@@ -774,28 +928,14 @@ internal fun ChatComposerField(
                                             Key.DirectionUp -> {
                                                 if (rows.isEmpty()) return@onPreviewKeyEvent false
                                                 val next =
-                                                    if (event.key == Key.DirectionDown)
-                                                        (index + 1) % rows.size
-                                                    else if (index <= 0) rows.lastIndex
-                                                    else index - 1
+                                                    nextCandidate(index, rows.size, event.key)
                                                 highlightedWorkflow = rows[next].workflow.id
                                                 val headings =
                                                     if (workflowCandidates.recent.isEmpty()) 0
                                                     else if (next < workflowCandidates.recent.size)
                                                         1
                                                     else 2
-                                                val row = next + headings
-                                                val viewport = workflowPosition.layoutInfo
-                                                if (
-                                                    viewport.visibleItemsInfo.none {
-                                                        it.index == row &&
-                                                            it.offset >=
-                                                                viewport.viewportStartOffset &&
-                                                            it.offset + it.size <=
-                                                                viewport.viewportEndOffset
-                                                    }
-                                                )
-                                                    workflowPosition.requestScrollToItem(row)
+                                                workflowPosition.revealCandidate(next + headings)
                                             }
                                             else -> return@onPreviewKeyEvent false
                                         }
@@ -807,8 +947,7 @@ internal fun ChatComposerField(
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),
                             singleLine = shortWindow,
-                            visualTransformation =
-                                if (shortWindow) CompactDraftDisplay else VisualTransformation.None,
+                            visualTransformation = draftDisplay,
                             decorationBox = { editor ->
                                 Box(
                                     Modifier.fillMaxWidth()
@@ -882,30 +1021,39 @@ internal fun ChatComposerField(
                         chooseWorkflow(it, workflowToken)
                     }
                 }
+                if (mentionOpen && mentionSource != null && mentionPosition != null) {
+                    ComposerSuggestionPopup(
+                        workflowAnchor,
+                        mentionHeight,
+                        "composer-mention-popup",
+                    ) {
+                        ComposerMentionRows(
+                            mentionSource,
+                            mentionCandidates,
+                            mentionPosition,
+                            highlightedMention,
+                            focusableRows = false,
+                        ) {
+                            chooseMention(it, mentionToken)
+                        }
+                    }
+                }
             }
         }
     }
     compactWorkflow?.let { visit ->
-        val feedback = conversationSnackbar?.let { snackbar ->
-            val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
-            DisposableEffect(snackbar) {
-                routeFeedback(true)
-                onDispose { routeFeedback(false) }
-            }
-            SettingsSheetFeedback(snackbar, manageTimeout = false)
-        }
         fun closePicker() {
-            dismissWorkflow()
+            dismissSuggestions()
             compactWorkflow = null
-            restoreWorkflowKeyboard = visit.keyboardVisible
+            restoreSuggestionKeyboard = visit.keyboardVisible
         }
-        SettingsSheet(
+        ComposerSuggestionSheet(
             title = stringResource(R.string.composer_workflow_title),
-            onDismiss = ::closePicker,
-            feedback = feedback,
-            alwaysFullScreen = true,
-        ) {
-            val picker = rememberComposerWorkflowPickerState(visit.token.query)
+            query = visit.token.query,
+            snackbar = conversationSnackbar,
+            onFeedbackInOverlay = onOptionsFeedbackInOverlay,
+            dismiss = ::closePicker,
+        ) { picker ->
             ComposerWorkflowPickerContent(
                 checkNotNull(workflowCatalog),
                 picker,
@@ -914,6 +1062,25 @@ internal fun ChatComposerField(
                 if (latestInput.value.sameDraftPosition(visit.draft)) {
                     chooseWorkflow(it, visit.token)
                 }
+                closePicker()
+            }
+        }
+    }
+    compactMention?.let { visit ->
+        fun closePicker() {
+            dismissSuggestions()
+            compactMention = null
+            restoreSuggestionKeyboard = visit.keyboardVisible
+        }
+        ComposerSuggestionSheet(
+            title = stringResource(R.string.composer_mention_title),
+            query = visit.token.query,
+            snackbar = conversationSnackbar,
+            onFeedbackInOverlay = onOptionsFeedbackInOverlay,
+            dismiss = ::closePicker,
+        ) { picker ->
+            ComposerMentionPickerContent(model, picker) {
+                if (latestInput.value.sameDraftPosition(visit.draft)) chooseMention(it, visit.token)
                 closePicker()
             }
         }
@@ -964,6 +1131,43 @@ internal fun ChatComposerField(
                 else returnImage = imageVisit.keys[imageVisit.start]
             }
         }
+    }
+}
+
+private fun nextCandidate(index: Int, size: Int, key: Key): Int =
+    if (key == Key.DirectionDown) (index + 1) % size else if (index <= 0) size - 1 else index - 1
+
+private fun LazyListState.revealCandidate(index: Int) {
+    val viewport = layoutInfo
+    if (
+        viewport.visibleItemsInfo.none {
+            it.index == index &&
+                it.offset >= viewport.viewportStartOffset &&
+                it.offset + it.size <= viewport.viewportEndOffset
+        }
+    )
+        requestScrollToItem(index)
+}
+
+@Composable
+private fun ComposerSuggestionSheet(
+    title: String,
+    query: String,
+    snackbar: SnackbarHostState?,
+    onFeedbackInOverlay: (Boolean) -> Unit,
+    dismiss: () -> Unit,
+    content: @Composable (ComposerSuggestionPickerState) -> Unit,
+) {
+    val feedback = snackbar?.let {
+        val routeFeedback by rememberUpdatedState(onFeedbackInOverlay)
+        DisposableEffect(it) {
+            routeFeedback(true)
+            onDispose { routeFeedback(false) }
+        }
+        SettingsSheetFeedback(it, manageTimeout = false)
+    }
+    SettingsSheet(title, onDismiss = dismiss, feedback = feedback, alwaysFullScreen = true) {
+        content(rememberComposerSuggestionPickerState(query))
     }
 }
 

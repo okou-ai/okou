@@ -56,7 +56,7 @@ class StructuredUserMessageTest {
                 snapshot = null,
                 contextVersion = "v1-digest",
             )
-        val parts = card.customMessage(note, emptyList())
+        val parts = card.customMessage(listOf(textDraftPart(note)), emptyList())
         val send =
             SendRequestVariant1(
                 prompt = title,

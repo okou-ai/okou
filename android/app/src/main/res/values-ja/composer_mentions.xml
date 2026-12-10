@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">チャットまたはプロジェクトをメンション</string>
+    <string name="composer_mention_search">チャットとプロジェクトを検索</string>
+    <string name="composer_mention_empty">利用できるチャットやプロジェクトがありません</string>
+    <string name="composer_mention_no_match">一致するチャットやプロジェクトがありません</string>
+    <string name="composer_mention_chat_item">%1$s（チャット）</string>
+    <string name="composer_mention_project_item">%1$s（プロジェクト）</string>
+</resources>

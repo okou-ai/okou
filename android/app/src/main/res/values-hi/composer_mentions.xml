@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">चैट या प्रोजेक्ट का उल्लेख करें</string>
+    <string name="composer_mention_search">चैट और प्रोजेक्ट खोजें</string>
+    <string name="composer_mention_empty">कोई चैट या प्रोजेक्ट उपलब्ध नहीं है</string>
+    <string name="composer_mention_no_match">मेल खाने वाली कोई चैट या प्रोजेक्ट नहीं मिला</string>
+    <string name="composer_mention_chat_item">%1$s, चैट</string>
+    <string name="composer_mention_project_item">%1$s, प्रोजेक्ट</string>
+</resources>

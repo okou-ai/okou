@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
@@ -287,11 +288,11 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
-    fun richWebDocumentStaysCompleteWhileNativeCandidateIsDurable() = check { fixture ->
+    fun forwardedRunDraftStaysCompleteWhileNativeCandidateIsDurable() = check { fixture ->
         val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
         val rich =
             Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web draft "},{"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Saved conversation"}]},"draftAttachments":null}""",
+                    """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web draft "},{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Saved conversation"}]},"draftAttachments":null}""",
                 )
                 .jsonObject
         fixture.api.drafts[path] = rich
