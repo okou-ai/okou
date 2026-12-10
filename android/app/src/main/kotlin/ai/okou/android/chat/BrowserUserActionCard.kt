@@ -63,9 +63,7 @@ internal fun BrowserUserActionCard(
                     current.problem != BrowserActionProblem.Unavailable &&
                     (current.showsCheck ||
                         current.pending && current.editor == null ||
-                        current.followup == BrowserFollowup.Ready &&
-                            (current.action?.state == ActionState.SUCCEEDED ||
-                                current.action?.state == ActionState.CANCELLED))
+                        current.canContinue)
             ) {
                 try {
                     focus.requestFocus()
@@ -169,9 +167,7 @@ private fun BrowserActionButtons(
                     Text(stringResource(R.string.settings_cancel))
                 }
             }
-        (entry.action?.state == ActionState.SUCCEEDED ||
-            entry.action?.state == ActionState.CANCELLED) &&
-            entry.followup == BrowserFollowup.Ready ->
+        entry.canContinue ->
             ConversationActionButtons {
                 Button(
                     { model.continueRequest(request) },

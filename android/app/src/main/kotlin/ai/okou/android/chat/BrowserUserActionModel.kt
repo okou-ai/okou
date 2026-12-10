@@ -94,6 +94,13 @@ internal data class BrowserActionEntry(
                 problem == BrowserActionProblem.WriteFailed ||
                 action?.state == ActionState.APPLYING
 
+    val canContinue: Boolean
+        get() =
+            problem == null &&
+                pendingWrite == null &&
+                followup == BrowserFollowup.Ready &&
+                (action?.state == ActionState.SUCCEEDED || action?.state == ActionState.CANCELLED)
+
     override fun toString() = "BrowserActionEntry"
 }
 
@@ -145,13 +152,7 @@ internal constructor(
     internal fun unmount(request: BrowserUserActionRequest, source: String, recreating: Boolean) {
         mounted.leave(request)
         if (!recreating && current(request)?.editor?.source == source) {
-            returnedFiles.remove(request.token)
-            val cancelled = cancelEditorJob(request)
-            update(request) {
-                it.copy(editor = null, operation = if (cancelled) null else it.operation)
-            }
-            prune(request)
-            if (cancelled) drainInvalidation(request)
+            closeEditor(request)
         } else {
             prune(request)
         }
@@ -203,6 +204,10 @@ internal constructor(
                 operation == BrowserActionOperation.Applying
         )
             return
+        closeEditor(request)
+    }
+
+    private fun closeEditor(request: BrowserUserActionRequest) {
         returnedFiles.remove(request.token)
         val cancelled = cancelEditorJob(request)
         update(request) {
@@ -354,13 +359,7 @@ internal constructor(
     internal fun continueRequest(request: BrowserUserActionRequest) {
         val entry = current(request) ?: return
         val action = entry.action ?: return
-        if (
-            entry.problem != null ||
-                entry.pendingWrite != null ||
-                entry.followup != BrowserFollowup.Ready ||
-                callback(action) == null
-        )
-            return
+        if (!entry.canContinue) return
         run(request, BrowserActionOperation.FollowingUp) { deliver(request, action) }
     }
 

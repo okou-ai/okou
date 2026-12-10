@@ -191,8 +191,6 @@ internal class BrowserRange(control: BrowserUserActionResponseFieldsItemControl)
     // A range without min can use its original value attribute as the step base.
     private val base = decimal(control.min) ?: decimal(control.rangeValue) ?: minimum
 
-    fun accepts(value: String): Boolean = canonical(value) != null
-
     fun canonical(value: String): String? {
         val parsed = decimal(value.takeIf { it.length <= 128 }) ?: return null
         if (parsed < minimum || parsed > maximum || (step != null && !parsed.onStep(base, step))) {
