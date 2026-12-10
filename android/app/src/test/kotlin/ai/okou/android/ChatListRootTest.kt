@@ -2423,6 +2423,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             val loading =
                 hasContentDescription(app.getString(R.string.history_loading)) and
                     hasAnyAncestor(hasTestTag("conversation_find"))
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis)
             compose.waitUntilExactlyOneExists(loading, 5_000)
             compose.onNodeWithText("No matching messages").assertDoesNotExist()
             release.countDown()
