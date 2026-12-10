@@ -3,7 +3,7 @@ import { captureArtifactAction } from "../lib/posthog.ts";
 import { artifactDownloadType } from "../lib/artifact-download-type.ts";
 
 import type { ArtifactSignals } from "./chat-page/artifact-card-signals.ts";
-import { attachmentDownloadSource$ } from "./attachment-download-source.ts";
+import { downloadAttachmentContent$ } from "./attachment-download.ts";
 import { createMarkdownPreviewTree } from "./markdown-preview-tree.ts";
 import type { MermaidDiagramPreviewCommand } from "./mermaid-diagram.ts";
 import { createArtifactDiagramPreviewSignals } from "./artifact-diagram-preview.ts";
@@ -13,10 +13,7 @@ import {
   isTextPreviewKind,
 } from "./text-preview.ts";
 import { createZoomableImageCanvasSignals } from "./zoomable-image-canvas.ts";
-import {
-  copyAttachmentLinkToClipboard,
-  downloadAttachmentUrl,
-} from "../views/okou-page/attachment-url.ts";
+import { copyAttachmentLinkToClipboard } from "../views/okou-page/attachment-url.ts";
 import { resetSignal } from "./utils.ts";
 
 export interface PublicArtifactPreview {
@@ -67,22 +64,10 @@ const downloadStoredArtifact$ = command(
     preview: PublicArtifactPreview["preview"],
     signal: AbortSignal,
   ) => {
-    // A user action resolves a fresh signature; the card may have been open
-    // longer than the preview grant. Never use this credential for copying.
-    const source = await set(
-      attachmentDownloadSource$,
-      preview.url,
+    return await set(
+      downloadAttachmentContent$,
+      { filename: preview.filename, url: preview.url },
       "public",
-      signal,
-    );
-    if (source.kind === "unavailable") {
-      return source;
-    }
-    return await downloadAttachmentUrl(
-      source.kind === "managed" ? source.downloadUrl : source.resourceUrl,
-      preview.filename,
-      source.kind === "managed" ? "native" : "blob",
-      undefined,
       signal,
     );
   },

@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -135,6 +136,7 @@ internal class ConversationFindVisit(
                 ),
         )
     private var resultImageNames: Map<String, String>? = null
+    private var resultTimeFormat: MarkdownTimeFormat? = null
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
@@ -211,10 +213,11 @@ internal class ConversationFindVisit(
         cacheDirectory: File? = null,
         dispatcher: CoroutineDispatcher =
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
+        timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
-            collectResults(dispatcher, textCache)
+            collectResults(dispatcher, textCache, timeFormats)
         } finally {
             withContext(NonCancellable + dispatcher) { textCache.close() }
         }
@@ -223,13 +226,21 @@ internal class ConversationFindVisit(
     private suspend fun collectResults(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
+        timeFormats: Flow<MarkdownTimeFormat?>,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
-        snapshotFlow { query }
-            .combine(loaded.imageNames ?: flowOf(emptyMap())) { query, names -> query to names }
-            .collectLatest { (request, names) ->
+        combine(
+                snapshotFlow { query },
+                loaded.imageNames ?: flowOf(emptyMap()),
+                timeFormats,
+                ::Triple,
+            )
+            .collectLatest { (request, names, timeFormat) ->
                 if (request !== query) return@collectLatest
-                if (resultImageNames.orEmpty().any { (source, name) -> names[source] != name }) {
+                if (
+                    resultTimeFormat != timeFormat ||
+                        resultImageNames.orEmpty().any { (source, name) -> names[source] != name }
+                ) {
                     results = null
                 }
                 if (results != null && (request.keyword.isEmpty() || resultImageNames == names)) {
@@ -245,6 +256,7 @@ internal class ConversationFindVisit(
                             request.keyword,
                             textCache,
                             loaded.actionContext,
+                            timeFormat,
                         )
                     }
                 if (input.composition != null) {
@@ -256,6 +268,7 @@ internal class ConversationFindVisit(
                 }
                 if (request === query) {
                     resultImageNames = names
+                    resultTimeFormat = timeFormat
                     results = matches
                 }
             }
@@ -367,14 +380,16 @@ private const val FindTextCacheBudget = 128 * 1024
 
 internal class ConversationFindTextCache(private val directory: File? = null) : AutoCloseable {
     private var imageNames: Map<String, String> = emptyMap()
+    private var timeFormat: MarkdownTimeFormat? = null
     private var remaining = FindTextCacheBudget
     private val entries = mutableMapOf<String, FindText>()
     private var spool: ConversationFindSpool? = null
     private var canSpill = directory != null
 
-    internal fun forImageNames(names: Map<String, String>) {
-        if (imageNames == names) return
+    internal fun forRenderInputs(names: Map<String, String>, format: MarkdownTimeFormat?) {
+        if (imageNames == names && timeFormat == format) return
         imageNames = names
+        timeFormat = format
         entries.clear()
         discardSpool()
         remaining = FindTextCacheBudget
@@ -436,9 +451,10 @@ internal suspend fun conversationFindResults(
     keyword: String,
     cache: ConversationFindTextCache = ConversationFindTextCache(),
     actionContext: ConversationActionContext? = null,
+    timeFormat: MarkdownTimeFormat? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
-    cache.forImageNames(imageNames)
+    cache.forRenderInputs(imageNames, timeFormat)
     val byId = messages.associateBy { it.id }
     return rows
         .asReversed()
@@ -466,6 +482,7 @@ internal suspend fun conversationFindResults(
                             withPassages = true,
                             context = context,
                             actionContext = actionContext,
+                            timeFormat = timeFormat,
                         )
                     }
                 }
@@ -530,6 +547,7 @@ private fun HistoryMessage.findText(
     withPassages: Boolean,
     context: CoroutineContext,
     actionContext: ConversationActionContext? = null,
+    timeFormat: MarkdownTimeFormat? = null,
 ): FindText {
     val buffer = StringBuilder()
     val passages = buildList {
@@ -544,6 +562,7 @@ private fun HistoryMessage.findText(
                         imageNames,
                         requireUrlTerminator = streaming,
                         actionContext = actionContext,
+                        timeFormat = timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
                     )
                 for (part in parts) {
                     val normalized = normalizeFindText(part.text)
@@ -667,7 +686,10 @@ internal fun ConversationFind(
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
-    LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
+    val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
+    LaunchedEffect(visit, cacheDirectory) {
+        visit.search(cacheDirectory, timeFormats = snapshotFlow { timeFormat })
+    }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results

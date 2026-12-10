@@ -73,10 +73,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -195,6 +197,7 @@ private data class HistoryMarkdownLayoutInput(
     val requireUrlTerminator: Boolean,
     val actionContext: ConversationActionContext?,
     val readOnlyImageLabel: String?,
+    val timeFormat: MarkdownTimeFormat?,
 )
 
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
@@ -217,6 +220,10 @@ internal fun HistoryMarkdown(
     onHighlightedContainer: Boolean = false,
 ) {
     val readOnlyImageLabel = if (readOnlyLabels) stringResource(R.string.artifact_image) else null
+    val timeFormat =
+        if (source.mayContainMarkdownTime())
+            LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
+        else null
     key(
         messageId,
         artifacts != null,
@@ -245,6 +252,7 @@ internal fun HistoryMarkdown(
                     requireUrlTerminator,
                     actionContext,
                     readOnlyImageLabel,
+                    timeFormat,
                 ),
                 beforeParsedLayout,
             ) { input ->
@@ -257,6 +265,7 @@ internal fun HistoryMarkdown(
                     requireUrlTerminator = input.requireUrlTerminator,
                     actionContext = input.actionContext,
                     readOnlyImageLabel = input.readOnlyImageLabel,
+                    timeFormat = input.timeFormat,
                 )
             }
         val hit = highlight?.target?.markdownBlockPath?.let(blocks::availableBlockPath)
@@ -1302,6 +1311,7 @@ internal fun conversationMarkdownFindPassages(
     imageNames: Map<String, String>,
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
+    timeFormat: MarkdownTimeFormat? = null,
 ): List<MarkdownFindPassage> =
     historyMarkdownBlocks(
             source,
@@ -1310,6 +1320,7 @@ internal fun conversationMarkdownFindPassages(
             inlineImages = artifactCards,
             requireUrlTerminator = requireUrlTerminator,
             actionContext = actionContext,
+            timeFormat = timeFormat,
         )
         .flatMapIndexed { index, block ->
             if (block.indexedImages("$index").none())
@@ -1487,10 +1498,13 @@ private fun historyMarkdownBlocks(
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     readOnlyImageLabel: String? = null,
+    timeFormat: MarkdownTimeFormat? = null,
 ): List<HistoryMarkdownBlock> {
     val fenced = showCode && ("~~~" in source || "```" in source)
+    // Share has no link actions, but still excludes URL fragments from color previews.
+    val readOnlyColors = readOnlyImageLabel != null && '#' in source
     val needsInlineSpans =
-        (artifactCards || interactiveLinks || actionContext != null) &&
+        (artifactCards || interactiveLinks || actionContext != null || readOnlyColors) &&
             mayContainUrlCandidate(source)
     val document =
         when {
@@ -1514,6 +1528,7 @@ private fun historyMarkdownBlocks(
                 requireUrlTerminator,
                 actionContext,
                 readOnlyImageLabel,
+                timeFormat,
             )
         }
         .toList()
@@ -1526,7 +1541,8 @@ private fun Node.historyMarkdownBlock(
     lineEndings: Lazy<List<String>>?,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
-    readOnlyImageLabel: String? = null,
+    readOnlyImageLabel: String?,
+    timeFormat: MarkdownTimeFormat?,
 ): HistoryMarkdownBlock {
     if (lineEndings != null && this is FencedCodeBlock) {
         conversationCodeSource(lineEndings.value)?.let {
@@ -1546,6 +1562,7 @@ private fun Node.historyMarkdownBlock(
                             requireUrlTerminator,
                             actionContext,
                             readOnlyImageLabel,
+                            timeFormat,
                         )
                     }
                     .toList(),
@@ -1561,6 +1578,7 @@ private fun Node.historyMarkdownBlock(
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
                     readOnlyImageLabel = readOnlyImageLabel,
+                    timeFormat = timeFormat,
                 ),
             )
         is ListBlock -> {
@@ -1588,6 +1606,7 @@ private fun Node.historyMarkdownBlock(
                                         requireUrlTerminator,
                                         actionContext,
                                         readOnlyImageLabel,
+                                        timeFormat,
                                     )
                                 }
                                 .toList(),
@@ -1610,8 +1629,12 @@ private fun Node.historyMarkdownBlock(
                     actionContext = actionContext,
                     actions = actions,
                     readOnlyImageLabel = readOnlyImageLabel,
+                    timeFormat = timeFormat,
+                    paragraphBreak = { "" },
                 )
-            val text = rendered.subSequence(0, rendered.text.trimEnd('\n').length)
+            val text =
+                if (this is Paragraph) rendered
+                else rendered.subSequence(0, rendered.text.trimEnd('\n').length)
             if (
                 this is Paragraph && parent is Document && actionContext?.mailBatchEnabled != null
             ) {
@@ -1758,6 +1781,7 @@ private fun historyMarkdownRows(
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     readOnlyImageLabel: String? = null,
+    timeFormat: MarkdownTimeFormat? = null,
 ): List<List<HistoryMarkdownCell>> =
     table
         .markdownRows()
@@ -1778,6 +1802,7 @@ private fun historyMarkdownRows(
                                 actionContext = actionContext,
                                 inTable = true,
                                 readOnlyImageLabel = readOnlyImageLabel,
+                                timeFormat = timeFormat,
                             ),
                             images.orEmpty(),
                         ),
@@ -1883,6 +1908,7 @@ internal fun conversationMarkdownForCopy(
     source: String,
     imageLabel: String,
     authorizedImages: Map<String, String> = emptyMap(),
+    timeFormat: MarkdownTimeFormat? = null,
 ): String {
     val copy = ReplyCopy(imageLabel, authorizedImages)
     val text =
@@ -1890,17 +1916,18 @@ internal fun conversationMarkdownForCopy(
                 if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
                 else parseHistoryMarkdownDocument(source),
                 replyCopy = copy,
+                timeFormat = timeFormat,
             )
             .text
-    // Trim block spacing while keeping row separators before trailing empty cells.
-    val end = maxOf(text.indexOfLast { it != '\n' } + 1, copy.lastTableEnd)
+    // Remove block spacing while retaining explicit line breaks and empty table cells.
+    val end = maxOf(text.indexOfLast { it != '\n' } + 1, copy.lastContentEnd)
     return text.substring(0, end)
 }
 
 private val tableCellSeparators = Regex("[\\t\\r\\n]+")
 
 private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String, String>) {
-    var lastTableEnd: Int = 0
+    var lastContentEnd: Int = 0
 
     fun target(source: String, outer: String?): String? {
         if (outer != null) {
@@ -1916,6 +1943,7 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
             return when (val link = conversationLink(outer)) {
                 is ConversationLink.Chat -> webLink(outer)
                 is ConversationLink.Web -> link.url.stableTarget()
+                is ConversationLink.Mail -> link.uri.takeIf { '?' !in it }
                 is ConversationLink.Workflow,
                 null -> null
             }
@@ -1986,6 +2014,7 @@ private fun renderHistoryMarkdown(
             styleHeadings = true,
             images = images,
             directImagesOnly = true,
+            colorPreviews = false,
         ) { paragraph ->
             val item = paragraph.parent as? ListItem
             val list = item?.parent as? ListBlock
@@ -2009,6 +2038,8 @@ private fun renderHistoryMarkdownNode(
     actions: MutableList<MarkdownAction>? = null,
     inTable: Boolean = false,
     readOnlyImageLabel: String? = null,
+    timeFormat: MarkdownTimeFormat? = null,
+    colorPreviews: Boolean = replyCopy == null,
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
@@ -2017,6 +2048,12 @@ private fun renderHistoryMarkdownNode(
             private val listNumbers = mutableMapOf<OrderedList, Int>()
             private var copiedImages = 0
             private var linkDepth = 0
+            private var imageFallbackDepth = 0
+            private val timeFormatter = timeFormat?.let { format ->
+                lazy(LazyThreadSafetyMode.NONE) { format.formatter() }
+            }
+            private val showColors: Boolean
+                get() = colorPreviews && linkDepth == 0 && imageFallbackDepth == 0
 
             private fun actionFor(destination: String): ConversationActionBlock? =
                 classifyConversationActionUrl(destination, actionContext)?.takeIf {
@@ -2030,16 +2067,19 @@ private fun renderHistoryMarkdownNode(
                         !node.terminated &&
                         generateSequence(node.parent) { it.parent }
                             .none {
-                                it is Emphasis || it is StrongEmphasis || it is Strikethrough
+                                it is Emphasis ||
+                                    it is StrongEmphasis ||
+                                    it is Strikethrough ||
+                                    it is SafeHtmlSpanNode
                             }
                 if (linkDepth > 0 || pending) {
-                    append(destination)
+                    append(node.raw)
                     return
                 }
                 val start = length
                 val action = actionFor(destination)
                 if (action != null) {
-                    append(destination)
+                    append(node.raw)
                     actions?.add(MarkdownAction(start, length, action))
                     return
                 }
@@ -2051,7 +2091,7 @@ private fun renderHistoryMarkdownNode(
                         return
                     }
                 }
-                append(destination)
+                append(node.raw)
                 if (interactiveLinks && conversationLink(destination) != null) {
                     addStringAnnotation(ConversationLinkAnnotation, destination, start, length)
                 }
@@ -2067,6 +2107,7 @@ private fun renderHistoryMarkdownNode(
                             requireUrlTerminator = requireUrlTerminator,
                             actionContext = actionContext,
                             readOnlyImageLabel = readOnlyImageLabel,
+                            timeFormat = timeFormat,
                         )
                     for ((rowIndex, row) in rows.withIndex()) {
                         if (rowIndex > 0) append('\n')
@@ -2077,7 +2118,7 @@ private fun renderHistoryMarkdownNode(
                             else append(content.text.replace(tableCellSeparators, " "))
                         }
                     }
-                    replyCopy?.lastTableEnd = length
+                    replyCopy?.lastContentEnd = length
                     append("\n\n")
                 } else visitChildren(node)
             }
@@ -2085,6 +2126,16 @@ private fun renderHistoryMarkdownNode(
             override fun visit(node: org.commonmark.node.CustomNode) {
                 when (node) {
                     is BareConversationLink -> visitBareLink(node)
+                    is SafeHtmlSpanNode -> {
+                        pushStyle(node.kind.spanStyle())
+                        visitChildren(node)
+                        pop()
+                    }
+                    is MarkdownTimeNode -> {
+                        val formatted =
+                            node.epochMillis?.let { timeFormatter?.value?.formatMarkdownTime(it) }
+                        if (formatted == null) visitChildren(node) else append(formatted)
+                    }
                     is Strikethrough -> {
                         pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
                         visitChildren(node)
@@ -2096,7 +2147,18 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: MarkdownText) {
+                val start = length
                 append(node.literal)
+                if (showColors && '#' in node.literal) {
+                    for (match in findHexRgbColors(node.literal)) {
+                        addStringAnnotation(
+                            ConversationColorAnnotation,
+                            match.value,
+                            start + match.range.first,
+                            start + match.range.last + 1,
+                        )
+                    }
+                }
             }
 
             override fun visit(node: Paragraph) {
@@ -2110,6 +2172,7 @@ private fun renderHistoryMarkdownNode(
 
             override fun visit(node: HardLineBreak) {
                 append("\n")
+                replyCopy?.lastContentEnd = length
             }
 
             override fun visit(node: StrongEmphasis) {
@@ -2126,8 +2189,12 @@ private fun renderHistoryMarkdownNode(
 
             override fun visit(node: Code) {
                 pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                val start = length
                 append(node.literal)
                 pop()
+                if (showColors && isExactHexRgbColor(node.literal)) {
+                    addStringAnnotation(ConversationColorAnnotation, node.literal, start, length)
+                }
             }
 
             override fun visit(node: FencedCodeBlock) {
@@ -2168,10 +2235,14 @@ private fun renderHistoryMarkdownNode(
                 val start = length
                 val imageCount = images?.size ?: 0
                 val copyCount = copiedImages
+                val firstChild = node.firstChild
                 val literalOnlyDestination =
-                    node.firstChild != null &&
-                        node.firstChild === node.lastChild &&
-                        (node.firstChild as? MarkdownText)?.literal == node.destination
+                    firstChild === node.lastChild &&
+                        when (firstChild) {
+                            is MarkdownText -> firstChild.literal == node.destination
+                            is BareConversationLink -> firstChild.raw == node.destination
+                            else -> false
+                        }
                 val action = actionFor(node.destination)
                 val artifact =
                     if (action == null && seenArtifacts != null) {
@@ -2374,7 +2445,12 @@ private fun renderHistoryMarkdownNode(
                     append(node.imageDescription().ifBlank { fallbackLabel })
                     return
                 }
-                visitChildren(node)
+                imageFallbackDepth++
+                try {
+                    visitChildren(node)
+                } finally {
+                    imageFallbackDepth--
+                }
                 append(" [")
                 append(node.destination)
                 append("]")
@@ -2417,10 +2493,23 @@ private fun renderHistoryMarkdownNode(
     )
 }
 
+private fun SafeHtmlKind.spanStyle(): SpanStyle =
+    when (this) {
+        SafeHtmlKind.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
+        SafeHtmlKind.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
+        SafeHtmlKind.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+        SafeHtmlKind.Superscript ->
+            SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em)
+        SafeHtmlKind.Subscript ->
+            SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em)
+        SafeHtmlKind.Keyboard ->
+            SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
+    }
+
 private fun Node.imageDescription(): String =
     when (this) {
         is MarkdownText -> literal
-        is BareConversationLink -> destination
+        is BareConversationLink -> raw
         is Code -> literal
         is SoftLineBreak,
         is HardLineBreak -> " "

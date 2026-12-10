@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -394,6 +395,7 @@ internal fun ConversationShareSheet(
     ) {
         when (panel) {
             ConversationSharePanel.Review -> {
+                val markdownTimeFormat = rememberMarkdownTimeFormat()
                 val selected =
                     remember(state.rows, state.selected) {
                         state.rows.filter { it.message.id in state.selected }
@@ -418,11 +420,15 @@ internal fun ConversationShareSheet(
                             )
                         }
                         items(selected, key = { it.message.id }) { row ->
-                            ConversationShareMessage(
-                                row.message,
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
-                            )
+                            CompositionLocalProvider(
+                                LocalMarkdownTimeFormat provides markdownTimeFormat,
+                            ) {
+                                ConversationShareMessage(
+                                    row.message,
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
+                                )
+                            }
                             HorizontalDivider()
                         }
                     }

@@ -1,3 +1,4 @@
+import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -130,6 +131,12 @@ export const chatThreadHandlers = [
   mockApi(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, { shares: [] });
   }),
+
+  mockApi(artifactDownloadsContract.publicFiles, ({ respond }) =>
+    respond(404, {
+      error: { code: "NOT_FOUND", message: "No public publication" },
+    }),
+  ),
 
   // A message URL can have a content reader without a managed catalog entry.
   mockApi(artifactReferencesContract.byUrl, ({ respond }) =>

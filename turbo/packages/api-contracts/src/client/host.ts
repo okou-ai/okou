@@ -281,6 +281,17 @@ export const hostContract: ClientDescriptor<typeof OriginalHostContract> = {
       500: true,
     },
   },
+  publicFiles: {
+    method: "GET",
+    path: "/api/host/sites/:publicSlug/public-files",
+    statuses: {
+      200: true,
+      400: true,
+      404: true,
+      409: true,
+      500: true,
+    },
+  },
   files: {
     method: "GET",
     path: "/api/host/sites/:publicSlug/files",

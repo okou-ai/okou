@@ -23,7 +23,7 @@ import {
   readHostedSitePolicy$,
 } from "./hosted-site-access.service";
 
-const DOWNLOAD_LIFETIME_MS = 5 * 60 * 1000;
+export const HOSTED_SITE_DOWNLOAD_LIFETIME_MS = 5 * 60 * 1000;
 
 function bucket() {
   const value = env("R2_HOSTED_SITES_BUCKET_NAME");
@@ -41,6 +41,8 @@ export const createHostedSiteDownloadGrant$ = command(
       readonly manifest: HostedSiteManifest;
       readonly prefix: string;
       readonly viewerId?: string;
+      readonly browserDownload?: boolean;
+      readonly expiresAt?: string;
     },
     signal: AbortSignal,
   ) => {
@@ -52,10 +54,10 @@ export const createHostedSiteDownloadGrant$ = command(
     if (!policy) {
       throw new Error("Hosted site is no longer available");
     }
-    // Unmanaged Public sites retain their existing direct-storage downloads.
-    // An explicit policy keeps controlled delivery active independently of
-    // whether the owner can currently edit visibility settings.
-    if (policy.revision === null) {
+    // Provider-only reads of unmanaged public sites may use direct storage.
+    // Browser transfers always need original, CORS-readable delivery. Explicit
+    // policies retain controlled delivery independently of visibility settings.
+    if (policy.revision === null && !args.browserDownload) {
       return null;
     }
     const access = await set(
@@ -73,9 +75,11 @@ export const createHostedSiteDownloadGrant$ = command(
       deploymentId: args.manifest.deploymentId,
       viewerId: args.viewerId ?? null,
       revision: policy.revision,
-      expiresAt: new Date(
-        nowDate().getTime() + DOWNLOAD_LIFETIME_MS,
-      ).toISOString(),
+      expiresAt:
+        args.expiresAt ??
+        new Date(
+          nowDate().getTime() + HOSTED_SITE_DOWNLOAD_LIFETIME_MS,
+        ).toISOString(),
       prefix: args.prefix,
       files: args.manifest.files,
     });

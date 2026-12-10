@@ -10,7 +10,7 @@ internal object CrashReporting {
         SentryAndroid.init(application) { options ->
             options.dsn = BuildConfig.SENTRY_DSN
             options.release = "okou-android@${BuildConfig.VERSION_NAME}"
-            options.dist = BuildConfig.VERSION_CODE.toString()
+            options.dist = installedVersionCode(application).toString()
             options.environment = "production"
             options.dataCollection.setUserInfo(false)
             options.isEnableAutoSessionTracking = false

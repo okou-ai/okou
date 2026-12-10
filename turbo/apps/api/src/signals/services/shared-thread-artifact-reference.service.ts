@@ -8,7 +8,6 @@ import {
 import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import {
-  generateHostedSitesPresignedGetUrl,
   artifactStorageReadError,
   readArtifactSharePolicyObject,
 } from "../external/s3";
@@ -22,7 +21,7 @@ import { createHostedPreviewGrant$ } from "./private-hosted-preview.service";
 import { privateArtifactsBucket } from "./private-artifact-storage.service";
 import { sharedThreadArtifactsBucket } from "./shared-thread-artifact-snapshot.service";
 import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
-import { createHostedSiteDownloadGrant$ } from "./hosted-site-download.service";
+import { signHostedSiteFiles$ } from "./hosted-site-files.service";
 
 /** Snapshot authority is independent of the original resource's current state. */
 export const sharedThreadArtifactSnapshot$ = command(
@@ -116,7 +115,7 @@ export const sharedThreadArtifactTarget$ = command(
 
 export const resolveSharedThreadArtifactReference$ = command(
   async (
-    { get, set },
+    { set },
     reference: SharedThreadArtifactReference & { readonly viewerId?: string },
     signal: AbortSignal,
   ) => {
@@ -186,31 +185,32 @@ export const resolveSharedThreadArtifactReference$ = command(
     );
     const filename = file.path.slice(file.path.lastIndexOf("/") + 1);
     const prefix = `shared-artifacts/${reference.publicBrand}/${target.snapshotId}/${target.id}`;
-    const grant = await set(
-      createHostedSiteDownloadGrant$,
-      { manifest: target.manifest, prefix, viewerId: reference.viewerId },
+    const site = await set(
+      signHostedSiteFiles$,
+      {
+        metadata: {
+          siteId: target.siteId,
+          deploymentId: target.id,
+          publicSlug: reference.publicToken,
+          url: preview.url,
+        },
+        manifest: target.manifest,
+        prefix,
+        viewerId: reference.viewerId,
+      },
       signal,
     );
-    const controlledUrl = grant ? new URL(grant) : null;
-    controlledUrl?.searchParams.set("path", file.path);
-    const downloadUrl =
-      controlledUrl?.href ??
-      (await get(
-        generateHostedSitesPresignedGetUrl(
-          sharedThreadArtifactsBucket(),
-          `${prefix}${file.path}`,
-          true,
-          {
-            signingDate: nowDate(),
-            filename,
-            responseCacheControl: "private, no-store",
-          },
-        ),
-      ));
+    const downloadUrl = site.files.find((member) => {
+      return member.path === file.path;
+    })?.downloadUrl;
+    if (!downloadUrl) {
+      throw new Error("Snapshot download member is missing");
+    }
     signal.throwIfAborted();
     return {
       ...preview,
       downloadUrl,
+      site,
       ...(reference.previewPath
         ? { url: new URL(reference.previewPath, preview.url).href }
         : {}),

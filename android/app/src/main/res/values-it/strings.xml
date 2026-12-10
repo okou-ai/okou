@@ -33,6 +33,7 @@
     <string name="auth_switch_workspace_pending">Cambio dello spazio di lavoro</string>
     <string name="auth_switch_workspace_failed">Impossibile passare a questo spazio di lavoro.</string>
     <string name="browser_unavailable">Impossibile aprire il browser</string>
+    <string name="mail_app_unavailable">Impossibile aprire un’app di posta</string>
     <string name="preference_color_theme">Tema colore</string>
     <string name="preference_language">Lingua</string>
     <string name="palette_default">Predefinito</string>
