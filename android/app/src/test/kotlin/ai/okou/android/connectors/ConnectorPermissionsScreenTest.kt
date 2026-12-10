@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -35,9 +36,13 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.job
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -224,6 +229,73 @@ class ConnectorPermissionsScreenTest {
                 .assertDoesNotExist()
             compose.onNodeWithText("Apply").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").assertIsEnabled()
+        }
+
+    @Test
+    fun timedGrantDisplaysRemainingDurationAndApplyingAndResettingUpdatesScreen() =
+        withEditor(
+            categorized = true,
+            configure = {
+                it.setFirewallGrant(
+                    CONNECTOR_CALENDAR,
+                    "读取日历与日程",
+                    "allow",
+                    Clock.System.now() + 2.hours,
+                )
+            },
+        ) { fixture, model ->
+            awaitText("Calendar")
+            compose.onNodeWithText("读取日历与日程").assertDoesNotExist()
+            compose.onNodeWithText("Calendar").performClick()
+            awaitText("读取日历与日程")
+            compose.onNode(hasText("Allowed · ", substring = true)).assertIsDisplayed()
+
+            compose.onNodeWithText("Other").performClick()
+            awaitText("创建和更新日程")
+            compose.onNodeWithText("创建和更新日程").performClick()
+            compose.onNode(hasText("Deny") and hasAnyAncestor(isPopup())).performClick()
+            compose.onNodeWithText("Apply").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) {
+                fixture.firewallWrites.size == 1 &&
+                    model.uiState.value.permissionSave == ConnectorPermissionSave.Idle
+            }
+            compose.onNodeWithText("Apply").assertIsNotEnabled()
+
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Reset to defaults").assertIsEnabled().performClick()
+            compose.onNodeWithText("Apply").assertIsEnabled().performClick()
+            compose.waitUntil(10_000) {
+                fixture.firewallWrites.size == 2 &&
+                    model.uiState.value.permissionSave == ConnectorPermissionSave.Idle
+            }
+            assertEquals(JsonPrimitive("replace"), fixture.firewallWrites.last()["mode"])
+            compose.onNodeWithText("Apply").assertIsNotEnabled()
+            assertTrue(
+                compose
+                    .onAllNodes(hasText("Allowed · ", substring = true))
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+        }
+
+    @Test
+    fun saveFailureDisplaysLiveErrorAndRetainsChanges() =
+        withEditor(categorized = false, configure = { it.firewallWriteStatus = 500 }) { _, _ ->
+            awaitText("读取日历与日程")
+            compose.onNodeWithText("读取日历与日程").performClick()
+            compose.onNodeWithText("Allow for 1h").performClick()
+            compose.onNodeWithText("Apply").assertIsEnabled().performClick()
+            val error = "Couldn’t save permissions. Your changes are kept."
+            awaitText(error)
+            compose
+                .onNodeWithText(error)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            compose.onNodeWithText("Apply").assertIsEnabled()
         }
 
     private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 10_000)
