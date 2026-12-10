@@ -96,6 +96,13 @@ fn helper_exit_code_from_args() -> Option<i32> {
     let _program = args.next()?;
     let command = args.next()?;
     match command.to_str()? {
+        #[cfg(target_os = "linux")]
+        guest_contracts::ephemeral_exec::EPHEMERAL_EXEC_COMMAND => {
+            if args.next().is_some() {
+                return Some(2);
+            }
+            Some(guest_agent::ephemeral_exec::run_from_stdio())
+        }
         "recover-disk-space" => {
             let filesystem = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                 Some("home") => guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home,

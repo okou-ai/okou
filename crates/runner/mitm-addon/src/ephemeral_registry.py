@@ -1,0 +1,319 @@
+"""Process-local egress policy and observations for non-Run sandboxes."""
+
+import re
+import threading
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from ipaddress import IPv4Address, ip_address
+from typing import TypedDict
+from urllib.parse import unquote
+from uuid import UUID
+
+import http_header_syntax
+import path_security
+from host_normalization import normalize_hostname
+
+_MIN_TTL_MS = 1_000
+_MAX_TTL_MS = 120_000
+_STALE_RULE_RETENTION_SECONDS = 600
+_MAX_PORT = 65_535
+_MAX_HOST_LENGTH = 253
+_MAX_METHOD_LENGTH = 32
+_MAX_PATH_LENGTH = 1_024
+_MAX_RULES = 16
+_MAX_REQUESTS = 32
+_MAX_DENIED_COUNT = (1 << 32) - 1
+_MAX_ENTRIES = 256
+_DNS_NAME = re.compile(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)+")
+_URI_PATH = re.compile(r"/[A-Za-z0-9._~!$&'()*+,=:@/%-]*")
+_PATH_SEPARATORS = "/:;?#\\"
+_FORBIDDEN_METHODS = frozenset({"CONNECT", "TRACE", "TRACK"})
+METHOD_OVERRIDE_HEADERS = frozenset(
+    {b"x-http-method-override", b"x-method-override", b"x-http-method"}
+)
+_REQUIRED_RULE_KEYS = {"scheme", "host", "methods", "pathPrefixes"}
+_OPTIONAL_RULE_KEYS = {"port", "injectHeaders", "stripHeaders"}
+_PROTECTED_HEADERS = (
+    frozenset(
+        {
+            b"host",
+            b"connection",
+            b"content-length",
+            b"expect",
+            b"keep-alive",
+            b"proxy-authenticate",
+            b"proxy-authorization",
+            b"proxy-connection",
+            b"te",
+            b"trailer",
+            b"transfer-encoding",
+            b"upgrade",
+        }
+    )
+    | METHOD_OVERRIDE_HEADERS
+)
+
+
+class RegistrationConflictError(Exception):
+    """A different task or request owns this IP."""
+
+
+class RegistryFullError(Exception):
+    """All slots are owned, including expired IPs awaiting VM teardown."""
+
+
+def valid_path(path: str) -> bool:
+    if (
+        len(path) > _MAX_PATH_LENGTH
+        or _URI_PATH.fullmatch(path) is None
+        or "//" in path
+        or path_security.has_unsafe_path(path)
+    ):
+        return False
+    # Verify each interpretation of encoded data preserves the path boundaries.
+    # has_unsafe_path already checked escape validity and nested decode depth.
+    current = path
+    while "%" in current:
+        decoded = unquote(current)
+        normalized = unicodedata.normalize("NFKC", decoded)
+        if any(normalized.count(char) != path.count(char) for char in _PATH_SEPARATORS):
+            return False
+        if decoded == current:
+            break
+        current = decoded
+    return True
+
+
+def _header_name(value: object) -> bytes:
+    if not isinstance(value, str) or not http_header_syntax.is_http_header_name(value):
+        raise ValueError("invalid header name")
+    name = value.lower().encode("ascii")
+    if name in _PROTECTED_HEADERS:
+        raise ValueError("protected header name")
+    return name
+
+
+@dataclass(frozen=True)
+class Rule:
+    host: str
+    port: int
+    methods: frozenset[str]
+    path_prefixes: tuple[str, ...]
+    inject_headers: tuple[tuple[bytes, bytes], ...] = field(repr=False)
+    strip_headers: frozenset[bytes]
+
+    def matches(self, host: str, port: int, method: str, path: str) -> bool:
+        return (
+            self.host == host
+            and self.port == port
+            and method in self.methods
+            and any(
+                path == prefix
+                or path.startswith(prefix if prefix.endswith("/") else (prefix + "/", prefix + ":"))
+                for prefix in self.path_prefixes
+            )
+        )
+
+
+def _rule(raw: object) -> Rule:
+    if not isinstance(raw, dict) or _REQUIRED_RULE_KEYS - raw.keys():
+        raise ValueError("missing egress rule fields")
+    if raw.keys() - (_REQUIRED_RULE_KEYS | _OPTIONAL_RULE_KEYS):
+        raise ValueError("unexpected egress rule fields")
+    host = raw["host"]
+    if (
+        raw["scheme"] != "https"
+        or not isinstance(host, str)
+        or len(host) > _MAX_HOST_LENGTH
+        or _DNS_NAME.fullmatch(host) is None
+        or normalize_hostname(host) != host
+    ):
+        raise ValueError("expected a canonical HTTPS DNS origin")
+    try:
+        ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("IP literal origins are not allowed")
+    port = raw.get("port", 443)
+    if type(port) is not int or not 1 <= port <= _MAX_PORT:
+        raise ValueError("invalid port")
+    methods = raw["methods"]
+    if (
+        not isinstance(methods, list)
+        or not methods
+        or any(
+            not isinstance(method, str)
+            or len(method) > _MAX_METHOD_LENGTH
+            or not http_header_syntax.is_http_header_name(method)
+            or method != method.upper()
+            or method in _FORBIDDEN_METHODS
+            for method in methods
+        )
+    ):
+        raise ValueError("invalid HTTP methods")
+    paths = raw["pathPrefixes"]
+    if (
+        not isinstance(paths, list)
+        or not paths
+        or any(not isinstance(path, str) or not valid_path(path) for path in paths)
+    ):
+        raise ValueError("invalid path prefixes")
+    inject = raw.get("injectHeaders", {})
+    strip = raw.get("stripHeaders", [])
+    if not isinstance(inject, dict) or not isinstance(strip, list):
+        raise TypeError("invalid header policy")
+    headers: dict[bytes, bytes] = {}
+    for key, value in inject.items():
+        name = _header_name(key)
+        if (
+            name in headers
+            or not isinstance(value, str)
+            or not value.isascii()
+            or http_header_syntax.has_forbidden_header_value_control(value)
+        ):
+            raise ValueError("invalid injected header")
+        headers[name] = value.encode("ascii")
+    return Rule(
+        host,
+        port,
+        frozenset(methods),
+        tuple(paths),
+        tuple(sorted(headers.items())),
+        frozenset(_header_name(name) for name in strip),
+    )
+
+
+def _identity(params: dict[str, object]) -> tuple[str, str]:
+    task_id = params.get("taskId")
+    client_ip = params.get("clientIp")
+    if not isinstance(task_id, str) or str(UUID(task_id)) != task_id:
+        raise ValueError("invalid task ID")
+    if not isinstance(client_ip, str) or str(IPv4Address(client_ip)) != client_ip:
+        raise ValueError("invalid client IP")
+    return task_id, client_ip
+
+
+class Observation(TypedDict):
+    host: str
+    method: str
+    path: str
+    status: int | None
+
+
+@dataclass(repr=False)
+class Entry:
+    registration: int
+    task_id: str
+    client_ip: str
+    ttl_ms: int
+    expires_at: float
+    rules: tuple[Rule, ...]
+    requests: list[Observation] = field(default_factory=list)
+    requests_truncated: bool = False
+    denied_count: int = 0
+
+    def active_rules(self) -> tuple[Rule, ...] | None:
+        return self.rules if time.monotonic() < self.expires_at else None
+
+
+class EphemeralRegistry:
+    def __init__(self) -> None:
+        self._entries: dict[str, Entry] = {}
+        self._lock = threading.Lock()
+        self._registration = 0
+
+    def __bool__(self) -> bool:
+        return bool(self._entries)
+
+    def lookup(self, client_ip: str) -> Entry | None:
+        # A single dict read is atomic. The ordinary path never acquires the
+        # mutation lock. Final admission and observations recheck ownership.
+        return self._entries.get(client_ip)
+
+    def register(self, params: dict[str, object]) -> dict[str, object]:
+        if set(params) != {"taskId", "clientIp", "ttlMs", "egress"}:
+            raise ValueError("invalid register parameters")
+        task_id, client_ip = _identity(params)
+        ttl = params["ttlMs"]
+        egress = params["egress"]
+        if type(ttl) is not int or not _MIN_TTL_MS <= ttl <= _MAX_TTL_MS:
+            raise ValueError("invalid TTL")
+        if not isinstance(egress, dict) or set(egress) != {"rules"}:
+            raise ValueError("invalid egress policy")
+        raw_rules = egress["rules"]
+        if not isinstance(raw_rules, list) or len(raw_rules) > _MAX_RULES:
+            raise ValueError("invalid egress rules")
+        rules = tuple(_rule(rule) for rule in raw_rules)
+        with self._lock:
+            now = time.monotonic()
+            for entry in self._entries.values():
+                if now >= entry.expires_at + _STALE_RULE_RETENTION_SECONDS:
+                    # Release stale credentials. Preserve deny ownership: the
+                    # control server cannot prove the sandbox has stopped.
+                    entry.rules = ()
+            existing = self._entries.get(client_ip)
+            if existing is not None:
+                if (
+                    existing.task_id != task_id
+                    or now >= existing.expires_at
+                    or existing.rules != rules
+                    or existing.ttl_ms != ttl
+                ):
+                    raise RegistrationConflictError
+            else:
+                if len(self._entries) >= _MAX_ENTRIES:
+                    raise RegistryFullError
+                self._registration += 1
+                self._entries[client_ip] = Entry(
+                    self._registration, task_id, client_ip, ttl, now + ttl / 1_000, rules
+                )
+        return {"registered": True, "taskId": task_id, "clientIp": client_ip}
+
+    def unregister(self, params: dict[str, object]) -> dict[str, object]:
+        if set(params) != {"taskId", "clientIp"}:
+            raise ValueError("invalid unregister parameters")
+        task_id, client_ip = _identity(params)
+        with self._lock:
+            entry = self._entries.get(client_ip)
+            if entry is None:
+                return {"removed": False, "egress": None}
+            if entry.task_id != task_id:
+                raise RegistrationConflictError
+            del self._entries[client_ip]
+            entry.rules = ()
+            return {
+                "removed": True,
+                "egress": {
+                    "requests": entry.requests,
+                    "requestsTruncated": entry.requests_truncated,
+                    "deniedCount": entry.denied_count,
+                },
+            }
+
+    def deny(self, entry: Entry) -> None:
+        with self._lock:
+            if self.lookup(entry.client_ip) is entry:
+                entry.denied_count = min(entry.denied_count + 1, _MAX_DENIED_COUNT)
+
+    def admit(self, entry: Entry, host: str, method: str, path: str) -> tuple[bool, int | None]:
+        """Commit admission against the live entry and reserve a status slot."""
+        with self._lock:
+            if self.lookup(entry.client_ip) is not entry or entry.active_rules() is None:
+                return False, None
+            if len(entry.requests) >= _MAX_REQUESTS:
+                entry.requests_truncated = True
+                return True, None
+            index = len(entry.requests)
+            entry.requests.append({"host": host, "method": method, "path": path, "status": None})
+            return True, index
+
+    def finish(self, client_ip: str, registration: int, index: int, status: int) -> None:
+        with self._lock:
+            entry = self.lookup(client_ip)
+            if entry is not None and entry.registration == registration:
+                entry.requests[index]["status"] = status
+
+
+registry = EphemeralRegistry()

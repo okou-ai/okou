@@ -1,0 +1,389 @@
+"""Ephemeral policy through native request hooks and private control."""
+
+import json
+import ssl
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import UUID, uuid4
+
+import pytest
+from mitmproxy import connection, http, options, tls
+from mitmproxy.addons.proxyserver import Proxyserver
+from mitmproxy.flow import Error
+from mitmproxy.proxy import commands, events, layer, layers
+from mitmproxy.proxy.context import Context
+from mitmproxy.proxy.layers.http import HTTPMode
+from mitmproxy.proxy.layers.http._hooks import HttpRequestHeadersHook, HttpRequestHook
+from mitmproxy.proxy.layers.tls import parse_client_hello
+from mitmproxy.proxy.server_hooks import ServerConnectionHookData
+from mitmproxy.test import taddons
+
+import ephemeral_registry
+import mitm_addon
+import request_classification
+import runner_control
+from tests.control_helpers import exchange, running_control_server, status_request
+from tests.mitmproxy_http_framing_helpers import CLIENT_IP, start_http_layer
+
+_TASK_ID = str(UUID(int=1))
+_HOST = "api.example.com"
+_IDENTITY: dict[str, object] = {"taskId": _TASK_ID, "clientIp": CLIENT_IP}
+_RULE = {
+    "scheme": "https",
+    "host": _HOST,
+    "methods": ["GET"],
+    "pathPrefixes": ["/v1/usage"],
+    "injectHeaders": {"Authorization": "Bearer host-fixture"},
+    "stripHeaders": ["X-Guest-Key"],
+}
+
+
+def _registration(**rule_overrides: object) -> dict[str, object]:
+    return _IDENTITY | {"ttlMs": 1000, "egress": {"rules": [_RULE | rule_overrides]}}
+
+
+@pytest.fixture
+def owner(monkeypatch: pytest.MonkeyPatch) -> ephemeral_registry.EphemeralRegistry:
+    owner = ephemeral_registry.EphemeralRegistry()
+    monkeypatch.setattr(ephemeral_registry, "registry", owner)
+    return owner
+
+
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"scheme": "http"},
+        {"host": "*.example.com"},
+        {"host": "API.example.com"},
+        {"host": "127.0.0.1"},
+        {"host": "0x7f.0.0.1"},
+        {"host": "::1"},
+        {"port": True},
+        {"methods": ["TRACE"]},
+        {"methods": ["TRACK"]},
+        {"methods": ["CONNECT"]},
+        {"pathPrefixes": ["/v1/../usage"]},
+        {"pathPrefixes": ["/v1%252fusage"]},
+        {"pathPrefixes": ["/v1/usage?"]},
+        {"injectHeaders": {"Authorization": "value\r\nmore"}},
+        {"injectHeaders": {"Header": "a", "header": "b"}},
+        {"injectHeaders": {"Trailer": "x"}},
+        {"stripHeaders": ["Host"]},
+    ],
+)
+def test_invalid_rules_are_rejected_on_the_real_control_socket(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry, updates: dict[str, object]
+) -> None:
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        actual = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": _registration(**updates)},
+        )
+    assert actual["code"] == "invalid_request"
+    assert owner.lookup(CLIENT_IP) is None
+
+
+def test_expiry_never_releases_ip_ownership(
+    owner: ephemeral_registry.EphemeralRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 10.0
+    monkeypatch.setattr(ephemeral_registry, "time", SimpleNamespace(monotonic=lambda: now))
+    owner.register(_registration())
+    entry = owner.lookup(CLIENT_IP)
+    assert entry is not None
+    now += 0.9
+    owner.register(_registration())
+    assert owner.lookup(CLIENT_IP) is entry
+    owner.deny(entry)
+    now += 0.2
+    assert entry.active_rules() is None
+    with pytest.raises(ephemeral_registry.RegistrationConflictError):
+        owner.register(_registration())
+    now += 700
+    owner.register(_registration() | {"clientIp": "10.200.0.9", "taskId": str(uuid4())})
+    assert owner.lookup(CLIENT_IP) is entry
+    assert entry.rules == ()
+    with pytest.raises(ephemeral_registry.RegistrationConflictError):
+        owner.unregister(_IDENTITY | {"taskId": str(uuid4())})
+    assert owner.unregister(_IDENTITY) == {
+        "removed": True,
+        "egress": {"requests": [], "requestsTruncated": False, "deniedCount": 1},
+    }
+    assert owner.unregister(_IDENTITY) == {"removed": False, "egress": None}
+
+
+async def test_allowed_request_replaces_headers_and_records_only_terminal_status(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+) -> None:
+    owner.register(_registration())
+    flow = real_flow(
+        client_ip=CLIENT_IP,
+        host="203.0.113.10",
+        sni=_HOST,
+        path="/v1/usage:read?fixture=query#fragment",
+        request_headers=headers(
+            ("Host", _HOST),
+            ("AUTHORIZATION", "Bearer guest-one"),
+            ("Authorization", "Bearer guest-two"),
+            ("X-Guest-Key", "fixture-guest"),
+            ("Connection", "Authorization"),
+            ("X-Other", "keep"),
+        ),
+        with_response=False,
+    )
+    flow.client_conn.timestamp_tls_setup = 1.0
+    flow.server_conn.state = connection.ConnectionState.CLOSED
+    with (
+        mitm_ctx(),
+        patch("registry.load_registry_state", side_effect=AssertionError("Run registry")),
+        patch(
+            "codex_model_catalog_cache.capture_and_strip_prefetch_marker",
+            side_effect=AssertionError("Codex prehook"),
+        ),
+    ):
+        assert mitm_addon.requestheaders(flow) is None
+        assert not flow.request.stream
+        assert tuple(flow.request.headers.get_all("Authorization")) == (
+            "Bearer guest-one",
+            "Bearer guest-two",
+        )
+        await mitm_addon.request(flow)
+        assert flow.response is None
+        assert flow.server_conn.address == (_HOST, 443)
+        assert flow.request.host == _HOST
+        assert flow.request.headers.get_all("Authorization") == ["Bearer host-fixture"]
+        assert "X-Guest-Key" not in flow.request.headers
+        assert "Connection" not in flow.request.headers
+        assert flow.request.headers["X-Other"] == "keep"
+        flow.response = http.Response.make(401)
+        mitm_addon.responseheaders(flow)
+        assert mitm_addon.response(flow) is None
+    assert owner.unregister(_IDENTITY) == {
+        "removed": True,
+        "egress": {
+            "requests": [{"host": _HOST, "method": "GET", "path": "/v1/usage:read", "status": 401}],
+            "requestsTruncated": False,
+            "deniedCount": 0,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("host", "scheme", "method", "path", "extra_header", "reason"),
+    [
+        ("api.okou.ai", "https", "GET", "/api/health", None, "egress_denied"),
+        (_HOST, "http", "GET", "/v1/usage", None, "https_required"),
+        (_HOST, "https", "POST", "/v1/usage", None, "egress_denied"),
+        (_HOST, "https", "get", "/v1/usage", None, "egress_denied"),
+        (_HOST, "https", "GET", "/v1/usage-other", None, "egress_denied"),
+        (_HOST, "https", "GET", "/v1/usage/%252fprivate", None, "invalid_path"),
+        (_HOST, "https", "GET", "/v1/usage", "X-Method-Override", "unsupported_request_headers"),
+        (_HOST, "https", "GET", "/v1/usage", "Upgrade", "unsupported_request_headers"),
+    ],
+)
+async def test_denials_bypass_api_browser_and_unmanaged_fallbacks(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+    host: str,
+    scheme: str,
+    method: str,
+    path: str,
+    extra_header: str | None,
+    reason: str,
+) -> None:
+    owner.register(_registration())
+    pairs = [("Host", host), ("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")]
+    if extra_header is not None:
+        pairs.append((extra_header, "fixture"))
+    flow = real_flow(
+        client_ip=CLIENT_IP,
+        host=host,
+        scheme=scheme,
+        method=method,
+        path=path,
+        request_headers=headers(*pairs),
+        with_response=False,
+    )
+    flow.client_conn.timestamp_tls_setup = 1.0 if scheme == "https" else None
+    with (
+        mitm_ctx(api_url="https://api.okou.ai"),
+        patch("registry.load_registry_state", side_effect=AssertionError("Run registry")),
+    ):
+        assert mitm_addon.requestheaders(flow) is None
+        await mitm_addon.request(flow)
+    assert flow.response is not None
+    assert flow.response.status_code == 403
+    assert json.loads(flow.response.get_text())["reason"] == reason
+    assert "Authorization" not in flow.request.headers
+    assert owner.unregister(_IDENTITY)["egress"] == {
+        "requests": [],
+        "requestsTruncated": False,
+        "deniedCount": 1,
+    }
+
+
+@pytest.mark.parametrize("replace_owner", [False, True])
+async def test_lost_authorization_between_headers_and_request_stops_injection(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    mitm_ctx,
+    monkeypatch: pytest.MonkeyPatch,
+    replace_owner: bool,
+) -> None:
+    now = 1.0
+    monkeypatch.setattr(ephemeral_registry, "time", SimpleNamespace(monotonic=lambda: now))
+    owner.register(_registration())
+    flow = real_flow(client_ip=CLIENT_IP, host=_HOST, path="/v1/usage", with_response=False)
+    flow.client_conn.timestamp_tls_setup = 1.0
+    with mitm_ctx():
+        mitm_addon.requestheaders(flow)
+        assert flow.response is None
+        if replace_owner:
+            owner.unregister(_IDENTITY)
+            owner.register(_registration() | {"taskId": str(uuid4())})
+        else:
+            now += 1
+        await mitm_addon.request(flow)
+    assert flow.response is not None
+    assert json.loads(flow.response.get_text())["reason"] == (
+        "stale_registration" if replace_owner else "expired"
+    )
+    assert "Authorization" not in flow.request.headers
+
+
+def test_tls_prebinds_exact_origin_and_rejects_raw_forwarding(
+    owner: ephemeral_registry.EphemeralRegistry,
+    mitm_ctx,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1.0
+    monkeypatch.setattr(ephemeral_registry, "time", SimpleNamespace(monotonic=lambda: now))
+    owner.register(_registration())
+    with (
+        mitm_ctx(),
+        patch("registry.load_registry_state", side_effect=AssertionError("disk registry")),
+    ):
+        client = connection.Client(peername=(CLIENT_IP, 12345), sockname=("127.0.0.1", 8123))
+        context = Context(client, options.Options())
+        context.server.address = ("203.0.113.10", 443)
+        context.server.tls = True
+        outgoing = ssl.MemoryBIO()
+        handshake = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).wrap_bio(
+            ssl.MemoryBIO(), outgoing, server_hostname=_HOST
+        )
+        with pytest.raises(ssl.SSLWantReadError):
+            handshake.do_handshake()
+        parsed = parse_client_hello(outgoing.read())
+        assert parsed is not None
+        hello = tls.ClientHelloData(
+            context=context,
+            client_hello=parsed,
+            ignore_connection=True,
+            establish_server_tls_first=True,
+        )
+        mitm_addon.tls_clienthello(hello)
+        assert not hello.ignore_connection
+        assert not hello.establish_server_tls_first
+        assert context.server.address == (_HOST, 443)
+
+        replacement = connection.Server(address=("203.0.113.10", 443), tls=True)
+        mitm_addon.server_connect(ServerConnectionHookData(replacement, client))
+        assert replacement.error is None
+        assert replacement.address == (_HOST, 443)
+
+        plaintext = connection.Server(address=("203.0.113.10", 443))
+        mitm_addon.server_connect(ServerConnectionHookData(plaintext, client))
+        assert plaintext.error == "ephemeral egress denied"
+
+        native = layer.NextLayer(context)
+        native.layer = layers.TCPLayer(context)
+        mitm_addon.next_layer(native)
+        [close] = list(native.layer.handle_event(events.Start()))
+        assert isinstance(close, commands.CloseConnection)
+        assert close.connection is client
+
+        now += 1
+        mitm_addon.tls_clienthello(hello)
+        assert not hello.ignore_connection
+        expired = connection.Server(address=("203.0.113.10", 443), tls=True)
+        mitm_addon.server_connect(ServerConnectionHookData(expired, client))
+        assert expired.error == "ephemeral egress denied"
+        assert expired.address == ("203.0.113.10", 443)
+
+
+async def test_native_http_decides_before_acquiring_an_upstream(
+    tmp_path: Path,
+    owner: ephemeral_registry.EphemeralRegistry,
+) -> None:
+    owner.register(_registration())
+    with (
+        patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
+        taddons.context(Proxyserver(), mitm_addon) as addon_context,
+    ):
+        for path, allowed in [("/v1/usage", True), ("/other", False)]:
+            client, stream = start_http_layer(
+                addon_context,
+                alpn=b"http/1.1",
+                host=_HOST,
+                server_host="203.0.113.10",
+                mode=HTTPMode.transparent,
+            )
+            client.timestamp_tls_setup = 1.0
+            wire = f"GET {path} HTTP/1.1\r\nHost: {_HOST}\r\n\r\n".encode()
+            initial = list(stream.handle_event(events.DataReceived(client, wire)))
+            [head] = [item for item in initial if isinstance(item, HttpRequestHeadersHook)]
+            await addon_context.master.addons.invoke_addon(mitm_addon, head)
+            step = list(stream.handle_event(events.HookCompleted(head, None)))
+            assert all(not isinstance(item, commands.OpenConnection) for item in initial + step)
+            if not allowed:
+                assert head.flow.response is not None
+                assert head.flow.response.status_code == 403
+                continue
+            [request] = [item for item in step if isinstance(item, HttpRequestHook)]
+            assert head.flow.response is None
+            await addon_context.master.addons.invoke_addon(mitm_addon, request)
+            outgoing = list(stream.handle_event(events.HookCompleted(request, None)))
+            [opening] = [item for item in outgoing if isinstance(item, commands.OpenConnection)]
+            assert isinstance(opening.connection, connection.Server)
+            assert opening.connection.address == (_HOST, 443)
+            assert opening.connection.tls
+            assert request.flow.request.headers["authorization"] == "Bearer host-fixture"
+
+
+async def test_egress_observations_are_bounded_and_keep_connect_failures(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    mitm_ctx,
+) -> None:
+    owner.register(_registration())
+    with mitm_ctx():
+        for index in range(34):
+            flow = real_flow(
+                client_ip=CLIENT_IP,
+                host=_HOST,
+                path=f"/v1/usage/{index}?ignore=1",
+                with_response=False,
+            )
+            flow.client_conn.timestamp_tls_setup = 1.0
+            flow.server_conn.state = connection.ConnectionState.CLOSED
+            await mitm_addon.request(flow)
+            assert request_classification.EPHEMERAL_FLOW in flow.metadata
+            flow.error = Error("connect failed")
+            assert mitm_addon.error(flow) is None
+    summary = owner.unregister(_IDENTITY)["egress"]
+    assert isinstance(summary, dict)
+    assert summary["requestsTruncated"]
+    assert summary["deniedCount"] == 0
+    assert summary["requests"] == [
+        {"host": _HOST, "method": "GET", "path": f"/v1/usage/{index}", "status": None}
+        for index in range(32)
+    ]

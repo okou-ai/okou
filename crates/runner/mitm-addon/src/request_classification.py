@@ -22,6 +22,7 @@ from mitmproxy import http
 import aws_sigv4_flow
 import connection_endpoints
 import connector_intent
+import ephemeral_registry
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import gmail_send
@@ -149,6 +150,35 @@ class TlsAdmissionView(Protocol):
     @property
     def run_id(self) -> str | None:
         raise NotImplementedError
+
+    @property
+    def ephemeral_registration(self) -> int | None:
+        raise NotImplementedError
+
+
+EPHEMERAL_FLOW = "_ephemeral_registration"
+_EPHEMERAL_REJECTED_HEADERS = ephemeral_registry.METHOD_OVERRIDE_HEADERS | {
+    b"upgrade",
+    b"trailer",
+}
+
+
+@dataclass(frozen=True)
+class EphemeralAllow:
+    entry: ephemeral_registry.Entry
+    rule: ephemeral_registry.Rule
+    path: str
+    kind: Literal["ephemeral_allow"] = field(init=False, default="ephemeral_allow")
+
+
+@dataclass(frozen=True)
+class EphemeralDenied:
+    entry: ephemeral_registry.Entry | None
+    reason: str
+    kind: Literal["ephemeral_denied"] = field(init=False, default="ephemeral_denied")
+
+
+EphemeralClassification = EphemeralAllow | EphemeralDenied
 
 
 @dataclass(frozen=True)
@@ -307,6 +337,7 @@ RequestClassification = (
     NoClientIp
     | PassThrough
     | NativeRejected
+    | EphemeralClassification
     | BlockingRequestClassification
     | ApiAllow
     | BrowserAllow
@@ -456,6 +487,46 @@ def classify_request_with_trusted_authority(
     )
 
 
+def classify_ephemeral_request(
+    flow: http.HTTPFlow,
+    tls_admission: TlsAdmissionView | None,
+) -> EphemeralClassification | None:
+    entry = upstream_admission.ephemeral_entry_for_client(flow.client_conn)
+    registration = flow.metadata.get(EPHEMERAL_FLOW)
+    if registration is None and tls_admission is not None:
+        registration = tls_admission.ephemeral_registration
+    if entry is None and registration is None:
+        return None
+    if entry is None or (registration is not None and registration != entry.registration):
+        flow.metadata[EPHEMERAL_FLOW] = registration
+        return EphemeralDenied(None, "stale_registration")
+
+    flow.metadata[EPHEMERAL_FLOW] = entry.registration
+    rules = entry.active_rules()
+    if rules is None:
+        return EphemeralDenied(entry, "expired")
+    if flow.request.scheme != "https" or not flow.client_conn.tls_established:
+        return EphemeralDenied(entry, "https_required")
+    if flow.request.trailers or any(
+        name.lower() in _EPHEMERAL_REJECTED_HEADERS for name, _value in flow.request.headers.fields
+    ):
+        return EphemeralDenied(entry, "unsupported_request_headers")
+    try:
+        authority = get_trusted_authority(flow)
+    except AuthorityValidationError:
+        return EphemeralDenied(entry, "invalid_authority")
+    path = strip_url_query_and_fragment(flow.request.path)
+    if not ephemeral_registry.valid_path(path):
+        return EphemeralDenied(entry, "invalid_path")
+    # Request.method uppercases the native value. Bind the wire verb that
+    # mitmproxy actually forwards to the permitted origin.
+    method = flow.request.data.method.decode("ascii", "surrogateescape")
+    for rule in rules:
+        if rule.matches(authority.host, authority.port, method, path):
+            return EphemeralAllow(entry, rule, path)
+    return EphemeralDenied(entry, "egress_denied")
+
+
 def _firewall_base_is_exact_platform_connector_resource(
     raw_base: object,
     *,
@@ -506,6 +577,10 @@ def _classify_request(
     defer_unresolved_public_destination: bool,
     applied_credential_owner: str | None = None,
 ) -> RequestClassification:
+    ephemeral = classify_ephemeral_request(flow, tls_admission)
+    if ephemeral is not None:
+        return ephemeral
+
     client_peername = connection_endpoints.client_peername(flow.client_conn)
     client_ip = client_peername[0] if client_peername is not None else None
 
