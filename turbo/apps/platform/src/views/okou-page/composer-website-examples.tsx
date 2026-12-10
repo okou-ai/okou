@@ -24,8 +24,8 @@ const EXAMPLE_GRID =
 
 /**
  * Website's examples under their purposes. The purposes take the tray's top
- * edge, with the search and the tray's close control at the end of their row;
- * the examples scroll in a taller window below.
+ * edge with the search and the tray's close control; the examples scroll in a
+ * taller window below.
  */
 export function ComposerWebsiteExamples({
   signals,
@@ -62,13 +62,8 @@ export function ComposerWebsiteExamples({
         categories={WEBSITE_EXAMPLE_CATEGORIES.map((value) => {
           return { value, label: copy.categories[value] };
         })}
-        actions={
-          <>
-            <WebsiteExampleSearch filters={filters} label={copy.search} />
-            {closeButton}
-          </>
-        }
-        className="@container"
+        search={<WebsiteExampleSearch filters={filters} label={copy.search} />}
+        actions={closeButton}
       >
         <TabsContent value={category} className="min-w-0">
           <CapabilityTrayBody className="h-[min(46dvh,25rem)]">
@@ -192,7 +187,7 @@ function WebsiteExampleSearch({
   const query = useGet(filters.query$);
   const setQuery = useSet(filters.query$);
   return (
-    <div className="relative w-32 shrink-0 @lg:w-40">
+    <div className="relative min-w-0">
       <Search
         size={15}
         aria-hidden
