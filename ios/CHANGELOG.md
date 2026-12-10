@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.5](https://github.com/okou-ai/okou/compare/ios-v0.92.4...ios-v0.92.5) (2026-12-10)
+
+
+### Refactoring
+
+* remove ios connector app authorization switch ([#55517](https://github.com/okou-ai/okou/issues/55517)) ([fdba7ba](https://github.com/okou-ai/okou/commit/fdba7ba0773cd130ea657888e0b926fbe9912f97))
+
 ## [0.92.4](https://github.com/okou-ai/okou/compare/ios-v0.92.3...ios-v0.92.4) (2026-12-10)
 
 

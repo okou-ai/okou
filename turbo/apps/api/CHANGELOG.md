@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.19.0](https://github.com/okou-ai/okou/compare/api-v3.18.0...api-v3.19.0) (2026-12-10)
+
+
+### Features
+
+* **db,api:** expand active_agent_runs and dual-write runtime run state ([#55525](https://github.com/okou-ai/okou/issues/55525)) ([cfec2e0](https://github.com/okou-ai/okou/commit/cfec2e01b035a26e9a4834d33ab64954fc9d3953))
+* **desktop:** redesign logs with thread sidebar, table, and bottom detail panel ([#55516](https://github.com/okou-ai/okou/issues/55516)) ([3c56d6f](https://github.com/okou-ai/okou/commit/3c56d6f1c90b2a4a338fb93700a2f1a779fb3df6))
+
+
+### Refactoring
+
+* remove ios connector app authorization switch ([#55517](https://github.com/okou-ai/okou/issues/55517)) ([fdba7ba](https://github.com/okou-ai/okou/commit/fdba7ba0773cd130ea657888e0b926fbe9912f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.15.0
+    * @okouai/core bumped to 8.938.1
+    * @okouai/db bumped to 3.9.0
+    * @okouai/pi-agent-runtime bumped to 1.54.19
+
 ## [3.18.0](https://github.com/okou-ai/okou/compare/api-v3.17.1...api-v3.18.0) (2026-12-10)
 
 

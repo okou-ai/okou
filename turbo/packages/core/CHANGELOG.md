@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.938.1](https://github.com/okou-ai/okou/compare/core-v8.938.0...core-v8.938.1) (2026-12-10)
+
+
+### Refactoring
+
+* remove ios connector app authorization switch ([#55517](https://github.com/okou-ai/okou/issues/55517)) ([fdba7ba](https://github.com/okou-ai/okou/commit/fdba7ba0773cd130ea657888e0b926fbe9912f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.15.0
+
 ## [8.938.0](https://github.com/okou-ai/okou/compare/core-v8.937.0...core-v8.938.0) (2026-12-10)
 
 
