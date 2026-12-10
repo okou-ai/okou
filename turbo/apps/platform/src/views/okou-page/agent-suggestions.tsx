@@ -482,9 +482,9 @@ export function AgentSuggestionCard({
   return (
     <article
       aria-labelledby={`suggestion-title-${item.id}`}
-      className="flex min-h-0 flex-1 flex-col"
+      className="flex flex-1 flex-col"
     >
-      <ForYouCardBody className="flex flex-col">
+      <ForYouCardBody>
         <SuggestionHeading entry={entry} active={active} />
         {/* Spare card height splits between the two section gaps, so the
             feedback row stays with the card instead of sitting under a gap.
