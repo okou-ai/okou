@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.935.0](https://github.com/okou-ai/okou/compare/core-v8.934.0...core-v8.935.0) (2026-12-10)
+
+
+### Features
+
+* favorite non-public websites from their site banner ([#55392](https://github.com/okou-ai/okou/issues/55392)) ([ca72f46](https://github.com/okou-ai/okou/commit/ca72f469111c84cd66ea091ff709bd512193d64d))
+* **platform:** add template categories and kind tabs to the composer tray ([#55305](https://github.com/okou-ai/okou/issues/55305)) ([ede1e7e](https://github.com/okou-ai/okou/commit/ede1e7e64da704113fd30fbedc1bec60a93228cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.0
+
 ## [8.934.0](https://github.com/okou-ai/okou/compare/core-v8.933.0...core-v8.934.0) (2026-12-10)
 
 

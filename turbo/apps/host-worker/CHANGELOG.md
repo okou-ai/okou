@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.12.0](https://github.com/okou-ai/okou/compare/host-worker-v1.11.65...host-worker-v1.12.0) (2026-12-10)
+
+
+### Features
+
+* favorite non-public websites from their site banner ([#55392](https://github.com/okou-ai/okou/issues/55392)) ([ca72f46](https://github.com/okou-ai/okou/commit/ca72f469111c84cd66ea091ff709bd512193d64d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.0
+    * @okouai/core bumped to 8.935.0
+    * @okouai/ui bumped to 1.28.0
+
 ## [1.11.65](https://github.com/okou-ai/okou/compare/host-worker-v1.11.64...host-worker-v1.11.65) (2026-12-10)
 
 

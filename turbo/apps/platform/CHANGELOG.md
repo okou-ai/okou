@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1255.0](https://github.com/okou-ai/okou/compare/app-v0.1254.1...app-v0.1255.0) (2026-12-10)
+
+
+### Features
+
+* **app:** show read-only local folder pill and segmented project chip in composer ([#55432](https://github.com/okou-ai/okou/issues/55432)) ([1723167](https://github.com/okou-ai/okou/commit/1723167829221c32dca36974d51c3c8d2fb9bf4d))
+* **platform:** add template categories and kind tabs to the composer tray ([#55305](https://github.com/okou-ai/okou/issues/55305)) ([ede1e7e](https://github.com/okou-ai/okou/commit/ede1e7e64da704113fd30fbedc1bec60a93228cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.0
+    * @okouai/core bumped to 8.935.0
+    * @okouai/ui bumped to 1.28.0
+
 ## [0.1254.1](https://github.com/okou-ai/okou/compare/app-v0.1254.0...app-v0.1254.1) (2026-12-10)
 
 
