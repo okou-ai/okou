@@ -92,10 +92,14 @@ class ScreenshotScenario {
         }
 
     private fun verifyScrollableForm(image: String) {
-        navigation.reveal(
-            By.pkg(app.packageName).scrollable(true),
-            By.pkg(app.packageName).text("Include a CSV copy"),
-        )
+        val body = By.pkg(app.packageName).scrollable(true)
+        navigation.scrollToEnd(body)
+        val minimumTouchHeight = (48 * app.resources.displayMetrics.density).toInt()
+        navigation.await(By.pkg(app.packageName).text("Include a CSV copy")) { label ->
+            var row = label
+            while (!row.isCheckable) row = row.parent ?: return@await false
+            row.isEnabled && row.visibleBounds.height() >= minimumTouchHeight
+        }
         awaitText("Submit")
         awaitText("Cancel")
         shot(image, "Include a CSV copy")
