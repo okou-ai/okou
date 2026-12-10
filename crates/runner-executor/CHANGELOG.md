@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.8...runner-executor-v0.30.9) (2026-12-10)
+
+
+### Performance Improvements
+
+* **runner:** pipeline prepared-storage initial and decoded_tail batches ([#55430](https://github.com/okou-ai/okou/issues/55430)) ([516e6f8](https://github.com/okou-ai/okou/commit/516e6f8e4b5f3a9bc1c9d6edfee246b99e9587a6))
+
 ## [0.30.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.7...runner-executor-v0.30.8) (2026-12-10)
 
 ## [0.30.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.6...runner-executor-v0.30.7) (2026-12-10)

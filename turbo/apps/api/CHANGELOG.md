@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.16.0](https://github.com/okou-ai/okou/compare/api-v3.15.0...api-v3.16.0) (2026-12-10)
+
+
+### Features
+
+* **core:** roll out chatFollowupV2 to all users ([#55441](https://github.com/okou-ai/okou/issues/55441)) ([c767490](https://github.com/okou-ai/okou/commit/c7674901ce059b4b6737e82f533d6bc3c543e11c))
+
+
+### Bug Fixes
+
+* **api:** audit account additions, deletions and explicit allow changes ([#55447](https://github.com/okou-ai/okou/issues/55447)) ([eb1c9f3](https://github.com/okou-ai/okou/commit/eb1c9f36c4e730ba6500ab5a95922cb9f199e523))
+
+
+### Refactoring
+
+* **api:** retire advance-offer display rollout switch ([#55445](https://github.com/okou-ai/okou/issues/55445)) ([abf280b](https://github.com/okou-ai/okou/commit/abf280bc0a14866246afab8ff4f0872c8d45dcae))
+* **db:** drop retired agent_run_callbacks table ([#55446](https://github.com/okou-ai/okou/issues/55446)) ([b77d71b](https://github.com/okou-ai/okou/commit/b77d71b0997b3f13b6ccbeb2dd4119d54fd2668d))
+* remove the abandoned composer quick actions feature ([#55457](https://github.com/okou-ai/okou/issues/55457)) ([b385cae](https://github.com/okou-ai/okou/commit/b385caeb6b5f64a5e4ef5867c81b79538b7f38d0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.13.1
+    * @okouai/core bumped to 8.936.0
+    * @okouai/db bumped to 3.7.2
+    * @okouai/pi-agent-runtime bumped to 1.54.15
+
 ## [3.15.0](https://github.com/okou-ai/okou/compare/api-v3.14.0...api-v3.15.0) (2026-12-10)
 
 

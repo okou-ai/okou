@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.122.0](https://github.com/okou-ai/okou/compare/android-v0.121.0...android-v0.122.0) (2026-12-10)
+
+
+### Features
+
+* **android:** add _debug-gated run debug link to reply action bar ([#55443](https://github.com/okou-ai/okou/issues/55443)) ([97d6af2](https://github.com/okou-ai/okou/commit/97d6af2f546aa6a799dacfaaee8e5d6c090a3049))
+
 ## [0.121.0](https://github.com/okou-ai/okou/compare/android-v0.120.0...android-v0.121.0) (2026-12-10)
 
 
