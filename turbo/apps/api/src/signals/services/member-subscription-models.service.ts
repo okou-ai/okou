@@ -3,6 +3,11 @@ import {
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelRoutes } from "@okouai/db/schema/model-route";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
@@ -74,6 +79,7 @@ export function memberSubscriptionModelRoutesFromCatalog(
 /** Membership-scoped catalog: no connected account, no subscription models. */
 export function memberSubscriptionModels(
   member$: Computed<Promise<MemberModelRouteContext>>,
+  switchContext$: Computed<Promise<FeatureSwitchContext>>,
 ): Computed<Promise<readonly MemberSubscriptionModel[]>> {
   return computed(async (get): Promise<readonly MemberSubscriptionModel[]> => {
     const member = await get(member$);
@@ -81,6 +87,10 @@ export function memberSubscriptionModels(
     if (subscriptions.length === 0) {
       return [];
     }
+    const modelAvailabilityEnabled = isFeatureEnabled(
+      FeatureSwitchKey.SubscriptionModelAvailability,
+      await get(switchContext$),
+    );
     const db = get(db$);
     // Personal subscription routes live in the global catalog; replaced
     // models have no routes, and names and ordering come from the model row.
@@ -120,16 +130,19 @@ export function memberSubscriptionModels(
         return [];
       }
       if (
+        modelAvailabilityEnabled &&
         !subscriptionModelVisible(subscription, row.model, row.upstreamModel)
       ) {
         return [];
       }
-      const serviceTiers = subscriptionModelServiceTiers(
-        subscription,
-        row.model,
-        row.upstreamModel,
-        row.serviceTiers,
-      );
+      const serviceTiers = modelAvailabilityEnabled
+        ? subscriptionModelServiceTiers(
+            subscription,
+            row.model,
+            row.upstreamModel,
+            row.serviceTiers,
+          )
+        : row.serviceTiers;
       const serviceTier = serviceTiers.includes("priority") ? "priority" : null;
       // The route row is the product authority for efforts and tiers; only
       // protocol facts are checked: the effort vocabulary, and Fast

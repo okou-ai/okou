@@ -7,7 +7,11 @@ import {
   getAllowedSecretNamesForType,
   getSecretNamesForAuthMethod,
 } from "../../lib/model-provider-config";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -494,13 +498,18 @@ async function resolveConnectionIdentityMetadata(
   }
   const [profile, modelAccess] = await Promise.all([
     settle(fetchClaudeCodeProfileMetadata({ accessToken }, signal)),
-    settle(fetchClaudeSubscriptionModelAccess({ accessToken }, signal)),
+    isFeatureEnabled(
+      FeatureSwitchKey.SubscriptionModelAvailability,
+      args.featureSwitchContext,
+    )
+      ? settle(fetchClaudeSubscriptionModelAccess({ accessToken }, signal))
+      : undefined,
   ]);
   signal.throwIfAborted();
   return {
     ...args.metadata,
     ...(profile.ok ? profile.value : {}),
-    ...(modelAccess.ok && modelAccess.value !== undefined
+    ...(modelAccess?.ok && modelAccess.value !== undefined
       ? { modelAccess: modelAccess.value }
       : {}),
   };

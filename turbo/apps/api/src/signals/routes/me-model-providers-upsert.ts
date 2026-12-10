@@ -1,7 +1,11 @@
 import { command } from "ccstate";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -38,6 +42,10 @@ const upsertPersonalCodexAuthJson$ = command(
         orgId: args.orgId,
         userId: args.userId,
         rawAuthJson: args.rawAuthJson,
+        modelAvailabilityEnabled: isFeatureEnabled(
+          FeatureSwitchKey.SubscriptionModelAvailability,
+          args.featureSwitchContext,
+        ),
         upsert: async (pasteArgs) => {
           const result = await set(
             upsertPersonalModelProviderAccount$,

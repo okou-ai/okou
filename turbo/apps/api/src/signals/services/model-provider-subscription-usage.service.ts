@@ -6,7 +6,11 @@ import {
   type ModelProviderListResponse,
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   ModelProviderSubscriptionUsageCache,
   ModelProviderSubscriptionModelAccess,
@@ -405,6 +409,10 @@ const refreshCodexProvider$ = command(
 
     const metadata = await fetchCodexUsageMetadata(
       {
+        modelAvailabilityEnabled: isFeatureEnabled(
+          FeatureSwitchKey.SubscriptionModelAvailability,
+          args.featureSwitchContext,
+        ),
         accessToken,
         accountId,
         idToken,
@@ -453,6 +461,10 @@ const refreshClaudeCodeProvider$ = command(
 
     const metadata = await fetchClaudeCodeSubscriptionMetadata(
       {
+        modelAvailabilityEnabled: isFeatureEnabled(
+          FeatureSwitchKey.SubscriptionModelAvailability,
+          args.featureSwitchContext,
+        ),
         accessToken,
       },
       signal,
@@ -535,7 +547,13 @@ const refreshAntigravityProvider$ = command(
     }
     const firstMetadata = await settle(
       fetchAntigravitySubscriptionMetadata(
-        { accessToken: grant.value.accessToken },
+        {
+          accessToken: grant.value.accessToken,
+          modelAvailabilityEnabled: isFeatureEnabled(
+            FeatureSwitchKey.SubscriptionModelAvailability,
+            args.featureSwitchContext,
+          ),
+        },
         signal,
       ),
       signal,
@@ -583,7 +601,13 @@ const refreshAntigravityProvider$ = command(
       throw retriedGrant.error;
     }
     const retriedMetadata = await fetchAntigravitySubscriptionMetadata(
-      { accessToken: retriedGrant.value.accessToken },
+      {
+        accessToken: retriedGrant.value.accessToken,
+        modelAvailabilityEnabled: isFeatureEnabled(
+          FeatureSwitchKey.SubscriptionModelAvailability,
+          args.featureSwitchContext,
+        ),
+      },
       signal,
     );
     signal.throwIfAborted();

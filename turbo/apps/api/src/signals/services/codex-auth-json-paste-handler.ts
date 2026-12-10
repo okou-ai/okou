@@ -45,6 +45,7 @@ type UpsertCodexProvider = (args: {
 >;
 
 interface CodexAuthJsonPasteArgs {
+  modelAvailabilityEnabled: boolean;
   orgId: string;
   userId: string;
   rawAuthJson: string;
@@ -83,6 +84,7 @@ export async function handleCodexAuthJsonPaste(
         (await tapError(
           fetchCodexUsageMetadata(
             {
+              modelAvailabilityEnabled: args.modelAvailabilityEnabled,
               accessToken: parsed.accessToken,
               accountId: parsed.accountId,
               idToken: parsed.idToken,

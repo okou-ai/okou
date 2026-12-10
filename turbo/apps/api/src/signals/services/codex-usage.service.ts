@@ -350,6 +350,7 @@ function subscriptionUsageFromRateLimit(
 
 export async function fetchCodexUsageMetadata(
   args: {
+    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
     readonly accountId: string;
     readonly idToken?: string | null;
@@ -387,7 +388,9 @@ export async function fetchCodexUsageMetadata(
       return acceptedResponse.value;
     })(),
     args.readResetCreditExpiry(args, detailsSignal),
-    settle(fetchCodexSubscriptionModelAccess(args, detailsSignal), signal),
+    args.modelAvailabilityEnabled
+      ? settle(fetchCodexSubscriptionModelAccess(args, detailsSignal), signal)
+      : undefined,
   ]).finally(() => {
     detailsWaiter.abort(new Error("Codex usage metadata read settled"));
   });
@@ -400,7 +403,7 @@ export async function fetchCodexUsageMetadata(
   signal.throwIfAborted();
   const resetWindow = chooseSubscriptionResetWindow(parsed.data.rate_limit);
   return {
-    ...(modelAccess.ok ? { modelAccess: modelAccess.value } : {}),
+    ...(modelAccess?.ok ? { modelAccess: modelAccess.value } : {}),
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     planType: nonEmptyString(parsed.data.plan_type),
     workspaceName: workspaceNameFromUsage(parsed.data),

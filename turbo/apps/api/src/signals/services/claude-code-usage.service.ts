@@ -385,6 +385,7 @@ function hasMetadata(metadata: ClaudeCodeSubscriptionMetadata): boolean {
 
 export async function fetchClaudeCodeSubscriptionMetadata(
   args: {
+    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
   },
   signal: AbortSignal,
@@ -392,7 +393,9 @@ export async function fetchClaudeCodeSubscriptionMetadata(
   const [profile, usage, modelAccess] = await Promise.allSettled([
     fetchClaudeCodeProfileMetadata(args, signal),
     fetchUsageMetadata(args, signal),
-    fetchClaudeSubscriptionModelAccess(args, signal),
+    args.modelAvailabilityEnabled
+      ? fetchClaudeSubscriptionModelAccess(args, signal)
+      : undefined,
   ]);
   signal.throwIfAborted();
 

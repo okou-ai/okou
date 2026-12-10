@@ -48,9 +48,9 @@ const app = setupApp({
   ],
 });
 
-function member() {
+function member(orgId = createUniqueStaffOrgIdFixture()) {
   const actor = createBddApi(context).user({
-    orgId: createUniqueStaffOrgIdFixture(),
+    orgId,
   });
   if (!actor.orgId) {
     throw new Error("Expected a workspace member");
@@ -125,6 +125,102 @@ async function refreshSubscriptions() {
 }
 
 describe("subscription model availability", () => {
+  it("preserves the existing catalog for non-staff without fetching account model permissions", async () => {
+    member(`org_external_${randomUUID()}`);
+    mockCodexAccount({ plan: "free", models: codexInventory() });
+    let catalogRequests = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/codex/models", () => {
+        catalogRequests++;
+        return HttpResponse.json({ models: codexInventory() });
+      }),
+    );
+
+    await connectCodex();
+    await refreshSubscriptions();
+
+    const models = await listModels();
+    expect(
+      models.models.map((model) => {
+        return model.id;
+      }),
+    ).toStrictEqual([
+      "auto",
+      "gpt-6-astra",
+      "gpt-6.1-sol",
+      "gpt-6-sol",
+      "gpt-6-luna",
+    ]);
+    expect(models.models[1]?.tiers).toStrictEqual(["priority"]);
+    const legacy = await accept(
+      app(runModelsMainContract).list({ headers }),
+      [200],
+    );
+    expect(
+      legacy.body.models.map((model) => {
+        return model.model;
+      }),
+    ).toStrictEqual(
+      models.models.map((model) => {
+        return model.id;
+      }),
+    );
+    expect(catalogRequests).toBe(0);
+  });
+
+  it("restores the existing catalog when staff disable the switch despite cached restrictions", async () => {
+    const actor = member();
+    mockCodexAccount({ plan: "free", models: codexInventory() });
+    let catalogRequests = 0;
+    server.use(
+      http.get("https://chatgpt.com/backend-api/codex/models", () => {
+        catalogRequests++;
+        return HttpResponse.json({ models: codexInventory() });
+      }),
+    );
+    await connectCodex();
+    expect(
+      (await listModels()).models.map((model) => {
+        return model.id;
+      }),
+    ).toStrictEqual(["auto", "gpt-6-luna"]);
+    expect(catalogRequests).toBeGreaterThan(0);
+    const enabledRequests = catalogRequests;
+
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.SubscriptionModelAvailability]: false,
+    });
+    await refreshSubscriptions();
+
+    const models = await listModels();
+    expect(
+      models.models.map((model) => {
+        return model.id;
+      }),
+    ).toStrictEqual([
+      "auto",
+      "gpt-6-astra",
+      "gpt-6.1-sol",
+      "gpt-6-sol",
+      "gpt-6-luna",
+    ]);
+    expect(models.models[1]?.tiers).toStrictEqual(["priority"]);
+    const legacy = await accept(
+      app(runModelsMainContract).list({ headers }),
+      [200],
+    );
+    expect(
+      legacy.body.models.map((model) => {
+        return model.model;
+      }),
+    ).toStrictEqual(
+      models.models.map((model) => {
+        return model.id;
+      }),
+    );
+    expect(catalogRequests).toBe(enabledRequests);
+  });
+
   it("keeps Plus Astra at an exhausted quota and filters both model APIs by account inventory", async () => {
     member();
     mockCodexAccount({ plan: "plus", models: codexInventory() });

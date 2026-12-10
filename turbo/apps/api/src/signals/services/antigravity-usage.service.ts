@@ -425,6 +425,7 @@ function resetMetadataFromUsage(
  */
 export async function fetchAntigravitySubscriptionMetadata(
   args: {
+    readonly modelAvailabilityEnabled?: boolean;
     readonly accessToken: string;
   },
   signal: AbortSignal,
@@ -453,9 +454,11 @@ export async function fetchAntigravitySubscriptionMetadata(
       },
       signal,
     ),
-    settleIncludingAbort(
-      fetchAntigravitySubscriptionModelAccess({ ...args, project }, signal),
-    ),
+    args.modelAvailabilityEnabled
+      ? settleIncludingAbort(
+          fetchAntigravitySubscriptionModelAccess({ ...args, project }, signal),
+        )
+      : undefined,
   ]);
   signal.throwIfAborted();
   const summary = quotaSummarySchema.safeParse(quotaSummary);
@@ -466,11 +469,11 @@ export async function fetchAntigravitySubscriptionMetadata(
   }
   const planType = planTypeFromTiers(loaded.data);
   const subscriptionUsage = usageFromQuotaSummary(summary.data);
-  if (!planType && !subscriptionUsage && !modelAccess.ok) {
+  if (!planType && !subscriptionUsage && !modelAccess?.ok) {
     return undefined;
   }
   return {
-    ...(modelAccess.ok ? { modelAccess: modelAccess.value } : {}),
+    ...(modelAccess?.ok ? { modelAccess: modelAccess.value } : {}),
     ...(planType ? { planType } : {}),
     ...resetMetadataFromUsage(subscriptionUsage),
     ...(subscriptionUsage ? { subscriptionUsage } : {}),

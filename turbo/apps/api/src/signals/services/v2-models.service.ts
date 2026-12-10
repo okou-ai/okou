@@ -38,6 +38,7 @@ interface SubscriptionProjectionOptions {
   readonly catalog: OrderedModelCatalog;
   readonly personalPlanRestricted: boolean;
   readonly ultrafastEnabled: boolean;
+  readonly modelAvailabilityEnabled: boolean;
 }
 
 function resolveSubscriptionTiers(
@@ -106,12 +107,14 @@ function buildSubscriptionV2Model(
 
   const tiers = resolveSubscriptionTiers(
     subscription.type,
-    subscriptionModelServiceTiers(
-      subscription,
-      row.model,
-      route.upstreamModel,
-      route.serviceTiers,
-    ),
+    options.modelAvailabilityEnabled
+      ? subscriptionModelServiceTiers(
+          subscription,
+          row.model,
+          route.upstreamModel,
+          route.serviceTiers,
+        )
+      : route.serviceTiers,
     options.ultrafastEnabled,
   );
   const fastMultiplier = tiers.includes("priority")
@@ -161,7 +164,12 @@ function buildSubscriptionV2Models(
       const subscription = subscriptionByType.get(route.subscriptionType);
       if (
         !subscription ||
-        !subscriptionModelVisible(subscription, row.model, route.upstreamModel)
+        (options.modelAvailabilityEnabled &&
+          !subscriptionModelVisible(
+            subscription,
+            row.model,
+            route.upstreamModel,
+          ))
       ) {
         continue;
       }
@@ -219,6 +227,10 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         {
           catalog,
           personalPlanRestricted: capabilities?.status !== "active",
+          modelAvailabilityEnabled: isFeatureEnabled(
+            FeatureSwitchKey.SubscriptionModelAvailability,
+            switchContext,
+          ),
           ultrafastEnabled: isFeatureEnabled(
             FeatureSwitchKey.CodexSubscriptionUltrafast,
             switchContext,
