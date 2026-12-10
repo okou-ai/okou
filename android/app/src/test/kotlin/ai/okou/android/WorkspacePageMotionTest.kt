@@ -204,6 +204,15 @@ internal class WorkspacePageMotionTest {
             compose.mainClock.advanceTimeByFrame()
             assertNull(marker(detail = true))
             assertEquals(Marker(center, 1f), marker(detail = false))
+
+            compose.runOnIdle { scale.floatValue = 1f }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertEquals(Marker(center, 1f), marker(detail = false))
+            navigate(toDetail = true)
+            val exitingAfterResume = markerInMotion(detail = false, center)
+            assertTrue(exitingAfterResume.center < center)
         } finally {
             compose.mainClock.autoAdvance = true
         }

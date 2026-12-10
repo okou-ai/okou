@@ -635,10 +635,18 @@ private fun SettingsSheetPageBody(
 ) {
     val target = frame.target
     val outgoing = frame.outgoing
+    val recordSnapshots = !rememberReducedMotion()
     val snapshots = rememberWorkspaceSnapshotState()
     val (liveSnapshot, outgoingSnapshot) =
-        snapshots.sync(target.key to target.depth, outgoing?.let { it.key to it.depth })
+        if (recordSnapshots) {
+            snapshots.sync(target.key to target.depth, outgoing?.let { it.key to it.depth })
+        } else {
+            snapshots.clear()
+        }
     SideEffect { snapshots.drainReleases() }
+    val recordModifier =
+        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
+        else Modifier
     Box(modifier.clipToBounds()) {
         if (outgoing != null && outgoingSnapshot != null) {
             Box(
@@ -648,11 +656,7 @@ private fun SettingsSheetPageBody(
             )
         }
         key(target.key, target.depth) {
-            content(
-                Modifier.fillMaxWidth().workspacePageLayer(frame, target).drawWithContent {
-                    liveSnapshot.record(this)
-                },
-            )
+            content(Modifier.fillMaxWidth().workspacePageLayer(frame, target).then(recordModifier))
         }
     }
 }

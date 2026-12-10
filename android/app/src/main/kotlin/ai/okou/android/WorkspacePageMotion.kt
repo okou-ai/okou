@@ -240,11 +240,17 @@ internal fun <T : Any> WorkspacePageHost(
             pageKey = contentKey,
             transition = transition,
         )
+    val recordSnapshots = !rememberReducedMotion()
     val snapshots = rememberWorkspaceSnapshotState()
     val targetKey = contentKey(target)
     val outgoing = frame.outgoing
-    val (liveSnapshot, outgoingSnapshot) = snapshots.sync(targetKey, outgoing?.let(contentKey))
+    val (liveSnapshot, outgoingSnapshot) =
+        if (recordSnapshots) snapshots.sync(targetKey, outgoing?.let(contentKey))
+        else snapshots.clear()
     SideEffect { snapshots.drainReleases() }
+    val recordModifier =
+        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
+        else Modifier
     Box(modifier.clipToBounds()) {
         if (outgoing != null && outgoingSnapshot != null) {
             Box(
@@ -255,9 +261,7 @@ internal fun <T : Any> WorkspacePageHost(
         }
         key(targetKey) {
             Box(
-                Modifier.fillMaxSize().workspacePageLayer(frame, target).drawWithContent {
-                    liveSnapshot.record(this)
-                },
+                Modifier.fillMaxSize().workspacePageLayer(frame, target).then(recordModifier),
                 contentAlignment = Alignment.Center,
             ) {
                 content()
@@ -428,6 +432,16 @@ internal class WorkspaceSnapshotState(
         return nextLive to nextOutgoing
     }
 
+    fun clear(): Pair<WorkspacePageSnapshot?, WorkspacePageSnapshot?> {
+        live?.let { pendingRelease.add(it) }
+        live = null
+        liveKey = null
+        outgoing?.let { pendingRelease.add(it) }
+        outgoing = null
+        outgoingKey = null
+        return null to null
+    }
+
     fun drainReleases() {
         if (pendingRelease.isEmpty()) return
         for (snapshot in pendingRelease) {
@@ -488,10 +502,16 @@ internal fun WorkspaceTransitionSnapshotHost(
             if (it) 0f else 1f
         }
     val inFlight = transition.isRunning || transition.currentState != target
+    val recordSnapshots = !rememberReducedMotion()
     val snapshots = rememberWorkspaceSnapshotState()
-    val (liveSnapshot, outgoingSnapshot) = snapshots.sync(target, if (inFlight) !target else null)
+    val (liveSnapshot, outgoingSnapshot) =
+        if (recordSnapshots) snapshots.sync(target, if (inFlight) !target else null)
+        else snapshots.clear()
     SideEffect { snapshots.drainReleases() }
     val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
+    val recordModifier =
+        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
+        else Modifier
     Box(modifier.clipToBounds(), contentAlignment = contentAlignment) {
         if (inFlight && outgoingSnapshot != null) {
             Box(
@@ -504,7 +524,7 @@ internal fun WorkspaceTransitionSnapshotHost(
             Box(
                 sizeModifier
                     .graphicsLayer { alpha = if (target) trueAlpha else falseAlpha }
-                    .drawWithContent { liveSnapshot.record(this) },
+                    .then(recordModifier),
                 contentAlignment = contentAlignment,
             ) {
                 content(target)
@@ -536,12 +556,20 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
             if (visible(it)) 1f else 0f
         }
     val inFlight = transition.isRunning || transition.currentState != transition.targetState
+    val recordSnapshots = !rememberReducedMotion()
     val snapshots = rememberWorkspaceSnapshotState()
     val (liveSnapshot, outgoingSnapshot) =
-        snapshots.sync(targetVisible, if (inFlight && !targetVisible) true else null)
+        if (recordSnapshots) {
+            snapshots.sync(targetVisible, if (inFlight && !targetVisible) true else null)
+        } else {
+            snapshots.clear()
+        }
     SideEffect { snapshots.drainReleases() }
     if (!targetVisible && (!inFlight || outgoingSnapshot == null)) return
     val density = LocalDensity.current
+    val recordModifier =
+        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
+        else Modifier
     Box(modifier, contentAlignment = contentAlignment) {
         if (!targetVisible && outgoingSnapshot != null) {
             val snapshotSize = outgoingSnapshot.recordedSize
@@ -554,8 +582,7 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
             )
         } else if (targetVisible) {
             Box(
-                Modifier.graphicsLayer { alpha = visibilityAlpha }
-                    .drawWithContent { liveSnapshot.record(this) },
+                Modifier.graphicsLayer { alpha = visibilityAlpha }.then(recordModifier),
                 contentAlignment = contentAlignment,
             ) {
                 content()
