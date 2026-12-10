@@ -1,6 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
 import { command, type Command } from "ccstate";
@@ -202,16 +199,6 @@ export const setupOnboardingEntryPage$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const searchParams = get(searchParams$);
     if (searchParams.has("prefill")) {
-      if (resolvePlatformEnvironment() === "production") {
-        const features = await get(featureSwitches$);
-        signal.throwIfAborted();
-        if (!features[FeatureSwitchKey.MarketingPrefill]) {
-          set(detachedNavigateTo$, ROUTES.onboarding, {
-            replace: true,
-          });
-          return;
-        }
-      }
       await set(setupOnboardingPrefillPage$, signal);
       return;
     }
