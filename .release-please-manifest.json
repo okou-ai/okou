@@ -1,10 +1,10 @@
 {
-  "android": "0.118.0",
+  "android": "0.118.1",
   "turbo/apps/browser-extension": "0.5.7",
   "turbo/packages/browser-extension-client": "0.4.5",
   "turbo/packages/core": "8.932.3",
   "turbo/apps/cli": "11.3.5",
-  "turbo/apps/api": "3.11.0",
+  "turbo/apps/api": "3.12.0",
   "turbo/apps/platform": "0.1253.1",
   "turbo/apps/app-worker": "1.15.66",
   "turbo/apps/host-worker": "1.11.62",
