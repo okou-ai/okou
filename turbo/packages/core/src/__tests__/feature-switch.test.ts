@@ -122,7 +122,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
-    FeatureSwitchKey.ChatFollowupV2,
     FeatureSwitchKey.SubscriptionModelAvailability,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -152,26 +151,28 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables remoteDevices for everyone and honors Lab overrides", () => {
-    const key = FeatureSwitchKey.RemoteDevices;
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
-    for (const identity of [
-      {},
-      { userId: "external-user" },
-      { orgId: "external-org" },
-      { userId: "external-user", orgId: "external-org" },
-      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-    ]) {
-      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
-      expect(isFeatureEnabled(key, identity)).toBe(true);
-      expect(getAllFeatureStates(identity)[key]).toBe(true);
-      for (const enabled of [false, true]) {
-        const context = { ...identity, overrides: { [key]: enabled } };
-        expect(isFeatureEnabled(key, context)).toBe(enabled);
-        expect(getAllFeatureStates(context)[key]).toBe(enabled);
+  it.each([FeatureSwitchKey.RemoteDevices, FeatureSwitchKey.ChatFollowupV2])(
+    "enables %s for everyone and honors Lab overrides",
+    (key) => {
+      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
+      for (const identity of [
+        {},
+        { userId: "external-user" },
+        { orgId: "external-org" },
+        { userId: "external-user", orgId: "external-org" },
+        { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+      ]) {
+        expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
+        expect(isFeatureEnabled(key, identity)).toBe(true);
+        expect(getAllFeatureStates(identity)[key]).toBe(true);
+        for (const enabled of [false, true]) {
+          const context = { ...identity, overrides: { [key]: enabled } };
+          expect(isFeatureEnabled(key, context)).toBe(enabled);
+          expect(getAllFeatureStates(context)[key]).toBe(enabled);
+        }
       }
-    }
-  });
+    },
+  );
 
   it("enables three-point timing for everyone and honors personal overrides", () => {
     const key = FeatureSwitchKey.ArtifactThreePointTiming;
@@ -426,7 +427,9 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.ComposerVoiceMessages].rolloutStage).toBe(
       "beta",
     );
-    expect(metadata[FeatureSwitchKey.ChatFollowupV2].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.ChatFollowupV2].rolloutStage).toBe(
+      "released",
+    );
   });
 });
 

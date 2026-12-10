@@ -2018,7 +2018,8 @@ describe("chat-events-pi-lifecycle", () => {
               "Generate a short, descriptive title",
             )
               ? "title"
-              : systemText.includes("recommended follow-up message")
+              : parsed.model === "gemini-3.8-flash" ||
+                  systemText.includes("recommended follow-up message")
                 ? "followup"
                 : "other";
             providerRequests.push({

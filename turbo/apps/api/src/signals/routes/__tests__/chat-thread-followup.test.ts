@@ -25,8 +25,6 @@ import {
   vertexTextResponse,
 } from "./helpers/google-text";
 
-const STAFF_ORG_ID = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-
 function assistantTextEvent(sequenceNumber: number, text: string) {
   return {
     type: "assistant" as const,
@@ -132,7 +130,7 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
   }
 
   it(
-    "gates v2 tail-preserving extraction, structured signals, and JSON schema behind the beta feature switch",
+    "defaults to v2 tail-preserving extraction, structured signals, and JSON schema and falls back to v1 when opted out",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const style = listImageStyles()[0];
@@ -160,38 +158,9 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
       const longMiddle = "Detailed analysis section. ".repeat(110);
       const longReply = `OPENING_SUMMARY_HEAD\n${longMiddle}\nTAIL_NEXT_STEP_QUESTION: Should I deploy this to staging?`;
 
-      // 1. Default for external org: switch is OFF -> v1 path (no responseJsonSchema, head-only slice).
-      const v1Turn = await completeTurnWithReply({
-        actor,
-        prompt: "Review the release readiness",
-        assistantReplies: [longReply],
-      });
-      const v1Res = await suggestFollowup(
-        actor,
-        v1Turn.threadId,
-        v1Turn.userEventId,
-      );
-      expect(v1Res.body).toStrictEqual({
-        userEventId: v1Turn.userEventId,
-        status: "available",
-        followup: { kind: "talk", prompt: "Deploy to staging now" },
-      });
-      expect(requests).toHaveLength(1);
-      expect(requests[0]?.generationConfig.responseJsonSchema).toBeUndefined();
-      const v1UserText =
-        requests[0]?.messages.find((m) => {
-          return m.role === "user";
-        })?.content ?? "";
-      expect(v1UserText).toContain("OPENING_SUMMARY_HEAD");
-      expect(v1UserText).not.toContain("TAIL_NEXT_STEP_QUESTION");
-
-      // 2. Opt into beta switch -> v2 path with JSON schema, tail-preserving reply, and clean user text.
-      await updateFeatureSwitchesForUser(context, featureSwitchActor, {
-        [FeatureSwitchKey.ChatFollowupV2]: true,
-      });
+      // 1. Default for external org: switch is ON -> v2 path with JSON schema, tail-preserving reply, and clean user text.
       const v2Turn = await completeTurnWithReply({
         actor,
-        threadId: v1Turn.threadId,
         prompt: "Draft the launch illustration",
         userMessage: {
           version: 1,
@@ -222,8 +191,8 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
         status: "available",
         followup: { kind: "talk", prompt: "Deploy to staging now" },
       });
-      expect(requests).toHaveLength(2);
-      const v2Req = requests[1];
+      expect(requests).toHaveLength(1);
+      const v2Req = requests[0];
       expect(v2Req?.generationConfig.responseMimeType).toBe("application/json");
       expect(v2Req?.generationConfig.responseJsonSchema).toMatchObject({
         type: "object",
@@ -258,6 +227,35 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
       expect(parsedPayload.turnSignals).toMatchObject({
         userUsedTemplate: true,
       });
+
+      // 2. Opt out via Lab override -> falls back to v1 path (no responseJsonSchema, head-only slice).
+      await updateFeatureSwitchesForUser(context, featureSwitchActor, {
+        [FeatureSwitchKey.ChatFollowupV2]: false,
+      });
+      const v1Turn = await completeTurnWithReply({
+        actor,
+        threadId: v2Turn.threadId,
+        prompt: "Review the release readiness",
+        assistantReplies: [longReply],
+      });
+      const v1Res = await suggestFollowup(
+        actor,
+        v1Turn.threadId,
+        v1Turn.userEventId,
+      );
+      expect(v1Res.body).toStrictEqual({
+        userEventId: v1Turn.userEventId,
+        status: "available",
+        followup: { kind: "talk", prompt: "Deploy to staging now" },
+      });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.generationConfig.responseJsonSchema).toBeUndefined();
+      const v1UserText =
+        requests[1]?.messages.find((m) => {
+          return m.role === "user";
+        })?.content ?? "";
+      expect(v1UserText).toContain("OPENING_SUMMARY_HEAD");
+      expect(v1UserText).not.toContain("TAIL_NEXT_STEP_QUESTION");
     },
   );
 
@@ -282,10 +280,8 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
         );
       });
 
-      // Staff workspace gets ChatFollowupV2 enabled by default (beta stage).
-      const { actor } = await fixture.entitledNativeChatActor({
-        orgId: STAFF_ORG_ID,
-      });
+      // ChatFollowupV2 is enabled by default for all workspaces (released stage).
+      const { actor } = await fixture.entitledNativeChatActor();
 
       // Turn 1: model returns explicit {"kind":"none"} -> persisted to omissions table.
       const noneTurn = await completeTurnWithReply({
@@ -368,9 +364,7 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
         );
       });
 
-      const { actor } = await fixture.entitledNativeChatActor({
-        orgId: STAFF_ORG_ID,
-      });
+      const { actor } = await fixture.entitledNativeChatActor();
       const turn = await completeTurnWithReply({
         actor,
         prompt: "Update the sidebar layout",
