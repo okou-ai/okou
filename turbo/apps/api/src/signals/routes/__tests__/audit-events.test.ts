@@ -5,6 +5,12 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/cha
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
+import {
+  customConnectorsContract,
+  customConnectorValuesContract,
+} from "@okouai/api-contracts/contracts/custom-connectors";
+import { customConnectorsRoutes } from "../custom-connectors";
+import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -153,13 +159,28 @@ describe("member audit history", () => {
       }),
       [200],
     );
+    await accept(
+      accounts().delete({
+        headers,
+        params: { connectionId },
+        body: { target },
+      }),
+      [404],
+    );
     const result = await accept(
       history().list({ headers, query: { type: "connector", limit: 100 } }),
       [200],
     );
-    expect(result.body.events).toHaveLength(2);
+    expect(result.body.events).toHaveLength(3);
     expect(result.body.events).toStrictEqual(
       expect.arrayContaining([
+        expect.objectContaining({
+          action: "account.disconnected",
+          accountId: connectionId,
+          actorType: "user",
+          actorUserId: owner.userId,
+          details: { displayName: "Renamed account" },
+        }),
         expect.objectContaining({
           action: "account.connected",
           accountId: connectionId,
@@ -187,7 +208,7 @@ describe("member audit history", () => {
       history().list({ headers, query: { connectorSlug: "openai", limit: 1 } }),
       [200],
     );
-    expect(first.body.events[0]?.action).toBe("permission.changed");
+    expect(first.body.events[0]?.action).toBe("account.disconnected");
     const second = await accept(
       history().list({
         headers,
@@ -199,7 +220,7 @@ describe("member audit history", () => {
       }),
       [200],
     );
-    expect(second.body.events[0]?.action).toBe("account.connected");
+    expect(second.body.events[0]?.action).toBe("permission.changed");
     await signIn(actor(owner.orgId));
     expect(
       (await accept(history().list({ headers, query: {} }), [200])).body.events,
@@ -501,6 +522,77 @@ describe("member audit history", () => {
         expiresAt: "2026-12-10T09:00:00.000Z",
       },
       { action: "account.connected", allowed: true, expiresAt: undefined },
+    ]);
+  });
+  it("retains one custom-account deletion event with its account identity and display name", async () => {
+    const owner = actor();
+    await signIn(owner);
+    const definition = await accept(
+      setupApp({ context, routes: customConnectorsRoutes })(
+        customConnectorsContract,
+      ).create({
+        headers,
+        body: {
+          displayName: "Audit custom connector",
+          prefixTemplates: [`https://${randomUUID()}.example.test/api`],
+          authMode: "none",
+          fields: [],
+          headerInjections: [],
+          queryInjections: [],
+        },
+      }),
+      [201],
+    );
+    const customConnectorId = definition.body.id;
+    const connected = await accept(
+      setupApp({ context, routes: customConnectorsValuesSetRoutes })(
+        customConnectorValuesContract,
+      ).set({
+        headers,
+        params: { id: customConnectorId },
+        body: {
+          values: [],
+          account: { intent: "add", displayName: "Custom account" },
+        },
+      }),
+      [200],
+    );
+    const connectionId = connected.body.connectionId;
+    const target = { kind: "custom", customConnectorId } as const;
+    await accept(
+      accounts().delete({
+        headers,
+        params: { connectionId },
+        body: { target },
+      }),
+      [200],
+    );
+    await accept(
+      accounts().delete({
+        headers,
+        params: { connectionId },
+        body: { target },
+      }),
+      [404],
+    );
+    const result = await accept(
+      history().list({ headers, query: { accountId: connectionId } }),
+      [200],
+    );
+    expect(result.body.events).toStrictEqual([
+      expect.objectContaining({
+        action: "account.disconnected",
+        accountId: connectionId,
+        customConnectorId,
+        actorType: "user",
+        actorUserId: owner.userId,
+        details: expect.objectContaining({ displayName: "Custom account" }),
+      }),
+      expect.objectContaining({
+        action: "account.connected",
+        accountId: connectionId,
+        customConnectorId,
+      }),
     ]);
   });
 });

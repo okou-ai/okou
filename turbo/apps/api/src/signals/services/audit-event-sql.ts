@@ -45,7 +45,7 @@ export function auditDetailsSql(
 }
 
 /** Explicitly embedded in the owning mutation's RETURNING/CTE; rolls back with it. */
-function auditEventPayloadSql(args: {
+export function auditEventPayloadSql(args: {
   readonly orgId: string | SQLWrapper;
   readonly userId: string | SQLWrapper;
   readonly type: AuditType;
@@ -119,7 +119,10 @@ export function auditEventSql(
       nullableDriverValueDecoder(pgTextDecoder),
     );
   }
-  if (args.action === "account.connected") {
+  if (
+    args.action === "account.connected" ||
+    args.action === "account.disconnected"
+  ) {
     return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
   }
   const auth = currentAuditContext()?.auth;

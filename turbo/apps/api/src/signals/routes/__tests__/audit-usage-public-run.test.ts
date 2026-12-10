@@ -195,6 +195,12 @@ test("keeps real-run activity in telemetry while auditing account creation and e
   );
   expect(result.body.events).toStrictEqual([
     expect.objectContaining({
+      type: "connector",
+      action: "account.disconnected",
+      accountId: account.connectionId,
+      actorType: "user",
+    }),
+    expect.objectContaining({
       type: "remote_device",
       action: "device.access_changed",
       deviceId,
