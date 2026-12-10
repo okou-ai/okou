@@ -2215,6 +2215,7 @@ internal fun OkouApp(
         }
     val (pendingId, createdId) = submission ?: (null to null)
     val provisionalId = pendingId ?: createdId
+    val detailConversationId = codeThread ?: provisionalId
     val provisionalChat = provisionalId?.let { id ->
         list.threads.firstOrNull { it.id == id && it.hidden != true }
     }
@@ -3840,10 +3841,7 @@ internal fun OkouApp(
                                 listUndoFocus = listUndoFocus,
                                 moveFocus = moveFocus,
                                 confirmingProjectDelete = confirmingProjectDelete,
-                                selectedChatId =
-                                    if (listWidth != null)
-                                        (target as? WorkspaceTarget.Chat)?.id ?: provisionalId
-                                    else null,
+                                selectedChatId = detailConversationId.takeIf { listWidth != null },
                                 wide = listWidth != null,
                                 forYouVisible = forYouVisible,
                                 shareEpoch = shareEpoch,
@@ -3900,8 +3898,7 @@ internal fun OkouApp(
                                 !conversationMissing &&
                                 !lostInMemoryArtifactPreview,
                         captureBackPreview =
-                            detailPage is WorkspaceDetailPage.Main &&
-                                detailPage.target !is WorkspaceTarget.Chat,
+                            detailPage is WorkspaceDetailPage.Main && detailConversationId == null,
                         predictiveBack = detailPredictiveBack,
                     ) detailPane@{
                         if (searchActive && activeHubDetailKind != null) {
@@ -4817,7 +4814,7 @@ internal fun OkouApp(
                         (screen is WorkspaceScreen.Workspace &&
                             (showChatList || searchPaneVisible) &&
                             visibleConversationId == null &&
-                            (listWidth == null || target !is WorkspaceTarget.Chat) &&
+                            (listWidth == null || detailConversationId == null) &&
                             detailPage is WorkspaceDetailPage.Main),
                 predictiveBack = outerPredictiveBack,
                 content = pageContent(),

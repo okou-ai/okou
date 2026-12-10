@@ -136,7 +136,7 @@ Full-screen code, an inline artifact, and Find results to the conversation.
 It also returns from a resource preview to the resource list, from a document
 image sequence to the document, and from a chat detour to its originating
 chat, For You, artifact, or recovery source. Direct workflow and connector
-pages preview their source. A clean workflow editor previews its detail page,
+details preview their source. A clean workflow editor previews its detail page,
 and a chat started from a direct workflow can preview that workflow on return.
 In a wide layout, clip detail motion to the detail pane and keep the start
 pane stationary. Wide For You and search detail deselection keep their
@@ -161,7 +161,9 @@ its toolbar Back button. Returning from a selected Find match to results,
 same-chat anchor jumps, share selection, the contextual connector hub and
 the composer's workflow picker keep their Back behavior on release. A dirty
 workflow editor asks to discard changes on release. A workflow write or
-handoff keeps its existing Back guard. These actions show no page preview.
+handoff keeps its existing Back guard. Connector permissions handle Back on
+release with their discard confirmation and save lock. These actions show no
+page preview.
 The IME, menus, dialogs, full-screen image viewer and sheets, including
 Personal Instructions, take precedence. IME insets
 pause the page preview. Once Android delivers Back to the page, complete the

@@ -5,15 +5,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,13 +38,15 @@ class ChatConnectorPermissionsNavigationTest : ChatConnectorOptionsTestFixture()
             permissions.performSemanticsAction(SemanticsActions.RequestFocus)
             permissions.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
 
-            val screen = hasTestTag("connector-permissions-screen")
             waitTag("connector-permissions-screen")
             waitText("Apply")
             permissions.assertDoesNotExist()
-            compose
-                .onNode(hasAnyAncestor(screen) and hasContentDescription("Back"))
-                .performSemanticsAction(SemanticsActions.OnClick)
+            val screen = compose.onNodeWithTag("connector-permissions-screen")
+            val bounds = screen.fetchSemanticsNode().boundsInRoot
+            val back = PredictiveBackGesture(compose)
+            back.start()
+            assertEquals(bounds, screen.fetchSemanticsNode().boundsInRoot)
+            back.commit()
 
             waitTag("chat-connector-permissions")
             permissions.assertIsDisplayed().assertIsFocused()
