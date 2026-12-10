@@ -103,6 +103,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -553,11 +554,17 @@ class FormAndChoiceControlsTest {
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
                 accountEmail = activeEmail,
+                planType = "plus",
                 needsReconnect = false,
                 lastRefreshErrorCode = null,
             )
         val standby =
-            active.copy(id = "standby", isActive = false, accountEmail = "other@example.test")
+            active.copy(
+                id = "standby",
+                isActive = false,
+                accountEmail = "other@example.test",
+                planType = null,
+            )
         val reconnect =
             standby.copy(
                 id = "expired",
@@ -587,6 +594,13 @@ class FormAndChoiceControlsTest {
             }
         }
 
+        fun assertStatusStyle(label: String, expectedWeight: FontWeight) {
+            val style = textLayout(label).layoutInput.style
+            assertEquals(OkouTypography.bodyMedium.fontSize, style.fontSize)
+            assertEquals(OkouTypography.bodyMedium.lineHeight, style.lineHeight)
+            assertEquals(expectedWeight, style.fontWeight)
+        }
+
         val activeRow = compose.onNodeWithText(activeEmail)
         val standbyRow = compose.onNodeWithText("other@example.test")
         activeRow
@@ -597,6 +611,9 @@ class FormAndChoiceControlsTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsNotSelected()
             .assertTextContains("Select")
+        assertStatusStyle("Currently in use", FontWeight.SemiBold)
+        assertStatusStyle("Plus", FontWeight.Normal)
+        assertStatusStyle("Select", FontWeight.Normal)
         val activePixels = activeRow.captureToImage().toPixelMap()
         val standbyPixels = standbyRow.captureToImage().toPixelMap()
         assertTrue(sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow))
@@ -618,10 +635,13 @@ class FormAndChoiceControlsTest {
             .onNodeWithText("expired@example.test")
             .assertIsNotEnabled()
             .assertTextContains("Reconnect required")
+        assertStatusStyle("Reconnect required", FontWeight.Normal)
         compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
 
         standbyRow.performClick().assertIsNotEnabled().assertTextContains("Switching…")
         activeRow.assertIsNotEnabled().assertIsSelected()
+        assertStatusStyle("Switching…", FontWeight.Normal)
+        assertStatusStyle("Currently in use", FontWeight.SemiBold)
     }
 
     @Test
