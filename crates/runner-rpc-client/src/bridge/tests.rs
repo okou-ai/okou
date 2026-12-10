@@ -39,6 +39,8 @@ async fn probe_before_concurrent_clients_and_half_close_preserve_bytes() {
         drop(TcpStream::connect(address).await.unwrap());
         let mut probe = peers.recv().await.unwrap();
         assert_eq!(probe.read(&mut [0]).await.unwrap(), 0);
+        // The zero-byte probe must release its upstream immediately, not wait for drain.
+        assert!(probe.write_all(b"late").await.is_err());
         drop(probe);
 
         let mut first = TcpStream::connect(address).await.unwrap();
@@ -192,12 +194,29 @@ async fn active_client_survives_startup_deadline_and_upstream_eof_starts_idle_ex
     drop(upstream);
     assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
 
+    // Even after UNCLAIMED_TIMEOUT has elapsed, the idle grace must keep the
+    // listener alive long enough for a follow-up connection before self-exiting.
     pause();
-    timeout(IDLE_GRACE + Duration::from_secs(1), task)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    advance(IDLE_GRACE / 2).await;
+    resume();
+    assert!(!task.is_finished());
+
+    let mut reconnect = TcpStream::connect(address).await.unwrap();
+    let mut reconnect_upstream = peers.recv().await.unwrap();
+    pause();
+    advance(IDLE_GRACE).await;
+    resume();
+    reconnect_upstream.write_all(b"y").await.unwrap();
+    assert_eq!(reconnect.read_u8().await.unwrap(), b'y');
+    drop(reconnect_upstream);
+    assert_eq!(reconnect.read(&mut [0]).await.unwrap(), 0);
+
+    pause();
+    advance(IDLE_GRACE / 2).await;
+    assert!(!task.is_finished());
+    advance(IDLE_GRACE).await;
+    resume();
+    timeout(TEST_BUDGET, task).await.unwrap().unwrap().unwrap();
     assert!(TcpStream::connect(address).await.is_err());
 }
 

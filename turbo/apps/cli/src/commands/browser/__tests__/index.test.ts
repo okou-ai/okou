@@ -388,6 +388,35 @@ describe("okou browser command", () => {
     expect(output).not.toContain("Connected-email login:");
   });
 
+  it("fails closed if a Runner open response includes secret connection fields", async () => {
+    const leaked = browser();
+    external.replies = [
+      {
+        record: {
+          type: "result",
+          data: {
+            ok: true,
+            browser: {
+              ...leaked,
+              cdpUrl: "wss://connect.browser-use.com/?token=secret-cdp-token",
+            },
+          },
+        },
+        exit: 0,
+      },
+    ];
+    await expect(
+      browserCommand.parseAsync(["node", "cli", "use", "--json"]),
+    ).rejects.toThrow("process.exit called");
+    expect(consoleLog).not.toHaveBeenCalled();
+    const errors = consoleError.mock.calls.flat().join("\n");
+    expect(errors).toContain("protocol");
+    expect(errors).not.toContain("secret-cdp-token");
+    expect(errors).not.toContain("secret-live-token");
+    expect(external.children).toHaveLength(0);
+    expect(spawnSyncMock).not.toHaveBeenCalled();
+  });
+
   it("preserves plan upgrade guidance for Runner business errors", async () => {
     external.replies = [
       {

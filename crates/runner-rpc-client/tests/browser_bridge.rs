@@ -71,15 +71,15 @@ fn invalid_options_and_non_pipe_descriptors_are_rejected() {
         assert!(stderr.starts_with("usage: runner-rpc-client"));
         assert!(!stderr.contains("private"));
     }
-    let output = std::process::Command::new("sh")
-        .args([
-            "-c",
-            r#"exec 4>/dev/null; exec "$1" browser-bridge --ready-fd 4"#,
-            "sh",
-            CLIENT,
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    for script in [
+        r#"exec 4>/dev/null; exec "$1" browser-bridge --ready-fd 4"#,
+        r#"printf "" | (exec 4<&0; exec "$1" browser-bridge --ready-fd 4)"#,
+    ] {
+        let output = std::process::Command::new("sh")
+            .args(["-c", script, "sh", CLIENT])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+    }
 }
