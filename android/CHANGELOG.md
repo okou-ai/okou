@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.118.2](https://github.com/okou-ai/okou/compare/android-v0.118.1...android-v0.118.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **android:** standardize multi-step settings sheet motion ([#55400](https://github.com/okou-ai/okou/issues/55400)) ([957d15d](https://github.com/okou-ai/okou/commit/957d15dad18a0e70f135247b96964cf21d42aea7))
+
 ## [0.118.1](https://github.com/okou-ai/okou/compare/android-v0.118.0...android-v0.118.1) (2026-12-10)
 
 

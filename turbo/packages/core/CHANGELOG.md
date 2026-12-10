@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.932.4](https://github.com/okou-ai/okou/compare/core-v8.932.3...core-v8.932.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **core:** enable workflow sharing roles for staff ([#55414](https://github.com/okou-ai/okou/issues/55414)) ([0477d5c](https://github.com/okou-ai/okou/commit/0477d5ce8730dfbcdbc06335d4f584cd30b8a323))
+
 ## [8.932.3](https://github.com/okou-ai/okou/compare/core-v8.932.2...core-v8.932.3) (2026-12-10)
 
 
