@@ -108,9 +108,14 @@ async fn denied(upstream: &ProductionUpstream, url: &str) {
 async fn validates_provider_origin_before_dns_and_checks_every_dns_answer_before_dial() {
     let (upstream, network, _listener, _tls) =
         fixture(vec![PUBLIC, Ipv4Addr::LOCALHOST.into()], true).await;
+    // Downgrade the scheme of an otherwise valid provider endpoint. Admission
+    // must reject the protocol change before asking DNS about the allowed host.
+    for scheme in ["http", "ws"] {
+        let mut endpoint = url::Url::parse(&format!("wss://{HOST}/session")).unwrap();
+        endpoint.set_scheme(scheme).unwrap();
+        denied(&upstream, endpoint.as_str()).await;
+    }
     for url in [
-        "http://session.browser-use.com/session",
-        "ws://session.browser-use.com/session",
         "wss://notbrowser-use.com/session",
         "wss://browser-use.com.example.invalid/session",
         "wss://127.0.0.1/session",
