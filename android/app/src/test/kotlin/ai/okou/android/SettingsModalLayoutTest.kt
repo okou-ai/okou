@@ -33,7 +33,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -1190,5 +1197,128 @@ class SettingsModalLayoutTest {
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
         assertEquals(1, backCalls)
         assertEquals(1, dismissCalls)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun phoneModalBottomSheetSeparatesEscapeFromSystemBackAndRespectsGuards() {
+        val open = mutableStateOf(true)
+        val subpage = mutableStateOf(true)
+        val dismissible = mutableStateOf(false)
+        val allowConfirm = mutableStateOf(false)
+        val childConsumesEscape = mutableStateOf(true)
+        var backCalls = 0
+        var dismissCalls = 0
+        var confirmCalls = 0
+        val keyboardInput =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        compose.setContent {
+            OkouTheme(false) {
+                CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
+                    if (open.value) {
+                        SettingsModal(
+                            onDismiss = {
+                                dismissCalls++
+                                open.value = false
+                            },
+                            dismissible = dismissible.value,
+                            confirmDismiss = {
+                                confirmCalls++
+                                allowConfirm.value
+                            },
+                            onBack =
+                                if (subpage.value) {
+                                    {
+                                        backCalls++
+                                        subpage.value = false
+                                    }
+                                } else null,
+                        ) { centered ->
+                            check(!centered)
+                            TextButton(
+                                onClick = {},
+                                modifier =
+                                    Modifier.testTag("sheet-focus").onKeyEvent { event ->
+                                        if (
+                                            childConsumesEscape.value &&
+                                                event.key == Key.Escape &&
+                                                event.type == KeyEventType.KeyDown
+                                        ) {
+                                            childConsumesEscape.value = false
+                                            true
+                                        } else false
+                                    },
+                            ) {
+                                Text(if (subpage.value) "Subpage" else "Parent")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val target = compose.onNodeWithTag("sheet-focus")
+        target.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
+        target.assertIsFocused()
+
+        // Escape does not dismiss when dismissible is false.
+        target.performKeyInput { pressKey(Key.Escape) }
+        target.assertIsDisplayed()
+        assertEquals(0, dismissCalls)
+        assertEquals(0, confirmCalls)
+
+        // A child consuming KeyDown prevents the sheet from dismissing on the matching KeyUp.
+        compose.runOnIdle {
+            dismissible.value = true
+            allowConfirm.value = true
+            childConsumesEscape.value = true
+        }
+        target.performKeyInput { pressKey(Key.Escape) }
+        target.assertIsDisplayed()
+        assertEquals(0, dismissCalls)
+
+        // An orphaned KeyUp without KeyDown does not dismiss.
+        compose.runOnIdle {
+            ShadowDialog.getLatestDialog()
+                .dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        }
+        target.assertIsDisplayed()
+        assertEquals(0, dismissCalls)
+
+        // confirmDismiss can veto Escape dismissal.
+        compose.runOnIdle { allowConfirm.value = false }
+        target.performKeyInput { pressKey(Key.Escape) }
+        target.assertIsDisplayed()
+        assertEquals(1, confirmCalls)
+        assertEquals(0, dismissCalls)
+
+        // Escape from a subpage dismisses directly without calling onBack.
+        compose.runOnIdle { allowConfirm.value = true }
+        target.performKeyInput { pressKey(Key.Escape) }
+        target.assertDoesNotExist()
+        assertEquals(2, confirmCalls)
+        assertEquals(0, backCalls)
+        assertEquals(1, dismissCalls)
+
+        // Re-open on a subpage and verify hardware Escape dispatched to the dialog also dismisses.
+        compose.runOnIdle {
+            subpage.value = true
+            open.value = true
+        }
+        target.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
+        target.assertIsFocused()
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog()
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        }
+        target.assertDoesNotExist()
+        assertEquals(3, confirmCalls)
+        assertEquals(0, backCalls)
+        assertEquals(2, dismissCalls)
     }
 }

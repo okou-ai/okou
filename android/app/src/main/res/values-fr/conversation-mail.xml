@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(Sans objet)</string>
     <string name="mail_review_loading">Chargement du brouillon…</string>
     <string name="mail_review_draft_status">Brouillon</string>
+    <string name="mail_review_queued">En file d’attente</string>
+    <string name="mail_review_queued_detail">En file d’attente pour envoi prochain. Le statut se mettra à jour automatiquement une fois envoyé.</string>
     <string name="mail_review_sending">Envoi en cours…</string>
     <string name="mail_review_sent">Envoyé</string>
     <string name="mail_review_deleted">Supprimé</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">Votre fournisseur de messagerie limite les requêtes. Réessayez plus tard.</string>
     <string name="mail_review_write_rejected">Impossible de terminer l’action. Vérifiez le brouillon et réessayez.</string>
     <string name="mail_review_changed">Ce brouillon a changé. Vérifiez la dernière version avant de continuer.</string>
-    <string name="mail_review_send_unconfirmed">Impossible de confirmer l’envoi. Vérifiez son état avant de continuer.</string>
-    <string name="mail_review_delete_unconfirmed">Impossible de confirmer la suppression. Vérifiez l’état du brouillon.</string>
+    <string name="mail_review_send_unconfirmed">Impossible de confirmer si cet e-mail a été envoyé. Vérifiez l’état avant de continuer.</string>
+    <string name="mail_review_delete_unconfirmed">Impossible de confirmer si ce brouillon a été supprimé. Vérifiez l’état avant de continuer.</string>
     <string name="mail_review_reconnect_required">Reconnexion nécessaire</string>
     <string name="mail_review_reconnect">Reconnecter</string>
     <string name="mail_review_no_recipients">Aucun destinataire</string>

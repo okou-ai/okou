@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">（件名なし）</string>
     <string name="mail_review_loading">下書きを読み込み中…</string>
     <string name="mail_review_draft_status">下書き</string>
+    <string name="mail_review_queued">送信待ち</string>
+    <string name="mail_review_queued_detail">送信キューに追加されました。送信されると状態が自動的に更新されます。</string>
     <string name="mail_review_sending">送信中…</string>
     <string name="mail_review_sent">送信済み</string>
     <string name="mail_review_deleted">削除済み</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">メールサービスがリクエストを制限しています。時間をおいて再試行してください。</string>
     <string name="mail_review_write_rejected">操作を完了できませんでした。下書きを確認してやり直してください。</string>
     <string name="mail_review_changed">下書きが変更されました。続行する前に最新版を確認してください。</string>
-    <string name="mail_review_send_unconfirmed">送信を確認できませんでした。続行する前に状況を確認してください。</string>
-    <string name="mail_review_delete_unconfirmed">削除を確認できませんでした。下書きの状況を確認してください。</string>
+    <string name="mail_review_send_unconfirmed">このメールが送信されたか確認できませんでした。続行する前に状況を確認してください。</string>
+    <string name="mail_review_delete_unconfirmed">この下書きが削除されたか確認できませんでした。続行する前に状況を確認してください。</string>
     <string name="mail_review_reconnect_required">再接続が必要です</string>
     <string name="mail_review_reconnect">再接続</string>
     <string name="mail_review_no_recipients">宛先なし</string>

@@ -455,7 +455,10 @@ internal constructor(
                 if (sending) {
                     unconfirmedWrites[id] = PendingWrite.Send
                     val result = service.send(id)
-                    if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
+                    if (
+                        result.status == MailDraftStatus.QUEUED ||
+                            result.needsReconnect && result.status == MailDraftStatus.DRAFT
+                    ) {
                         unconfirmedWrites.remove(id)
                     }
                     acceptRead(id, result)

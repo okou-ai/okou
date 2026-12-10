@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(कोई विषय नहीं)</string>
     <string name="mail_review_loading">ईमेल का ड्राफ़्ट लोड हो रहा है…</string>
     <string name="mail_review_draft_status">ड्राफ़्ट</string>
+    <string name="mail_review_queued">कतार में</string>
+    <string name="mail_review_queued_detail">शीघ्र भेजने के लिए कतार में है। भेजे जाने के बाद स्थिति अपने आप अपडेट हो जाएगी।</string>
     <string name="mail_review_sending">भेजा जा रहा है…</string>
     <string name="mail_review_sent">भेजा गया</string>
     <string name="mail_review_deleted">मिटाया गया</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">आपका ईमेल सेवा प्रदाता अनुरोधों की संख्या सीमित कर रहा है। बाद में फिर से कोशिश करें।</string>
     <string name="mail_review_write_rejected">कार्रवाई पूरी नहीं हो सकी। ड्राफ़्ट देखें और फिर कोशिश करें।</string>
     <string name="mail_review_changed">यह ड्राफ़्ट बदल गया है। आगे बढ़ने से पहले नया वर्शन देखें।</string>
-    <string name="mail_review_send_unconfirmed">ईमेल भेजे जाने की पुष्टि नहीं हो सकी। आगे बढ़ने से पहले स्थिति जाँचें।</string>
-    <string name="mail_review_delete_unconfirmed">ड्राफ़्ट मिटाने की पुष्टि नहीं हो सकी। उसकी स्थिति जाँचें।</string>
+    <string name="mail_review_send_unconfirmed">पुष्टि नहीं कर सके कि यह ईमेल भेजा गया या नहीं। आगे बढ़ने से पहले स्थिति जाँचें।</string>
+    <string name="mail_review_delete_unconfirmed">पुष्टि नहीं कर सके कि यह ड्राफ़्ट मिटाया गया या नहीं। आगे बढ़ने से पहले स्थिति जाँचें।</string>
     <string name="mail_review_reconnect_required">फिर से कनेक्ट करना ज़रूरी है</string>
     <string name="mail_review_reconnect">फिर से कनेक्ट करें</string>
     <string name="mail_review_no_recipients">कोई पाने वाला नहीं</string>

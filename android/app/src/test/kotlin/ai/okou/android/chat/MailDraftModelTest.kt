@@ -50,20 +50,56 @@ class MailDraftModelTest {
     }
 
     @Test
-    fun newerBatchStatusRefreshesAnAlreadyVisibleDraft() = runTest {
+    fun queuedDraftRefreshesFromBatchOnReviewEntryAndOnRealtimeChange() = runTest {
         withFixture { fixture ->
             val model = fixture.model
             model.activate(listOf(firstMailId))
             runCurrent()
             val reviewed = fixture.drafts.getValue(firstMailId)
-            fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.SENT)
+            fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.QUEUED)
 
             model.activateBatch(mailBatchId)
             advanceUntilIdle()
 
-            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            val queued = checkNotNull(model.state.value[firstMailId])
+            assertEquals(MailDraftStatus.QUEUED, queued.draft?.status)
+            assertFalse(queued.canSend)
+            assertFalse(queued.canDelete)
             assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
             assertEquals(listOf(mailBatchId), fixture.batchReads)
+
+            fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.SENDING)
+            model.refreshOnReviewEntry(firstMailId)
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.SENDING, model.state.value[firstMailId]?.draft?.status)
+
+            fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.SENT)
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            assertEquals(
+                MailDraftStatus.SENT,
+                model.batches.value[mailBatchId]?.batch?.drafts?.first()?.draftStatus,
+            )
+
+            // A canonical QUEUED send response confirms queueing without leaving an unconfirmed
+            // write error while still locking further writes.
+            model.activate(listOf(secondMailId))
+            runCurrent()
+            val second = fixture.drafts.getValue(secondMailId)
+            fixture.onSend = { it.copy(status = MailDraftStatus.QUEUED) }
+            model.send(secondMailId, second)
+            advanceUntilIdle()
+            val queuedSend = checkNotNull(model.state.value[secondMailId])
+            assertEquals(MailDraftStatus.QUEUED, queuedSend.draft?.status)
+            assertEquals(null, queuedSend.error)
+            assertFalse(queuedSend.canSend)
+            assertFalse(queuedSend.canDelete)
+            assertTrue(model.recoverWrites().isEmpty())
+            assertEquals(
+                MailDraftStatus.QUEUED,
+                model.batches.value[mailBatchId]?.batch?.drafts?.get(1)?.draftStatus,
+            )
         }
     }
 

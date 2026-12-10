@@ -5,6 +5,8 @@
     <string name="mail_review_no_subject">(Tanpa subjek)</string>
     <string name="mail_review_loading">Memuat draf email…</string>
     <string name="mail_review_draft_status">Draf</string>
+    <string name="mail_review_queued">Dalam antrean</string>
+    <string name="mail_review_queued_detail">Dalam antrean untuk segera dikirim. Status akan diperbarui otomatis setelah terkirim.</string>
     <string name="mail_review_sending">Mengirim…</string>
     <string name="mail_review_sent">Terkirim</string>
     <string name="mail_review_deleted">Dihapus</string>
@@ -13,8 +15,8 @@
     <string name="mail_review_rate_limited">Penyedia email Anda sedang membatasi permintaan. Coba lagi nanti.</string>
     <string name="mail_review_write_rejected">Tindakan tidak dapat diselesaikan. Periksa draf dan coba lagi.</string>
     <string name="mail_review_changed">Draf ini telah berubah. Tinjau versi terbaru sebelum melanjutkan.</string>
-    <string name="mail_review_send_unconfirmed">Pengiriman tidak dapat dikonfirmasi. Periksa statusnya sebelum melanjutkan.</string>
-    <string name="mail_review_delete_unconfirmed">Penghapusan tidak dapat dikonfirmasi. Periksa status draf.</string>
+    <string name="mail_review_send_unconfirmed">Tidak bisa memastikan apakah email ini sudah dikirim. Periksa status sebelum melanjutkan.</string>
+    <string name="mail_review_delete_unconfirmed">Tidak bisa memastikan apakah draf ini sudah dihapus. Periksa status sebelum melanjutkan.</string>
     <string name="mail_review_reconnect_required">Perlu disambungkan kembali</string>
     <string name="mail_review_reconnect">Sambungkan kembali</string>
     <string name="mail_review_no_recipients">Tidak ada penerima</string>
