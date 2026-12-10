@@ -50,7 +50,6 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
@@ -635,19 +634,13 @@ private fun SettingsSheetPageBody(
 ) {
     val target = frame.target
     val outgoing = frame.outgoing
-    val recordSnapshots = !rememberReducedMotion()
-    val snapshots = rememberWorkspaceSnapshotState()
-    val (liveSnapshot, outgoingSnapshot) =
-        if (recordSnapshots) {
-            snapshots.sync(target.key to target.depth, outgoing?.let { it.key to it.depth })
-        } else {
-            snapshots.clear()
-        }
-    SideEffect { snapshots.drainReleases() }
-    val recordModifier =
-        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
-        else Modifier
+    val snapshots =
+        rememberWorkspaceSnapshots(
+            target.key to target.depth,
+            outgoing?.let { it.key to it.depth },
+        )
     Box(modifier.clipToBounds()) {
+        val outgoingSnapshot = snapshots.outgoing
         if (outgoing != null && outgoingSnapshot != null) {
             Box(
                 Modifier.matchParentSize().workspacePageLayer(frame, outgoing).drawBehind {
@@ -656,7 +649,11 @@ private fun SettingsSheetPageBody(
             )
         }
         key(target.key, target.depth) {
-            content(Modifier.fillMaxWidth().workspacePageLayer(frame, target).then(recordModifier))
+            content(
+                Modifier.fillMaxWidth()
+                    .workspacePageLayer(frame, target)
+                    .then(snapshots.recordModifier),
+            )
         }
     }
 }

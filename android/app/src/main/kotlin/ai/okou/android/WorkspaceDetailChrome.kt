@@ -24,12 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -212,16 +210,11 @@ internal fun WorkspaceTwoPaneLayout(
             enabled = animateNavigation && listWidth == null,
             direction = ::workspacePhoneDirection,
         )
-    val recordSnapshots = listWidth == null && !rememberReducedMotion()
-    val snapshots = rememberWorkspaceSnapshotState()
     val outgoing = frame.outgoing
-    val (liveSnapshot, outgoingSnapshot) =
-        if (recordSnapshots) snapshots.sync(target, outgoing) else snapshots.clear()
-    SideEffect { snapshots.drainReleases() }
-    val recordPhoneSnapshot =
-        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
-        else Modifier
+    val snapshots = rememberWorkspaceSnapshots(target, outgoing, enabled = listWidth == null)
+    val recordPhoneSnapshot = snapshots.recordModifier
     Box(modifier.fillMaxSize().clipToBounds()) {
+        val outgoingSnapshot = snapshots.outgoing
         if (listWidth == null && outgoing != null && outgoingSnapshot != null) {
             Box(
                 Modifier.fillMaxSize().workspacePageLayer(frame, outgoing).drawBehind {

@@ -240,18 +240,11 @@ internal fun <T : Any> WorkspacePageHost(
             pageKey = contentKey,
             transition = transition,
         )
-    val recordSnapshots = !rememberReducedMotion()
-    val snapshots = rememberWorkspaceSnapshotState()
     val targetKey = contentKey(target)
     val outgoing = frame.outgoing
-    val (liveSnapshot, outgoingSnapshot) =
-        if (recordSnapshots) snapshots.sync(targetKey, outgoing?.let(contentKey))
-        else snapshots.clear()
-    SideEffect { snapshots.drainReleases() }
-    val recordModifier =
-        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
-        else Modifier
+    val snapshots = rememberWorkspaceSnapshots(targetKey, outgoing?.let(contentKey))
     Box(modifier.clipToBounds()) {
+        val outgoingSnapshot = snapshots.outgoing
         if (outgoing != null && outgoingSnapshot != null) {
             Box(
                 Modifier.fillMaxSize().workspacePageLayer(frame, outgoing).drawBehind {
@@ -261,7 +254,9 @@ internal fun <T : Any> WorkspacePageHost(
         }
         key(targetKey) {
             Box(
-                Modifier.fillMaxSize().workspacePageLayer(frame, target).then(recordModifier),
+                Modifier.fillMaxSize()
+                    .workspacePageLayer(frame, target)
+                    .then(snapshots.recordModifier),
                 contentAlignment = Alignment.Center,
             ) {
                 content()
@@ -370,7 +365,7 @@ internal class WorkspacePageSnapshot(
     }
 }
 
-internal class WorkspaceSnapshotState(
+private class WorkspaceSnapshotState(
     private val graphicsContext: GraphicsContext,
 ) {
     private var liveKey: Any? = null
@@ -461,12 +456,27 @@ internal class WorkspaceSnapshotState(
     }
 }
 
+internal data class WorkspaceSnapshots(
+    val live: WorkspacePageSnapshot?,
+    val outgoing: WorkspacePageSnapshot?,
+) {
+    val recordModifier: Modifier
+        get() = if (live != null) Modifier.drawWithContent { live.record(this) } else Modifier
+}
+
 @Composable
-internal fun rememberWorkspaceSnapshotState(): WorkspaceSnapshotState {
+internal fun rememberWorkspaceSnapshots(
+    targetKey: Any,
+    outgoingKey: Any?,
+    enabled: Boolean = true,
+): WorkspaceSnapshots {
+    val record = enabled && !rememberReducedMotion()
     val graphicsContext = LocalGraphicsContext.current
     val state = remember(graphicsContext) { WorkspaceSnapshotState(graphicsContext) }
     DisposableEffect(state) { onDispose { state.releaseAll() } }
-    return state
+    val (live, outgoing) = if (record) state.sync(targetKey, outgoingKey) else state.clear()
+    SideEffect { state.drainReleases() }
+    return WorkspaceSnapshots(live, outgoing)
 }
 
 @Composable
@@ -502,17 +512,10 @@ internal fun WorkspaceTransitionSnapshotHost(
             if (it) 0f else 1f
         }
     val inFlight = transition.isRunning || transition.currentState != target
-    val recordSnapshots = !rememberReducedMotion()
-    val snapshots = rememberWorkspaceSnapshotState()
-    val (liveSnapshot, outgoingSnapshot) =
-        if (recordSnapshots) snapshots.sync(target, if (inFlight) !target else null)
-        else snapshots.clear()
-    SideEffect { snapshots.drainReleases() }
+    val snapshots = rememberWorkspaceSnapshots(target, if (inFlight) !target else null)
     val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
-    val recordModifier =
-        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
-        else Modifier
     Box(modifier.clipToBounds(), contentAlignment = contentAlignment) {
+        val outgoingSnapshot = snapshots.outgoing
         if (inFlight && outgoingSnapshot != null) {
             Box(
                 Modifier.matchParentSize()
@@ -524,7 +527,7 @@ internal fun WorkspaceTransitionSnapshotHost(
             Box(
                 sizeModifier
                     .graphicsLayer { alpha = if (target) trueAlpha else falseAlpha }
-                    .then(recordModifier),
+                    .then(snapshots.recordModifier),
                 contentAlignment = contentAlignment,
             ) {
                 content(target)
@@ -556,20 +559,11 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
             if (visible(it)) 1f else 0f
         }
     val inFlight = transition.isRunning || transition.currentState != transition.targetState
-    val recordSnapshots = !rememberReducedMotion()
-    val snapshots = rememberWorkspaceSnapshotState()
-    val (liveSnapshot, outgoingSnapshot) =
-        if (recordSnapshots) {
-            snapshots.sync(targetVisible, if (inFlight && !targetVisible) true else null)
-        } else {
-            snapshots.clear()
-        }
-    SideEffect { snapshots.drainReleases() }
+    val snapshots =
+        rememberWorkspaceSnapshots(targetVisible, if (inFlight && !targetVisible) true else null)
+    val outgoingSnapshot = snapshots.outgoing
     if (!targetVisible && (!inFlight || outgoingSnapshot == null)) return
     val density = LocalDensity.current
-    val recordModifier =
-        if (liveSnapshot != null) Modifier.drawWithContent { liveSnapshot.record(this) }
-        else Modifier
     Box(modifier, contentAlignment = contentAlignment) {
         if (!targetVisible && outgoingSnapshot != null) {
             val snapshotSize = outgoingSnapshot.recordedSize
@@ -582,7 +576,7 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
             )
         } else if (targetVisible) {
             Box(
-                Modifier.graphicsLayer { alpha = visibilityAlpha }.then(recordModifier),
+                Modifier.graphicsLayer { alpha = visibilityAlpha }.then(snapshots.recordModifier),
                 contentAlignment = contentAlignment,
             ) {
                 content()
