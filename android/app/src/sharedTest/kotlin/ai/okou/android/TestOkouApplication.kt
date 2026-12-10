@@ -281,6 +281,7 @@ open class TestOkouApplication : OkouApplication() {
             override val conversationActions = fixture?.conversationActions
             override val mailDrafts = fixture?.mailDrafts
             override val browserSessions = fixture?.browserSessions
+            override val bankingActions = fixture?.bankingActions
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =

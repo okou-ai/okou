@@ -1024,6 +1024,54 @@ original receipt and verify the same connection or current policy on retry
 and after reopening or returning to the foreground.
 Keep ordinary links inside Markdown tables.
 
+### Personal banking access
+
+Valid personal banking requests for the current chat use the shared outlined
+action card. Show **Personal banking access**, the requested purpose verbatim,
+and **Read-only access · Automation runs off**. Malformed or cross-chat links
+remain unavailable; links in tables remain ordinary links. A first read uses
+the shared 250ms static skeleton. Retain usable content during refresh. Show a
+local load failure and refresh on reopening, foreground return, or an access
+update; a disabled banking feature is unavailable and does not sign out the
+workspace.
+
+Connect bank opens Mastercard Data Connect in Chrome Custom Tabs. Never embed
+bank credentials. A returned connection URL is consumed once. On return to the
+foreground or an access update, refresh canonical status. Pending connections
+show **Waiting for bank connection…**. Connect bank remains available to start
+a new session when the previous browser visit was abandoned. Institution repair
+uses the same browser handoff. Healthy accounts remain usable while other
+institutions need repair.
+
+Select accounts / Manage opens the shared adaptive `SettingsSheet`, with pinned
+form actions and full-screen presentation below 480dp height. Show the purpose,
+read-only scope, repair notices and healthy account checkbox rows. Account names
+and institution/type/last four digits wrap. Use the shared policy menu row for
+**1 hour**, **24 hours**, **7 days** (default), and **30 days**. Selection and
+duration are ephemeral; live refresh prunes unavailable accounts without losing
+manual choices. Cancel and Back return focus to the originating card action.
+
+Allow access waits for confirmation before showing the active account count
+and local expiry. Changing access preserves the draft on failure. Revoke uses
+the shared destructive confirmation dialog explaining the workspace scope.
+Ambiguous save, connect or revoke results show **Check status** and prevent
+blind write replay. A canonical read must establish the result before another
+write. Authentication recovery retains only opaque operation IDs and unresolved
+operation flags and irreversible comparison commitments, never account details
+or connection URLs. Reauthorization uses the same before/after proof to settle
+a successful save without replaying it.
+
+After verified matching access, **Continue** explicitly sends the requested
+follow-up; allowing access never sends it automatically. Recheck access and
+the existing event receipt before sending. The same card reuses its event
+identities across reopening and process recreation. Show **Follow-up sent**
+after a receipt and **Check status** for an uncertain send.
+
+Acceptance: exercise connect/pending, healthy selection and duration, repair,
+active access/change/revoke, load failure, feature unavailable, response loss,
+repeated Continue, and foreground/realtime updates. Verify light/dark, 320dp at
+200% font scale, and a compact-height sheet with every action reachable.
+
 ### Cloud Browser authorization and usage resets
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser

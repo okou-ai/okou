@@ -25,6 +25,116 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
+@Serializable
+enum class BankingWorkspaceStatusConnectionStatus {
+    @SerialName("active") ACTIVE,
+    @SerialName("repair_required") REPAIR_REQUIRED,
+}
+
+@Serializable
+data class BankingWorkspaceStatusConnectionAccountsItem(
+    val `id`: String,
+    val `name`: String?,
+    val `institutionName`: String?,
+    val `type`: String?,
+    val `last4`: String?,
+    val `repairRequired`: Boolean,
+)
+
+@Serializable
+data class BankingWorkspaceStatusConnectionRepairInstitutionsItem(
+    val `institutionLoginId`: String,
+    val `institutionName`: String?,
+)
+
+@Serializable
+data class BankingWorkspaceStatusConnection(
+    val `id`: String,
+    val `status`: BankingWorkspaceStatusConnectionStatus,
+    val `accounts`: List<BankingWorkspaceStatusConnectionAccountsItem>,
+    val `repairInstitutions`: List<BankingWorkspaceStatusConnectionRepairInstitutionsItem>,
+)
+
+@Serializable
+enum class BankingWorkspaceStatusSessionMode {
+    @SerialName("connect") CONNECT,
+    @SerialName("fix") FIX,
+}
+
+@Serializable
+enum class BankingWorkspaceStatusSessionStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("completed") COMPLETED,
+    @SerialName("cancelled") CANCELLED,
+    @SerialName("failed") FAILED,
+    @SerialName("superseded") SUPERSEDED,
+}
+
+@Serializable
+data class BankingWorkspaceStatusSession(
+    val `id`: String,
+    val `mode`: BankingWorkspaceStatusSessionMode,
+    val `status`: BankingWorkspaceStatusSessionStatus,
+    val `institutionLoginId`: String?,
+)
+
+@Serializable
+enum class BankingWorkspaceStatusGrantStatus {
+    @SerialName("active") ACTIVE,
+    @SerialName("expired") EXPIRED,
+    @SerialName("revoked") REVOKED,
+}
+
+@Serializable
+data class BankingWorkspaceStatusGrant(
+    val `status`: BankingWorkspaceStatusGrantStatus,
+    val `accountIds`: List<String>,
+    val `purpose`: String?,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+data class BankingWorkspaceStatus(
+    val `connection`: BankingWorkspaceStatusConnection?,
+    val `session`: BankingWorkspaceStatusSession?,
+    val `grant`: BankingWorkspaceStatusGrant?,
+)
+
+@Serializable
+enum class CreateBankingConnectSessionRequestMode {
+    @SerialName("connect") CONNECT,
+    @SerialName("fix") FIX,
+}
+
+@Serializable
+data class CreateBankingConnectSessionRequest(
+    val `mode`: CreateBankingConnectSessionRequestMode,
+    val `institutionLoginId`: String? = null,
+)
+
+@Serializable
+data class BankingConnectSession(
+    val `sessionId`: String,
+    val `url`: String,
+)
+
+@Serializable
+enum class SaveBankingGrantRequestDuration {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("30d") VALUE_30D,
+}
+
+@Serializable
+data class SaveBankingGrantRequest(
+    val `accountIds`: List<String>,
+    val `duration`: SaveBankingGrantRequestDuration,
+    val `purpose`: String,
+)
+
+@Serializable data object RevokeBankingGrantRequest
+
 @Serializable(with = BrowserSessionResponseBrowserSerializer::class)
 sealed interface BrowserSessionResponseBrowser
 

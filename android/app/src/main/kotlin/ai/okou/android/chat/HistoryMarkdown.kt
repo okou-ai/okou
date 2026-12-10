@@ -616,6 +616,12 @@ private fun HistoryMarkdownContent(
                             )
                         is ConversationActionBlock.BrowserSession ->
                             BrowserSessionCard(insert.block, Modifier.conversationFrame())
+                        is ConversationActionBlock.Banking ->
+                            BankingActionCard(
+                                insert.block,
+                                imageScope.messageBlock,
+                                Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.Mail ->
                             MailReviewCard(
                                 insert.block,
