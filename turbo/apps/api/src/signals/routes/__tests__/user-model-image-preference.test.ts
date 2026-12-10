@@ -23,29 +23,90 @@ function signIn() {
 }
 
 describe("member image preference", () => {
-  it("returns an expanded image model in the optional preference field", async () => {
-    signIn();
-    const selectedExpandedImageModel = "recraft/recraft-v4.1-vector";
-    const saved = await accept(
-      preferences.updateImageModel({
-        headers,
-        body: { selectedImageModel: selectedExpandedImageModel },
-      }),
-      [200],
-    );
-    const models = await accept(
-      setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
-        headers,
-      }),
-      [200],
-    );
-    const imagePreference = {
-      selectedImageModel: null,
-      selectedExpandedImageModel,
-    };
-    expect(saved.body).toMatchObject(imagePreference);
-    expect(models.body.preference).toMatchObject(imagePreference);
-  });
+  it.each(["iOS", "Android"])(
+    "keeps Nano Banana 3 preferences readable by installed %s clients",
+    async (client) => {
+      signIn();
+      await accept(
+        preferences.updateImageModel({
+          headers,
+          body: { selectedImageModel: "google/gemini-nano-banana-3" },
+        }),
+        [200],
+      );
+      const nativeHeaders = {
+        ...headers,
+        "X-Client-Type": client,
+        "X-Client-Version": "0.122.1",
+      };
+      const read = await accept(
+        preferences.get({ headers: nativeHeaders }),
+        [200],
+      );
+      const updated = await accept(
+        preferences.update({
+          headers: nativeHeaders,
+          body: { selectedModel: null, serviceTier: null },
+        }),
+        [200],
+      );
+      const saved = await accept(
+        preferences.updateImageModel({
+          headers: nativeHeaders,
+          body: { selectedImageModel: "google/gemini-nano-banana-3" },
+        }),
+        [200],
+      );
+      const models = await accept(
+        setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
+          headers: nativeHeaders,
+        }),
+        [200],
+      );
+      for (const preference of [
+        read.body,
+        updated.body,
+        saved.body,
+        models.body.preference,
+      ]) {
+        expect(preference.selectedImageModel).toBeNull();
+        expect(preference).not.toHaveProperty("selectedExpandedImageModel");
+      }
+      const web = await accept(preferences.get({ headers }), [200]);
+      expect(web.body.selectedExpandedImageModel).toBe(
+        "google/gemini-nano-banana-3",
+      );
+    },
+  );
+
+  it.each([
+    "recraft/recraft-v4.1-vector",
+    "google/gemini-nano-banana-3",
+  ] as const)(
+    "returns %s in the optional preference field",
+    async (selectedExpandedImageModel) => {
+      signIn();
+      const saved = await accept(
+        preferences.updateImageModel({
+          headers,
+          body: { selectedImageModel: selectedExpandedImageModel },
+        }),
+        [200],
+      );
+      const models = await accept(
+        setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
+          headers,
+        }),
+        [200],
+      );
+      const imagePreference = {
+        selectedImageModel: null,
+        selectedExpandedImageModel,
+      };
+      expect(saved.body).toMatchObject(imagePreference);
+      expect(models.body.preference).toMatchObject(imagePreference);
+    },
+  );
 
   it("user-model-image-preference-001 stores canonical Auto for a null model selection", async () => {
     signIn();
