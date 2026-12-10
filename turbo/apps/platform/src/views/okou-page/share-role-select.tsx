@@ -18,6 +18,7 @@ export function ShareRoleSelect({
   value,
   label,
   disabled,
+  triggerVariant = "quiet",
   className,
   onChange,
   onRemove,
@@ -25,6 +26,7 @@ export function ShareRoleSelect({
   readonly value: ArtifactShareRole;
   readonly label: string;
   readonly disabled: boolean;
+  readonly triggerVariant?: "quiet" | "field";
   readonly className?: string;
   readonly onRemove?: () => void;
   readonly onChange: (role: ArtifactShareRole) => void;
@@ -38,6 +40,7 @@ export function ShareRoleSelect({
       return $.artifacts.people.canEdit;
     }),
   };
+  const isField = triggerVariant === "field";
   return (
     <DropdownMenu disabled={disabled}>
       <DropdownMenuTrigger
@@ -47,14 +50,22 @@ export function ShareRoleSelect({
           <Button
             type="button"
             variant="quiet"
-            size="xs"
+            size={isField ? "default" : "xs"}
             highlightWhenOpen
-            className={cn("shrink-0 gap-1 px-1.5 text-xs", className)}
+            className={cn(
+              isField
+                ? "h-9 shrink-0 gap-2 rounded-lg border border-[hsl(var(--gray-400))] bg-input px-3 text-sm font-normal text-foreground hover:bg-state-hover"
+                : "shrink-0 gap-1 px-1.5 text-xs",
+              className,
+            )}
           />
         }
       >
         {roleLabels[value]}
-        <ChevronDown aria-hidden />
+        <ChevronDown
+          aria-hidden
+          className={isField ? "size-4 shrink-0 opacity-50" : undefined}
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label={label}>
         <DropdownMenuRadioGroup

@@ -82,7 +82,7 @@ function HostedSiteBannerSetting({
   const saving = operation.state === "loading";
   const failed = banner.state === "hasError";
   return (
-    <div>
+    <div className="-mx-4 mt-4 border-t border-border px-4 pt-2.5">
       <div
         className={cn(
           "flex items-center justify-between gap-2",
@@ -860,13 +860,15 @@ function HostedSiteShareActions({
         />
       )}
       {loadFailedStatus}
-      <ShareCopyButton
-        className="mt-3 w-full"
-        size="default"
-        copied={shareLink !== null && copiedUrl === shareLink}
-        disabled={link === null}
-        onCopy={copyLink}
-      />
+      <div className="-mx-4 mt-3 border-t border-border px-4 pt-4">
+        <ShareCopyButton
+          className="w-full"
+          size="default"
+          copied={shareLink !== null && copiedUrl === shareLink}
+          disabled={link === null}
+          onCopy={copyLink}
+        />
+      </div>
     </>
   );
 }
