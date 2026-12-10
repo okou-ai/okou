@@ -773,6 +773,9 @@ app bar with Close, the default `titleLarge` for Share conversation, and a
 action row showing the number selected and a filled Preview button. Preview is
 disabled at zero.
 Preserve the composer draft and the original reading anchor on exit.
+Apply the [150ms crossfade](../shared/components.md#in-place-motion) to the
+app bar and the bottom action area. The transcript changes mode in place
+at its reading anchor. Only the current chrome owns input and focus.
 
 Start with no selection. Users can independently select prompts and visible
 replies. Use the default Material 3 `Checkbox` and make the whole message the
@@ -826,6 +829,9 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Open Share conversation from an existing chat while scrolled away from its
   end. Select a prompt and reply independently and verify Select all reaches
   older rows without including a live reply or queued content.
+- Close selection during its crossfade and verify the original reading anchor,
+  draft and Chat actions focus. At zero animation scale verify the same
+  restoration immediately.
 - Review the actual selection and the three inline descriptions, including
   the source workspace name. Verify that Only me is initially selected and
   receives keyboard focus. Go Back to edit without losing the selection or

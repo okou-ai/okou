@@ -84,11 +84,10 @@ in the preview's Snackbar. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
-Opening an inline artifact, opening a preview from conversation Resources,
-opening a document's image sequence, and following a preview's source
-conversation use [horizontal shared-axis motion](../shared/components.md#motion).
-Back reverses the transition and restores the source. The viewer's own
-full-screen dialog expansion and media paging keep their existing motion.
+Opening a document or video preview from a conversation or Resources and
+following a preview's source conversation use
+[horizontal shared-axis motion](../shared/components.md#motion).
+Back restores the source. Image routes use the treatment below.
 
 ## Continuous browsing
 
@@ -254,6 +253,13 @@ current permission and cache.
 
 ### Gesture and component behavior
 
+Use the [200ms image transition](../shared/components.md#in-place-motion)
+for known image openings and ordinary closes from phone Search, from a
+conversation or its Resources, and from a document. Base it on the opening
+item for the visit. Image loading and paging keep their existing behavior.
+Keep the system dialog treatment when opening a draft image or expanding
+or collapsing a wide preview. Wide Search detail selection remains immediate.
+
 Use ZoomImage with Coil 3 as the current native integration and
 `HorizontalPager` for sequence gestures. Use the image library for
 double-tap zoom and fit, continuous pinch and pan, inertial decay and
@@ -378,6 +384,12 @@ payload. The destination app presents its own send result. Closing or
 cancelling system UI restores item, zoom, scroll and focus.
 
 ## Acceptance scenarios
+
+- Open an image, return before the opening settles, and reopen it. Check the
+  centered fade and scale in LTR and RTL, with the source staying in place.
+  Check immediate settlement at zero animation scale. Swipe to an adjacent page
+  at fit, pinch and pan, and expand or collapse on a wide window. Check that
+  these actions preserve their own motion and viewport state.
 
 - Open the same canonical artifact reference from a relative path, configured
   app/API origin, trusted host variant, and preview origin. Verify the same

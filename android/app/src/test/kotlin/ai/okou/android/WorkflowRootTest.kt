@@ -343,6 +343,9 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 
         compose.onNodeWithTag("workflow_tab_automations").performClick().assertIsSelected()
         compose.onNodeWithText("Trigger rules").assertIsDisplayed()
+        compose.activityRule.scenario.recreate()
+        waitForTag("workflow_tab_automations")
+        compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
         instructions.performClick().assertIsSelected()
         assertEquals(readingTop, text.getUnclippedBoundsInRoot().top)
         assertEquals(useBounds, use.getUnclippedBoundsInRoot())
