@@ -310,6 +310,8 @@ internal fun ConversationShareSheet(
         dismissible = !busy,
         fullScreenInShortWindow = true,
         contentKey = panel,
+        animateSize = true,
+        navigationDepth = if (panel == ConversationSharePanel.Access) 1 else 0,
         scroll =
             if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
             else SettingsSheetScroll.Body,

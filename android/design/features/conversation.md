@@ -731,6 +731,10 @@ original chat accessible. Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
 operation or the link result returns to the original chat.
 
+Preview updates in place to Link created, with an anchored height change.
+Manage access opens as a child of Link created, and Back returns to Link
+created with the [shared compact panel transition](../shared/components.md#motion).
+
 ### Share acceptance
 
 - Open Share conversation from an existing chat while scrolled away from its
@@ -744,9 +748,11 @@ operation or the link result returns to the original chat.
   URL and actions remain reachable. With Create link focused, scroll through
   a long preview and back and verify that focus stays on Create link. Cover
   short and wide windows as well.
-- Create one link, show its confirmed scope, copy it and open the native
-  chooser. Change access on the same link. Finish and recover the original
-  reading anchor and keyboard focus.
+- Create one link and verify its confirmed scope and the in-place height
+  change. Open Manage access and go Back. Verify the compact push and pop
+  and that input and focus belong to the active level. Repeat at zero
+  animation scale. Copy the link, open the native chooser, and change access
+  on the same link. Finish and recover the original reading anchor and focus.
 - Reject a clipboard write in Link created. Verify the inline error keeps the
   address and action positions stable. Retry and verify the error clears on
   both Android 12L and Android 13 or later.
@@ -943,6 +949,11 @@ and reading position. Dismiss exits to
 the source in the conversation. Use the shared compact top app bar in a short
 window. Allow addresses, subjects, actions and errors to wrap at 320dp and
 200% font scale in light and dark modes.
+
+Use the [shared compact panel transition](../shared/components.md#motion)
+to open a draft and return to the batch. Verify Back restores the batch
+scroll position and originating row's keyboard focus at 1× and zero
+animation scale.
 
 Show the provider, From, recipients, subject, body and available attachments.
 Render safe text formatting natively and load CID images only from the

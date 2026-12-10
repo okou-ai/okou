@@ -281,6 +281,8 @@ internal fun MailReviewPanel(
         modifier = Modifier.testTag("mail-review-panel"),
         retainedScroll = batchScroll.takeIf { id == null },
         contentKey = id ?: review,
+        animateSize = true,
+        navigationDepth = if (batchLink != null) (if (id != null) 1 else 0) else null,
         fullScreenInShortWindow = true,
         onBack = detailBack,
         pinActions = true,

@@ -225,26 +225,17 @@ use the lock described in its [send outcomes](for-you.md#directions-and-send-out
 
 Capture the cursor on open. Transition between Chat Options and its
 sub-panels (`Workflow`, `Model`, and `Connectors`) within the same adaptive
-panel across every chat-style composer, including For You. Move the body
-along the horizontal shared axis over 200ms with 20dp logical travel, standard
-translation, accelerating fade-out in the first 72ms and decelerating fade-in
-over the remaining 128ms. Mirror the motion in RTL, reverse from the current
-progress on an interrupted return, and settle immediately at zero animation
-scale. Measure the active body and keep the existing sheet-bottom or dialog-center
-size anchor. Keep the heading and footer with the active level and fade the
-sheet or dialog `Back` control in its fixed leading slot. Keep the short-window
-full-screen `Back` control visible. Route active conversation Snackbar feedback
-over the open panel without displacing its content. `Back` (the
-panel `Back` button or system Back once any visible IME is hidden) steps back
-one level through Chat Options to the composer, restoring parent scroll
+panel across every chat-style composer, including For You. Use the
+[shared adaptive panel motion](../shared/components.md#motion) for
+drill-down and return. Route active conversation Snackbar feedback over the
+open panel without displacing its content. `Back` (the panel `Back` button
+or system Back once any visible IME is hidden) steps back one level
+through Chat Options to the composer, restoring parent scroll
 position and originating row focus. Dismissing the panel (bottom-sheet drag
 or outside-scrim tap on phone and wide windows) closes Chat Options directly
 from any page without reopening parent pages. Leaving Chat Options by either
 path restores the draft, captured cursor or selection, and configured keyboard
 when the editor was focused on open, or restores focus to `+`.
-
-Only the active body can receive touch, keyboard focus, accessibility actions,
-and Snackbar feedback during the transition.
 
 Insert the workflow command as editable plain text after a selected range,
 otherwise at the captured caret, and move the caret after the insert. The
