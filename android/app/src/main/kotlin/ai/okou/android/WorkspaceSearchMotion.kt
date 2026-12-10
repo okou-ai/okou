@@ -29,11 +29,11 @@ internal const val WorkspaceSearchMotionMillis = OkouMotion.Medium1
 
 internal class WorkspaceSearchPreviews(val body: WorkspaceBackPreview) {
     val leading = WorkspaceBackPreview()
-    val field = WorkspaceBackPreview()
+    val entryField = WorkspaceBackPreview()
     val actions = WorkspaceBackPreview()
 
     val hasHome: Boolean
-        get() = body.hasContent && leading.hasContent && field.hasContent
+        get() = body.hasContent && leading.hasContent && entryField.hasContent
 }
 
 @Composable

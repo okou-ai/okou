@@ -280,7 +280,7 @@ internal fun WorkspaceListSearchToolbar(
                 contentAlignment = Alignment.CenterStart,
                 fillMaxSize = false,
                 liveState = liveSearch,
-                homePreview = previews?.field,
+                homePreview = previews?.entryField,
             ) { search ->
                 field(Modifier.fillMaxWidth(), search)
             }
