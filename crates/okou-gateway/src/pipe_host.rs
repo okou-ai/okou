@@ -363,6 +363,14 @@ struct ReplayEntry {
     frame: Vec<u8>,
 }
 
+struct ForwardActivity {
+    id: String,
+    started_at: String,
+    reason: Option<String>,
+    thread_id: Option<String>,
+    thread_title: Option<String>,
+}
+
 /// Connect to the pipe relay as `role=host` and serve loopback TCP streams for
 /// the single port authorized by the signed pipe URL until the pipe closes.
 pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
@@ -394,13 +402,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     let mut streams: HashMap<u32, StreamSlot> = HashMap::new();
 
     let mut paired = false;
-    let mut forward_activity: Option<(
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    )> = None;
+    let mut forward_activity = None;
     let mut live = false;
     let pair_deadline = Instant::now() + PIPE_PAIR_TIMEOUT;
     let mut last_peer_heard = Instant::now();
@@ -539,7 +541,13 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                                 started_at: started_at.clone(),
                                                 ..Default::default()
                                             });
-                                            forward_activity = Some((id, started_at, None, None, None));
+                                            forward_activity = Some(ForwardActivity {
+                                                id,
+                                                started_at,
+                                                reason: None,
+                                                thread_id: None,
+                                                thread_title: None,
+                                            });
                                         }
                                     }
                                 }
@@ -701,14 +709,7 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                             && req.service.is_none()
                                             && req.port == allowed_port =>
                                     {
-                                        if let Some((
-                                            id,
-                                            started_at,
-                                            saved_reason,
-                                            saved_thread_id,
-                                            saved_thread_title,
-                                        )) = forward_activity.as_mut()
-                                        {
+                                        if let Some(activity) = forward_activity.as_mut() {
                                             let next_reason = req
                                                 .reason
                                                 .as_deref()
@@ -725,35 +726,35 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
                                                 .map(str::trim)
                                                 .filter(|s| !s.is_empty());
                                             let mut updated = false;
-                                            if saved_reason.is_none()
+                                            if activity.reason.is_none()
                                                 && let Some(reason) = next_reason
                                             {
-                                                *saved_reason = Some(reason.to_string());
+                                                activity.reason = Some(reason.to_string());
                                                 updated = true;
                                             }
-                                            if saved_thread_id.is_none()
+                                            if activity.thread_id.is_none()
                                                 && let Some(tid) = next_thread_id
                                             {
-                                                *saved_thread_id = Some(tid.to_string());
+                                                activity.thread_id = Some(tid.to_string());
                                                 updated = true;
                                             }
-                                            if saved_thread_title.is_none()
+                                            if activity.thread_title.is_none()
                                                 && let Some(title) = next_thread_title
                                             {
-                                                *saved_thread_title = Some(title.to_string());
+                                                activity.thread_title = Some(title.to_string());
                                                 updated = true;
                                             }
                                             if updated {
                                                 append_activity_record(&PipeActivityRecord {
-                                                    id: id.clone(),
+                                                    id: activity.id.clone(),
                                                     kind: "pipe",
                                                     status: "running",
-                                                    reason: saved_reason.clone(),
-                                                    thread_id: saved_thread_id.clone(),
-                                                    thread_title: saved_thread_title.clone(),
+                                                    reason: activity.reason.clone(),
+                                                    thread_id: activity.thread_id.clone(),
+                                                    thread_title: activity.thread_title.clone(),
                                                     host: Some("localhost".to_string()),
                                                     port: Some(allowed_port),
-                                                    started_at: started_at.clone(),
+                                                    started_at: activity.started_at.clone(),
                                                     ..Default::default()
                                                 });
                                             }
@@ -909,17 +910,17 @@ pub async fn run_pipe_host_with_mode(pipe_url: &str, mode: PipeHostMode) -> Resu
     for (_, slot) in streams {
         slot.close_with_reset();
     }
-    if let Some((id, started_at, reason, thread_id, thread_title)) = forward_activity {
+    if let Some(activity) = forward_activity {
         append_activity_record(&PipeActivityRecord {
-            id,
+            id: activity.id,
             kind: "pipe",
             status: "succeeded",
-            reason,
-            thread_id,
-            thread_title,
+            reason: activity.reason,
+            thread_id: activity.thread_id,
+            thread_title: activity.thread_title,
             host: Some("localhost".to_string()),
             port: Some(allowed_port),
-            started_at,
+            started_at: activity.started_at,
             finished_at: Some(now_iso8601()),
             ..Default::default()
         });
