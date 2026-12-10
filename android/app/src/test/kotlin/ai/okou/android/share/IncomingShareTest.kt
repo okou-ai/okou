@@ -3,18 +3,26 @@ package ai.okou.android.share
 import ai.okou.android.MainActivity
 import ai.okou.android.ShareEntryActivity
 import ai.okou.android.TestOkouApplication
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +30,17 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowContextImpl
+
+@Implements(className = "android.app.ContextImpl")
+class ShareUriPermissionsShadow : ShadowContextImpl() {
+    @Implementation
+    protected fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int): Int =
+        if (uri.lastPathSegment == "granted.pdf") PackageManager.PERMISSION_GRANTED
+        else PackageManager.PERMISSION_DENIED
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
@@ -194,24 +213,33 @@ class IncomingShareTest {
     }
 
     @Test
-    fun shareEntryActivityForwardsValidatedPayloadAndReadGrantToMainActivity() {
-        val uri = Uri.parse("content://com.external.docs/spec.pdf")
+    @Config(shadows = [ShareUriPermissionsShadow::class])
+    fun shareEntryPublishesBothSourcesBeforeLaunchingMainWithOnlyTheHeldGrant() {
+        val granted = Uri.parse("content://com.external.docs/granted.pdf")
+        val unreadable = Uri.parse("content://com.external.docs/unreadable.pdf")
         val incoming =
-            Intent(Intent.ACTION_SEND).apply {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 type = "application/pdf"
                 putExtra(Intent.EXTRA_TEXT, "Review this spec")
-                putExtra(Intent.EXTRA_STREAM, uri)
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(granted, unreadable))
             }
         val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, incoming)
+        val activity = controller.get()
+        var publishedBeforeLaunch = false
+        val observation =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                app.incomingShares.pending.filterNotNull().first()
+                publishedBeforeLaunch = shadowOf(activity).peekNextStartedActivity() == null
+            }
         try {
             controller.create()
-            val activity = controller.get()
             assertTrue(activity.isFinishing)
+            assertTrue(publishedBeforeLaunch)
 
             val pending = app.incomingShares.pending.value
             assertNotNull(pending)
             assertEquals("Review this spec", pending?.text)
-            assertEquals(listOf(uri), pending?.uris)
+            assertEquals(listOf(granted, unreadable), pending?.uris)
 
             val forwarded = shadowOf(activity).nextStartedActivity
             assertNotNull(forwarded)
@@ -223,8 +251,43 @@ class IncomingShareTest {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
             assertEquals(expectedFlags, forwarded.flags and expectedFlags)
             assertEquals(1, forwarded.clipData?.itemCount)
-            assertEquals(uri, forwarded.clipData?.getItemAt(0)?.uri)
+            assertEquals(granted, forwarded.clipData?.getItemAt(0)?.uri)
         } finally {
+            observation.cancel()
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun failedMainLaunchClearsThePublishedShare() {
+        val appShadow = shadowOf(app)
+        shadowOf(app.packageManager).removeActivity(ComponentName(app, MainActivity::class.java))
+        appShadow.checkActivities(true)
+        val incoming =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Do not reopen this share after launch failure")
+            }
+        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, incoming)
+        var published: IncomingShare? = null
+        val observation =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                published = app.incomingShares.pending.filterNotNull().first()
+            }
+        try {
+            val failure = assertThrows(RuntimeException::class.java) { controller.create() }
+            assertTrue(
+                generateSequence<Throwable>(failure) { it.cause }
+                    .any {
+                        it is ActivityNotFoundException
+                    },
+            )
+            assertEquals("Do not reopen this share after launch failure", published?.text)
+            assertNull(app.incomingShares.pending.value)
+            assertTrue(controller.get().isFinishing)
+        } finally {
+            observation.cancel()
+            appShadow.checkActivities(false)
             controller.destroy()
         }
     }
@@ -280,6 +343,8 @@ class IncomingShareTest {
         assertEquals(first, inbox.consume("share-1"))
         assertNull(inbox.consume("share-1"))
         inbox.submit(second)
+        assertNull(inbox.consume(first.id))
+        assertEquals(second, inbox.pending.value)
         inbox.clear()
         assertNull(inbox.pending.value)
     }

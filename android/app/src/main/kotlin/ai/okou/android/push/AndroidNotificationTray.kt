@@ -167,7 +167,7 @@ internal class AndroidNotificationTray(
         withContext(ioDispatcher) {
             access.withLock {
                 val entries = store.active()
-                if (authentication.state.value.reconcileKey() == snapshot.reconcileKey()) {
+                if (authentication.state.value.pushSessionKey() == snapshot.pushSessionKey()) {
                     store.cancel(entries.filter { snapshot.session?.let(it::belongsTo) != true })
                 }
             }

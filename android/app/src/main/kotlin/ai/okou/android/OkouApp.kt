@@ -88,8 +88,7 @@ import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.preferences.MemberPreferencesModel
-import ai.okou.android.push.NotificationDestination
-import ai.okou.android.push.NotificationTapInbox
+import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
@@ -327,8 +326,7 @@ internal fun OkouApp(
     actionOrgId: String? = null,
     actionUserId: String? = null,
     workspaceName: String? = null,
-    pendingNotification: NotificationDestination? = null,
-    notificationTaps: NotificationTapInbox? = null,
+    pendingNotification: WorkspaceNotificationTap? = null,
     dismissHostOverlays: () -> Unit = {},
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
@@ -912,14 +910,10 @@ internal fun OkouApp(
         onDispose { if (searchPaneVisible) chats?.retireSearchDeleteFeedback() }
     }
     val scope = rememberCoroutineScope()
-    val inboxPendingNotification =
-        notificationTaps?.pending?.collectAsStateWithLifecycle()?.value ?: pendingNotification
-    val hasPendingNotification = inboxPendingNotification != null
-    val latestInboxPendingNotification by rememberUpdatedState(inboxPendingNotification)
+    val hasPendingNotification = pendingNotification != null
+    val latestPendingNotification by rememberUpdatedState(pendingNotification)
     fun cancelNotificationRouting() {
-        (latestInboxPendingNotification ?: notificationTaps?.pending?.value)?.let {
-            notificationTaps?.clearIfId(it.id)
-        }
+        latestPendingNotification?.cancel()
     }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
@@ -962,6 +956,7 @@ internal fun OkouApp(
         linkFocusKey = null
     }
     val missingChat = stringResource(R.string.history_missing)
+    val historyFailed = stringResource(R.string.history_failed)
     val missingMessage = stringResource(R.string.chat_search_message_unavailable)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1842,13 +1837,6 @@ internal fun OkouApp(
 
     var moveTarget by remember(chats) { mutableStateOf<ChatMoveTarget?>(null) }
     var shareEpoch by remember { mutableIntStateOf(0) }
-    val shareReady by
-        remember(composerInput) {
-            derivedStateOf {
-                val journal = composerInput?.value?.journal ?: return@derivedStateOf false
-                journal.entries[ComposerTarget().key]?.pending == null
-            }
-        }
     fun dismissOverlaysForDeepLink() {
         deepLinkEpoch++
         dismissHostOverlays()
@@ -1908,10 +1896,10 @@ internal fun OkouApp(
             )
     }
 
-    LaunchedEffect(incomingShare?.id, composer, shareReady) {
+    LaunchedEffect(incomingShare?.id, composer) {
         val share = incomingShare ?: return@LaunchedEffect
         val activeComposer = composer ?: return@LaunchedEffect
-        if (!shareReady) return@LaunchedEffect
+        activeComposer.uiState.first { it.canReceiveShare }
         val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
         cancelNotificationRouting()
         dismissOverlaysForDeepLink()
@@ -1930,28 +1918,28 @@ internal fun OkouApp(
             codeVisit = codeReading.visit,
         )
 
-    LaunchedEffect(pendingNotification?.id, chats) {
-        val targetNotification = pendingNotification ?: return@LaunchedEffect
+    LaunchedEffect(pendingNotification?.destination?.id, chats) {
+        val tap = pendingNotification ?: return@LaunchedEffect
         val activeChats = chats ?: return@LaunchedEffect
         dismissOverlaysForDeepLink()
         val origin = currentNotificationRouteOrigin()
         val resolved = coroutineScope {
             val watchNavigation = launch {
                 snapshotFlow { currentNotificationRouteOrigin() }.first { it != origin }
-                notificationTaps?.clearIfId(targetNotification.id)
+                tap.cancel()
             }
             try {
-                activeChats.resolveThread(targetNotification.threadId)
+                activeChats.resolveThread(tap.destination.threadId)
             } finally {
                 watchNavigation.cancel()
             }
         }
         // Keep the tap in the process inbox across recreation until its owner can finish routing.
         if (currentNotificationRouteOrigin() != origin) {
-            notificationTaps?.clearIfId(targetNotification.id)
+            tap.cancel()
             return@LaunchedEffect
         }
-        val consumed = notificationTaps?.consume(targetNotification.id) ?: return@LaunchedEffect
+        val consumed = tap.consume() ?: return@LaunchedEffect
         deepLinkEpoch++
         when (resolved) {
             is ThreadResolution.Found -> {
@@ -1964,11 +1952,9 @@ internal fun OkouApp(
             ThreadResolution.Missing,
             ThreadResolution.ReadFailed -> {
                 navigation = navigation.copy(target = WorkspaceTarget.List)
-                if (resolved == ThreadResolution.Missing) {
-                    listNavigationErrors.add(
-                        ListNavigationError(false, FeedbackReceipt(missingChat)),
-                    )
-                }
+                val message =
+                    if (resolved == ThreadResolution.Missing) missingChat else historyFailed
+                listNavigationErrors.add(ListNavigationError(false, FeedbackReceipt(message)))
             }
         }
     }
@@ -2206,7 +2192,8 @@ internal fun OkouApp(
         hasPendingNotification,
     ) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
-            if (incomingShare != null && shareReady) return@LaunchedEffect
+            if (incomingShare != null && composer?.uiState?.value?.canReceiveShare == true)
+                return@LaunchedEffect
             if (hasPendingNotification) return@LaunchedEffect
             val draftTarget = ComposerTarget(projectId = newChat.projectId)
             val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
@@ -4099,6 +4086,9 @@ internal fun OkouApp(
                                         )
                                 is WorkspaceTarget.Chat ->
                                     conversations.Content(target.id) {
+                                        val notificationPosition = linkPosition?.takeIf {
+                                            linkedFrom == null && it.destination?.isRun == true
+                                        }
                                         ConversationRoute(
                                             checkNotNull(listOwner).history,
                                             target.id,
@@ -4182,6 +4172,21 @@ internal fun OkouApp(
                                                             source,
                                                             confirmed,
                                                         )
+                                                    }
+                                                },
+                                            onNotificationRunUnavailable =
+                                                notificationPosition?.let { position ->
+                                                    {
+                                                        if (
+                                                            navigation.target == target &&
+                                                                linkPosition === position
+                                                        ) {
+                                                            linkPosition = null
+                                                            showConversationNavigationError(
+                                                                target.id,
+                                                                missingMessage,
+                                                            )
+                                                        }
                                                     }
                                                 },
                                             searchMessageAnchor = searchMessageAnchor,

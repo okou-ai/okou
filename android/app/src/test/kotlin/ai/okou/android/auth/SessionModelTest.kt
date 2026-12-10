@@ -445,6 +445,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
             assertEquals(current, taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
         }
     }
 

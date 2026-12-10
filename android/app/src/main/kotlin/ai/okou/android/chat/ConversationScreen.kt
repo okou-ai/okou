@@ -153,6 +153,7 @@ internal fun ConversationRoute(
     onLinkFocusRestored: () -> Unit = {},
     linkFocusKey: String? = null,
     onLinkUnavailable: ((confirmed: Boolean) -> Unit)? = null,
+    onNotificationRunUnavailable: (() -> Unit)? = null,
     searchMessageAnchor: SearchMessageAnchor? = null,
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
@@ -707,6 +708,21 @@ internal fun ConversationRoute(
                         state.source == ChatListSource.Network
             LaunchedEffect(linkUnavailable, confirmedUnavailable, linkPosition) {
                 if (linkUnavailable) onLinkUnavailable(confirmedUnavailable)
+            }
+        }
+        if (onNotificationRunUnavailable != null) {
+            // Use the history that produced the timeline, including when controls own it.
+            val timelineHistory = if (controls == null) state else controls.confirmed
+            val runUnavailable =
+                visible &&
+                    thread != null &&
+                    linkTarget != null &&
+                    readingTarget === linkTarget &&
+                    foundIndex < 0 &&
+                    timelineHistory?.phase == HistoryPhase.Ready &&
+                    timelineHistory.source == ChatListSource.Network
+            LaunchedEffect(linkTarget, runUnavailable) {
+                if (runUnavailable) onNotificationRunUnavailable()
             }
         }
         val awaitingFindPosition = foundIndex >= 0 && pendingFind != null

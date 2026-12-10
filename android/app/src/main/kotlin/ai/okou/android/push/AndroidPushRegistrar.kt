@@ -40,25 +40,6 @@ sealed interface PushRegistrationState {
     data object TransientFailure : PushRegistrationState
 }
 
-private data class PushAuthKey(
-    val initialized: Boolean,
-    val failed: Boolean,
-    val complete: Boolean,
-    val userId: String?,
-    val sessionId: String?,
-    val active: Boolean,
-)
-
-private fun AuthenticationState.pushKey(): PushAuthKey =
-    PushAuthKey(
-        initialized = initialized,
-        failed = failed,
-        complete = complete,
-        userId = session?.userId,
-        sessionId = session?.sessionId,
-        active = session?.active == true,
-    )
-
 /**
  * Application-owned coordinator for FCM token registration, OS permission reconciliation, and
  * session-fenced Sign Out teardown.
@@ -149,9 +130,11 @@ internal constructor(
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
-            authentication.state.distinctUntilChangedBy(AuthenticationState::pushKey).collect {
-                requestSync(cancelInFlight = true)
-            }
+            authentication.state
+                .distinctUntilChangedBy(AuthenticationState::pushSessionKey)
+                .collect {
+                    requestSync(cancelInFlight = true)
+                }
         }
     }
 
@@ -295,7 +278,7 @@ internal constructor(
             // Read the live auth snapshot after acquiring the mutex so a queued sync cannot act on
             // a session that already signed out or switched accounts.
             val snapshot = authentication.state.value
-            val snapshotKey = snapshot.pushKey()
+            val snapshotKey = snapshot.pushSessionKey()
             if (!snapshot.initialized || snapshot.failed) return
             val session = snapshot.session
             val activeTarget = session?.let { it.userId to it.sessionId }
@@ -314,13 +297,13 @@ internal constructor(
             }
 
             syncActiveSession(session, snapshotKey)
-            if (authentication.state.value.pushKey() == snapshotKey) {
+            if (authentication.state.value.pushSessionKey() == snapshotKey) {
                 diagnostics?.recordRegistration(session, mutableState.value)
             }
         }
     }
 
-    private suspend fun syncActiveSession(session: NativeSession, snapshotKey: PushAuthKey) {
+    private suspend fun syncActiveSession(session: NativeSession, snapshotKey: PushSessionKey) {
         store.clearBindingsOutsideSession(apiOrigin, session.userId, session.sessionId)
         ensureChannel()
 
@@ -379,7 +362,7 @@ internal constructor(
                     applicationId = targetApplicationId,
                 ),
             )
-            if (authentication.state.value.pushKey() != snapshotKey) {
+            if (authentication.state.value.pushSessionKey() != snapshotKey) {
                 if (authentication.state.value.session == null) {
                     mutableState.value = PushRegistrationState.Idle
                 }
@@ -398,27 +381,21 @@ internal constructor(
             mutableState.value = PushRegistrationState.Registered(installationId, revision)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: ApiFailure.Unauthenticated) {
-            mutableState.value =
-                if (authentication.state.value.pushKey() == snapshotKey)
-                    PushRegistrationState.TransientFailure
-                else PushRegistrationState.Idle
-        } catch (error: ApiFailure.Http) {
-            when (error.status) {
-                400 -> {
-                    latestToken.compareAndSet(token, null)
-                    mutableState.value = PushRegistrationState.TransientFailure
-                }
-                401,
-                403 -> mutableState.value = PushRegistrationState.Idle
-                409 -> {
-                    Log.w(TAG, "Push registration revision conflict")
-                    mutableState.value = PushRegistrationState.TransientFailure
-                }
-                else -> mutableState.value = PushRegistrationState.TransientFailure
+        } catch (error: Exception) {
+            val status = (error as? ApiFailure.Http)?.status
+            when (status) {
+                400 -> latestToken.compareAndSet(token, null)
+                409 -> Log.w(TAG, "Push registration revision conflict")
             }
-        } catch (_: Exception) {
-            mutableState.value = PushRegistrationState.TransientFailure
+            val authorizationFailure =
+                error is ApiFailure.Unauthenticated || status == 401 || status == 403
+            mutableState.value =
+                if (
+                    authorizationFailure &&
+                        authentication.state.value.pushSessionKey() != snapshotKey
+                )
+                    PushRegistrationState.Idle
+                else PushRegistrationState.TransientFailure
         }
     }
 

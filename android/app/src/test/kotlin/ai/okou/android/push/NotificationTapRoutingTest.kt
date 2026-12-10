@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
+import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
@@ -119,6 +120,7 @@ class NotificationTapRoutingTest {
     private fun workspaceChatService(
         threads: List<Triple<String, String, Pair<String, String>>>,
         delayedThread: Triple<String, String, Pair<String, String>>? = null,
+        beforeHistory: suspend () -> Unit = {},
         beforeEvents: suspend (Int) -> Unit = {},
     ): ChatListService {
         var eventReadCount = 0
@@ -177,6 +179,7 @@ class NotificationTapRoutingTest {
                 threadId: String,
                 cursor: HistoryCursor,
             ): HistoryPage {
+                beforeHistory()
                 val (runId, replyText) =
                     replies[threadId] ?: return HistoryPage(emptyList(), cursor, false)
                 if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
@@ -508,6 +511,8 @@ class NotificationTapRoutingTest {
                 ),
             )
             waitUntilIdle { app.notificationTaps.pending.value == null }
+            val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
+            compose.onNodeWithText(switchFailure).assertDoesNotExist()
             assertEquals(
                 "org-a",
                 ViewModelProvider(activity)[SessionModel::class.java]
@@ -518,7 +523,7 @@ class NotificationTapRoutingTest {
                     ?.workspaceId,
             )
 
-            // Unauthorized workspaceId tap must fail closed and drop cleanly.
+            // An unavailable membership reports why the tap stayed in its original workspace.
             controller.newIntent(
                 notificationTapIntent(
                     userId = "user-a",
@@ -527,7 +532,10 @@ class NotificationTapRoutingTest {
                     runId = RUN_B,
                 ),
             )
-            waitUntilIdle { app.notificationTaps.pending.value == null }
+            waitUntilIdle {
+                compose.onAllNodes(hasText(switchFailure)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertNull(app.notificationTaps.pending.value)
             assertEquals(
                 "org-a",
                 ViewModelProvider(activity)[SessionModel::class.java]
@@ -566,7 +574,7 @@ class NotificationTapRoutingTest {
     }
 
     @Test
-    fun transientListReadFailureDoesNotReportDeletedThread() {
+    fun notificationThreadReadFailureShowsLoadFailureOnTheInbox() {
         app.chatServicesByWorkspace =
             mapOf(
                 "org-a" to
@@ -576,6 +584,7 @@ class NotificationTapRoutingTest {
                     },
             )
         val missingMessage = app.getString(R.string.history_missing)
+        val readFailure = app.getString(R.string.history_failed)
         val scenario =
             ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(
@@ -585,10 +594,88 @@ class NotificationTapRoutingTest {
                 ),
             )
         try {
-            waitUntilIdle { app.notificationTaps.pending.value == null }
-            compose.waitForIdle()
-            shadowOf(Looper.getMainLooper()).idle()
+            waitUntilIdle {
+                compose.onAllNodes(hasText(readFailure)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertNull(app.notificationTaps.pending.value)
             compose.onNodeWithText(missingMessage, substring = true).assertDoesNotExist()
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun notificationRunMissWaitsForConfirmedHistoryAndKeepsTheConversationOpen() {
+        val holdHistory = CompletableDeferred<Unit>()
+        val historyEntered = CompletableDeferred<Unit>()
+        val releaseHistory = CompletableDeferred<Unit>()
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Known reply")),
+                        beforeHistory = {
+                            if (holdHistory.isCompleted) {
+                                historyEntered.complete(Unit)
+                                releaseHistory.await()
+                            }
+                        },
+                    ),
+            )
+        val controller =
+            Robolectric.buildActivity(MainActivity::class.java, notificationTapIntent())
+        val missingRun = app.getString(R.string.chat_search_message_unavailable)
+        try {
+            controller.setup()
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Known reply", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            holdHistory.complete(Unit)
+            controller.newIntent(notificationTapIntent(runId = RUN_B))
+            waitUntilIdle { historyEntered.isCompleted }
+            compose.onNodeWithText("Known reply", substring = true).assertIsDisplayed()
+            compose.onNodeWithText(missingRun).assertDoesNotExist()
+
+            releaseHistory.complete(Unit)
+            waitUntilIdle {
+                compose.onAllNodes(hasText(missingRun)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Known reply", substring = true).assertIsDisplayed()
+        } finally {
+            releaseHistory.complete(Unit)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun notificationSwitchFailureIsVisibleOnTheInitialWorkspacePicker() {
+        val auth = app.authentication as TestAuthentication
+        auth.state.value =
+            AuthenticationState(
+                initialized = true,
+                session =
+                    NativeSession(
+                        "user-a",
+                        "session-a",
+                        workspaceId = null,
+                        active = true,
+                        choosingWorkspace = true,
+                    ),
+            )
+        auth.selectAction = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
+        val scenario =
+            ActivityScenario.launch<MainActivity>(notificationTapIntent(workspaceId = "org-b"))
+        try {
+            waitUntilIdle {
+                compose.onAllNodes(hasText(switchFailure)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Workspace A").assertIsDisplayed()
+            assertNull(app.notificationTaps.pending.value)
         } finally {
             scenario.close()
         }
@@ -652,6 +739,7 @@ class NotificationTapRoutingTest {
 
             waitUntilIdle { model.uiState.value.ready?.identity?.workspaceId == "org-b" }
             assertNull(app.notificationTaps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
         } finally {
             releaseMemberships.complete(Unit)
             controller.pause().stop().destroy()
@@ -769,7 +857,7 @@ class NotificationTapRoutingTest {
     }
 
     @Test
-    fun userNavigationInCurrentWorkspaceCancelsInFlightCrossWorkspaceNotificationSwitch() {
+    fun userNavigationInCurrentWorkspacePreservesAnInFlightTapToAnotherWorkspace() {
         val auth = app.authentication as TestAuthentication
         val membershipsEntered = CompletableDeferred<Unit>()
         val releaseMemberships = CompletableDeferred<Unit>()
@@ -827,14 +915,18 @@ class NotificationTapRoutingTest {
             // User opens Connectors in org-a while org-c membership verification is still pending.
             compose.onNodeWithTag("workspace_search_entry").performClick()
             compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
-            waitUntilIdle { app.notificationTaps.pending.value == null }
-            releaseMemberships.complete(Unit)
-            compose.waitForIdle()
-            shadowOf(Looper.getMainLooper()).idle()
-
-            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
             compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
-            compose.onNodeWithText("Reply C", substring = true).assertDoesNotExist()
+            assertEquals("org-c", app.notificationTaps.pending.value?.workspaceId)
+
+            releaseMemberships.complete(Unit)
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Reply C", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            assertEquals("org-c", model.uiState.value.ready?.identity?.workspaceId)
+            assertNull(app.notificationTaps.pending.value)
         } finally {
             releaseMemberships.complete(Unit)
             controller.pause().stop().destroy()
