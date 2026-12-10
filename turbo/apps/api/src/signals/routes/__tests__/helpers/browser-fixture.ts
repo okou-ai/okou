@@ -1,17 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
+import {
+  runnerBrowserContract,
+  type RunnerBrowserIdentity,
+} from "@okouai/api-contracts/contracts/runner-browser";
+import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 
 import { HttpResponse, http } from "msw";
 import { object, record, strictObject, string, tuple, uuid } from "zod";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { mockEnv } from "../../../../lib/env";
+import { env, mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { now } from "../../../../lib/time";
 import { browserRoutes } from "../../browser";
+import { runnerBrowserRoutes } from "../../runner-browser";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import type { createRunsApi } from "./api-bdd-runs";
-import { requireOrgId, okouTokenFromExecution } from "./chat-events-fixture";
+import { requireOrgId } from "./chat-events-fixture";
 
 import { publicChatActor } from "./public-chat-actor";
 import { createNativeWindowProvider } from "./browser-native-window";
@@ -20,6 +26,19 @@ import { TEST_BROWSER_EXTENSION } from "../../../../__tests__/browser-extension"
 export const START = now();
 export const MINUTE = 60_000;
 export const PROVIDER_URL = "https://api.browser-use.com/api/v3";
+
+export function runnerBrowserRequest(run: {
+  runId: string;
+  runnerIdentity: RunnerBrowserIdentity;
+}) {
+  return {
+    headers: {
+      authorization: `Bearer ${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`,
+    },
+    params: { runId: run.runId },
+    body: { runnerIdentity: run.runnerIdentity },
+  };
+}
 
 export function createBrowserFixtures(context: TestContext) {
   function profileProvider(
@@ -189,6 +208,10 @@ export function createBrowserFixtures(context: TestContext) {
     return setupApp({ context, routes: browserRoutes })(browserContract);
   }
 
+  const runner = setupApp({ context, routes: runnerBrowserRoutes })(
+    runnerBrowserContract,
+  );
+
   async function fixture(
     provider = profileProvider(),
     runner?: Parameters<
@@ -219,21 +242,13 @@ export function createBrowserFixtures(context: TestContext) {
         return { ...sent, runnerIdentity, execution, provider };
       });
     }
-    return { owned, start, featureActor, provider };
+    return { owned, start, featureActor, provider, runnerIdentity };
   }
 
   type Chat = Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["start"]>>;
 
-  async function open(chat: Chat) {
-    const result = await accept(
-      client().use({
-        headers: {
-          authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
-        },
-        body: {},
-      }),
-      [200],
-    );
+  async function open(chat: Pick<Chat, "runId" | "runnerIdentity">) {
+    const result = await accept(runner.use(runnerBrowserRequest(chat)), [200]);
     return result.body.browser;
   }
 
@@ -260,5 +275,5 @@ export function createBrowserFixtures(context: TestContext) {
     return result.body.browser;
   }
 
-  return { fixture, profileProvider, open, view, renew };
+  return { fixture, profileProvider, runner, open, view, renew };
 }

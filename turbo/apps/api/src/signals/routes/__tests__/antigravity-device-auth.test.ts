@@ -159,7 +159,7 @@ async function completeGoogleSignIn(modelProviderId?: string) {
 }
 
 describe("Antigravity Google sign-in", () => {
-  it("antigravity-device-auth-001 is only offered to opted-in staff members with a configured client", async () => {
+  it("antigravity-device-auth-001 is offered to opted-in members with a configured client", async () => {
     configureClient();
     const api = deviceAuthClient();
     const staffMember = { userId: `user_${randomUUID()}`, orgId: staffOrgId };
@@ -177,13 +177,6 @@ describe("Antigravity Google sign-in", () => {
     expect(unconfigured.body.error.code).toBe(
       "ANTIGRAVITY_DEVICE_AUTH_UNAVAILABLE",
     );
-
-    configureClient();
-    createRouteMocks(context).clerk.session(
-      `user_${randomUUID()}`,
-      `org_${randomUUID()}`,
-    );
-    await accept(api.start({ headers, body: {} }), [404]);
   });
 
   it("antigravity-device-auth-002 connects the Google account from the pasted redirect address", async () => {

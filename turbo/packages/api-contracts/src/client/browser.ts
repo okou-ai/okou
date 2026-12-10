@@ -49,48 +49,6 @@ export const browserAuthorizationRequestsContract: ClientDescriptor<
 
 export const browserContract: ClientDescriptor<typeof OriginalBrowserContract> =
   {
-    create: {
-      method: "POST",
-      path: "/api/browsers",
-      statuses: {
-        201: true,
-        400: true,
-        401: true,
-        403: true,
-        404: true,
-        409: true,
-        502: true,
-        503: true,
-      },
-    },
-    use: {
-      method: "POST",
-      path: "/api/browsers/use",
-      statuses: {
-        200: true,
-        400: true,
-        401: true,
-        403: true,
-        404: true,
-        409: true,
-        502: true,
-        503: true,
-      },
-    },
-    restart: {
-      method: "POST",
-      path: "/api/browsers/restart",
-      statuses: {
-        200: true,
-        400: true,
-        401: true,
-        403: true,
-        404: true,
-        409: true,
-        502: true,
-        503: true,
-      },
-    },
     lease: {
       method: "POST",
       path: "/api/browsers/lease",

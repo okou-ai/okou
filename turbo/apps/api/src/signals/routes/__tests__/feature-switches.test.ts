@@ -90,23 +90,6 @@ describe("/api/feature-switches", () => {
     ).toBeFalsy();
   });
 
-  it("feature-switches-002 rejects a direct external Antigravity opt-in before writing any overrides", async () => {
-    signIn(newUser(), newOrg(), "org:admin");
-
-    await accept(
-      api().update({
-        headers,
-        body: { switches: { [antigravity]: true, [dummy]: true } },
-      }),
-      [403],
-    );
-    const body = await read();
-
-    expect(body.switches).not.toHaveProperty(antigravity);
-    expect(body.switches).not.toHaveProperty(dummy);
-    expect(body.effectiveSwitches[antigravity]).toBeFalsy();
-  });
-
   it("feature-switches-010 shares larkIntegration overrides only within the same organization", async () => {
     const orgId = newOrg();
     const memberId = newUser();
@@ -145,17 +128,24 @@ describe("/api/feature-switches", () => {
     expect(updated.effectiveSwitches).toMatchObject({
       [realAgent]: false,
       [dummy]: false,
+      dailyCheckins: true,
       batchConnectorPermissions: true,
       memberConnectorAccountAccess: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
         ...Object.values(FeatureSwitchKey),
+        "dailyCheckins",
         "batchConnectorPermissions",
         "memberConnectorAccountAccess",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
+    const enabled = await accept(
+      api().enabled({ headers, extraHeaders: app }),
+      [200],
+    );
+    expect(enabled.body.enabled).toContain("dailyCheckins");
   });
 
   it("feature-switches-015 deletes the caller's overrides and organization keys without deleting a peer's personal override", async () => {
@@ -215,7 +205,7 @@ describe("/api/feature-switches", () => {
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
   });
 
-  it("pf-357 allows lab overrides for mailBatchSend while rejecting external overrides on audience-gated switches", async () => {
+  it("pf-357 allows lab overrides for mailBatchSend", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
     signIn(mailBatchSendOwnerId, staffOrgId, "org:member");
 
@@ -243,26 +233,10 @@ describe("/api/feature-switches", () => {
     await expect(effective(mailBatchSend)).resolves.toBeFalsy();
     const optedIn = await update({ [mailBatchSend]: true });
     expect(optedIn.effectiveSwitches[mailBatchSend]).toBeTruthy();
-
-    const staffOnly = FeatureSwitchKey.GeminiAntigravity;
-    const denied = await accept(
-      api().update({
-        headers,
-        body: { switches: { [staffOnly]: true, [dummy]: true } },
-      }),
-      [403],
-    );
-    expect(denied.body.error.code).toBe("FORBIDDEN");
-
-    const afterDenied = await read();
-    expect(afterDenied.switches).not.toHaveProperty(staffOnly);
-    expect(afterDenied.switches).not.toHaveProperty(dummy);
-    expect(afterDenied.effectiveSwitches[staffOnly]).toBeFalsy();
   });
 
-  it("pf-381 serves lightweight enabled switch keys and audience-filtered Lab metadata", async () => {
+  it("pf-381 serves lightweight enabled switch keys and Lab metadata", async () => {
     const staffOrgId = createUniqueStaffOrgIdFixture();
-    const externalOrgId = newOrg();
     const memberId = newUser();
 
     signIn(memberId, staffOrgId, "org:member");
@@ -287,24 +261,10 @@ describe("/api/feature-switches", () => {
     });
     expect(bankingItem?.description).toMatch(/\S/u);
     expect(bankingItem?.maintainer).toMatch(/@okou\.ai$/u);
-    expect(
-      staffLab.body.items.some((item) => {
-        return item.key === FeatureSwitchKey.ChatListAllFilter;
-      }),
-    ).toBeTruthy();
 
     await reset();
     const afterReset = await accept(api().enabled({ headers }), [200]);
     expect(afterReset.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(afterReset.body.enabled).toContain(dummy);
-
-    signIn(memberId, externalOrgId, "org:member");
-    const externalLab = await accept(api().lab({ headers }), [200]);
-    const externalKeys = externalLab.body.items.map((item) => {
-      return item.key;
-    });
-    expect(externalKeys).toContain(FeatureSwitchKey.Banking);
-    expect(externalKeys).not.toContain(antigravity);
-    expect(externalKeys).not.toContain(FeatureSwitchKey.ChatListAllFilter);
   });
 });

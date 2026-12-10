@@ -51,7 +51,7 @@ Add an entry to the `FEATURE_SWITCHES` record:
   maintainer: "you@okou.ai",
   description: "Enable the new feature.",
   enabled: false,
-  enabledOrgIdHashes: STAFF_ORG_ID_HASHES, // optional: staff-only access
+  enabledOrgIdHashes: STAFF_ORG_ID_HASHES, // optional: default on for staff orgs (all users can still toggle via override/Lab)
 },
 ```
 
@@ -62,14 +62,20 @@ Add an entry to the `FEATURE_SWITCHES` record:
 | `maintainer`         | `string`   | Email of the responsible person                    |
 | `description`        | `string`   | One or two short sentences shown in Lab            |
 | `enabled`            | `boolean`  | `true` = on for everyone, `false` = off by default |
-| `enabledUserHashes`  | `string[]` | FNV-1a hashes of allowed user IDs                  |
-| `enabledOrgIdHashes` | `string[]` | FNV-1a hashes of allowed org IDs                   |
+| `enabledUserHashes`  | `string[]` | FNV-1a hashes of default-enabled user IDs          |
+| `enabledOrgIdHashes` | `string[]` | FNV-1a hashes of default-enabled org IDs           |
 
 **Common default states:**
 
-- `enabled: false` — fully hidden unless enabled by a per-user API override
-- `enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES` — staff-only (most common for new features)
-- `enabled: true` — on for everyone (use when feature is ready for GA)
+- `enabled: false` — off by default for everyone; any user can enable via override / Lab
+- `enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES` — `"staff-only"` rollout default (enabled by default for staff orgs only, while all users can still toggle via override / Lab; most common for new features)
+- `enabled: true` — on by default for everyone (use when feature is ready for GA)
+
+**No audience-locked switches:**
+
+- Feature switches control **default rollout only**, never who is allowed to opt in or use a feature. Every registered switch in `FEATURE_SWITCHES` can be toggled by any user through `POST /api/feature-switches` and Lab, and once turned on, any user can use the feature.
+- `"staff-only"` in feature-switch rollout only means **enabled by default for `STAFF_ORG_ID_HASHES`** (`enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES`), not blocking external users.
+- Do **not** add registry fields, feature-switch route checks, or extra `isStaffOrg()` checks in feature endpoints to block non-staff users from turning on or using a feature-flagged feature.
 
 ### Step 3: Gate the feature in application code
 

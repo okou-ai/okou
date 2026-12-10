@@ -20,6 +20,7 @@ import ai.okou.android.chat.LocalBankingActions
 import ai.okou.android.chat.LocalBrowserSessions
 import ai.okou.android.chat.LocalBrowserUserActions
 import ai.okou.android.chat.LocalConnectorConversation
+import ai.okou.android.chat.LocalElicitationActions
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.LocalWorkspaceConversationActions
@@ -330,6 +331,8 @@ internal fun SessionRoot(
                             (ready?.browserSessions ?: opened?.browserSessions),
                         LocalBrowserUserActions provides
                             (ready?.browserUserActions ?: opened?.browserUserActions),
+                        LocalElicitationActions provides
+                            (ready?.elicitationActions ?: opened?.elicitationActions),
                         LocalWorkspaceConversationActions provides
                             (ready?.workspaceActions ?: opened?.workspaceActions),
                     ) {

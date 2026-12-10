@@ -6,15 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { http, passthrough } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
+import { literal, number, object } from "zod";
 import { server } from "../../../mocks/server";
 import {
   buildProcessEntry,
   disposePreparedProcessEntry,
 } from "../../../test/fixtures/build-process-entry";
-import { browserCdpProvider } from "../../../test/fixtures/browser-cdp-provider";
 
 const run = promisify(execFile);
 const preload = fileURLToPath(
@@ -29,7 +29,12 @@ const helper = fileURLToPath(
 let preparation: ReturnType<typeof buildProcessEntry> | undefined;
 let compiled: Awaited<ReturnType<typeof buildProcessEntry>>;
 let directory: string;
-let provider: Awaited<ReturnType<typeof browserCdpProvider>>;
+let cdp: WebSocketServer;
+let cdpEndpoint: string;
+const getTargetsRequest = object({
+  id: number(),
+  method: literal("Target.getTargets"),
+});
 const children: {
   child: ChildProcess;
   exited: Promise<unknown>;
@@ -48,7 +53,21 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "okou-browser-output-"));
-  provider = await browserCdpProvider();
+  cdp = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  cdp.on("connection", (socket) => {
+    socket.on("message", (raw) => {
+      const { id } = getTargetsRequest.parse(JSON.parse(String(raw)));
+      socket.send(
+        JSON.stringify({ id, result: { targetInfos: [{ targetId: "A" }] } }),
+      );
+    });
+  });
+  await once(cdp, "listening");
+  const address = cdp.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a loopback CDP server address");
+  }
+  cdpEndpoint = `ws://127.0.0.1:${address.port}`;
 });
 afterEach(async () => {
   for (const socket of connections.splice(0)) socket.terminate();
@@ -64,8 +83,12 @@ afterEach(async () => {
     }
     for (const { closed } of children.splice(0)) await closed;
   } finally {
-    await provider.close();
-    await rm(directory, { recursive: true, force: true });
+    for (const socket of cdp.clients) socket.terminate();
+    try {
+      await promisify(cdp.close.bind(cdp))();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   }
 });
 
@@ -77,7 +100,7 @@ async function launch(
   await writeFile(
     join(directory, "boundaries.json"),
     JSON.stringify({
-      cdpUrl: provider.endpoint,
+      cdpUrl: cdpEndpoint,
       startupFailure: failure === "startup",
       driverExit: failure === "driver" ? 7 : 0,
     }),

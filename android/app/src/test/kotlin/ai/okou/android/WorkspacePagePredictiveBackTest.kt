@@ -1,0 +1,326 @@
+package ai.okou.android
+
+import android.graphics.Insets
+import android.view.WindowInsets
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspacePagePredictiveBackTest {
+    private val scale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor
+                get() = scale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    private val back = DirectNavigationEventInput()
+    private var page by mutableIntStateOf(0)
+    private var viewport by mutableStateOf(IntSize(400, 320))
+    private var primary by mutableStateOf(Color.Green)
+    private var rootBacks = 0
+
+    @Test
+    fun cancelledDragKeepsTheEditorAndTheSourceIsOnlyPixels() {
+        render()
+        navigate(1)
+        val editor = compose.onNodeWithTag("editor-1")
+        editor.performTextReplacement("Draft")
+        compose.mainClock.autoAdvance = false
+
+        drag()
+        assertRed(pixel(0.02f))
+        compose.onNodeWithTag("page-0").assertDoesNotExist()
+        editor.assertTextContains("Draft")
+        compose.runOnIdle { back.backCancelled() }
+        compose.mainClock.advanceTimeByFrame()
+        assertRed(pixel(0.02f))
+        compose.mainClock.advanceTimeBy(256)
+        assertEquals(Color.Blue, pixel(0.02f))
+        editor.assertTextContains("Draft")
+        assertEquals(0, rootBacks)
+    }
+
+    @Test
+    fun completionKeepsTheExitingPageAboveTheNewLiveTargetFromTheReleaseFrame() {
+        render()
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        drag()
+        awaitPreviewAt(0.02f)
+        compose.runOnIdle { back.backCompleted() }
+        awaitLivePage(0)
+        compose.onNodeWithTag("page-1").assertDoesNotExist()
+        assertRed(pixel(0.02f))
+        assertEquals(Color.Blue, pixel(0.5f))
+
+        compose.mainClock.advanceTimeBy(256)
+        assertEquals(Color.Red, pixel(0.5f))
+        assertEquals(0, rootBacks)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, rootBacks)
+    }
+
+    @Test
+    fun noOpBackReboundsAndAnotherGestureCanTakeOver() {
+        render(allowPop = false)
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        drag()
+        awaitPreviewAt(0.02f)
+        compose.runOnIdle { back.backCompleted() }
+        compose.mainClock.advanceTimeByFrame()
+        assertRed(pixel(0.02f))
+        drag(edge = NavigationEvent.EDGE_RIGHT)
+        assertRed(pixel(0.98f))
+        compose.runOnIdle { back.backCancelled() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(Color.Blue, pixel(0.02f))
+        compose.onNodeWithTag("page-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSecondGestureDuringCommitUsesTheNewPagesAncestor() {
+        render()
+        navigate(1)
+        navigate(2)
+        compose.mainClock.autoAdvance = false
+        drag()
+        compose.runOnIdle { back.backCompleted() }
+        awaitLivePage(1)
+        drag()
+        assertRed(pixel(0.02f))
+        assertEquals(Color.Blue, pixel(0.5f))
+        compose.runOnIdle { back.backCompleted() }
+        awaitLivePage(0)
+        compose.mainClock.advanceTimeBy(256)
+        compose.onNodeWithTag("page-0").assertIsDisplayed()
+        assertEquals(Color.Red, pixel(0.5f))
+    }
+
+    @Test
+    fun viewportPaletteChangesAndColdEntryUseTheThemedBackdrop() {
+        page = 1
+        render()
+        drag()
+        assertBackdrop()
+        compose.runOnIdle { back.backCancelled() }
+        navigate(0)
+        navigate(1)
+        compose.runOnIdle { viewport = IntSize(399, 320) }
+        drag()
+        assertBackdrop()
+        compose.runOnIdle { back.backCancelled() }
+        navigate(0)
+        navigate(1)
+        compose.runOnIdle { primary = Color.Yellow }
+        drag()
+        assertBackdrop()
+        compose.runOnIdle { back.backCancelled() }
+    }
+
+    @Test
+    fun fifthPushEvictsTheOldestPreview() {
+        render(previous = { 0 })
+        for (index in 1..4) navigate(index)
+        drag()
+        assertRed(pixel(0.02f))
+        compose.runOnIdle { back.backCancelled() }
+        navigate(5)
+        drag()
+        assertBackdrop()
+        compose.runOnIdle { back.backCompleted() }
+        compose.onNodeWithTag("page-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun rtlUsesTheSuppliedEdgeAndMirrorsTheEdgeFreeGesture() {
+        render(direction = LayoutDirection.Rtl)
+        navigate(1)
+        drag(edge = NavigationEvent.EDGE_NONE)
+        assertRed(pixel(0.94f))
+        assertEquals(Color.Blue, pixel(0.06f))
+        compose.runOnIdle { back.backCancelled() }
+        drag(edge = NavigationEvent.EDGE_LEFT)
+        assertRed(pixel(0.06f))
+        assertEquals(Color.Blue, pixel(0.94f))
+        compose.runOnIdle { back.backCancelled() }
+    }
+
+    @Test
+    fun zeroScaleKeepsThePageStationaryUntilBackCompletes() {
+        render()
+        navigate(1)
+        compose.runOnIdle { scale.floatValue = 0f }
+        drag()
+        assertEquals(Color.Blue, pixel(0.02f))
+        compose.runOnIdle { back.backCompleted() }
+        assertEquals(Color.Red, pixel(0.5f))
+    }
+
+    @Test
+    fun staleImeInsetsSuppressPreviewAndDeliveredBackPops() {
+        render()
+        navigate(1)
+        compose.runOnIdle {
+            val ime = WindowInsets.Type.ime()
+            compose.activity.window.decorView.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setVisible(ime, true)
+                    .setInsets(ime, Insets.of(0, 0, 0, 240))
+                    .build(),
+            )
+        }
+        drag()
+        assertEquals(Color.Blue, pixel(0.02f))
+        compose.runOnIdle { back.backCompleted() }
+        compose.onNodeWithTag("page-0").assertIsDisplayed()
+    }
+
+    private fun render(
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        allowPop: Boolean = true,
+        previous: (Int) -> Int = { it - 1 },
+    ) {
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(back) }
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                MaterialTheme(
+                    colorScheme = lightColorScheme(background = Color.White, primary = primary),
+                ) {
+                    BackHandler { rootBacks++ }
+                    WorkspacePageHost(
+                        target = page,
+                        viewport = viewport,
+                        modifier =
+                            Modifier.size(400.dp, 320.dp).background(Color.White).testTag("host"),
+                        direction = { from, to ->
+                            if (to > from) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop
+                        },
+                        retainBackPreviews = true,
+                        predictiveBack =
+                            if (page > 0) {
+                                val parent = previous(page)
+                                WorkspacePredictiveBackSpec(parent) { if (allowPop) page = parent }
+                            } else null,
+                    ) {
+                        val text = remember { TextFieldState() }
+                        val color =
+                            when (page) {
+                                0 -> Color.Red
+                                1 -> Color.Blue
+                                else -> Color.Green
+                            }
+                        Box(Modifier.fillMaxSize().background(color).testTag("page-$page")) {
+                            BasicTextField(
+                                text,
+                                Modifier.align(Alignment.TopCenter).testTag("editor-$page"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        pixel(0.5f) // Draw the initial page before it can become a preview.
+    }
+
+    private fun navigate(to: Int) {
+        compose.runOnIdle { page = to }
+        compose.onNodeWithTag("page-$to").assertIsDisplayed()
+        pixel(0.5f) // Draw the destination before pushing it onto the preview stack.
+    }
+
+    private fun drag(edge: Int = NavigationEvent.EDGE_LEFT) {
+        compose.runOnIdle {
+            back.backStarted(NavigationEvent(swipeEdge = edge, progress = 0f))
+            back.backProgressed(NavigationEvent(swipeEdge = edge, progress = 0.9f))
+        }
+        if (!compose.mainClock.autoAdvance) compose.mainClock.advanceTimeBy(64)
+        compose.waitForIdle()
+    }
+
+    private fun awaitLivePage(index: Int) {
+        repeat(5) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("page-$index").fetchSemanticsNodes().isNotEmpty()) return
+        }
+        error("Page $index did not become live after Back")
+    }
+
+    private fun pixel(x: Float): Color {
+        val frame = compose.onNodeWithTag("host").captureToImage().toPixelMap()
+        return frame[(frame.width * x).toInt(), frame.height / 2]
+    }
+
+    private fun assertRed(color: Color) {
+        assertTrue("Expected the red preview, saw $color", isRed(color))
+    }
+
+    private fun isRed(color: Color): Boolean =
+        color.red > 0.75f && color.green < 0.1f && color.blue < 0.1f
+
+    private fun awaitPreviewAt(x: Float) {
+        repeat(5) {
+            if (isRed(pixel(x))) return
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        assertRed(pixel(x))
+    }
+
+    private fun assertBackdrop() {
+        val color = pixel(0.02f)
+        assertTrue(
+            "Expected the themed white backdrop, saw $color",
+            color.green > 0.8f && color.blue > 0.8f,
+        )
+    }
+}

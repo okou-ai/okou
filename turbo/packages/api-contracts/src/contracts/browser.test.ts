@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { browserSessionChangedPayloadSchema } from "./realtime";
 import { browserContract, browserWindowContextSchema } from "./browser";
+import { runnerBrowserContract } from "./runner-browser";
 
 const threadId = "22222222-2222-4222-8222-222222222222";
 
@@ -36,7 +37,8 @@ function browserResponse() {
 
 describe("managed browser contracts", () => {
   it("parses a thread-keyed browser response", () => {
-    const parsed = browserContract.use.responses[200].parse(browserResponse());
+    const { browser } = browserResponse();
+    const parsed = browserContract.current.responses[200].parse({ browser });
 
     expect(parsed.browser).toMatchObject({
       threadId,
@@ -50,7 +52,7 @@ describe("managed browser contracts", () => {
     };
     const response = browserResponse();
     expect(
-      browserContract.use.responses[200].parse({
+      runnerBrowserContract.use.responses[200].parse({
         ...response,
         browser: { ...response.browser, window },
       }).browser.window,

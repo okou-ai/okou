@@ -464,6 +464,24 @@ export function CustomAccountDialogs({
             openAccountConnect(managedAccounts, { kind: "add" });
           }}
           onReconnect={(account) => {
+            if (connectsDirectlyWithAuthorization(managedAccounts)) {
+              closeAccountManager();
+              detach(
+                connectAccountAuthorization(
+                  {
+                    connector: managedAccounts,
+                    account: { intent: "reconnect", connectionId: account.id },
+                    origin: {
+                      kind: "account",
+                      mode: { kind: "reconnect", connectionId: account.id },
+                    },
+                  },
+                  signal,
+                ),
+                Reason.DomCallback,
+              );
+              return;
+            }
             openAccountConnect(managedAccounts, {
               kind: "reconnect",
               connectionId: account.id,

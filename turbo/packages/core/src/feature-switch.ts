@@ -1,13 +1,17 @@
 /**
  * Feature switch system
  *
- * Provides centralized feature flag management with user-identity based overrides.
- * User IDs are stored as FNV-1a hashes to avoid exposing plain-text identifiers in source code.
+ * Provides centralized feature flag management with user-identity based defaults
+ * and per-user/org overrides. User IDs are stored as FNV-1a hashes to avoid
+ * exposing plain-text identifiers in source code.
  *
- * NOT AN AUTHORIZATION BOUNDARY. Most registered switches accept user overrides
- * through `POST /api/feature-switches`. For money-granting, credential, or
- * privilege-escalation endpoints, gate with a hard identity check (e.g.
- * `isStaffOrg()` from `./staff-org`) instead of this system.
+ * Feature switches control default rollout only — never access restriction.
+ * Every registered switch can be toggled by any user through overrides
+ * (`POST /api/feature-switches` / Lab), and once enabled, any user can use the
+ * feature. "Staff-only" in this registry only means enabled by default for
+ * `STAFF_ORG_ID_HASHES` (`enabled: false` + `enabledOrgIdHashes: STAFF_ORG_ID_HASHES`),
+ * not locking external users out. Do not add audience-restricted override fields
+ * or extra `isStaffOrg()` gates on features controlled by a feature switch.
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
@@ -16,7 +20,6 @@ import {
   STAFF_ORG_ID_HASHES,
   fnv1a,
 } from "./identity-hash";
-import { isStaffOrg } from "./staff-org";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -24,10 +27,6 @@ export interface FeatureSwitch {
   readonly enabled: boolean;
   readonly enabledUserHashes?: readonly string[];
   readonly enabledOrgIdHashes?: readonly string[];
-  /** Keep opt-in overrides within the configured rollout audience. */
-  readonly restrictOverridesToAudience?: boolean;
-  /** Allow staff to opt in without enabling the switch by default for staff. */
-  readonly staffOptInOnly?: boolean;
 }
 
 export interface FeatureSwitchMetadata {
@@ -162,12 +161,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.DailyCheckins]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Record daily check-ins in the app and process rewards asynchronously.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -187,7 +180,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Start a new chat with a reference to a conversation from its menu.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",
@@ -201,7 +193,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show unarchived chats by default and include archived Projects and chats in All.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.ProjectArchive]: {
     maintainer: "ethan@okou.ai",
@@ -229,7 +220,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show an upward hover card with quick preview, copy, share, and download actions on chat artifact links.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: {
     maintainer: "ethan@okou.ai",
@@ -244,7 +234,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["032a75d8"],
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-    restrictOverridesToAudience: true,
   },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
@@ -351,7 +340,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description: "Allow adding a personal Google AI subscription.",
     enabled: false,
-    staffOptInOnly: true,
   },
   [FeatureSwitchKey.CodexSubscriptionUltrafast]: {
     maintainer: "ethan@okou.ai",
@@ -437,24 +425,6 @@ export function getStaffOrgRolloutDigests(key: FeatureSwitchKey): string[] {
   });
 }
 
-/** Whether this identity may opt into or manage a switch in Lab. */
-export function isFeatureSwitchAvailable(
-  key: FeatureSwitchKey,
-  ctx: FeatureSwitchContext,
-): boolean {
-  const feature = FEATURE_SWITCHES[key];
-  if (feature.staffOptInOnly) {
-    return isStaffOrg(ctx.orgId);
-  }
-  return (
-    !feature.restrictOverridesToAudience ||
-    evaluateSwitch(feature, {
-      userHash: ctx.userId ? fnv1a(ctx.userId) : undefined,
-      orgIdHash: ctx.orgId ? fnv1a(ctx.orgId) : undefined,
-    })
-  );
-}
-
 /**
  * Evaluate all feature switches at once for the given context.
  *
@@ -489,8 +459,7 @@ export function getAllFeatureStates(
   if (ctx?.overrides) {
     for (const [key, value] of Object.entries(ctx.overrides)) {
       if (key in FEATURE_SWITCHES && value !== undefined) {
-        result[key as FeatureSwitchKey] =
-          value && isFeatureSwitchAvailable(key as FeatureSwitchKey, ctx);
+        result[key as FeatureSwitchKey] = value;
       }
     }
   }
@@ -577,9 +546,6 @@ export function isFeatureEnabled(
   key: FeatureSwitchKey,
   ctx: FeatureSwitchContext,
 ): boolean {
-  if (!isFeatureSwitchAvailable(key, ctx)) {
-    return false;
-  }
   const override = ctx.overrides?.[key];
   if (override !== undefined) {
     return override;

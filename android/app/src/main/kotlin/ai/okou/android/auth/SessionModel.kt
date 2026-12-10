@@ -18,6 +18,8 @@ import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorConversationModel
+import ai.okou.android.chat.ElicitationActionModel
+import ai.okou.android.chat.ElicitationReceiptKey
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.ProjectExpansionModel
@@ -109,6 +111,7 @@ data class ReadyWorkspace(
     val browserSessions: BrowserSessionModel? = null,
     val bankingActions: BankingActionModel? = null,
     val browserUserActions: BrowserUserActionModel? = null,
+    val elicitationActions: ElicitationActionModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -184,6 +187,7 @@ sealed interface OpeningWorkspace {
         val browserSessions: BrowserSessionModel? = null,
         val bankingActions: BankingActionModel? = null,
         val browserUserActions: BrowserUserActionModel? = null,
+        val elicitationActions: ElicitationActionModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -242,6 +246,7 @@ private class ConversationActionRecovery(
     val mailWrites: Map<String, MailDraftModel.PendingWrite>,
     val bankingEntries: Map<String, BankingRecovery>,
     val browserUserActionEntries: Map<String, BrowserActionRecovery>,
+    val elicitationRequests: Set<ElicitationReceiptKey>,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
@@ -335,6 +340,7 @@ class SessionModel(
             val mailDrafts = ready?.mailDrafts ?: opened?.mailDrafts
             val bankingActions = ready?.bankingActions ?: opened?.bankingActions
             val browserUserActions = ready?.browserUserActions ?: opened?.browserUserActions
+            val elicitationActions = ready?.elicitationActions ?: opened?.elicitationActions
             if (
                 identity != null &&
                     (devices != null ||
@@ -342,7 +348,8 @@ class SessionModel(
                         workspaceActions != null ||
                         mailDrafts != null ||
                         bankingActions != null ||
-                        browserUserActions != null)
+                        browserUserActions != null ||
+                        elicitationActions != null)
             ) {
                 actionRecovery =
                     ConversationActionRecovery(
@@ -353,6 +360,7 @@ class SessionModel(
                         mailDrafts?.recoverWrites().orEmpty(),
                         bankingActions?.recoverEntries().orEmpty(),
                         browserUserActions?.recoverEntries().orEmpty(),
+                        elicitationActions?.recoverRequests().orEmpty(),
                     )
             }
         } else {
@@ -1016,6 +1024,17 @@ class SessionModel(
                             )
                         }
                     }
+                val elicitationActions = store.workspaceModel {
+                    ElicitationActionModel(
+                        owner,
+                        { "mcpFormElicitation" in owner.featureSwitches().enabled },
+                        chats.history.uiState,
+                        chats::refreshAfterSend,
+                        { workspaceFailure(ticket, snapshot, it) },
+                        chats.elicitationInvalidations,
+                        recoveredActions?.elicitationRequests.orEmpty(),
+                    )
+                }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
@@ -1036,6 +1055,7 @@ class SessionModel(
                         browserSessions,
                         bankingActions,
                         browserUserActions,
+                        elicitationActions,
                     )
                 entrySelection = null
                 setUiState(
@@ -1451,6 +1471,7 @@ class SessionModel(
                         browserSessions = opened.browserSessions,
                         bankingActions = opened.bankingActions,
                         browserUserActions = opened.browserUserActions,
+                        elicitationActions = opened.elicitationActions,
                     ),
                 working = false,
                 cachedPreferences = null,

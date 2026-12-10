@@ -313,11 +313,6 @@ test.each([
     orgId: "org_customer",
     featureSwitches: undefined,
   },
-  {
-    workspace: "non-staff with an override",
-    orgId: "org_customer",
-    featureSwitches: { [FeatureSwitchKey.ArtifactLinkHoverCard]: true },
-  },
 ])(
   "artifact-link-hover-card-004 preserves plain link behavior for $workspace",
   async ({ orgId, featureSwitches }) => {

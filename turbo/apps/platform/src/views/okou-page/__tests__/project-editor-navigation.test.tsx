@@ -494,9 +494,7 @@ test("The archive shows both chats in a retired project and only the archived ch
       archived: true,
     }),
   ];
-  await open([retired, current], threads, {
-    featureSwitches: { [FeatureSwitchKey.ChatListAllFilter]: true },
-  });
+  await open([retired, current], threads);
   await handle(current.name);
   expect(
     queryFastControl("button", "Show or hide chats in Harbor maps"),

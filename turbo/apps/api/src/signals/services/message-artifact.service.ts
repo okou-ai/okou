@@ -6,10 +6,7 @@ import { classifyMessageArtifact } from "@okouai/api-contracts/validators/messag
 import type { MessageArtifactDetail } from "@okouai/api-contracts/contracts/message-artifact";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
-import {
-  isFeatureEnabled,
-  isFeatureSwitchAvailable,
-} from "@okouai/core/feature-switch";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
@@ -530,7 +527,6 @@ const fileMessageDetail$ = command(
     const feature = FeatureSwitchKey.PresentationDeliveryActions;
     const inspect =
       file.filename.toLowerCase().endsWith(".pptx") &&
-      isFeatureSwitchAvailable(feature, owner) &&
       isFeatureEnabled(
         feature,
         await set(

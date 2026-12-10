@@ -1,5 +1,4 @@
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "vitest";
@@ -9,7 +8,6 @@ import { mockNow } from "../../../lib/time";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 
 import { getStartedRoutes } from "../get-started";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -33,9 +31,6 @@ test("records a single native day across concurrent clicks and workspaces, indep
   const { actor, client } = setup();
   mockNow(new Date("2026-12-01T23:59:59.900Z"));
   expect((await client.dailyCheckin({ headers })).status).toBe(200);
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.DailyCheckins]: true,
-  });
   expect((await client.checkin({ headers: {} })).status).toBe(401);
   const initial = await accept(client.dailyCheckin({ headers }), [200]);
   expect(initial.body).toStrictEqual({

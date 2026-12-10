@@ -1,4 +1,6 @@
 import { antigravityDeviceAuthContract as contract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -13,7 +15,7 @@ import {
   completeAntigravityDeviceAuth$,
   startAntigravityDeviceAuth$,
 } from "../services/antigravity-device-auth.service";
-import { canAddAntigravitySubscription$ } from "../services/feature-switches.service";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 const modelProviderWriteAuth = {
   requireOrganization: true,
@@ -31,16 +33,18 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  if (
-    body.data.mode !== "reconnect" &&
-    !(await set(
-      canAddAntigravitySubscription$,
+  if (body.data.mode !== "reconnect") {
+    const featureSwitches = await set(
+      loadUserFeatureSwitchContext$,
       auth.orgId,
       auth.userId,
       signal,
-    ))
-  ) {
-    return notFound("Resource not found");
+    );
+    if (
+      !isFeatureEnabled(FeatureSwitchKey.GeminiAntigravity, featureSwitches)
+    ) {
+      return notFound("Resource not found");
+    }
   }
   if (body.data.mode === "reconnect" && !body.data.modelProviderId) {
     return badRequestMessage("modelProviderId is required for reconnect");

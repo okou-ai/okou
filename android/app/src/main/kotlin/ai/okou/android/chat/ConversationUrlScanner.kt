@@ -61,6 +61,13 @@ internal sealed interface ConversationActionBlock {
     data class BrowserSession(override val originalUrl: String, val threadId: String) :
         ConversationActionBlock
 
+    data class Elicitation(
+        override val originalUrl: String,
+        val request: ElicitationActionRequest,
+    ) : ConversationActionBlock {
+        override fun toString() = "Elicitation"
+    }
+
     data class BrowserUserAction(
         override val originalUrl: String,
         val request: BrowserUserActionRequest,
@@ -99,6 +106,7 @@ internal object TrustedPlatformUrls {
             "/browser/actions/",
             "/browser/authorize/",
             "/browsers/",
+            ElicitationPath,
             "/computer-use/",
             "/ssh/authorize/",
             "/vnc/authorize/",
@@ -514,7 +522,7 @@ internal fun mailReviewLink(
     return if (isStrictUuid(id)) MailReviewLink.Batch(id.lowercase(Locale.ROOT)) else null
 }
 
-private fun isStrictUuid(value: String?): Boolean =
+internal fun isStrictUuid(value: String?): Boolean =
     value != null && strictUuidPattern.matches(value)
 
 private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Boolean =
@@ -594,6 +602,10 @@ internal fun classifyConversationActionUrl(
         return ConversationActionBlock.Handoff(value, ConversationHandoff.Plan(url.toString()))
     }
     val invalid = ConversationActionBlock.Unavailable(value)
+    if (path.startsWith(ElicitationPath)) {
+        val request = parseElicitationRequest(value, url, context.threadId) ?: return invalid
+        return ConversationActionBlock.Elicitation(value, request)
+    }
     fun connector(action: ConnectorConversationAction) =
         ConversationActionBlock.Connector(
             value,
