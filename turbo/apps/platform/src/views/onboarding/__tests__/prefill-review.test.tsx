@@ -44,90 +44,138 @@ function valid() {
     });
   });
 }
-test.each([true, false])(
-  "prefill review restores editable content and waits for the member to send (onboarding required %s)",
-  async (needsOnboarding) => {
-    context.mocks.data.onboardingStatus({
-      needsOnboarding,
-      onboardingComplete: !needsOnboarding,
+test("an unfinished member reviews the UUID draft on the original prompt page before sending", async () => {
+  const needsOnboarding = true;
+  context.mocks.data.onboardingStatus({
+    needsOnboarding,
+    onboardingComplete: !needsOnboarding,
+  });
+  valid();
+  context.mocks.data.availableRunModels([
+    mockAutoRunModel(),
+    mockSubscriptionRunModel("gpt-6-astra"),
+  ]);
+  const imported =
+    vi.fn<
+      (body: { id: string; intentId: string; indices: number[] }) => void
+    >();
+  context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
+    imported(body);
+    return respond(200, { files: [selected] });
+  });
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(200, {
+      url: selected.url!,
+      downloadUrl: selected.url!,
+      publicUrl: null,
+      expiresAt: "2099-01-01T00:00:00Z",
     });
-    valid();
-    context.mocks.data.availableRunModels([
-      mockAutoRunModel(),
-      mockSubscriptionRunModel("gpt-6-astra"),
-    ]);
-    const imported =
-      vi.fn<
-        (body: { id: string; intentId: string; indices: number[] }) => void
-      >();
-    context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
-      imported(body);
-      return respond(200, { files: [selected] });
+  });
+  const sent = vi.fn<(body: ChatEventSendBody) => void>();
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent(body);
+    return respond(201, {
+      threadId: body.threadId!,
+      createdAt: "2026-12-01T00:00:00.000Z",
     });
-    context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
-      return respond(200, {
-        url: selected.url!,
-        downloadUrl: selected.url!,
-        publicUrl: null,
-        expiresAt: "2099-01-01T00:00:00Z",
-      });
+  });
+  await setupPage({ context, path });
+  const field = await screen.findByRole("textbox", {
+    name: "Onboarding prompt",
+  });
+  expect(field).toHaveValue(initial);
+  expect(imported).not.toHaveBeenCalled();
+  expect(sent).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("heading", { name: "Make this task your own" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Connect your work tools" }),
+  ).toBeInTheDocument();
+  click(getAction("button", "Presentation"));
+  expect(getAction("button", "Presentation")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(getAction("button", "Remove first.txt"));
+  await fill(field, "Use the corrected amount");
+  click(getAction("button", "Next"));
+  await waitFor(() => {
+    return expect(imported).toHaveBeenCalledWith({
+      id,
+      intentId: expect.any(String),
+      indices: [1],
     });
-    const sent = vi.fn<(body: ChatEventSendBody) => void>();
-    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
-      sent(body);
-      return respond(201, {
-        threadId: body.threadId!,
-        createdAt: "2026-12-01T00:00:00.000Z",
-      });
+  });
+  await waitFor(() => {
+    return expect(sent).toHaveBeenCalledTimes(1);
+  });
+  const body = sent.mock.calls[0]![0];
+  expect(body.prompt).toContain("Use the corrected amount");
+  expect(JSON.stringify(body)).toContain("second.txt");
+  expect(body.prompt).toContain(
+    "Present the findings as a concise presentation",
+  );
+  expect(body.prompt).toBe(
+    "Use the corrected amount\n\nPresent the findings as a concise presentation with key results, recommendations, and next steps.",
+  );
+  expect(body.userMessage?.parts).toContainEqual({
+    type: "model",
+    selectedModel: "gpt-6-astra",
+  });
+  for (const hidden of [initial, "first.txt", "untrusted", id]) {
+    expect(JSON.stringify(body)).not.toContain(hidden);
+  }
+});
+test("an onboarded member opens a UUID link directly in its new conversation", async () => {
+  valid();
+  context.mocks.data.availableRunModels([
+    mockAutoRunModel(),
+    mockSubscriptionRunModel("gpt-6-astra"),
+  ]);
+  const first = continuityAttachment(207, 1, "first.txt");
+  context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
+    expect(body.indices).toStrictEqual([0, 1]);
+    return respond(200, { files: [first, selected] });
+  });
+  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
+    const file = query.file_id === first.id ? first : selected;
+    return respond(200, {
+      url: file.url!,
+      downloadUrl: file.url!,
+      publicUrl: null,
+      expiresAt: "2099-01-01T00:00:00Z",
     });
-    await setupPage({ context, path });
-    const field = await screen.findByRole("textbox", {
-      name: "Onboarding prompt",
+  });
+  const sent = context.mocks.deferred<ChatEventSendBody>();
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.resolve(body);
+    return respond(201, {
+      threadId: body.threadId!,
+      createdAt: "2026-12-01T00:00:00.000Z",
     });
-    expect(field).toHaveValue(initial);
-    expect(imported).not.toHaveBeenCalled();
-    expect(sent).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("heading", { name: "Make this task your own" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "Connect your work tools" }),
-    ).toBeInTheDocument();
-    click(getAction("button", "Presentation"));
-    expect(getAction("button", "Presentation")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    click(getAction("button", "Remove first.txt"));
-    await fill(field, "Use the corrected amount");
-    click(getAction("button", "Next"));
-    await waitFor(() => {
-      return expect(imported).toHaveBeenCalledWith({
-        id,
-        intentId: expect.any(String),
-        indices: [1],
-      });
-    });
-    await waitFor(() => {
-      return expect(sent).toHaveBeenCalledTimes(1);
-    });
-    const body = sent.mock.calls[0]![0];
-    expect(body.prompt).toContain("Use the corrected amount");
-    expect(JSON.stringify(body)).toContain("second.txt");
-    expect(body.prompt).toContain(
-      "Present the findings as a concise presentation",
-    );
-    expect(body.prompt).toContain("[$gmail](app://gmail)");
-    expect(body.userMessage?.parts).toContainEqual({
-      type: "model",
-      selectedModel: "gpt-6-astra",
-    });
-    for (const hidden of [initial, "first.txt", "untrusted", id]) {
-      expect(JSON.stringify(body)).not.toContain(hidden);
-    }
-  },
-);
+  });
+  await setupPage({ context, path });
+  const message = await sent.promise;
+  expect(message.prompt).toBe(initial);
+  expect(message.userMessage?.parts).toStrictEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: "file", filenameSnapshot: "first.txt" }),
+      expect.objectContaining({ type: "file", filenameSnapshot: "second.txt" }),
+      { type: "model", selectedModel: "gpt-6-astra" },
+    ]),
+  );
+  await expect(screen.findByText(initial)).resolves.toBeInTheDocument();
+  expect(location.pathname + location.search).toBe(
+    "/chats/" + message.threadId,
+  );
+});
+
 test("an unavailable preset model keeps the task editable on the existing prompt page", async () => {
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
   valid();
   context.mocks.data.availableRunModels([mockAutoRunModel()]);
   await setupPage({ context, path });
@@ -143,6 +191,10 @@ test("an unavailable preset model keeps the task editable on the existing prompt
 });
 
 test("a member can remove an unavailable file and retry without sending previously restored attachments", async () => {
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
   valid();
   context.mocks.data.availableRunModels([
     mockAutoRunModel(),
@@ -208,6 +260,10 @@ test("an ordinary production member follows normal onboarding when opening a pre
 });
 
 test("an enabled production member can review the restored prompt", async () => {
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
   valid();
   await setupPage({
     context,
@@ -221,9 +277,19 @@ test("an enabled production member can review the restored prompt", async () => 
   expect(prompt).toHaveValue(initial);
 });
 
-test.each(["valid but expired", "not a UUID", "duplicate UUID"])(
-  "prefill opens an empty editable draft for %s",
-  async (kind) => {
+test.each(
+  ["valid but expired", "not a UUID", "duplicate UUID"].flatMap((kind) => {
+    return [true, false].map((needsOnboarding) => {
+      return { kind, needsOnboarding };
+    });
+  }),
+)(
+  "$kind prefill returns to normal entry (onboarding required $needsOnboarding)",
+  async ({ kind, needsOnboarding }) => {
+    context.mocks.data.onboardingStatus({
+      needsOnboarding,
+      onboardingComplete: !needsOnboarding,
+    });
     context.mocks.api(prefillsContract.resolve, ({ respond }) => {
       return respond(404, { error: { code: "NOT_FOUND", message: "expired" } });
     });
@@ -238,18 +304,51 @@ test.each(["valid but expired", "not a UUID", "duplicate UUID"])(
       path:
         "/onboarding?prefill=" +
         value +
-        "&prompt=untrusted&skipOnboarding=true",
+        "&prompt=untrusted&skipOnboarding=true&handoff=" +
+        "a".repeat(64),
     });
-    const editor = await screen.findByRole("textbox", {
-      name: "Onboarding prompt",
-    });
-    expect(editor).toHaveValue("");
-    expect(screen.getByRole("alert")).toHaveTextContent("expired");
-    expect(getAction("button", "Next")).toBeDisabled();
-    await fill(editor, "New draft");
-    expect(editor).toHaveValue("New draft");
+    const destination = needsOnboarding
+      ? screen.findByRole("heading", { name: "What kind of work do you do?" })
+      : screen.findByRole("textbox", { name: "Message" });
+    await expect(destination).resolves.toBeInTheDocument();
+    expect(location.pathname + location.search).toBe(
+      needsOnboarding ? "/onboarding" : "/",
+    );
+    expect(
+      screen.getByText(
+        "We couldn’t restore the linked task. You can continue normally; your existing draft is unchanged.",
+      ),
+    ).toBeInTheDocument();
   },
 );
+test("a draft that expires before attachment import returns home after confirmation", async () => {
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  valid();
+  context.mocks.data.availableRunModels([
+    mockAutoRunModel(),
+    mockSubscriptionRunModel("gpt-6-astra"),
+  ]);
+  context.mocks.api(prefillsContract.importFiles, ({ respond }) => {
+    return respond(404, { error: { code: "NOT_FOUND", message: "expired" } });
+  });
+  await setupPage({ context, path });
+  await expect(
+    screen.findByLabelText("Onboarding prompt"),
+  ).resolves.toHaveValue(initial);
+  click(getAction("button", "Next"));
+  await expect(
+    screen.findByRole("textbox", { name: "Message" }),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname + location.search).toBe("/");
+  expect(
+    screen.getByText(
+      "We couldn’t restore the linked task. You can continue normally; your existing draft is unchanged.",
+    ),
+  ).toBeInTheDocument();
+});
 test("diagnostics redact the bearer both on the entry page and in the Clerk return URL", () => {
   const target = "https://app.okou.ai/onboarding?prefill=" + id;
   expect(redactProofUrl(target)).not.toContain(id);
@@ -262,6 +361,10 @@ test("diagnostics redact the bearer both on the entry page and in the Clerk retu
 });
 
 test("a UUID draft keeps the mobile prompt step and its Start task action", async () => {
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });

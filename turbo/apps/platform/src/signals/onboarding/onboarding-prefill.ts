@@ -8,7 +8,10 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { pageVersion$ } from "../page-signal.ts";
-import { searchParams$ } from "../route.ts";
+import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { ROUTES } from "../route-paths.ts";
+import { onboardingStatus$ } from "../okou-page/onboarding.ts";
+import { toast } from "@okouai/ui/components/ui/sonner";
 import { importOnboardingPastedFiles$ } from "./onboarding-state.ts";
 
 interface OnboardingPrefill {
@@ -59,7 +62,34 @@ export const loadOnboardingPrefill$ = command(
       manifest: response?.status === 200 ? response.body : null,
     };
     set(internalPrefill$, prefill);
+    if (!prefill.manifest) {
+      await set(discardUnavailableOnboardingPrefill$, signal);
+      return null;
+    }
     return prefill;
+  },
+);
+
+export const discardUnavailableOnboardingPrefill$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    const prefill = get(onboardingPrefill$);
+    const status = await get(onboardingStatus$);
+    signal.throwIfAborted();
+    if (!prefill || prefill !== get(onboardingPrefill$)) {
+      throw new DOMException("Prefill changed", "AbortError");
+    }
+    toast.warning(
+      i18n.t(($) => {
+        return $.onboarding.handoffUnavailable;
+      }),
+    );
+    set(
+      detachedNavigateTo$,
+      status.needsOnboarding ? ROUTES.onboarding : ROUTES.home,
+      {
+        replace: true,
+      },
+    );
   },
 );
 
@@ -98,10 +128,13 @@ export const createOnboardingPrefillDraft$ = command(
           body: { id: prefill.id, intentId: prefill.intentId, indices },
           fetchOptions: { signal },
         }),
-        [200],
+        [200, 404],
         signal,
       );
       checkOwner();
+      if (result.status === 404) {
+        return null;
+      }
       imported.push(...result.body.files);
     }
     // Long text pasted in the existing editor uses its existing upload transport.

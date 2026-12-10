@@ -19,6 +19,7 @@ import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
 import { browserTimeZone$ } from "../locale-formatters.ts";
 import { invalidateUserModels$, userModels$ } from "../external/user-models.ts";
+import type { PrefillManifest } from "@okouai/api-contracts/contracts/prefills";
 import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
@@ -26,6 +27,7 @@ import { rootSignal$ } from "../root-signal.ts";
 import {
   onboardingPrefill$,
   createOnboardingPrefillDraft$,
+  discardUnavailableOnboardingPrefill$,
 } from "./onboarding-prefill.ts";
 import {
   onboardingStatus$,
@@ -282,26 +284,18 @@ export const runOnboardingRequest$ = command(
 );
 
 /** The UUID changes where the draft comes from, not the prompt step or its controls. */
-const runPrefillOnboardingRequest$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+export const sendOnboardingPrefillRequest$ = command(
+  async (
+    { get, set },
+    request: Pick<PrefillManifest, "prompt" | "files">,
+    signal: AbortSignal,
+  ): Promise<void> => {
     const prefill = get(onboardingPrefill$);
     if (!prefill) {
       throw new DOMException("Prefill changed", "AbortError");
     }
-    const { prompt: task, files } = get(onboardingDraft$);
-    const prompt =
-      task + get(onboardingPromptOutputs$).map(onboardingOutputSuffix).join("");
-    if (get(onboardingPromptTooLong$)) {
-      throw new Error(
-        i18n.t(($) => {
-          return $.onboarding.sourcesFirst.prompt.tooLong;
-        }),
-      );
-    }
-    if (
-      get(hasUnresolvedOnboardingPastedFiles$) ||
-      (!task.trim() && !files.length)
-    ) {
+    const { prompt, files } = request;
+    if (!prompt.trim() && !files.length) {
       return;
     }
     const model = prefill.manifest?.model;
@@ -329,16 +323,14 @@ const runPrefillOnboardingRequest$ = command(
       await set(completeOnboarding$, signal);
     }
     const draft = await set(createOnboardingPrefillDraft$, files, signal);
-    const mentions = (prefill.manifest?.connector ?? "")
-      .split(",")
-      .filter(Boolean)
-      .map((slug) => {
-        return `[$${slug}](app://${slug})`;
-      });
+    if (!draft) {
+      await set(discardUnavailableOnboardingPrefill$, signal);
+      return;
+    }
     const sent = await set(
       sendNewThread$,
       {
-        prompt: [prompt, ...mentions].filter(Boolean).join(" "),
+        prompt,
         draft,
         preserveWorkspaceDraft: true,
         modelSelection: model
@@ -370,7 +362,27 @@ const runPrefillOnboardingRequest$ = command(
 export const runPromptOnboarding$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     if (get(searchParams$).has("prefill")) {
-      await set(runPrefillOnboardingRequest$, signal);
+      if (get(onboardingPromptTooLong$)) {
+        throw new Error(
+          i18n.t(($) => {
+            return $.onboarding.sourcesFirst.prompt.tooLong;
+          }),
+        );
+      }
+      if (get(hasUnresolvedOnboardingPastedFiles$)) {
+        return;
+      }
+      const { prompt, files } = get(onboardingDraft$);
+      await set(
+        sendOnboardingPrefillRequest$,
+        {
+          prompt:
+            prompt +
+            get(onboardingPromptOutputs$).map(onboardingOutputSuffix).join(""),
+          files,
+        },
+        signal,
+      );
       return;
     }
     const { prompt } = get(onboardingDraft$);
