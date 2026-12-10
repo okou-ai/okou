@@ -12,6 +12,7 @@ import {
 } from "./template-submission-fixtures.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { getNamedButton } from "./chat-attachment-test-helpers.ts";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   openTemplateRecommendations,
@@ -233,6 +234,29 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
       ]),
     );
   });
+});
+
+test("chat-composer-document-templates-006 Document's categories replace the tray's tabs, and Create still opens on its types", async () => {
+  await draft("Keep this draft", true);
+  const picker = await openTemplateRecommendations("Document");
+  await within(picker).findByRole("tablist", { name: "Filter by category" });
+  expect(getNamedButton("All capabilities", picker)).toBeVisible();
+  expect(
+    screen.queryByRole("radiogroup", { name: "Create" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
+  ).not.toBeInTheDocument();
+
+  // Leaving for Research keeps Document as Create's last type, but Create
+  // returns to its type tabs rather than to a tray without them.
+  await clickComposerAddMenuItem("Research");
+  await screen.findByRole("tablist", { name: "Explore Okou capabilities" });
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("radiogroup", { name: "Create" });
+  await expect(
+    findAction("radio", "Presentation", types),
+  ).resolves.toHaveAttribute("aria-checked", "true");
 });
 
 async function openDocumentTray() {

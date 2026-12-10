@@ -1,4 +1,5 @@
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import type { ReactNode } from "react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
 import { TabsContent } from "@okouai/ui";
@@ -6,8 +7,6 @@ import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { TemplateCategoryTabs } from "./template-category-tabs.tsx";
 import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
@@ -245,13 +244,11 @@ interface DocumentTemplateRailProps {
 function ComposerDocumentTemplateRail({
   signals,
   category = "all",
-  itemWidth = 200,
   templates,
   items,
   isLoading = false,
 }: DocumentTemplateRailProps & {
   readonly category?: DocumentCategory;
-  readonly itemWidth?: number;
 }) {
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplate$);
@@ -261,7 +258,7 @@ function ComposerDocumentTemplateRail({
   return (
     <ComposerRail
       rail={`templates:document:${category}`}
-      itemWidth={itemWidth}
+      itemWidth={200}
       items={[
         ...(category === "all"
           ? [
@@ -348,48 +345,51 @@ function ComposerDocumentTemplateRail({
   );
 }
 
-export function ComposerDocumentRecommendations({
+function ComposerDocumentRecommendations({
   signals,
 }: {
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const switches = useLastResolved(featureSwitches$);
-  const templates = useCustomTemplateRecommendations(signals, "document");
-  const { catalog, isLoading } = useBuiltinTemplateCatalog();
-  const rail = {
-    signals,
-    templates,
-    items: catalog?.documents ?? [],
-    isLoading,
-  };
+  const custom = useCustomTemplateRecommendations(signals, "document");
+  const { catalog: builtinCatalog, isLoading: builtinLoading } =
+    useBuiltinTemplateCatalog();
+  const label = t(($) => {
+    return $.chat.taskChips.shelf.document;
+  });
   return (
     <div
+      className="flex min-w-0 flex-col gap-3"
       role="group"
-      aria-label={t(($) => {
-        return $.chat.taskChips.shelf.document;
-      })}
-      aria-busy={isLoading || undefined}
-      className="flex min-w-0 flex-col"
+      aria-label={label}
+      aria-busy={builtinLoading || undefined}
     >
-      {switches?.[FeatureSwitchKey.ComposerDocumentTemplateCategories] ? (
-        <DocumentTemplateTabs {...rail} />
-      ) : (
-        <CapabilityTrayBody>
-          <ComposerDocumentTemplateRail {...rail} />
-        </CapabilityTrayBody>
-      )}
+      <ComposerDocumentTemplateRail
+        signals={signals}
+        templates={custom}
+        items={builtinCatalog?.documents ?? []}
+        isLoading={builtinLoading}
+      />
     </div>
   );
 }
 
-function DocumentTemplateTabs({
+/**
+ * Document's covers sorted into the catalog's categories, with Custom for the
+ * member's own uploads when there are any. The categories take the tray's top
+ * edge, so the tray's close control ends their row.
+ */
+export function ComposerDocumentTemplateCategories({
   signals,
-  templates,
-  items,
-  isLoading,
-}: DocumentTemplateRailProps) {
+  closeButton,
+}: {
+  readonly signals: ComposerSignals;
+  readonly closeButton: ReactNode;
+}) {
   const { t } = useTranslation();
+  const templates = useCustomTemplateRecommendations(signals, "document");
+  const { catalog, isLoading } = useBuiltinTemplateCatalog();
+  const items = catalog?.documents ?? [];
   // The catalog grants management only to the uploader, including their
   // organization-visible templates. Colleagues' shared documents stay in All.
   const owned = templates.filter((template) => {
@@ -426,37 +426,41 @@ function DocumentTemplateTabs({
       return $.templates.custom;
     }),
   };
-  // Beside the category column the covers take 176px frames, so four still
-  // share a row in the widest tray.
   return (
-    <TemplateCategoryTabs
-      defaultValue="all"
-      label={t(($) => {
-        return $.ideation.categoryFilter;
+    <div
+      role="group"
+      aria-label={t(($) => {
+        return $.chat.taskChips.shelf.document;
       })}
-      categories={panels.map(({ category }) => {
-        return { value: category, label: categoryLabels[category] };
-      })}
-      className="@container -mt-1 h-61"
+      aria-busy={isLoading || undefined}
+      className="flex min-w-0 flex-col"
     >
-      {panels.map((panel) => {
-        return (
-          <TabsContent
-            key={panel.category}
-            value={panel.category}
-            className="min-h-0 min-w-0 flex-1 @max-sm:[&_[data-rail-track]]:grid-cols-2"
-          >
-            <CapabilityTrayBody className="mt-0 h-full">
-              <ComposerDocumentTemplateRail
-                signals={signals}
-                itemWidth={176}
-                {...panel}
-              />
-            </CapabilityTrayBody>
-          </TabsContent>
-        );
-      })}
-    </TemplateCategoryTabs>
+      <TemplateCategoryTabs
+        defaultValue="all"
+        label={t(($) => {
+          return $.ideation.categoryFilter;
+        })}
+        categories={panels.map(({ category }) => {
+          return { value: category, label: categoryLabels[category] };
+        })}
+        actions={closeButton}
+        className="@container"
+      >
+        {panels.map((panel) => {
+          return (
+            <TabsContent
+              key={panel.category}
+              value={panel.category}
+              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+            >
+              <CapabilityTrayBody>
+                <ComposerDocumentTemplateRail signals={signals} {...panel} />
+              </CapabilityTrayBody>
+            </TabsContent>
+          );
+        })}
+      </TemplateCategoryTabs>
+    </div>
   );
 }
 
@@ -466,10 +470,13 @@ export function ComposerTaskTemplates({
   selected,
 }: {
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<ComposerTask, "workflow" | "report" | "document">;
+  readonly selected: Exclude<ComposerTask, "workflow" | "report">;
 }) {
   if (selected === "presentation") {
     return <ComposerPresentationRecommendations signals={signals} />;
+  }
+  if (selected === "document") {
+    return <ComposerDocumentRecommendations signals={signals} />;
   }
   if (selected === "visualization") {
     return <ComposerVisualizationOptions signals={signals} />;
