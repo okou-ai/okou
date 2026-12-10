@@ -24,6 +24,7 @@ internal val imageToolOptions =
         ImageToolOption("bytedance-seed/seedream-5-5", "Seedream 5.5", "\$\$"),
         ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\$\$\$"),
         ImageToolOption("google/gemini-nano-banana-2.1", "Nano Banana 2.1", "\$\$"),
+        ImageToolOption("google/gemini-nano-banana-3", "Nano Banana 3", "\$\$"),
         ImageToolOption("black-forest-labs/flux-3-1-image", "FLUX 3.1 Image", "\$\$"),
         ImageToolOption("openai/gpt-image-2.6-sunburst", "GPT Image 2.6 Sunburst", "\$\$\$"),
     )
