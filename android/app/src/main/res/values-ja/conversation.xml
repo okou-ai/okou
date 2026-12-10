@@ -86,4 +86,6 @@
     <plurals name="conversation_feedback_forward_many">
         <item quantity="other">「%2$s」から %1$d 件を転送</item>
     </plurals>
+    <string name="conversation_task_completed">完了</string>
+    <string name="conversation_task_incomplete">未完了</string>
 </resources>

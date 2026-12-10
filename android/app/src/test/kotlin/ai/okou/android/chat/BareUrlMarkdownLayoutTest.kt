@@ -825,9 +825,10 @@ class BareUrlMarkdownLayoutTest {
         }
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onNode(hasText("bbbbbbbbbb.png") and hasClickAction()).assertIsDisplayed()
-        // Only the second quote (which has prose) renders the quote marker
-        compose.onNode(hasText("│ Quoted prose", substring = true)).assertIsDisplayed()
-        compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(1)
+        // Only the second quote (which has prose) renders the structured quote border container
+        compose.onNode(hasText("Quoted prose", substring = true)).assertIsDisplayed()
+        compose.onAllNodes(hasTestTag("conversation_markdown_quote")).assertCountEquals(1)
+        compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(0)
     }
 
     @Test

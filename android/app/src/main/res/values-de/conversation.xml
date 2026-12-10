@@ -92,4 +92,6 @@
         <item quantity="one">%1$d Teil aus „%2$s“ weitergeleitet</item>
         <item quantity="other">%1$d Teile aus „%2$s“ weitergeleitet</item>
     </plurals>
+    <string name="conversation_task_completed">Abgeschlossen</string>
+    <string name="conversation_task_incomplete">Nicht abgeschlossen</string>
 </resources>

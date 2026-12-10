@@ -54,12 +54,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -70,14 +74,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
-import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
@@ -101,7 +109,6 @@ import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text as MarkdownText
 import org.commonmark.node.ThematicBreak
-import org.commonmark.parser.IncludeSourceSpans
 import org.commonmark.parser.Parser
 
 internal data class ChatArtifactActions(
@@ -319,6 +326,7 @@ internal fun HistoryMarkdown(
             compactReply,
             findImage,
             code = code,
+            parentHighlighted = whole?.target?.highlighted == true,
         )
     }
 }
@@ -364,8 +372,12 @@ private fun HistoryMarkdownBlocks(
     path: String = "",
     messageBlock: String = focusPrefix,
     code: ConversationCodeBody? = null,
+    parentHighlighted: Boolean = false,
 ) {
     val showCards = artifacts != null && !compactReply
+    val showInlineImages = artifacts?.images != null
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
     Column(modifier) {
         for ((index, block) in blocks.withIndex()) {
             val previousEndsWithCard =
@@ -380,9 +392,9 @@ private fun HistoryMarkdownBlocks(
                 (if (index == 0) Modifier else Modifier.padding(top = spacing))
                     .conversationFindHighlight(selected)
             val highlighted = selected?.target?.highlighted == true
+            val blockHighlighted = parentHighlighted || highlighted
             val contentStyle =
-                if (highlighted) style.copy(color = MaterialTheme.colorScheme.onSecondaryContainer)
-                else style
+                if (highlighted) style.copy(color = colors.onSecondaryContainer) else style
             when (block) {
                 is HistoryMarkdownBlock.Code ->
                     if (code != null)
@@ -393,16 +405,24 @@ private fun HistoryMarkdownBlocks(
                             blockModifier,
                             artifacts,
                         )
+                is HistoryMarkdownBlock.Divider ->
+                    Box(blockModifier) {
+                        HorizontalDivider(
+                            modifier = Modifier.testTag("conversation_markdown_divider"),
+                            color =
+                                if (blockHighlighted) colors.onSecondaryContainer
+                                else colors.outlineVariant,
+                        )
+                    }
                 is HistoryMarkdownBlock.Quote ->
-                    Row(blockModifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("│", style = contentStyle)
+                    if (block.isStandaloneCardOnly(showCards, showInlineImages)) {
                         HistoryMarkdownBlocks(
                             block.blocks,
                             contentStyle,
                             artifacts,
                             "$focusPrefix/$index",
                             artifactTurnKey,
-                            Modifier.weight(1f),
+                            blockModifier,
                             hit,
                             highlight,
                             links,
@@ -411,13 +431,56 @@ private fun HistoryMarkdownBlocks(
                             "$blockPath/",
                             messageBlock,
                             code,
+                            blockHighlighted,
                         )
+                    } else {
+                        val borderColor =
+                            if (blockHighlighted) colors.onSecondaryContainer
+                            else colors.outlineVariant
+                        val quoteStyle =
+                            if (blockHighlighted) contentStyle
+                            else contentStyle.copy(color = colors.onSurfaceVariant)
+                        Box(blockModifier) {
+                            Box(
+                                Modifier.testTag("conversation_markdown_quote")
+                                    .drawBehind {
+                                        val width = 2.dp.toPx()
+                                        val x =
+                                            if (layoutDirection == LayoutDirection.Ltr) width / 2f
+                                            else size.width - width / 2f
+                                        drawLine(
+                                            borderColor,
+                                            Offset(x, 0f),
+                                            Offset(x, size.height),
+                                            width,
+                                        )
+                                    }
+                                    .padding(start = 12.dp),
+                            ) {
+                                HistoryMarkdownBlocks(
+                                    block.blocks,
+                                    quoteStyle,
+                                    artifacts,
+                                    "$focusPrefix/$index",
+                                    artifactTurnKey,
+                                    hit = hit,
+                                    highlight = highlight,
+                                    links = links,
+                                    compactReply = compactReply,
+                                    findImage = findImage,
+                                    path = "$blockPath/",
+                                    messageBlock = messageBlock,
+                                    code = code,
+                                    parentHighlighted = blockHighlighted,
+                                )
+                            }
+                        }
                     }
                 is HistoryMarkdownBlock.Table ->
                     HistoryMarkdownTable(
                         block.rows,
                         blockModifier,
-                        highlighted,
+                        blockHighlighted,
                         "$focusPrefix/$index",
                         links,
                         artifacts,
@@ -455,11 +518,70 @@ private fun HistoryMarkdownBlocks(
                                 else Modifier.padding(top = itemSpacing),
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                Text(
-                                    item.marker,
-                                    Modifier.widthIn(min = 16.dp),
-                                    style = contentStyle,
-                                )
+                                if (item.marker.isNotEmpty()) {
+                                    Text(
+                                        item.marker,
+                                        Modifier.widthIn(min = 16.dp),
+                                        style = contentStyle,
+                                    )
+                                }
+                                val taskChecked = item.taskChecked
+                                if (taskChecked != null) {
+                                    val firstHeading =
+                                        (item.blocks.firstOrNull()
+                                                as? HistoryMarkdownBlock.Paragraph)
+                                            ?.heading ?: 0
+                                    val lineStyle =
+                                        when {
+                                            firstHeading == 1 && !compactReply ->
+                                                MaterialTheme.typography.titleLarge
+                                            firstHeading in 2..6 && !compactReply ->
+                                                MaterialTheme.typography.titleMedium
+                                            else -> contentStyle
+                                        }
+                                    val iconBoxHeight =
+                                        with(density) {
+                                            val lineHeight =
+                                                if (lineStyle.lineHeight.isSpecified) {
+                                                    lineStyle.lineHeight
+                                                } else {
+                                                    lineStyle.fontSize
+                                                }
+                                            if (lineHeight.isSpecified) {
+                                                maxOf(20.dp, lineHeight.toDp())
+                                            } else {
+                                                24.dp
+                                            }
+                                        }
+                                    val iconTint =
+                                        when {
+                                            blockHighlighted -> colors.onSecondaryContainer
+                                            taskChecked -> colors.primary
+                                            else -> colors.onSurfaceVariant
+                                        }
+                                    Box(
+                                        Modifier.height(iconBoxHeight),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter =
+                                                painterResource(
+                                                    if (taskChecked) R.drawable.ic_check_box
+                                                    else R.drawable.ic_check_box_outline_blank,
+                                                ),
+                                            contentDescription =
+                                                stringResource(
+                                                    if (taskChecked) {
+                                                        R.string.conversation_task_completed
+                                                    } else {
+                                                        R.string.conversation_task_incomplete
+                                                    },
+                                                ),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = iconTint,
+                                        )
+                                    }
+                                }
                                 HistoryMarkdownBlocks(
                                     item.blocks,
                                     contentStyle,
@@ -475,6 +597,7 @@ private fun HistoryMarkdownBlocks(
                                     path = "$blockPath/$itemIndex/",
                                     messageBlock = messageBlock,
                                     code = code,
+                                    parentHighlighted = blockHighlighted,
                                 )
                             }
                         }
@@ -690,9 +813,6 @@ private fun HistoryMarkdownContent(
 
 private fun isStandaloneCardWrapper(before: String, after: String): Boolean {
     var left = before.trim()
-    while (left.startsWith("│")) {
-        left = left.removePrefix("│").trimStart()
-    }
     var right = after.trim()
     while (
         left.isNotEmpty() && right.isNotEmpty() && bareUrlWrappers[left.first()] == right.last()
@@ -792,6 +912,8 @@ private sealed interface HistoryMarkdownBlock {
 
     fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean = showArtifactCards && endsWithCard
 
+    fun isStandaloneCardOnly(showArtifactCards: Boolean, showInlineImages: Boolean): Boolean = false
+
     data class Paragraph(val content: HistoryMarkdownContent, val heading: Int) :
         HistoryMarkdownBlock {
         val text
@@ -811,6 +933,21 @@ private sealed interface HistoryMarkdownBlock {
 
         override fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
             endsWithAction || (showArtifactCards && endsWithCard)
+
+        override fun isStandaloneCardOnly(
+            showArtifactCards: Boolean,
+            showInlineImages: Boolean,
+        ): Boolean {
+            val images = content.images.takeIf { showInlineImages }.orEmpty()
+            val visibleCards = content.cards.takeIf { showArtifactCards }.orEmpty()
+            val inserts = images + visibleCards + content.actions
+            val single = inserts.singleOrNull() ?: return false
+            return (single is MarkdownCard || single is MarkdownAction) &&
+                isStandaloneCardWrapper(
+                    text.text.substring(0, single.start),
+                    text.text.substring(single.end),
+                )
+        }
 
         private fun isStandaloneWrapped(insert: MarkdownInsert): Boolean =
             content.images.isEmpty() &&
@@ -839,6 +976,8 @@ private sealed interface HistoryMarkdownBlock {
 
     data class Code(val source: ConversationCodeSource) : HistoryMarkdownBlock
 
+    data object Divider : HistoryMarkdownBlock
+
     data class Quote(val blocks: List<HistoryMarkdownBlock>) : HistoryMarkdownBlock {
         override val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
         override val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
@@ -848,6 +987,12 @@ private sealed interface HistoryMarkdownBlock {
 
         override fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
             blocks.lastOrNull()?.endsWithVisibleCard(showArtifactCards) == true
+
+        override fun isStandaloneCardOnly(
+            showArtifactCards: Boolean,
+            showInlineImages: Boolean,
+        ): Boolean =
+            blocks.singleOrNull()?.isStandaloneCardOnly(showArtifactCards, showInlineImages) == true
     }
 
     data class ListItems(val items: List<HistoryMarkdownListItem>) : HistoryMarkdownBlock {
@@ -958,6 +1103,7 @@ private data class HistoryMarkdownCell(
 private data class HistoryMarkdownListItem(
     val marker: String,
     val blocks: List<HistoryMarkdownBlock>,
+    val taskChecked: Boolean? = null,
 ) {
     val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
     val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
@@ -975,6 +1121,7 @@ private fun HistoryMarkdownBlock.startsWithImage(): Boolean =
         is HistoryMarkdownBlock.ListItems ->
             items.firstOrNull()?.blocks?.firstOrNull()?.startsWithImage() == true
         is HistoryMarkdownBlock.Code,
+        is HistoryMarkdownBlock.Divider,
         is HistoryMarkdownBlock.Quote,
         is HistoryMarkdownBlock.Table -> false
     }
@@ -985,6 +1132,7 @@ private fun HistoryMarkdownBlock.endsWithImage(): Boolean =
         is HistoryMarkdownBlock.ListItems ->
             items.lastOrNull()?.blocks?.lastOrNull()?.endsWithImage() == true
         is HistoryMarkdownBlock.Code,
+        is HistoryMarkdownBlock.Divider,
         is HistoryMarkdownBlock.Quote,
         is HistoryMarkdownBlock.Table -> false
     }
@@ -1047,7 +1195,8 @@ private fun HistoryMarkdownBlock.indexedContents(
 ): Sequence<Pair<String, HistoryMarkdownContent>> =
     when (this) {
         is HistoryMarkdownBlock.Paragraph -> sequenceOf(path to content)
-        is HistoryMarkdownBlock.Code -> emptySequence()
+        is HistoryMarkdownBlock.Code,
+        is HistoryMarkdownBlock.Divider -> emptySequence()
         is HistoryMarkdownBlock.Quote ->
             blocks.asSequence().flatMapIndexed { index, block ->
                 block.indexedContents("$path/$index")
@@ -1136,6 +1285,7 @@ private fun HistoryMarkdownBlock.findText(): String =
     when (this) {
         is HistoryMarkdownBlock.Paragraph -> content.visibleFindSlice()
         is HistoryMarkdownBlock.Code -> source.text
+        is HistoryMarkdownBlock.Divider -> ""
         is HistoryMarkdownBlock.Quote -> blocks.joinToString(" ") { it.findText() }
         is HistoryMarkdownBlock.Table ->
             rows.joinToString(" ") { row ->
@@ -1198,30 +1348,16 @@ private fun HistoryMarkdownContent.findPassages(
     if (start < text.length) yield(MarkdownFindPassage(index, visibleFindSlice(start, text.length)))
 }
 
-private val historyMarkdownExtensions = listOf(TablesExtension.create())
-
-private val historyMarkdownParser = Parser.builder().extensions(historyMarkdownExtensions).build()
-
-private val codeMarkdownParser by lazy {
-    Parser.builder()
-        .extensions(historyMarkdownExtensions)
-        .includeSourceSpans(IncludeSourceSpans.BLOCKS)
-        .build()
-}
-
 internal fun conversationMarkdownCode(source: String, path: String): ConversationCodeSource? {
     val target =
-        path.split('/').fold<String, Node?>(codeMarkdownParser.parse(source)) { parent, index ->
-            index.toIntOrNull()?.let { parent?.children()?.elementAtOrNull(it) }
+        path.split('/').fold<String, Node?>(parseCodeMarkdownDocument(source)) { parent, index ->
+            index.toIntOrNull()?.let {
+                val children =
+                    if (parent is ListItem) parent.listItemContentBlocks() else parent?.children()
+                children?.elementAtOrNull(it)
+            }
         } as? FencedCodeBlock
     return target?.conversationCodeSource(source.markdownLineEndings())
-}
-
-private val workspaceSearchMarkdownParser by lazy {
-    Parser.builder()
-        .extensions(historyMarkdownExtensions)
-        .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
-        .build()
 }
 
 internal fun workspaceSearchMarkdownExcerpt(
@@ -1312,9 +1448,14 @@ private fun Sequence<Node>.containingMatch(
 
 private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String, Node> {
     when (this) {
+        is BlockQuote -> {
+            val (blockIndex, block) = children().containingMatch(range) ?: return path to this
+            return block.matchedReadingBlock("$path/$blockIndex", range)
+        }
         is ListBlock -> {
             val (itemIndex, item) = children().containingMatch(range) ?: return path to this
-            val (blockIndex, block) = item.children().containingMatch(range) ?: return path to this
+            val (blockIndex, block) =
+                item.listItemContentBlocks().containingMatch(range) ?: return path to this
             return block.matchedReadingBlock("$path/$itemIndex/$blockIndex", range)
         }
         is TableBlock -> {
@@ -1330,18 +1471,11 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 private val artifactMarkdownParser = Parser.builder().build()
 
 internal fun parseConversationMarkdownWithLinks(source: String): Node =
-    Parser.builder()
-        .extensions(historyMarkdownExtensions)
-        .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
-        .customInlineContentParserFactory(
-            ConversationMarkdownLinks(source) { workspaceSearchMarkdownParser.parse(source) },
-        )
-        .build()
-        .parse(source)
+    parseConversationMarkdownDocumentWithLinks(source)
 
 private fun parseSearchMarkdown(source: String): Node =
     if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
-    else workspaceSearchMarkdownParser.parse(source)
+    else parseWorkspaceSearchMarkdownDocument(source)
 
 private fun historyMarkdownBlocks(
     source: String,
@@ -1360,8 +1494,10 @@ private fun historyMarkdownBlocks(
     val document =
         when {
             needsInlineSpans -> parseConversationMarkdownWithLinks(source)
-            fenced -> codeMarkdownParser.parse(source)
-            else -> historyMarkdownParser.parse(source)
+            fenced && mayNeedCjkEmphasisRepair(source) ->
+                parseWorkspaceSearchMarkdownDocument(source)
+            fenced -> parseCodeMarkdownDocument(source)
+            else -> parseHistoryMarkdownDocument(source)
         }
     val endings = if (fenced) lazy { source.markdownLineEndings() } else null
     val hasImageSyntax = inlineImages && "![" in source
@@ -1384,9 +1520,6 @@ private fun historyMarkdownBlocks(
         .toList()
 }
 
-private fun Node.containsCodeFence(): Boolean =
-    this is FencedCodeBlock || children().any(Node::containsCodeFence)
-
 private fun Node.historyMarkdownBlock(
     seenArtifacts: MutableSet<String>?,
     interactiveLinks: Boolean,
@@ -1396,14 +1529,14 @@ private fun Node.historyMarkdownBlock(
     actionContext: ConversationActionContext?,
     readOnlyImageLabel: String? = null,
 ): HistoryMarkdownBlock {
-    if (lineEndings != null) {
-        if (this is FencedCodeBlock) {
-            conversationCodeSource(lineEndings.value)?.let {
-                return HistoryMarkdownBlock.Code(it)
-            }
+    if (lineEndings != null && this is FencedCodeBlock) {
+        conversationCodeSource(lineEndings.value)?.let {
+            return HistoryMarkdownBlock.Code(it)
         }
-        if (this is BlockQuote && containsCodeFence()) {
-            return HistoryMarkdownBlock.Quote(
+    }
+    return when (this) {
+        is BlockQuote ->
+            HistoryMarkdownBlock.Quote(
                 children()
                     .map {
                         it.historyMarkdownBlock(
@@ -1418,9 +1551,7 @@ private fun Node.historyMarkdownBlock(
                     }
                     .toList(),
             )
-        }
-    }
-    return when (this) {
+        is ThematicBreak -> HistoryMarkdownBlock.Divider
         is TableBlock ->
             HistoryMarkdownBlock.Table(
                 historyMarkdownRows(
@@ -1438,11 +1569,17 @@ private fun Node.historyMarkdownBlock(
             HistoryMarkdownBlock.ListItems(
                 children()
                     .mapIndexed { index, item ->
-                        val marker = if (startNumber == null) "•" else "${startNumber + index}."
+                        val taskChecked = item.taskListCheckedState()
+                        val marker =
+                            when {
+                                startNumber != null -> "${startNumber + index}."
+                                taskChecked != null -> ""
+                                else -> "•"
+                            }
                         HistoryMarkdownListItem(
                             marker,
                             item
-                                .children()
+                                .listItemContentBlocks()
                                 .map {
                                     it.historyMarkdownBlock(
                                         seenArtifacts,
@@ -1455,6 +1592,7 @@ private fun Node.historyMarkdownBlock(
                                     )
                                 }
                                 .toList(),
+                            taskChecked = taskChecked,
                         )
                     }
                     .toList(),
@@ -1608,6 +1746,7 @@ private fun HistoryMarkdownBlock.artifacts(): Sequence<ReplyArtifact> =
             }
         is HistoryMarkdownBlock.Quote -> blocks.asSequence().flatMap { it.artifacts() }
         is HistoryMarkdownBlock.Code,
+        is HistoryMarkdownBlock.Divider,
         is HistoryMarkdownBlock.Table -> emptySequence()
     }
 
@@ -1750,7 +1889,7 @@ internal fun conversationMarkdownForCopy(
     val text =
         renderHistoryMarkdownNode(
                 if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
-                else historyMarkdownParser.parse(source),
+                else parseHistoryMarkdownDocument(source),
                 replyCopy = copy,
             )
             .text
@@ -1892,7 +2031,7 @@ private fun renderHistoryMarkdownNode(
                         !node.terminated &&
                         generateSequence(node.parent) { it.parent }
                             .none {
-                                it is Emphasis || it is StrongEmphasis
+                                it is Emphasis || it is StrongEmphasis || it is Strikethrough
                             }
                 if (linkDepth > 0 || pending) {
                     append(destination)
@@ -1945,7 +2084,16 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: org.commonmark.node.CustomNode) {
-                if (node is BareConversationLink) visitBareLink(node) else visitChildren(node)
+                when (node) {
+                    is BareConversationLink -> visitBareLink(node)
+                    is Strikethrough -> {
+                        pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
+                        visitChildren(node)
+                        pop()
+                    }
+                    is TaskListItemMarker -> Unit
+                    else -> visitChildren(node)
+                }
             }
 
             override fun visit(node: MarkdownText) {
@@ -2253,11 +2401,17 @@ private fun renderHistoryMarkdownNode(
 
             override fun visit(node: ListItem) {
                 val parent = node.parent
+                val taskChecked = node.taskListCheckedState()
                 if (parent is OrderedList) {
                     val number = listNumbers[parent] ?: checkNotNull(parent.markerStartNumber)
                     listNumbers[parent] = number + 1
                     append("$number. ")
-                } else append("• ")
+                    if (taskChecked != null) append(if (taskChecked) "[x] " else "[ ] ")
+                } else if (taskChecked != null) {
+                    append(if (taskChecked) "[x] " else "[ ] ")
+                } else {
+                    append("• ")
+                }
                 visitChildren(node)
             }
         },

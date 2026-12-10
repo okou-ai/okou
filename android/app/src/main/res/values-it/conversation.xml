@@ -98,4 +98,6 @@
         <item quantity="many">%1$d parti inoltrate da “%2$s”</item>
         <item quantity="other">%1$d parti inoltrate da “%2$s”</item>
     </plurals>
+    <string name="conversation_task_completed">Completato</string>
+    <string name="conversation_task_incomplete">Non completato</string>
 </resources>

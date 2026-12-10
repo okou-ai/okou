@@ -142,6 +142,32 @@ class WorkspaceSearchExcerptTest {
         }
     }
 
+    @Test
+    fun taskListFirstWordAndFormattedFirstChildPreserveMatchOffsets() {
+        assertExcerpt("- [x] Release checklist ready", "Release", "Release checklist ready", 0)
+        assertExcerpt("- [ ] **Launch** review today", "Launch", "Launch review today", 0)
+        assertExcerpt("- [x] a &amp; Release note", "Release", "a & Release note", 4)
+    }
+
+    @Test
+    fun cjkEmphasisAndStrikethroughPreserveExactHighlightOffsets() {
+        assertExcerpt("前**「初稿」**后", "初稿", "前「初稿」后", 2)
+        assertExcerpt("前~~「旧价」~~后", "旧价", "前「旧价」后", 2)
+        assertExcerpt("Replace ~~legacy~~ path now.", "legacy", "Replace legacy path now.", 8)
+    }
+
+    @Test
+    fun blockquoteInnerBlockUsesMatchingInnerPassage() {
+        val source = "> First quoted line.\n>\n> Second **approval** line."
+        assertExcerpt(source, "approval", "Second approval line.", 7)
+    }
+
+    @Test
+    fun blockquoteTableCellPreservesEscapedPipeHighlightOffsets() {
+        val source = "> | Phase | Notes |\n> | --- | --- |\n> | QA | Web \\| **approval** ready |"
+        assertExcerpt(source, "approval", "Web | approval ready", 6)
+    }
+
     private fun assertExcerpt(source: String, keyword: String, text: String, offset: Int) {
         val start = source.indexOf(keyword)
         val excerpt =

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomNode
 import org.commonmark.node.Emphasis
@@ -35,6 +36,13 @@ internal class ConversationMarkdownLinks(
 
                             override fun visit(node: StrongEmphasis) {
                                 recordClosing(node, node.closingDelimiter)
+                                visitChildren(node)
+                            }
+
+                            override fun visit(node: CustomNode) {
+                                if (node is Strikethrough) {
+                                    recordClosing(node, node.closingDelimiter)
+                                }
                                 visitChildren(node)
                             }
 
@@ -98,7 +106,7 @@ internal class ConversationMarkdownLinks(
     }
 
     private fun destination(raw: String, scanned: SourceLines, openingEmphasis: String): String {
-        if (raw.last() !in TrailingSentencePunctuation && raw.last() !in "*_") return raw
+        if (raw.last() !in TrailingSentencePunctuation && raw.last() !in "*_~") return raw
         val bracketEnd = raw.indexOfLast { it in ")]}" } + 1
         val withoutPunctuation = sentenceEnd(raw, raw.length, bracketEnd)
         val unwrappedEnd =
@@ -114,10 +122,10 @@ internal class ConversationMarkdownLinks(
         end: Int,
         minimum: Int,
     ): Int {
-        if (end <= minimum || raw[end - 1] !in "*_") return end
+        if (end <= minimum || raw[end - 1] !in "*_~") return end
         val start = scanned.sourceSpans.firstOrNull()?.inputIndex ?: return end
         var cursor = end
-        while (cursor > minimum && raw[cursor - 1] in "*_") {
+        while (cursor > minimum && raw[cursor - 1] in "*_~") {
             val closing = emphasisClosings[start + cursor] ?: break
             val beforeClosing = cursor - closing.delimiter.length
             if (closing.opensAt >= start || !raw.startsWith(closing.delimiter, beforeClosing)) break
@@ -217,8 +225,25 @@ private fun readLeadingEmphasis(scanner: Scanner, start: Position): String? {
     )
     val prefix = scanner.getSource(scanner.position(), start).content
     scanner.setPosition(start)
-    val boundary = prefix.trimEnd('*', '_')
+    val boundary = trimTrailingEmphasisDelimiters(prefix)
     return if (hasBareUrlBoundary(boundary)) prefix.substring(boundary.length) else null
+}
+
+private fun trimTrailingEmphasisDelimiters(prefix: String): String {
+    var cursor = prefix.length
+    while (cursor > 0) {
+        when (prefix[cursor - 1]) {
+            '*',
+            '_' -> cursor--
+            '~' -> {
+                var runStart = cursor - 1
+                while (runStart > 0 && prefix[runStart - 1] == '~') runStart--
+                if (cursor - runStart == 2) cursor = runStart else break
+            }
+            else -> break
+        }
+    }
+    return prefix.substring(0, cursor)
 }
 
 private fun directlyEnclosedUrlEnd(raw: String, end: Int, opening: String): Int? {

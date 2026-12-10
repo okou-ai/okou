@@ -93,4 +93,6 @@
         <item quantity="one">Forwarded %1$d part from “%2$s”</item>
         <item quantity="other">Forwarded %1$d parts from “%2$s”</item>
     </plurals>
+    <string name="conversation_task_completed">Completed</string>
+    <string name="conversation_task_incomplete">Not completed</string>
 </resources>
