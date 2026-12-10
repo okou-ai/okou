@@ -136,7 +136,8 @@ final class ChatForkTests: XCTestCase {
   }
 
   func testForkTracksVoiceRecordingAndVoiceClipAsEdits() async throws {
-    let fixture = ForkFixture(recordAsMessage: true)
+    let clipRead = expectation(description: "The uploaded clip file URL was delivered")
+    let fixture = ForkFixture(recordAsMessage: true, clipRead: clipRead)
     let capture = VoiceCaptureFixture()
     let workspace = try await fixture.workspace(owner: self, voiceCapture: { _ in capture })
     workspace.setPhase(.active)
@@ -158,7 +159,7 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(voice.phase, .idle)
     XCTAssertTrue(fork.composer.document.parts.contains { $0["type"]?.string == "voice" })
     XCTAssertTrue(fork.hasEdits)
-    try await waitForComposerVoiceClip(in: window)
+    await fulfillment(of: [clipRead], timeout: 3)
   }
 
   private struct ForkCreate: Decodable {
@@ -185,7 +186,11 @@ private final class ForkFixture: Sendable {
   let writes = ForkWrites()
   let history: ConversationHistoryFixture
 
-  init(firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false) {
+  init(
+    firstSendStatus: Int? = nil, projectID: String? = nil, recordAsMessage: Bool = false,
+    clipRead: XCTestExpectation? = nil
+  ) {
+    let delivered = voiceClipReadCompletion(clipRead)
     let writes = writes
     let recording = Bundle(for: ForkFixture.self).url(
       forResource: "voice-speech", withExtension: "wav")
@@ -240,6 +245,7 @@ private final class ForkFixture: Sendable {
             let recording
           else { throw URLError(.unsupportedURL) }
           return try ChatHTTPResponse(
+            didDeliver: delivered,
             json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
         case ("POST", "/api/uploads/complete"):
           return try ChatHTTPResponse(json: [

@@ -114,7 +114,8 @@ final class VoiceComposerFixture: Sendable {
   static let voiceClipID = "73000000-0000-4000-8000-000000000002"
   let state: VoiceComposerState
   let http: ChatHTTPFixture
-  init() {
+  init(clipRead: XCTestExpectation? = nil) {
+    let delivered = voiceClipReadCompletion(clipRead)
     let state = VoiceComposerState()
     self.state = state
     let recording = Bundle(for: VoiceComposerFixture.self).url(
@@ -161,6 +162,7 @@ final class VoiceComposerFixture: Sendable {
           let recording
         else { throw URLError(.unsupportedURL) }
         return try ChatHTTPResponse(
+          didDeliver: delivered,
           json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
       case "/api/voice-io/quota":
         let quota = state.value.withLock { value in
@@ -224,15 +226,14 @@ final class VoiceComposerFixture: Sendable {
   }
 }
 
-/// Waits until the draft's voice chip shows its clip's length. The chip reads the clip when it
-/// appears, so a case that leaves a clip in a mounted composer finishes that read itself instead
-/// of leaving its request to arrive during the next case.
-@MainActor
-func waitForComposerVoiceClip(
-  in window: UIWindow, file: StaticString = #filePath, line: UInt = #line
-) async throws {
-  try await eventually(file: file, line: line) {
-    nativeViews(in: window).contains { ($0 as? VoiceClipControl)?.duration != nil }
+/// A clip may appear more than once. Only its first completed file-URL response releases the case.
+func voiceClipReadCompletion(_ expectation: XCTestExpectation?) -> @Sendable () -> Void {
+  let pending = Mutex(expectation)
+  return {
+    pending.withLock { value in
+      value?.fulfill()
+      value = nil
+    }
   }
 }
 

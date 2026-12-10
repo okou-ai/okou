@@ -4,6 +4,7 @@ import Synchronization
 
 public struct ChatHTTPResponse: Sendable {
   public var status = 200
+  fileprivate var didDeliver: (@Sendable () -> Void)?
   public var body: String
   public var headers = ["Content-Type": "application/json"]
 
@@ -17,11 +18,12 @@ public struct ChatHTTPResponse: Sendable {
   }
 
   public init<Value: Encodable>(
-    status: Int = 200, json: Value,
+    status: Int = 200, didDeliver: (@Sendable () -> Void)? = nil, json: Value,
     headers: [String: String] = ["Content-Type": "application/json"]
   ) throws {
     let body = try JSONEncoder().encodeString(json)
     self.init(status: status, body: body, headers: headers)
+    self.didDeliver = didDeliver
   }
 }
 
@@ -150,9 +152,11 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
           url: url, statusCode: result.status,
           httpVersion: "HTTP/1.1", headerFields: result.headers)
       else { throw URLError(.badServerResponse) }
-      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-      client?.urlProtocol(self, didLoad: Data(result.body.utf8))
-      client?.urlProtocolDidFinishLoading(self)
+      guard let client else { return }
+      client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client.urlProtocol(self, didLoad: Data(result.body.utf8))
+      client.urlProtocolDidFinishLoading(self)
+      result.didDeliver?()
     } catch {
       guard !Task.isCancelled else { return }
       client?.urlProtocol(self, didFailWithError: error)

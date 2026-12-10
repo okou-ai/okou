@@ -29,7 +29,8 @@ final class ComposerVoiceOutputTests: XCTestCase {
   }
 
   func testSendRecordingSubmitsVoiceClipWithExistingDraft() async throws {
-    let fixture = VoiceComposerFixture()
+    let clipRead = expectation(description: "The uploaded clip file URL was delivered")
+    let fixture = VoiceComposerFixture(clipRead: clipRead)
     fixture.state.value.withLock { $0.recordAsMessage = true }
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -51,7 +52,7 @@ final class ComposerVoiceOutputTests: XCTestCase {
     XCTAssertEqual(document.text, "Existing draft")
     XCTAssertTrue(document.parts.contains { $0["type"]?.string == "voice" })
     XCTAssertEqual(fixture.state.value.withLock { $0.polishRequests }, 0)
-    try await waitForComposerVoiceClip(in: window)
+    await fulfillment(of: [clipRead], timeout: 3)
   }
 
   func testDictationOnlyEphemeralComposerTranscribesEvenWhenVoiceMessagesEnabled() async throws {
@@ -87,7 +88,8 @@ final class ComposerVoiceOutputTests: XCTestCase {
   }
 
   func testVoiceClipInsideFeedbackQuoteAppendsAtTopLevelInsteadOfCorruptingNote() async throws {
-    let fixture = VoiceComposerFixture()
+    let clipRead = expectation(description: "The uploaded clip file URL was delivered")
+    let fixture = VoiceComposerFixture(clipRead: clipRead)
     fixture.state.value.withLock { $0.recordAsMessage = true }
     let storage = VoiceDraftStorage.ephemeral()
     defer { try? storage.remove() }
@@ -128,6 +130,6 @@ final class ComposerVoiceOutputTests: XCTestCase {
     XCTAssertEqual(composer.document.parts.map { $0["type"]?.string }, ["voice", "feedback"])
     let feedback = try XCTUnwrap(composer.document.parts.last)
     XCTAssertEqual(feedback["note"], .array([]))
-    try await waitForComposerVoiceClip(in: window)
+    await fulfillment(of: [clipRead], timeout: 3)
   }
 }
