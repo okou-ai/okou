@@ -6,12 +6,14 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
 import {
+  publishBrowserInvalidationToRunnerGroup,
   publishSshInvalidationToRunnerGroup,
   publishVncInvalidationToRunnerGroup,
 } from "../external/realtime";
-import { settle } from "../utils";
+import { joinAll, settle } from "../utils";
 
 const L = logger("RemoteRuntimeWakeup");
+const BATCH_SIZE = 16;
 
 type Recipient = {
   readonly runId: string;
@@ -29,9 +31,9 @@ async function publishInvalidations(
   connectionIds: readonly (string | null)[],
   protocol: RemoteAccessProtocol,
 ): Promise<void> {
-  for (let offset = 0; offset < recipients.length; offset += 16) {
+  for (let offset = 0; offset < recipients.length; offset += BATCH_SIZE) {
     await Promise.all(
-      recipients.slice(offset, offset + 16).map(async (run) => {
+      recipients.slice(offset, offset + BATCH_SIZE).map(async (run) => {
         if (run.runnerGroup === null) {
           return;
         }
@@ -142,5 +144,81 @@ export const publishVncLifecycleInvalidation$ = command(
     }
     await publishInvalidations(discovery.value, [null], "vnc");
     signal.throwIfAborted();
+  },
+);
+
+/** Notify Runs returned by a committed revocation without rediscovering them. */
+export async function publishBrowserInvalidationsForRuns(
+  recipients: readonly Recipient[],
+  instanceId: string | null,
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
+  for (let offset = 0; offset < recipients.length; offset += BATCH_SIZE) {
+    await joinAll(
+      recipients.slice(offset, offset + BATCH_SIZE).map(async (run) => {
+        if (run.runnerGroup === null) {
+          return;
+        }
+        const notification = { runId: run.runId, instanceId };
+        const published = await settle(
+          publishBrowserInvalidationToRunnerGroup(
+            run.runnerGroup,
+            notification,
+          ),
+          signal,
+        );
+        if (!published.ok) {
+          L.warn("Failed to publish Browser invalidation", {
+            ...notification,
+            error: published.error,
+          });
+        }
+      }),
+    );
+    signal.throwIfAborted();
+  }
+}
+
+interface BrowserInvalidationScope {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly chatThreadId?: string;
+  readonly instanceId: string;
+}
+
+/** Discover live Runs after the exact Browser binding or instance is retired. */
+export const publishBrowserRunnerInvalidation$ = command(
+  async ({ get }, scope: BrowserInvalidationScope, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const discovery = await settle(
+      get(db$)
+        .select({ runId: agentRuns.id, runnerGroup: agentRuns.runnerGroup })
+        .from(agentRuns)
+        .where(
+          and(
+            eq(agentRuns.orgId, scope.orgId),
+            eq(agentRuns.userId, scope.userId),
+            eq(agentRuns.status, "running"),
+            isNotNull(agentRuns.runnerGroup),
+            scope.chatThreadId === undefined
+              ? undefined
+              : eq(agentRuns.chatThreadId, scope.chatThreadId),
+          ),
+        ),
+      signal,
+    );
+    if (!discovery.ok) {
+      L.warn("Failed to discover Browser invalidation recipients", {
+        ...scope,
+        error: discovery.error,
+      });
+      return;
+    }
+    await publishBrowserInvalidationsForRuns(
+      discovery.value,
+      scope.instanceId,
+      signal,
+    );
   },
 );

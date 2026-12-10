@@ -22,7 +22,7 @@ import {
   getStripeClient,
   listAllStripeSubscriptions,
 } from "../external/stripe-client";
-import { tapError } from "../utils";
+import { joinAll, tapError } from "../utils";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { cancelClerkDeletedOwnerRuns$ } from "./agent-run-cancellation.service";
 import {
@@ -36,6 +36,7 @@ import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
 import { cleanupOrgMemberResources$ } from "./org-member-cleanup.service";
 import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
+import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
 import { removeUsagePackMemberAllocation$ } from "./usage-pack-allocation-change.service";
 import { refundUsagePackMemberCredits$ } from "./usage-pack-credit-refund.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
@@ -181,11 +182,12 @@ const stopClerkDeletedOwnerRuns$ = command(
     signal.throwIfAborted();
     const runs = await set(cancelClerkDeletedOwnerRuns$, owner, signal);
     signal.throwIfAborted();
-    await Promise.all(
-      runs.map((run) => {
+    await joinAll([
+      publishBrowserInvalidationsForRuns(runs, null, signal),
+      ...runs.map((run) => {
         return publishCancelBestEffort(run.runnerGroup, run.runId);
       }),
-    );
+    ]);
     signal.throwIfAborted();
   },
 );
@@ -347,11 +349,12 @@ export const cleanupClerkBannedUser$ = command(
       }),
       signal,
     );
-    await Promise.all(
-      cancelled.map((run) => {
+    await joinAll([
+      publishBrowserInvalidationsForRuns(cancelled, null, signal),
+      ...cancelled.map((run) => {
         return publishCancelBestEffort(run.runnerGroup, run.runId);
       }),
-    );
+    ]);
     signal.throwIfAborted();
     await (async (): Promise<void> => {
       const adminOrgs = await db

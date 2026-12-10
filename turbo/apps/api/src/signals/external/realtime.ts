@@ -2,6 +2,7 @@ import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contrac
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
 import { SignJWT } from "jose";
+import type { RunnerBrowserInvalidate } from "@okouai/api-contracts/contracts/runner-browser";
 import type { RunnerSshInvalidate } from "@okouai/api-contracts/contracts/runner-ssh";
 import type { RunnerVncInvalidate } from "@okouai/api-contracts/contracts/runner-vnc";
 import {
@@ -983,6 +984,14 @@ export async function publishVncInvalidationToRunnerGroup(
 ): Promise<void> {
   const channel = ablyClient().channels.get(`runner-group:${group}`);
   await channel.publish("vnc-authority-invalidated", notification);
+}
+
+export async function publishBrowserInvalidationToRunnerGroup(
+  group: string,
+  notification: RunnerBrowserInvalidate,
+): Promise<void> {
+  const channel = ablyClient().channels.get(`runner-group:${group}`);
+  await channel.publish("browser-authority-invalidated", notification);
 }
 
 export async function publishActiveInputToRunnerGroup(

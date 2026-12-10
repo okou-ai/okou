@@ -26,6 +26,7 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { publicRunOwner } from "./helpers/public-run-owner";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -83,10 +84,33 @@ async function scene(tier: "pro" | "team" = "pro") {
       query: { runnerGroup: options.group ?? runnerGroup, ...identity },
     });
   }
-  return { launch, read };
+  return { launch, read, runnerGroup };
 }
 
 type Scene = Awaited<ReturnType<typeof scene>>;
+
+function expectBrowserInvalidations(
+  owned: Scene,
+  ...executions: RunnerExecutionInput[]
+) {
+  const events = publishedChannelMessages(
+    context.mocks,
+    "browser-authority-invalidated",
+  );
+  expect(events).toHaveLength(executions.length);
+  if (executions.length > 0) {
+    expect(events).toStrictEqual(
+      expect.arrayContaining(
+        executions.map(({ runId }) => {
+          return {
+            channel: `runner-group:${owned.runnerGroup}`,
+            payload: { runId, instanceId: null },
+          };
+        }),
+      ),
+    );
+  }
+}
 
 async function readMode(owned: Scene, execution: RunnerExecutionInput) {
   const result = await accept(owned.read(execution), [200]);
@@ -289,6 +313,7 @@ test(
     await expect(deliver("user.banned", { id: actor.userId })).resolves.toBe(
       "OK",
     );
+    expectBrowserInvalidations(owned, execution);
 
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "hard"),
@@ -424,10 +449,18 @@ test(
     const owned = await scene();
     const execution = await owned.launch(actor);
     const deliver = await clerkDelivery();
-    await deliver("organizationMembership.deleted", {
-      organization: { id: actor.orgId },
-      public_user_data: { user_id: actor.userId },
+    context.mocks.ably.publish.mockImplementation((topic) => {
+      return topic === "browser-authority-invalidated"
+        ? Promise.reject(new Error("Realtime provider is unavailable"))
+        : Promise.resolve(undefined);
     });
+    await expect(
+      deliver("organizationMembership.deleted", {
+        organization: { id: actor.orgId },
+        public_user_data: { user_id: actor.userId },
+      }),
+    ).resolves.toBe("OK");
+    expectBrowserInvalidations(owned, execution);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "hard"),
     );
@@ -445,6 +478,7 @@ test(
     const other = await owned.launch(alternate);
     const deliver = await clerkDelivery();
     await deliver("user.deleted", { id: actor.userId });
+    expectBrowserInvalidations(owned, first, other);
     await expect(readMode(owned, first)).resolves.toStrictEqual(
       present(first, "hard"),
     );
@@ -474,6 +508,7 @@ test(
     const other = await owned.launch(foreign);
     const deliver = await clerkDelivery();
     await deliver("user.deleted", { id: target.userId });
+    expectBrowserInvalidations(owned);
     await expect(readMode(owned, first)).resolves.toStrictEqual(
       present(first, null),
     );
@@ -494,6 +529,7 @@ test(
     const second = await owned.launch(peer);
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: actor.orgId });
+    expectBrowserInvalidations(owned, first, second);
     await expect(readMode(owned, first)).resolves.toStrictEqual(
       present(first, "hard"),
     );
@@ -547,6 +583,7 @@ test(
     await expect(deliver("user.deleted", { id: admin.userId })).resolves.toBe(
       "OK",
     );
+    expectBrowserInvalidations(owned, adminRun);
 
     expect(context.mocks.stripe.subscriptions.update).not.toHaveBeenCalled();
     expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
@@ -586,6 +623,7 @@ test(
     const second = await owned.launch(foreign);
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: target.orgId });
+    expectBrowserInvalidations(owned);
     await expect(readMode(owned, first)).resolves.toStrictEqual(
       present(first, null),
     );

@@ -20,6 +20,15 @@ const runnerBrowserIdentitySchema = object({
 
 export type RunnerBrowserIdentity = zInfer<typeof runnerBrowserIdentitySchema>;
 
+export const runnerBrowserInvalidateSchema = object({
+  runId: uuid(),
+  instanceId: uuid().nullable(),
+}).strict();
+
+export type RunnerBrowserInvalidate = zInfer<
+  typeof runnerBrowserInvalidateSchema
+>;
+
 const runnerBrowserRunParamsSchema = object({ runId: uuid() }).strict();
 const runnerBrowserRequestSchema = object({
   runnerIdentity: runnerBrowserIdentitySchema,
