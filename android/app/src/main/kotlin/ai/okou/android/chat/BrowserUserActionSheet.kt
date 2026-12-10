@@ -96,7 +96,6 @@ internal fun BrowserUserActionSheet(
         modifier = Modifier.testTag("browser-input-sheet"),
         secure = entry.action?.hasSensitiveFields == true,
         dismissible = !locked,
-        showBack = true,
         pinActions = true,
         actions = {
             OkouFormActions(

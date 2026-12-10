@@ -55,8 +55,7 @@ class ScreenshotScenario {
         capture(width = 960, height = 2160, density = 480, fontScale = 2f) { _, _ ->
             openEditor()
             shot("form-narrow.png", "Display name (required)")
-            awaitText("Apply input")
-            awaitText("Cancel")
+            verifyScrollableForm()
         }
 
     @Test
@@ -64,8 +63,7 @@ class ScreenshotScenario {
         capture(width = 960, height = 1380, density = 480) { _, _ ->
             openEditor()
             shot("form-compact.png", "Display name (required)")
-            awaitText("Apply input")
-            awaitText("Cancel")
+            verifyScrollableForm()
         }
 
     @Test
@@ -92,6 +90,15 @@ class ScreenshotScenario {
                 .setResponseCode(404)
         realtime.invalidate(ChatChanges(browserUserActionThreads = setOf(CHAT_PERSONAL)))
         shot("unavailable.png", "Action unavailable")
+    }
+
+    private fun verifyScrollableForm() {
+        navigation.reveal(
+            By.pkg(app.packageName).scrollable(true),
+            By.pkg(app.packageName).text("Send a monthly newsletter"),
+        )
+        awaitText("Apply input")
+        awaitText("Cancel")
     }
 
     private fun openEditor() {

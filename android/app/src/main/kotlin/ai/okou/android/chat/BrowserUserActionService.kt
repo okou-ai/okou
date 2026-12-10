@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.BrowserUserActionResponse
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
@@ -188,7 +189,7 @@ internal class BrowserInputFileSource(
 
             override fun writeTo(sink: BufferedSink) {
                 owner.ensureActive()
-                open(resolver(), Uri.parse(file.uri)).use { input ->
+                open(resolver(), file.uri.toUri()).use { input ->
                     copyExactBrowserBytes(input, file.size) { bytes, length ->
                         owner.ensureActive()
                         sink.write(bytes, 0, length)

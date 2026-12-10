@@ -8,6 +8,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.util.concurrent.TimeUnit
@@ -86,7 +87,7 @@ class BrowserUserActionServiceTest {
                 api.prepareUrl = storage.url("/upload?signature=fixture").toString()
                 val selected =
                     api.service.inspectFiles(
-                        listOf(Uri.parse("content://browser-fixture/report")),
+                        listOf("content://browser-fixture/report".toUri()),
                         false,
                     )
                 assertEquals(bytes.size.toLong(), selected.single().size)
