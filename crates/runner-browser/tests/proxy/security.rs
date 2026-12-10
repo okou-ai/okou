@@ -211,6 +211,18 @@ async fn blocks_extension_navigation_and_creation_before_native_dispatch() {
                 "Target.createTarget" | "Page.navigate"
             ))
     );
+    // Ordinary non-extension blob/filesystem URLs remain allowed.
+    for url in [
+        "blob:https://example.com/blob-id",
+        "filesystem:https://example.com/temporary/page",
+    ] {
+        assert_eq!(
+            client
+                .result("Page.navigate", json!({"url": url}), Some(&session))
+                .await,
+            json!({"frameId": "A"})
+        );
+    }
     harness.finish().await;
 }
 
