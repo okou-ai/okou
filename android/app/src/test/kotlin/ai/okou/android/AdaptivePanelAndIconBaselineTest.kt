@@ -601,6 +601,8 @@ class AdaptivePanelAndIconBaselineTest {
     fun trailingDisclosureIconsMatchThreeMaterial3HostTiers() {
         val policy = ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
         val policyTitle = "Connector account with a long wrapping headline for bounds"
+        val wrappingArtifactTitle = "Quarterly release notes document with wrapping headline text"
+        val artifactTitle = mutableStateOf(wrappingArtifactTitle)
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.width(360.dp)) {
@@ -645,7 +647,7 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                     Box(Modifier.fillMaxWidth().testTag("artifact-card-host")) {
                         MessageArtifactCard(
-                            title = "Quarterly release notes document with wrapping headline text",
+                            title = artifactTitle.value,
                             link = "/artifacts/report.md",
                             turnKey = "turn-1",
                             actions =
@@ -701,41 +703,18 @@ class AdaptivePanelAndIconBaselineTest {
         assertDpEquals(16f, (policyLabel.left - policyBounds.left).value)
         assertDpEquals(52f, (policyBounds.right - policyLabel.right).value)
 
-        val artifactHost = compose.onNodeWithTag("artifact-card-host").getUnclippedBoundsInRoot()
-        val artifactTitle =
+        val artifactHost = compose.onNodeWithTag("artifact-card-host")
+        val wrappingTitle =
             compose
-                .onNodeWithText(
-                    "Quarterly release notes document with wrapping headline text",
-                    useUnmergedTree = true,
-                )
+                .onNodeWithText(wrappingArtifactTitle, useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
-        assertDpEquals(44f, (artifactHost.right - artifactTitle.right).value)
-    }
+        assertDpEquals(
+            44f,
+            (artifactHost.getUnclippedBoundsInRoot().right - wrappingTitle.right).value,
+        )
 
-    @Test
-    fun artifactCardUsesSharedHeaderAndSupportingChevronTint() {
-        compose.setContent {
-            OkouTheme(false) {
-                Box(Modifier.width(360.dp).testTag("artifact-card-host")) {
-                    MessageArtifactCard(
-                        title = "Release notes",
-                        link = "/artifacts/report.md",
-                        turnKey = "turn-1",
-                        actions =
-                            ChatArtifactActions(
-                                open = { _, _ -> },
-                                restoreKey = null,
-                                restored = {},
-                            ),
-                    )
-                }
-            }
-        }
-
-        compose
-            .onNodeWithTag("artifact-card-host")
-            .assertWidthIsEqualTo(360.dp)
-            .assertHeightIsEqualTo(60.dp)
+        compose.runOnIdle { artifactTitle.value = "Release notes" }
+        artifactHost.assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(60.dp)
         val titleStyle =
             textStyleOf(compose.onNodeWithText("Release notes", useUnmergedTree = true))
         assertEquals(14.sp, titleStyle.fontSize)
