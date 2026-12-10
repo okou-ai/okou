@@ -214,6 +214,7 @@ internal fun HistoryMarkdown(
     actionContext: ConversationActionContext? = null,
     restoreLinkReply: (() -> Unit)? = null,
     readOnlyLabels: Boolean = false,
+    onHighlightedContainer: Boolean = false,
 ) {
     val readOnlyImageLabel = if (readOnlyLabels) stringResource(R.string.artifact_image) else null
     key(
@@ -326,7 +327,7 @@ internal fun HistoryMarkdown(
             compactReply,
             findImage,
             code = code,
-            parentHighlighted = whole?.target?.highlighted == true,
+            parentHighlighted = whole?.target?.highlighted == true || onHighlightedContainer,
         )
     }
 }

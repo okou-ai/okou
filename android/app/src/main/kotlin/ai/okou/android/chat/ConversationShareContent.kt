@@ -167,6 +167,7 @@ internal fun ConversationShareMessage(
                                 artifactTurnKey = message.id,
                                 compactReply = true,
                                 readOnlyLabels = true,
+                                onHighlightedContainer = selected,
                             )
                         } else {
                             Text(

@@ -113,8 +113,10 @@ class ConversationShareMessageTest {
         compose.onNodeWithText("Spec", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Flow", useUnmergedTree = true).assertIsDisplayed()
         compose
-            .onNodeWithText("Note\tNested", substring = true, useUnmergedTree = true)
+            .onNodeWithTag("conversation_markdown_quote", useUnmergedTree = true)
             .assertIsDisplayed()
+        compose.onNodeWithText("Note", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Nested", useUnmergedTree = true).assertIsDisplayed()
         compose
             .onNodeWithText("(https://example.org/", substring = true, useUnmergedTree = true)
             .assertDoesNotExist()
