@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.14.0](https://github.com/okou-ai/okou/compare/api-v3.13.0...api-v3.14.0) (2026-12-10)
+
+
+### Features
+
+* **api:** check sent gmail threads for bounces ([#55378](https://github.com/okou-ai/okou/issues/55378)) ([f24ca93](https://github.com/okou-ai/okou/commit/f24ca93b5c66944aa21da26600063cb377f41e5f))
+* support expensify partner oauth with local connector accounts ([#55379](https://github.com/okou-ai/okou/issues/55379)) ([8876ecc](https://github.com/okou-ai/okou/commit/8876eccb0c9df5993f3eb7e64b52ee991521e159))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.12.0
+    * @okouai/connectors bumped to 3.32.0
+    * @okouai/core bumped to 8.934.0
+    * @okouai/db bumped to 3.7.0
+    * @okouai/pi-agent-runtime bumped to 1.54.13
+
 ## [3.13.0](https://github.com/okou-ai/okou/compare/api-v3.12.1...api-v3.13.0) (2026-12-10)
 
 

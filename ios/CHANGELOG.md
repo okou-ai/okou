@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.4](https://github.com/okou-ai/okou/compare/ios-v0.92.3...ios-v0.92.4) (2026-12-10)
+
+
+### Refactoring
+
+* remove ios chat image stacks feature switch ([#55416](https://github.com/okou-ai/okou/issues/55416)) ([9b644aa](https://github.com/okou-ai/okou/commit/9b644aaf23919dfa67284f2d3ae2b6a40396b4ca))
+
 ## [0.92.3](https://github.com/okou-ai/okou/compare/ios-v0.92.2...ios-v0.92.3) (2026-12-10)
 
 

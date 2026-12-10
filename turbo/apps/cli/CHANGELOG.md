@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.4.0](https://github.com/okou-ai/okou/compare/cli-v11.3.7...cli-v11.4.0) (2026-12-10)
+
+
+### Features
+
+* **cli:** attach managed browsers through runner rpc ([#55413](https://github.com/okou-ai/okou/issues/55413)) ([485c9f4](https://github.com/okou-ai/okou/commit/485c9f4b3dd9c293f62e9b257235a55f5e130db1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.12.0
+    * @okouai/connectors bumped to 3.32.0
+    * @okouai/core bumped to 8.934.0
+    * @okouai/pi-agent-runtime bumped to 1.54.13
+
 ## [11.3.7](https://github.com/okou-ai/okou/compare/cli-v11.3.6...cli-v11.3.7) (2026-12-10)
 
 
