@@ -2,7 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ProjectNameLimit
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -51,6 +54,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 private const val SecondProject = "44444444-4444-4444-8444-555555555555"
 private const val LongProjectName =
@@ -167,6 +171,62 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.onNodeWithText("Research").assertIsDisplayed()
         input.assertIsDisplayed()
         hint.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun pickerAndUnconfirmedProjectNameSurviveActivityRecreation() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        app.contextGate.countDown()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val newProject = compose.onNodeWithText("New Project")
+        val name =
+            compose.onNode(
+                hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")),
+            )
+        val useName = compose.onNodeWithText("Use this name")
+
+        hint.performClick()
+        newProject.assertIsDisplayed()
+        compose.activityRule.scenario.recreate()
+        newProject.assertIsDisplayed().performClick()
+
+        val rawName = "a".repeat(ComposerProjectNameInputLimit)
+        name.performTextReplacement(rawName)
+        name.performTextReplacement(rawName + "b")
+        name.assertTextContains(rawName)
+        val selection = TextRange(4)
+        name.performTextInputSelection(selection)
+        useName.performClick()
+        val lengthError = app.getString(R.string.chat_project_name_too_long, ProjectNameLimit)
+        compose.onNodeWithText(lengthError).assertIsDisplayed()
+
+        // MainActivity enforces the shared, whole-Bundle budget during recreation.
+        compose.activityRule.scenario.recreate()
+        name.assertTextContains(rawName)
+        assertEquals(
+            selection,
+            name.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        compose.onNodeWithText(lengthError).assertIsDisplayed()
+
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+        compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        name.assertDoesNotExist()
+        assertDestination("Outside Projects")
+
+        hint.performClick()
+        newProject.performClick()
+        assertEquals("", name.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.onNodeWithText(lengthError).assertDoesNotExist()
+        name.performTextInput("Interviews")
+        useName.performClick()
+        name.assertDoesNotExist()
+        assertDestination("Interviews")
+        compose.activityRule.scenario.recreate()
+        name.assertDoesNotExist()
+        assertDestination("Interviews")
     }
 
     @Test

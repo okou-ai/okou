@@ -16,6 +16,7 @@ import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
@@ -143,6 +144,54 @@ internal fun rememberForYouCardPositions() =
 @Composable
 internal fun rememberForYouEditorState() =
     rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
+
+internal sealed interface ComposerDestinationPanel {
+    data object Picker : ComposerDestinationPanel
+
+    data class NewProject(val editor: ProjectCreationEditor) : ComposerDestinationPanel
+}
+
+private val ComposerDestinationPanelSaver =
+    listSaver<ComposerDestinationPanel?, Any>(
+        save = { panel ->
+            when (panel) {
+                null -> emptyList()
+                ComposerDestinationPanel.Picker -> listOf(true)
+                is ComposerDestinationPanel.NewProject -> {
+                    val field = panel.editor.field
+                    val name = field.input.text.toString()
+                    listOf(
+                        name,
+                        field.focusedSelection.start,
+                        field.focusedSelection.end,
+                        field.overlongSubmission == name.trim(),
+                    )
+                }
+            }
+        },
+        restore = { saved ->
+            when (val name = saved.firstOrNull()) {
+                true -> ComposerDestinationPanel.Picker
+                is String -> {
+                    val editor = ProjectCreationEditor(restoreFocus = false, initialName = name)
+                    editor.field.focusedSelection = TextRange(saved[1] as Int, saved[2] as Int)
+                    if (saved[3] == true) editor.field.submitProjectName()
+                    ComposerDestinationPanel.NewProject(editor)
+                }
+                else -> null
+            }
+        },
+    )
+
+@Composable
+internal fun rememberComposerDestinationPanel(
+    targetKey: String,
+): MutableState<ComposerDestinationPanel?> =
+    key(targetKey) {
+        rememberSaveable(stateSaver = ComposerDestinationPanelSaver) {
+            mutableStateOf<ComposerDestinationPanel?>(null)
+        }
+    }
 
 internal data class UploadedAttachmentReturn(
     val selection: TextRange,
