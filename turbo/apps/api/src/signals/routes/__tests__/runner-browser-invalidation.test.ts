@@ -16,6 +16,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { browserRoutes } from "../browser";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { runnerBrowserRoutes } from "../runner-browser";
@@ -28,6 +29,7 @@ import {
   START,
 } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 
@@ -148,7 +150,7 @@ test(
       isolatePg: true,
     });
     const cron = cronApp(cronBrowserReconcileContract);
-    const { owned, start } = await fixtures.fixture();
+    const { owned, start, provider } = await fixtures.fixture();
     const first = await start();
     const sibling = await start();
     const instanceId = activeInstance(await fixtures.open(first));
@@ -157,6 +159,10 @@ test(
     mockNow(START + 9 * MINUTE);
     expect(activeInstance(await fixtures.renew(sibling))).toBe(instanceId);
     mockNow(START + 11 * MINUTE);
+    const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
+    provider.native.beforeCloseWindowReply = () => {
+      invalidationsBeforeClose.push(invalidations());
+    };
     const result = await accept(
       cron.reconcile({
         headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
@@ -165,6 +171,9 @@ test(
     );
 
     expect(result.body).toMatchObject({ stopped: 0, errors: 0 });
+    expect(invalidationsBeforeClose).toStrictEqual([
+      [invalidation(owned.runnerGroup, first.runId, instanceId)],
+    ]);
     expect(invalidations()).toStrictEqual([
       invalidation(owned.runnerGroup, first.runId, instanceId),
     ]);
@@ -223,12 +232,20 @@ test(
     const instanceId = activeInstance(await fixtures.open(first));
 
     mockNow(START + 11 * MINUTE);
-    expect(activeInstance(await fixtures.open(first))).not.toBe(instanceId);
+    const replacement = activeInstance(await fixtures.open(first));
+    expect(replacement).not.toBe(instanceId);
 
     expect(provider.stoppedSessionIds.size).toBe(1);
-    expect(invalidations()).toContainEqual(
+    const emitted = invalidations();
+    expect(emitted).toContainEqual(
       invalidation(owned.runnerGroup, sibling.runId, instanceId),
     );
+    expect(emitted).toContainEqual(
+      invalidation(owned.runnerGroup, first.runId, instanceId),
+    );
+    for (const message of emitted) {
+      expect(message.payload).toMatchObject({ instanceId });
+    }
   },
 );
 
@@ -258,5 +275,56 @@ test(
       invalidation(owned.runnerGroup, first.runId, null),
     ]);
     expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
+  },
+);
+
+test(
+  "skips Browser invalidation when deleting a chat whose Run never started",
+  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { owned } = await fixtures.fixture();
+    await bdd.updatePersonalInstructions(
+      owned.actor,
+      `Pending Browser hold ${randomUUID()}`,
+    );
+    const pendingHold = holdDownloadSigning(context);
+    const clientEventId = randomUUID();
+    const sent = await chats.requestSendEvent(
+      owned.actor,
+      {
+        prompt: "Stay pending before Runner dispatch",
+        clientEventId,
+        model: owned.model,
+      },
+      [201],
+    );
+    if (sent.status !== 201) {
+      throw new Error("Expected the chat send to be accepted");
+    }
+    await pendingHold.waitForPending();
+    const { events } = await chats.listThreadEvents(
+      owned.actor,
+      sent.body.threadId,
+    );
+    const runId = events.find((event) => {
+      return event.revokesEventId === clientEventId;
+    })?.runId;
+    if (!runId) {
+      throw new Error("Expected a committed pending Run id");
+    }
+    await expect(
+      runs.readThreadRunOutcome(owned.actor, sent.body.threadId, runId),
+    ).resolves.toMatchObject({ status: "pending" });
+
+    const deleted = await chats.requestDeleteThread(
+      owned.actor,
+      sent.body.threadId,
+      [204],
+    );
+    pendingHold.release();
+    await flushWaitUntilForTest();
+
+    expect(deleted.status).toBe(204);
+    expect(invalidations()).toStrictEqual([]);
   },
 );

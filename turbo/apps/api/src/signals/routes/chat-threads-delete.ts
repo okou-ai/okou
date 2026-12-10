@@ -78,7 +78,8 @@ const deleteAndCleanUp$ = command(
     await publishBrowserInvalidationsForRuns(
       result.cancelledRuns.filter((run) => {
         return (
-          run.previousStatus === "running" || run.runnerCancellationChanged
+          run.runnerCancellationChanged &&
+          (run.alreadyCancelled || run.previousStatus === "running")
         );
       }),
       null,

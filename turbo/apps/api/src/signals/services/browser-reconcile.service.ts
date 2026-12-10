@@ -580,8 +580,7 @@ const retireBrowserWindow$ = command(
       return "unchanged";
     }
     const { connection, nativeMissing } = observed;
-    const claimingRetirement = current.state === "active";
-    if (claimingRetirement) {
+    if (current.state === "active") {
       const closing = await set(
         claimBrowserWindowRetirement$,
         { ...target, window: current, connection, nativeMissing },
@@ -601,6 +600,10 @@ const retireBrowserWindow$ = command(
         primaryWindowId: current.primaryWindowId,
         nativeMissing,
       });
+      // Notify before release so a replacement window on the same instance cannot race it.
+      if (target.threadId !== null) {
+        await set(publishBrowserRunnerInvalidation$, owner, signal);
+      }
     }
     if (connection && !nativeMissing) {
       progress.phase = "close-native-window";
@@ -639,9 +642,6 @@ const retireBrowserWindow$ = command(
       primaryWindowId: current.primaryWindowId,
     });
     if (target.threadId !== null) {
-      if (!claimingRetirement) {
-        await set(publishBrowserRunnerInvalidation$, owner, signal);
-      }
       progress.phase = "publish-window-change";
       await publishBrowserSessionChangedSafely(profile.userId, {
         threadId: current.chatThreadId,

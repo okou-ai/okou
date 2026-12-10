@@ -154,12 +154,14 @@ export async function publishBrowserInvalidationsForRuns(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
-  for (let offset = 0; offset < recipients.length; offset += BATCH_SIZE) {
+  const targets = recipients.filter(
+    (run): run is { readonly runId: string; readonly runnerGroup: string } => {
+      return Boolean(run.runnerGroup);
+    },
+  );
+  for (let offset = 0; offset < targets.length; offset += BATCH_SIZE) {
     await joinAll(
-      recipients.slice(offset, offset + BATCH_SIZE).map(async (run) => {
-        if (run.runnerGroup === null) {
-          return;
-        }
+      targets.slice(offset, offset + BATCH_SIZE).map(async (run) => {
         const notification = { runId: run.runId, instanceId };
         const published = await settle(
           publishBrowserInvalidationToRunnerGroup(

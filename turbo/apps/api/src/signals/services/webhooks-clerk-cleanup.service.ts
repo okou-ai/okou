@@ -349,8 +349,10 @@ export const cleanupClerkBannedUser$ = command(
       }),
       signal,
     );
+    // Keep runner invalidation inside the post-commit boundary observed below.
+    const notifySignal = new AbortController().signal;
     await joinAll([
-      publishBrowserInvalidationsForRuns(cancelled, null, signal),
+      publishBrowserInvalidationsForRuns(cancelled, null, notifySignal),
       ...cancelled.map((run) => {
         return publishCancelBestEffort(run.runnerGroup, run.runId);
       }),
