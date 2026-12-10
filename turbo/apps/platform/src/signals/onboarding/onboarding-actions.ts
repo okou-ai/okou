@@ -18,7 +18,15 @@ import { resolvePlatformEnvironment } from "../../lib/platform-host.ts";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { apiClient$ } from "../api-client.ts";
 import { browserTimeZone$ } from "../locale-formatters.ts";
-import { invalidateUserModels$ } from "../external/user-models.ts";
+import { invalidateUserModels$, userModels$ } from "../external/user-models.ts";
+import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
+import { rootSignal$ } from "../root-signal.ts";
+import {
+  onboardingPrefill$,
+  createOnboardingPrefillDraft$,
+} from "./onboarding-prefill.ts";
 import {
   onboardingStatus$,
   reloadOnboardingStatus$,
@@ -272,12 +280,98 @@ export const runOnboardingRequest$ = command(
   },
 );
 
+/** The UUID changes where the draft comes from, not the prompt step or its controls. */
+const runPrefillOnboardingRequest$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    const prefill = get(onboardingPrefill$);
+    if (!prefill) {
+      throw new DOMException("Prefill changed", "AbortError");
+    }
+    const { prompt: task, files } = get(onboardingDraft$);
+    const prompt =
+      task + get(onboardingPromptOutputs$).map(onboardingOutputSuffix).join("");
+    if (prompt.length > MARKETING_HANDOFF_PROMPT_MAX_CHARS) {
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.sourcesFirst.prompt.tooLong;
+        }),
+      );
+    }
+    if (
+      get(hasUnresolvedOnboardingPastedFiles$) ||
+      (!task.trim() && !files.length)
+    ) {
+      return;
+    }
+    const model = prefill.manifest?.model;
+    if (model) {
+      const models = await get(userModels$);
+      signal.throwIfAborted();
+      if (
+        !models.models.some((choice) => {
+          return choice.id === model && isV2ModelAvailable(choice);
+        })
+      ) {
+        throw new Error(
+          i18n.t(($) => {
+            return $.chat.composer.selectedModelUnavailableToast;
+          }),
+        );
+      }
+    }
+    const status = await get(onboardingStatus$);
+    signal.throwIfAborted();
+    if (prefill !== get(onboardingPrefill$)) {
+      throw new DOMException("Prefill changed", "AbortError");
+    }
+    if (status.needsOnboarding) {
+      await set(completeOnboarding$, signal);
+    }
+    const draft = await set(createOnboardingPrefillDraft$, files, signal);
+    const mentions = (prefill.manifest?.connector ?? "")
+      .split(",")
+      .filter(Boolean)
+      .map((slug) => {
+        return `[$${slug}](app://${slug})`;
+      });
+    const sent = await set(
+      sendNewThread$,
+      {
+        prompt: [prompt, ...mentions].filter(Boolean).join(" "),
+        draft,
+        preserveWorkspaceDraft: true,
+        modelSelection: model
+          ? {
+              selectedModel: isAutoSelectedModel(model) ? null : model,
+              modelSettings: {},
+            }
+          : null,
+        generationTemplate: undefined,
+        routeSearchParams: new URLSearchParams(),
+      },
+      get(rootSignal$),
+    );
+    signal.throwIfAborted();
+    if (!sent) {
+      throw new Error(
+        i18n.t(($) => {
+          return $.onboarding.prefillSendFailed;
+        }),
+      );
+    }
+  },
+);
+
 /**
  * Combines the edited task and selected format only at submission. Capture
  * both before completion so the editable draft stays intact during handoff.
  */
 export const runPromptOnboarding$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    if (get(searchParams$).has("prefill")) {
+      await set(runPrefillOnboardingRequest$, signal);
+      return;
+    }
     const { prompt } = get(onboardingDraft$);
     const output = get(onboardingPromptOutputs$);
     const template = get(searchParams$).get("handoff")

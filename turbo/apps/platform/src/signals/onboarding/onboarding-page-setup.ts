@@ -20,6 +20,7 @@ import {
 import { capturePaidOnboardingStepViewed$ } from "../bootstrap/paid-funnel-telemetry.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { sendEvent$ } from "../marketing/events.ts";
+import { loadOnboardingPrefill$ } from "./onboarding-prefill.ts";
 
 /**
  * The prompt handoff: a visitor who brings a prompt of their own tries it on
@@ -29,25 +30,28 @@ export const setupOnboardingPromptPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const searchParams = get(searchParams$);
 
+    const isPrefill = searchParams.has("prefill");
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
     // Legacy prompt links provision a workspace. Hash handoffs also preserve
     // an invited member's task while they complete their personal onboarding.
-    if (!status.needsOnboarding) {
+    if (!isPrefill && !status.needsOnboarding) {
       set(continueToPromptOrHome$, searchParams);
       return;
     }
-    if (await set(trySkipOnboarding$, signal)) {
+    if (!isPrefill && (await set(trySkipOnboarding$, signal))) {
       return;
     }
-    if (!status.isAdmin && !searchParams.get("handoff")) {
+    if (!isPrefill && !status.isAdmin && !searchParams.get("handoff")) {
       set(continueToPromptOrHome$, searchParams);
       return;
     }
 
-    const handoff = await set(loadMarketingHandoff$, signal);
+    const handoff = isPrefill
+      ? await set(loadOnboardingPrefill$, signal)
+      : await set(loadMarketingHandoff$, signal);
     signal.throwIfAborted();
-    if (searchParams.get("handoff") && !handoff) {
+    if (!isPrefill && searchParams.get("handoff") && !handoff) {
       set(detachedNavigateTo$, ROUTES.onboarding, {
         searchParams: get(searchParams$),
         replace: true,
@@ -55,10 +59,14 @@ export const setupOnboardingPromptPage$ = command(
       return;
     }
     set(subscribeBuiltinConnectorChanges$, signal);
-    if (set(claimSourcesFirstStartEvent$)) {
+    if (status.needsOnboarding && set(claimSourcesFirstStartEvent$)) {
       set(sendEvent$, "onboarding-start");
     }
-    set(hydrateOnboardingRoute$, searchParams, handoff?.manifest);
+    set(
+      hydrateOnboardingRoute$,
+      isPrefill ? new URLSearchParams() : searchParams,
+      handoff?.manifest ?? (isPrefill ? { prompt: "", files: [] } : undefined),
+    );
     signal.addEventListener(
       "abort",
       () => {

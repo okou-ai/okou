@@ -10,6 +10,7 @@ import {
   MARKETING_HANDOFF_PROMPT_MAX_CHARS,
 } from "@okouai/api-contracts/validators/marketing-handoffs";
 import { useTranslation } from "react-i18next";
+import { onboardingPrefill$ } from "../../signals/onboarding/onboarding-prefill.ts";
 import { runPromptOnboarding$ } from "../../signals/onboarding/onboarding-actions.ts";
 import { onboardingMakeConnectorSlugs$ } from "../../signals/onboarding/onboarding-connector-items.ts";
 import {
@@ -178,8 +179,16 @@ function OnboardingPromptFeedback({
   const characterCount = useGet(onboardingPromptCharacterCount$);
   const tooLong = useGet(onboardingPromptTooLong$);
   const pasteRejection = useGet(onboardingPasteRejection$);
+  const prefill = useGet(onboardingPrefill$);
   return (
     <>
+      {prefill && !prefill.manifest && (
+        <p role="alert" className="text-sm text-destructive">
+          {t(($) => {
+            return $.onboarding.prefillUnavailable;
+          })}
+        </p>
+      )}
       <p
         id="onboarding-prompt-count"
         role="status"
