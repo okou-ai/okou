@@ -1,5 +1,6 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import type { CodexDeviceAuthMode } from "@okouai/api-contracts/contracts/codex-device-auth";
+import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
@@ -885,6 +886,7 @@ interface ImportedCodexPasteArgs {
     readonly tokenExpiresAt: Date | null;
     readonly workspaceName: string | null;
     readonly planType: string | null;
+    readonly modelAccess?: ModelProviderSubscriptionModelAccess;
     readonly subscriptionResetPeriod?: string | null;
     readonly subscriptionNextResetAt?: Date | null;
   };

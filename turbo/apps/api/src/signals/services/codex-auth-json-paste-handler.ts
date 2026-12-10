@@ -14,6 +14,7 @@ import {
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
 import { logger } from "../../lib/log";
+import type { ModelProviderSubscriptionModelAccess } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { settle, tapError, throwIfAbort } from "../utils";
 
 /**
@@ -36,6 +37,7 @@ type UpsertCodexProvider = (args: {
     planType: string | null;
     subscriptionResetPeriod?: string | null;
     subscriptionNextResetAt?: Date | null;
+    modelAccess?: ModelProviderSubscriptionModelAccess;
   };
 }) => Promise<
   | { provider: ModelProviderResponse; created: boolean }
@@ -113,6 +115,7 @@ export async function handleCodexAuthJsonPaste(
             planType: usageMetadata?.planType ?? parsed.planType,
             ...(usageMetadata
               ? {
+                  modelAccess: usageMetadata.modelAccess,
                   subscriptionResetPeriod:
                     usageMetadata.subscriptionResetPeriod,
                   subscriptionNextResetAt:

@@ -41,6 +41,7 @@ import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-usage.service";
+import { fetchClaudeSubscriptionModelAccess } from "./subscription-model-catalog.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
@@ -269,14 +270,18 @@ function subscriptionMetadataValues(
   // Unread Google metadata must survive a same-identity update. On insert,
   // omitting these nullable columns starts the new identity without a plan.
   const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
-  const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
+  const subscriptionUsageCache =
+    metadata?.subscriptionUsageCache ??
+    (metadata?.modelAccess ? { modelAccess: metadata.modelAccess } : null);
   return {
     planType: normalizedText(metadata?.planType) ?? missing,
     subscriptionResetPeriod:
       normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
     subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
     subscriptionUsageCache,
-    subscriptionUsageCachedAt: subscriptionUsageCache ? nowDate() : null,
+    subscriptionUsageCachedAt: metadata?.subscriptionUsageCache
+      ? nowDate()
+      : null,
   };
 }
 
@@ -369,6 +374,16 @@ function selectMutationTarget(args: {
   );
 }
 
+function retainedSubscriptionModelAccessCache(
+  cache: AccountRow["subscriptionUsageCache"],
+  previous: AccountRow["subscriptionUsageCache"] | undefined,
+): AccountRow["subscriptionUsageCache"] {
+  const priorAccess = previous?.modelAccess;
+  return cache?.modelAccess === undefined && priorAccess !== undefined
+    ? { ...cache, modelAccess: priorAccess }
+    : cache;
+}
+
 function planAccountMutation(args: {
   readonly accounts: readonly AccountRow[];
   readonly type: PersonalSubscriptionProviderType;
@@ -408,6 +423,10 @@ function planAccountMutation(args: {
     retiring: replacing ? target : null,
     values: {
       ...args.metadata,
+      subscriptionUsageCache: retainedSubscriptionModelAccessCache(
+        args.metadata.subscriptionUsageCache,
+        selected?.subscriptionUsageCache,
+      ),
       authMethod: args.authMethod,
       isActive: active,
       disconnectedAt: null,
@@ -473,11 +492,18 @@ async function resolveConnectionIdentityMetadata(
   ) {
     return args.metadata;
   }
-  const profile = await settle(
-    fetchClaudeCodeProfileMetadata({ accessToken }, signal),
-  );
+  const [profile, modelAccess] = await Promise.all([
+    settle(fetchClaudeCodeProfileMetadata({ accessToken }, signal)),
+    settle(fetchClaudeSubscriptionModelAccess({ accessToken }, signal)),
+  ]);
   signal.throwIfAborted();
-  return profile.ok ? { ...args.metadata, ...profile.value } : args.metadata;
+  return {
+    ...args.metadata,
+    ...(profile.ok ? profile.value : {}),
+    ...(modelAccess.ok && modelAccess.value !== undefined
+      ? { modelAccess: modelAccess.value }
+      : {}),
+  };
 }
 
 function invalidateAccountExpiry(

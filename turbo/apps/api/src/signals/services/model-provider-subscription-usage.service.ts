@@ -7,9 +7,16 @@ import {
   type ModelProviderResponse,
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
+import type {
+  ModelProviderSubscriptionUsageCache,
+  ModelProviderSubscriptionModelAccess,
+} from "@okouai/db/jsonb-contracts/model-provider-account";
+import {
+  subscriptionModelAccessSchema,
+  subscriptionModelAccessOnlyCache,
+} from "./subscription-model-access.service";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { number, object, string } from "zod";
 
 import {
@@ -63,6 +70,7 @@ const storedSubscriptionUsageCacheSchema = object({
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
   planType: string().nullable().optional(),
+  modelAccess: subscriptionModelAccessSchema.optional(),
   subscriptionResetPeriod: string().nullable().optional(),
   subscriptionNextResetAt: string().nullable().optional(),
   subscriptionUsage: modelProviderSubscriptionUsageSchema.nullable().optional(),
@@ -74,6 +82,7 @@ const storedSubscriptionUsageCacheSchema = object({
 });
 
 interface SubscriptionMetadata {
+  readonly modelAccess?: ModelProviderSubscriptionModelAccess;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
@@ -154,6 +163,9 @@ export function buildUsageCacheSnapshot(
   subscriptionCredits?: ModelProviderResponse["subscriptionCredits"],
 ): ModelProviderSubscriptionUsageCache {
   return {
+    ...(metadata.modelAccess !== undefined
+      ? { modelAccess: metadata.modelAccess }
+      : {}),
     accountEmail: metadata.accountEmail ?? null,
     workspaceName: metadata.workspaceName ?? null,
     planType: metadata.planType ?? null,
@@ -687,9 +699,14 @@ const persistRefreshedSubscriptionUsage$ = command(
         const write = await db
           .update(modelProviderAccounts)
           .set({
-            subscriptionUsageCache: snapshot,
+            // Optional catalog discovery can fail independently of quota reads.
+            // Preserve the last confirmed permissions instead of widening access.
+            subscriptionUsageCache: sql`COALESCE(${modelProviderAccounts.subscriptionUsageCache}, '{}'::jsonb) || ${sql.param(snapshot, modelProviderAccounts.subscriptionUsageCache)}::jsonb`,
             subscriptionUsageCachedAt: cachedAt,
-            planType: boundedText(snapshot.planType, PLAN_TYPE_MAX_LENGTH),
+            planType: boundedText(
+              snapshot.planType ?? entry.provider.planType,
+              PLAN_TYPE_MAX_LENGTH,
+            ),
             ...persistedResetColumns(snapshot),
           })
           .where(
@@ -769,6 +786,42 @@ function logRefreshProviderError(args: {
   }
 }
 
+function subscriptionModelsChanged(args: {
+  readonly previous: readonly ModelProviderResponse[];
+  readonly refreshed: readonly RefreshedProviderResult[];
+  readonly published: ReadonlyMap<string, ModelProviderResponse>;
+  readonly accounts: ReadonlyMap<
+    string,
+    PersonalSubscriptionAccountCiphertexts
+  > | null;
+}): boolean {
+  return args.refreshed.some((entry) => {
+    const prior = args.previous.find((provider) => {
+      return provider.id === entry.provider.id;
+    });
+    const previousAccess = args.accounts?.get(entry.provider.id)?.account
+      .subscriptionUsageCache?.modelAccess;
+    return (
+      prior?.planType !== args.published.get(entry.provider.id)?.planType ||
+      (entry.cacheSnapshot?.modelAccess !== undefined &&
+        JSON.stringify(previousAccess) !==
+          JSON.stringify(entry.cacheSnapshot.modelAccess))
+    );
+  });
+}
+
+function refreshedSubscriptionList(
+  result: ModelProviderListResponse,
+  cached: ReadonlyMap<string, ModelProviderResponse>,
+  refreshed?: ReadonlyMap<string, ModelProviderResponse>,
+): ModelProviderListResponse {
+  return {
+    modelProviders: result.modelProviders.map((provider) => {
+      return cached.get(provider.id) ?? refreshed?.get(provider.id) ?? provider;
+    }),
+  };
+}
+
 export const refreshPersonalModelProviderSubscriptionUsage$ = command(
   async (
     { get, set },
@@ -798,11 +851,7 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       });
 
     if (providersToRefresh.length === 0) {
-      return {
-        modelProviders: args.result.modelProviders.map((provider) => {
-          return cachedProvidersById.get(provider.id) ?? provider;
-        }),
-      };
+      return refreshedSubscriptionList(args.result, cachedProvidersById);
     }
 
     const featureSwitchContext = await get(
@@ -887,15 +936,22 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       signal,
     );
 
-    return {
-      modelProviders: args.result.modelProviders.map((provider) => {
-        return (
-          cachedProvidersById.get(provider.id) ??
-          refreshedProvidersById.get(provider.id) ??
-          provider
-        );
-      }),
-    };
+    const modelsChanged = subscriptionModelsChanged({
+      previous: args.result.modelProviders,
+      refreshed: refreshedEntries,
+      published: refreshedProvidersById,
+      accounts: prefetchedCiphertextsById,
+    });
+    if (modelsChanged) {
+      await publishPersonalModelProvidersChangedSafely(args.userId);
+      signal.throwIfAborted();
+    }
+
+    return refreshedSubscriptionList(
+      args.result,
+      cachedProvidersById,
+      refreshedProvidersById,
+    );
   },
 );
 
@@ -967,7 +1023,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       await set(writeDb$)
         .update(modelProviderAccounts)
         .set({
-          subscriptionUsageCache: null,
+          subscriptionUsageCache: subscriptionModelAccessOnlyCache(),
           subscriptionUsageCachedAt: null,
         })
         .where(
