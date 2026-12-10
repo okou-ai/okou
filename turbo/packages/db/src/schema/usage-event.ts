@@ -1,7 +1,6 @@
-import { pgTable, check, uuid, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, check, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { usageEventColumns } from "../columns/usage-event";
-import { agentRuns } from "./agent-run";
 
 /**
  * Per-event usage record for billable resources.
@@ -52,12 +51,6 @@ export const usageEvent = pgTable(
   "usage_event",
   {
     ...usageEventColumns(),
-    runId: uuid("run_id").references(
-      () => {
-        return agentRuns.id;
-      },
-      { onDelete: "no action" },
-    ),
   },
   (table) => {
     return [
@@ -74,6 +67,9 @@ export const usageEvent = pgTable(
       ),
       uniqueIndex("uq_usage_event_idempotency_key").on(table.idempotencyKey),
       index("idx_usage_event_run_id").on(table.runId),
+      index("idx_usage_event_thread_id")
+        .on(table.threadId)
+        .where(sql`${table.threadId} IS NOT NULL`),
       index("idx_usage_event_org_status").on(table.orgId, table.status),
       index("idx_usage_event_org_created").on(
         table.orgId,

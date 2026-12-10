@@ -329,17 +329,20 @@ export function createChatEventStorageSignals({
 }) {
   const persistentChatEvents$ = state<PersistedChatEvent[]>([]);
   const feedbackHistory = createResponseFeedbackHistory(persistentChatEvents$);
-  const lastUsageEventIdByRunId$ = computed(
-    (get): ReadonlyMap<string, string> => {
-      const lastUsageEventIdByRunId = new Map<string, string>();
-      for (const event of get(persistentChatEvents$)) {
-        if (event.eventType === "usage.recorded" && event.runId !== undefined) {
-          lastUsageEventIdByRunId.set(event.runId, event.id);
-        }
+  const terminatedRunIds$ = computed((get): ReadonlySet<string> => {
+    const terminated = new Set<string>();
+    for (const event of get(persistentChatEvents$)) {
+      if (
+        (event.eventType === "run.completed" ||
+          event.eventType === "run.failed" ||
+          event.eventType === "run.cancelled") &&
+        event.runId !== undefined
+      ) {
+        terminated.add(event.runId);
       }
-      return lastUsageEventIdByRunId;
-    },
-  );
+    }
+    return terminated;
+  });
   const optimisticEvents$ = createOptimisticChatEventsForThread(threadId);
   const hasOptimisticUserMessage$ = computed((get): boolean => {
     return get(optimisticEvents$).some((entry) => {
@@ -428,7 +431,7 @@ export function createChatEventStorageSignals({
   return {
     chatEvents$,
     newResponseRunIds$: feedbackHistory.newResponseRunIds$,
-    lastUsageEventIdByRunId$,
+    terminatedRunIds$,
     hasOptimisticUserMessage$,
     serverRunState$,
     initializeIndexedDbEvents$,

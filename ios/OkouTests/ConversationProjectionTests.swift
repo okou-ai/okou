@@ -345,8 +345,8 @@ final class ConversationProjectionTests: XCTestCase {
 
     let failedRows = projectedRows()
     let partialActions = failedRows.contains { row in
-      if case .message(let message, _, _, _, _, false, true, _) = row.content {
-        return message.id == ConversationHistoryFixture.id(3)
+      if case .usage(_, let answer) = row.content {
+        return answer?.id == ConversationHistoryFixture.id(3)
       }
       return false
     }

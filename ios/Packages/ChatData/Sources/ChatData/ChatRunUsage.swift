@@ -27,7 +27,7 @@ public struct ChatRunUsage: Decodable, Equatable, Sendable {
 
 extension ChatSync {
   public func runUsage(threadID: String, runIDs: [String]) async throws -> [String: ChatRunUsage] {
-    struct Body: Encodable { let runIds: [String] }
+    struct Body: Encodable { let chatEventIds: [String] }
     struct Response: Decodable, Sendable {
       struct Run: Decodable, Sendable {
         let runId: String
@@ -41,7 +41,7 @@ extension ChatSync {
     }
     let response: Response = try await client.request(
       "/api/chat-threads/\(threadID)/usage", method: "POST",
-      body: JSONEncoder().encode(Body(runIds: ids)))
+      body: JSONEncoder().encode(Body(chatEventIds: ids)))
     var result: [String: ChatRunUsage] = [:]
     for run in response.runs {
       guard ids.contains(run.runId), result[run.runId] == nil, run.usage.isValid else {

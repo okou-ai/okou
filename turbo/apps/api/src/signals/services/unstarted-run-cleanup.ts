@@ -8,7 +8,6 @@ export function unacceptedAccountCleanupCondition() {
   const query = new QueryBuilder();
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
-    gte(query.select({ count: count() }).from(sql`unaccepted_run_billing`), 0),
     gte(
       query
         .select({ count: count() })

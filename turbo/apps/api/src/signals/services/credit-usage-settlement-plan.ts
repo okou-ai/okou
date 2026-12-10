@@ -1,4 +1,3 @@
-import { isPlatformPaidPolicy } from "./platform-paid-run.service";
 import {
   usageSnapshotCondition,
   type PendingUsageSnapshot,
@@ -15,6 +14,7 @@ import { LOW_CREDIT_EMAIL_ALERT_THRESHOLD_CREDITS } from "./credit-low-balance-t
 import type {
   PricedUsageEvent,
   ProcessOrgUsageEventsResult,
+  SettledUsageThreadTarget,
   SettlementWorkObservation,
 } from "./credit-usage-pricing";
 
@@ -41,9 +41,7 @@ export function settlementObservation(pricingRows: number) {
 export function planUsageCharges(events: readonly PricedUsageEvent[]) {
   const byUser = new Map<string, number>();
   const outcomes = events.map((event) => {
-    const creditsCharged = isPlatformPaidPolicy(event.record.creditChargePolicy)
-      ? 0
-      : event.grossCredits;
+    const creditsCharged = event.grossCredits;
     byUser.set(
       event.record.userId,
       (byUser.get(event.record.userId) ?? 0) + creditsCharged,
@@ -254,6 +252,23 @@ export function settlementDefaultPlan(
     : null;
 }
 
+function settledThreadTargets(
+  events: readonly PricedUsageEvent[],
+): readonly SettledUsageThreadTarget[] {
+  const byKey = new Map<string, SettledUsageThreadTarget>();
+  for (const event of events) {
+    const threadId = event.record.threadId;
+    if (!threadId) {
+      continue;
+    }
+    const key = `${event.record.userId}:${threadId}`;
+    if (!byKey.has(key)) {
+      byKey.set(key, { userId: event.record.userId, threadId });
+    }
+  }
+  return [...byKey.values()];
+}
+
 export function settlementReceipt(
   orgId: string,
   events: readonly PricedUsageEvent[],
@@ -271,13 +286,7 @@ export function settlementReceipt(
   const availableBefore = Math.max(args.afterCredits + args.amount, 0);
   return {
     sharedCreditsCharged: args.amount,
-    runIds: [
-      ...new Set(
-        events.flatMap((event) => {
-          return event.record.runId ? [event.record.runId] : [];
-        }),
-      ),
-    ],
+    threadTargets: settledThreadTargets(events),
     lowBalanceAlert:
       args.amount > 0 &&
       availableBefore > threshold &&
@@ -349,5 +358,10 @@ export function orgDebitPlan(
 export function emptySettlementReceipt(
   work: SettlementWorkObservation,
 ): ProcessOrgUsageEventsResult {
-  return { sharedCreditsCharged: 0, runIds: [], lowBalanceAlert: null, work };
+  return {
+    sharedCreditsCharged: 0,
+    threadTargets: [],
+    lowBalanceAlert: null,
+    work,
+  };
 }

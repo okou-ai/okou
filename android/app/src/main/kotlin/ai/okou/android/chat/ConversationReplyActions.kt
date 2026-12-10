@@ -96,13 +96,13 @@ internal fun HistoryMessage.hasCopyableReplyText(): Boolean = blocks.any { block
 internal fun hasVisibleReplyActions(
     reply: HistoryMessage?,
     canShare: Boolean,
-    usageHint: String?,
+    usageRunId: String?,
     usageResult: RunUsageResult?,
     debugRunId: String? = null,
 ): Boolean {
     val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val credits = usageResult?.usage?.totalCredits
-    val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
+    val waiting = usageRunId != null && usageResult == null
     return debugRun != null ||
         reply?.hasCopyableReplyText() == true ||
         canShare ||
@@ -117,7 +117,7 @@ internal fun ConversationReplyActions(
     onCopyFeedback: (CopyFeedbackNotice) -> Unit,
     onShare: (() -> Boolean)?,
     shareOpened: Boolean,
-    usageHint: String?,
+    usageRunId: String?,
     usageResult: RunUsageResult?,
     onUsage: () -> Unit,
     usageOpened: Boolean,
@@ -127,7 +127,7 @@ internal fun ConversationReplyActions(
     val debugRun = debugRunId?.takeIf { it.isNotBlank() }
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
-    val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
+    val waiting = usageRunId != null && usageResult == null
     if (debugRun == null && copy == null && onShare == null && credits == null && !waiting) return
 
     val shareFocus = remember { FocusRequester() }
@@ -273,7 +273,7 @@ internal fun ConversationReplyActions(
                         .padding(start = ReplyActionStartInset, end = UsageEndPadding),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (rememberPreparationSkeleton(true, usageHint)) {
+                    if (rememberPreparationSkeleton(true, usageRunId)) {
                         ChatSkeletonBlock(
                             Modifier.fillMaxWidth()
                                 .height(ButtonDefaults.ExtraSmallIconSize)

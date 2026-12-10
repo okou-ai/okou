@@ -1,6 +1,4 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { builtInGenerationJobs } from "@okouai/db/schema/built-in-generation-job";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { usageEventHourlyRollup } from "@okouai/db/schema/usage-event-hourly-rollup";
 import { command } from "ccstate";
@@ -20,7 +18,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { array, boolean, int, number, object, string, uuid } from "zod";
+import { boolean, int, number, object, string } from "zod";
 
 import {
   parseRawRows,
@@ -80,7 +78,6 @@ const compactionRowSchema = object({
   quantity: integerTextSchema,
   creditsCharged: integerTextSchema,
   reconciled: boolean(),
-  observedRunIds: array(uuid()).max(USAGE_EVENT_COMPACTION_RAW_SEED_LIMIT),
 });
 
 // The explicit null order matches a reverse scan of the deployed
@@ -110,108 +107,29 @@ function eligibleRawPredicate(cutoff: string): SQL {
   )}`;
 }
 
-function billingGrainColumns(alias: string): SQL {
-  const source = sql.identifier(alias);
-  return sql`${source}.billing_run_id, ${source}.billing_anchor_at, ${source}.billing_context`;
-}
-
-function physicalGrainColumns(alias: string): SQL {
-  const source = sql.identifier(alias);
+function rollupGrainColumns(aliasName: string): SQL {
+  const source = sql.identifier(aliasName);
   return sql`
     ${source}.processed_hour,
     ${source}.org_id,
     ${source}.user_id,
-    ${source}.run_id,
-    ${billingGrainColumns(alias)},
+    ${source}.thread_id,
     ${source}.kind,
     ${source}.provider,
     ${source}.category
   `;
 }
 
-function physicalGrainOrder(alias: string): SQL {
-  const source = sql.identifier(alias);
+function rollupGrainOrder(aliasName: string): SQL {
+  const source = sql.identifier(aliasName);
   return sql`
     ${source}.processed_hour ASC,
     ${source}.org_id ASC,
     ${source}.user_id ASC,
-    ${source}.run_id ASC NULLS FIRST,
-    ${source}.billing_run_id ASC NULLS FIRST,
-    ${source}.billing_anchor_at ASC NULLS FIRST,
-    ${source}.billing_context ASC,
+    ${source}.thread_id ASC NULLS FIRST,
     ${source}.kind ASC,
     ${source}.provider ASC,
     ${source}.category ASC
-  `;
-}
-
-// Read bounded candidate identities. Ordinary mutation/FK checks arbitrate
-// deletion; no parent or ledger rows are locked before the actual consumption.
-function retainedIdentityCtes(args: {
-  readonly cutoff: string;
-  readonly rawSeedLimit: number;
-}): SQL {
-  return sql`
-    raw_candidates AS MATERIALIZED (
-      SELECT event.id, event.run_id, event.billing_run_id, event.billing_context
-      FROM ${usageEvent} ${event}
-      WHERE ${eligibleRawPredicate(args.cutoff)}
-      ORDER BY ${oldestProcessedEventOrder}
-      LIMIT ${args.rawSeedLimit}
-    ),
-    retained_runs AS MATERIALIZED (
-      SELECT id, org_id, user_id, created_at, trigger_source, chat_thread_id, status, completed_at
-      FROM ${agentRuns}
-      WHERE id IN (
-        SELECT COALESCE(billing_run_id, run_id) FROM raw_candidates
-      )
-      ORDER BY id
-    ),
-    retained_attributions AS MATERIALIZED (
-      SELECT run_id, org_id, user_id, run_started_at
-      FROM ${billingRunAttribution}
-      WHERE run_id IN (
-        SELECT COALESCE(candidate.billing_run_id, candidate.run_id)
-        FROM raw_candidates candidate
-        WHERE candidate.run_id IS NULL OR candidate.run_id IN (SELECT id FROM retained_runs)
-      )
-      ORDER BY run_id
-    )
-  `;
-}
-
-// Legacy raw facts may predate canonical capture. Populate only missing
-// identities from this batch's retained live Runs; an existing canonical row
-// remains authoritative even after content deletion. No timestamp round trip.
-function capturedIdentityCtes(): SQL {
-  return sql`
-    captured_attributions AS (
-      INSERT INTO ${billingRunAttribution} (
-        run_id, org_id, user_id, run_started_at, source, thread_id, thread_context,
-        run_terminal_status, run_completed_at, run_lifecycle_context, usage_observed
-      )
-      SELECT id, org_id, user_id, created_at,
-        CASE
-          WHEN trigger_source = 'web' THEN 'chat'
-          WHEN trigger_source IN ('automation-schedule', 'automation-event') THEN 'automation'
-          WHEN trigger_source IN ('slack', 'discord', 'wechat', 'teams', 'telegram', 'email', 'agentphone', 'github', 'agent') THEN trigger_source
-          ELSE 'other'
-        END,
-        chat_thread_id,
-        CASE WHEN chat_thread_id IS NULL THEN 'threadless' ELSE 'thread' END,
-        CASE WHEN status IN ('completed', 'failed', 'cancelled', 'timeout') THEN status END,
-        CASE WHEN status IN ('completed', 'failed', 'cancelled', 'timeout') THEN completed_at END,
-        'captured', true
-      FROM retained_runs run
-      WHERE NOT EXISTS (SELECT 1 FROM retained_attributions attribution WHERE attribution.run_id = run.id)
-        AND EXISTS (
-          SELECT 1 FROM deleted_raw consumed
-          WHERE consumed.billing_run_id = run.id AND consumed.billing_context = 'run'
-        )
-      ORDER BY id
-      ON CONFLICT (run_id) DO NOTHING
-      RETURNING run_id, org_id, user_id, run_started_at
-    )
   `;
 }
 
@@ -220,16 +138,6 @@ function candidateCtes(args: {
   readonly rawSeedLimit: number;
 }): SQL {
   return sql`
-    ${retainedIdentityCtes(args)},
-    resolved_attributions AS MATERIALIZED (
-      SELECT * FROM retained_attributions
-      UNION ALL
-      SELECT id AS run_id, org_id, user_id, created_at AS run_started_at
-      FROM retained_runs run
-      WHERE NOT EXISTS (
-        SELECT 1 FROM retained_attributions attribution WHERE attribution.run_id = run.id
-      )
-    ),
     raw_seed AS MATERIALIZED (
       SELECT
         event.id,
@@ -237,57 +145,25 @@ function candidateCtes(args: {
         date_trunc('hour', event.processed_at)::timestamp AS processed_hour,
         event.org_id,
         event.user_id,
-        event.run_id,
-        COALESCE(event.billing_run_id, event.run_id) AS billing_run_id,
-        CASE
-          WHEN attribution.run_id IS NOT NULL THEN attribution.run_started_at
-          WHEN COALESCE(event.billing_run_id, event.run_id) IS NULL
-            AND event.billing_context IN ('runless', 'pi_memory_stage1') THEN event.billing_anchor_at
-          ELSE NULL
-        END AS billing_anchor_at,
-        CASE
-          WHEN attribution.run_id IS NOT NULL THEN 'run'
-          WHEN COALESCE(event.billing_run_id, event.run_id) IS NOT NULL THEN 'missing_run'
-          WHEN event.billing_context IN ('runless', 'pi_memory_stage1') THEN event.billing_context
-          ELSE 'legacy_unknown'
-        END AS billing_context,
+        event.thread_id,
         event.kind,
         event.provider,
         event.category,
         event.quantity,
-        COALESCE(event.credits_charged, 0)::bigint AS credits_charged,
-        (
-          (event.run_id IS NULL OR event.billing_run_id IS NULL OR event.run_id = event.billing_run_id)
-          AND CASE WHEN attribution.run_id IS NOT NULL THEN
-            attribution.org_id = event.org_id AND attribution.user_id = event.user_id
-            AND (event.billing_anchor_at IS NULL OR attribution.run_started_at = event.billing_anchor_at)
-          ELSE event.billing_context <> 'run'
-            AND NOT EXISTS (SELECT 1 FROM retained_runs run WHERE run.id = COALESCE(event.billing_run_id, event.run_id))
-          END
-        ) AS billing_identity_valid
+        COALESCE(event.credits_charged, 0)::bigint AS credits_charged
       FROM ${usageEvent} ${event}
-      INNER JOIN raw_candidates candidate ON candidate.id = event.id
-      LEFT JOIN resolved_attributions attribution ON attribution.run_id = COALESCE(event.billing_run_id, event.run_id)
       WHERE ${eligibleRawPredicate(args.cutoff)}
-        AND event.run_id IS NOT DISTINCT FROM candidate.run_id
-        AND event.billing_run_id IS NOT DISTINCT FROM candidate.billing_run_id
-        AND event.billing_context = candidate.billing_context
-        AND (event.run_id IS NULL OR event.run_id IN (SELECT id FROM retained_runs))
-        AND NOT EXISTS (
-          SELECT 1 FROM ${agentRuns} live_run
-          WHERE live_run.id = COALESCE(event.billing_run_id, event.run_id)
-            AND live_run.id NOT IN (SELECT id FROM retained_runs)
-        )
       ORDER BY ${oldestProcessedEventOrder}
+      LIMIT ${args.rawSeedLimit}
     ),
     raw_seed_grains AS MATERIALIZED (
-      SELECT DISTINCT ${physicalGrainColumns("raw_seed")}
+      SELECT DISTINCT ${rollupGrainColumns("raw_seed")}
       FROM raw_seed
     ),
     selected_grains AS MATERIALIZED (
-      SELECT ${physicalGrainColumns("raw_seed_grains")}
+      SELECT ${rollupGrainColumns("raw_seed_grains")}
       FROM raw_seed_grains
-      ORDER BY ${physicalGrainOrder("raw_seed_grains")}
+      ORDER BY ${rollupGrainOrder("raw_seed_grains")}
     )
   `;
 }
@@ -305,46 +181,21 @@ function consumedSourceCtes(): SQL {
         AND event::text = raw_seed.observed_event
       RETURNING raw_seed.*
     ),
-    ${capturedIdentityCtes()},
-    locked_raw AS MATERIALIZED (
-      SELECT
-        event.id,
-        event.processed_hour,
-        event.org_id,
-        event.user_id,
-        event.run_id,
-        ${billingGrainColumns("event")},
-        event.kind,
-        event.provider,
-        event.category,
-        event.quantity,
-        event.credits_charged
-      FROM deleted_raw event
-      WHERE event.billing_context <> 'run'
-        OR EXISTS (
-          SELECT 1 FROM retained_attributions retained
-          WHERE retained.run_id = event.billing_run_id
-        )
-        OR EXISTS (
-          SELECT 1 FROM captured_attributions captured
-          WHERE captured.run_id = event.billing_run_id
-        )
-    ),
     source_facts AS MATERIALIZED (
       SELECT
-        ${physicalGrainColumns("locked_raw")},
-        locked_raw.quantity::numeric AS quantity,
-        locked_raw.credits_charged::numeric AS credits_charged
-      FROM locked_raw
+        ${rollupGrainColumns("deleted_raw")},
+        deleted_raw.quantity::numeric AS quantity,
+        deleted_raw.credits_charged::numeric AS credits_charged
+      FROM deleted_raw
     ),
     consolidated AS MATERIALIZED (
       SELECT
-        ${physicalGrainColumns("source_facts")},
+        ${rollupGrainColumns("source_facts")},
         SUM(source_facts.quantity) AS quantity,
         SUM(source_facts.credits_charged) AS credits_charged,
         ${count()} AS source_rows
       FROM source_facts
-      GROUP BY ${physicalGrainColumns("source_facts")}
+      GROUP BY ${rollupGrainColumns("source_facts")}
     )
   `;
 }
@@ -356,10 +207,7 @@ function mutationCtes(): SQL {
         processed_hour,
         org_id,
         user_id,
-        run_id,
-        billing_run_id,
-        billing_anchor_at,
-        billing_context,
+        thread_id,
         kind,
         provider,
         category,
@@ -367,7 +215,7 @@ function mutationCtes(): SQL {
         credits_charged
       )
       SELECT
-        ${physicalGrainColumns("consolidated")},
+        ${rollupGrainColumns("consolidated")},
         consolidated.quantity,
         consolidated.credits_charged
       FROM consolidated
@@ -375,31 +223,12 @@ function mutationCtes(): SQL {
         processed_hour,
         org_id,
         user_id,
-        run_id,
-        billing_run_id,
-        billing_anchor_at,
-        billing_context,
+        thread_id,
         kind,
         provider,
         category,
         quantity,
         credits_charged
-    )
-  `;
-}
-
-// Newly captured identities publish usageObserved in their INSERT. Update only
-// retained identities here: PostgreSQL cannot modify one row twice in a statement.
-// Consuming the materialized summary validates reconciliation before this UPDATE.
-function observedAttributionCte(): SQL {
-  return sql`
-    observed_attributions AS (
-      UPDATE ${billingRunAttribution}
-      SET usage_observed = true
-      WHERE ${eq(billingRunAttribution.usageObserved, sql`false`)}
-        AND ${inArray(billingRunAttribution.runId, sql`(SELECT run_id FROM retained_attributions)`)}
-        AND ${inArray(billingRunAttribution.runId, sql`(SELECT unnest("observedRunIds") FROM compaction_summary)`)}
-      RETURNING ${billingRunAttribution.runId}
     )
   `;
 }
@@ -410,7 +239,6 @@ function rowCountCte(): SQL {
       SELECT
         (SELECT ${count()}::int FROM raw_seed) AS seeded_raw_rows,
         (SELECT ${count()}::int FROM selected_grains) AS selected_grains,
-        (SELECT ${count()}::int FROM locked_raw) AS locked_raw_rows,
         (SELECT ${count()}::int FROM deleted_raw) AS raw_rows_deleted,
         0::int AS hourly_rows_deleted,
         (SELECT ${count()}::int FROM inserted_hourly) AS hourly_rows_inserted
@@ -435,9 +263,9 @@ function productTotalCtes(): SQL {
   `;
 }
 
-// Reconcile only the bounded rows actually retained and consumed. Each batch
-// appends independent fragments, which canonical product readers already
-// regroup by their existing business dimensions.
+// Reconcile only the bounded rows actually consumed. Each batch appends
+// independent fragments at thread/hour grain, which canonical product readers
+// aggregate by their business dimensions.
 function compactionSummarySelect(): SQL {
   return sql`
     SELECT
@@ -450,21 +278,10 @@ function compactionSummarySelect(): SQL {
         AS "maxGrainSourceRows",
       source_totals.quantity::text AS "quantity",
       source_totals.credits_charged::text AS "creditsCharged",
-      ARRAY(SELECT DISTINCT billing_run_id FROM inserted_hourly
-            WHERE billing_context = 'run') AS "observedRunIds",
       (1 / CASE WHEN (
         source_totals.quantity = inserted_totals.quantity
         AND source_totals.credits_charged = inserted_totals.credits_charged
-        AND row_counts.locked_raw_rows = row_counts.raw_rows_deleted
         AND row_counts.selected_grains >= row_counts.hourly_rows_inserted
-        AND NOT EXISTS (SELECT 1 FROM raw_seed WHERE NOT billing_identity_valid)
-        AND NOT EXISTS (
-          SELECT 1 FROM deleted_raw consumed
-          JOIN retained_runs run ON run.id = consumed.billing_run_id
-          WHERE consumed.billing_context = 'run'
-            AND NOT EXISTS (SELECT 1 FROM retained_attributions retained WHERE retained.run_id = run.id)
-            AND NOT EXISTS (SELECT 1 FROM captured_attributions captured WHERE captured.run_id = run.id)
-        )
       ) THEN 1 ELSE 0 END = 1) AS "reconciled"
     FROM source_totals
     CROSS JOIN inserted_totals
@@ -482,12 +299,8 @@ function compactUsageEventsSql(args: {
     ${consumedSourceCtes()},
     ${mutationCtes()},
     ${rowCountCte()},
-    ${productTotalCtes()},
-    compaction_summary AS MATERIALIZED (
-      ${compactionSummarySelect()}
-    ),
-    ${observedAttributionCte()}
-    SELECT * FROM compaction_summary
+    ${productTotalCtes()}
+    ${compactionSummarySelect()}
   `;
 }
 
@@ -546,9 +359,8 @@ const compactUsageEventBatch$ = command(
         "Usage event compaction hold probe returned no summary row",
       );
     }
-    // The runtime count/total guard raises 22012 on failed reconciliation.
-    // Its denominator depends on the consumed rows, so every compaction and
-    // attribution write rolls back inside this one statement before any decode.
+    // The runtime count/total guard raises 22012 on failed reconciliation,
+    // rolling back every compaction write inside this single statement.
     const query = compactUsageEventsSql({ cutoff, rawSeedLimit });
     const executed = await settle(
       (async () => {

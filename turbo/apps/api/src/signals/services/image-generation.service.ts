@@ -1,7 +1,6 @@
 import { settle } from "../utils";
 import { isStaticSvg } from "./static-svg";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { platformPaidRunCreditAccess$ } from "./platform-paid-run.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
 import { Buffer } from "node:buffer";
 
@@ -1366,12 +1365,11 @@ export const checkImageCredits$ = command(
   async (
     { set },
     args: {
-      readonly runId?: string;
       readonly orgId: string;
       readonly userId: string;
     },
     signal: AbortSignal,
-  ): Promise<boolean | "closed"> => {
+  ): Promise<boolean> => {
     return await set(checkBillableOperationCredits$, args, signal);
   },
 );
@@ -2093,8 +2091,6 @@ interface RecordGeneratedImageArgs {
   readonly orgId: string;
   readonly userId: string;
   readonly runId: string | undefined;
-  readonly billingRunId: string | null;
-  readonly billingContext: string;
   readonly privateArtifacts: boolean;
   readonly pricing: ImagePricing;
   readonly generation: ParsedImageGeneration;
@@ -2159,20 +2155,13 @@ export const storeGeneratedImage$ = command(
     );
     signal.throwIfAborted();
 
-    const creditAccess = await set(
-      platformPaidRunCreditAccess$,
-      {
-        orgId: params.orgId,
-        userId: params.userId,
-        runId: params.billingRunId ?? params.runId,
-      },
-      signal,
-    );
-    return recordedImage(
-      params,
-      { fileId, filename, contentType, artifact, url },
-      creditAccess === "standard",
-    );
+    return recordedImage(params, {
+      fileId,
+      filename,
+      contentType,
+      artifact,
+      url,
+    });
   },
 );
 
@@ -2197,8 +2186,6 @@ export const settleGeneratedImageUsage$ = command(
         orgId: params.orgId,
         userId: params.userId,
         runId: params.runId,
-        billingRunId: params.billingRunId,
-        billingContext: params.billingContext,
         events: usageRows.map((row) => {
           return {
             idempotencyKey: builtInGenerationUsageIdempotencyKey({
@@ -2244,7 +2231,6 @@ function recordedImage(
     readonly artifact: { readonly isPrivate: boolean };
     readonly url: string;
   },
-  chargeCredits: boolean,
 ): RecordedImage {
   const { fileId, filename, contentType, artifact, url } = stored;
   return {
@@ -2261,13 +2247,11 @@ function recordedImage(
       artifact.isPrivate || params.generation.outputFormat === "svg"
         ? undefined
         : r2ImageTransformUrl(url, {}),
-    creditsCharged: chargeCredits
-      ? estimateImageCredits(
-          params.generation.model,
-          params.generation.billing,
-          params.pricing,
-        )
-      : 0,
+    creditsCharged: estimateImageCredits(
+      params.generation.model,
+      params.generation.billing,
+      params.pricing,
+    ),
     model: params.generation.model,
     provider: params.generation.provider,
     imageSize: params.generation.imageSize,

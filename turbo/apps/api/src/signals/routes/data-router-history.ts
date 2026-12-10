@@ -1,5 +1,4 @@
 import { dataRouterHistoryContract } from "@okouai/api-contracts/contracts/data-router";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { dataRouterRequests } from "@okouai/db/schema/data-router-request";
 import { command } from "ccstate";
 import { and, desc, eq } from "drizzle-orm";
@@ -15,14 +14,10 @@ const list$ = command(async ({ get }, signal: AbortSignal) => {
   const rows = await db
     .select({ requestId: dataRouterRequests.requestId })
     .from(dataRouterRequests)
-    .innerJoin(
-      billingRunAttribution,
-      eq(billingRunAttribution.runId, dataRouterRequests.runId),
-    )
     .where(
       and(
-        eq(billingRunAttribution.orgId, auth.orgId),
-        eq(billingRunAttribution.userId, auth.userId),
+        eq(dataRouterRequests.orgId, auth.orgId),
+        eq(dataRouterRequests.userId, auth.userId),
       ),
     )
     .orderBy(desc(dataRouterRequests.createdAt))

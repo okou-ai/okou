@@ -2421,6 +2421,31 @@ interface ChatThreadMessagePipelineOptions {
   thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
 }
 
+function createRefreshArtifactPreviewsCommand(
+  artifactCardSignals: ReturnType<
+    typeof createPagedEventResources
+  >["artifactCardSignals"],
+  sidebar: ThreadSidebarSignals,
+) {
+  return command(({ get, set }) => {
+    set(artifactCardSignals.refresh$);
+    const target = get(sidebar.target$);
+    if (target?.type !== "artifact" || target.source.kind !== "attachment") {
+      return;
+    }
+    const refresh$ = target.source.ref.refreshOnArtifactChange$;
+    // Raw URLs own a graph outside the card registry; shared card refs
+    // were already invalidated above.
+    if (
+      !get(artifactCardSignals.values$).some((card) => {
+        return card.refreshOnArtifactChange$ === refresh$;
+      })
+    ) {
+      set(refresh$);
+    }
+  });
+}
+
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
@@ -2441,7 +2466,7 @@ function createChatThreadMessagePipeline({
   });
   const usage = createChatRunUsageSignals(
     threadId,
-    chatEvents.lastUsageEventIdByRunId$,
+    chatEvents.terminatedRunIds$,
   );
   const projections = createPagedEventProjections({
     chatEvents,
@@ -2520,23 +2545,10 @@ function createChatThreadMessagePipeline({
   return {
     scroll,
     sidebar: effects.sidebar,
-    refreshArtifactPreviews$: command(({ get, set }) => {
-      set(resources.artifactCardSignals.refresh$);
-      const target = get(effects.sidebar.target$);
-      if (target?.type !== "artifact" || target.source.kind !== "attachment") {
-        return;
-      }
-      const refresh$ = target.source.ref.refreshOnArtifactChange$;
-      // Raw URLs own a graph outside the card registry; shared card refs
-      // were already invalidated above.
-      if (
-        !get(resources.artifactCardSignals.values$).some((card) => {
-          return card.refreshOnArtifactChange$ === refresh$;
-        })
-      ) {
-        set(refresh$);
-      }
-    }),
+    refreshArtifactPreviews$: createRefreshArtifactPreviewsCommand(
+      resources.artifactCardSignals,
+      effects.sidebar,
+    ),
     resourceCatalog: effects.resourceCatalog,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
@@ -2549,6 +2561,7 @@ function createChatThreadMessagePipeline({
     ...projections,
     ...resources.publicSignals,
     visibleRunUsageSignals$: usage.visibleRunUsageSignals$,
+    reloadUsage$: usage.reloadUsage$,
     ...renderWindow,
     loadEarlierGroupsAfterScroll$,
   };
@@ -2631,6 +2644,7 @@ interface RunTrackingDeps {
     | "subscribeBrowserSessions$"
     | "sidebar"
     | "refreshArtifactPreviews$"
+    | "reloadUsage$"
   >;
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
@@ -3089,6 +3103,7 @@ function createRunTracking({
         threadId,
         invalidations: {
           automations: [automationSignals.headerAutomations.reloadAutomations$],
+          usage: [messages.reloadUsage$],
         },
         handlers: {
           ...artifactHandlers,

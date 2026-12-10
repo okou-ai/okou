@@ -6,20 +6,18 @@ final class ChatWorkProjectionTests: XCTestCase {
   func testUsageFollowsVisibleOutcomesAndAnEmptySteerKeepsItsPrecedingAnchor() throws {
     for terminal in [ChatEventType.runFailed, .runCancelled] {
       let outcome = try project([
-        input("ask", at: 0), event("finish", terminal, at: 1),
-        event("usage", .usageRecorded, at: 2)
+        input("ask", at: 0), event("finish", terminal, at: 1)
       ])
       XCTAssertEqual(outcome.runUsageAnchors, ["run": "finish"])
-      XCTAssertEqual(outcome.usageEventIDs, ["run": "usage"])
+      XCTAssertEqual(outcome.terminatedRunIDs, ["run"])
       let steer = try project([
         input("ask", at: 0), output("answer", at: 1), input("steer", at: 2),
-        event("finish", terminal, at: 3), event("usage", .usageRecorded, at: 4)
+        event("finish", terminal, at: 3)
       ])
       XCTAssertEqual(steer.runUsageAnchors, ["run": "finish"])
     }
     let pendingSteer = try project([
-      input("ask", at: 0), output("answer", at: 1), input("steer", at: 2),
-      event("usage", .usageRecorded, at: 3)
+      input("ask", at: 0), output("answer", at: 1), input("steer", at: 2)
     ])
     XCTAssertEqual(pendingSteer.runUsageAnchors, ["run": "answer"])
   }

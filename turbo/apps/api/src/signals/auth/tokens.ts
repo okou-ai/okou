@@ -11,6 +11,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflow-import-source";
 import {
   array,
+  boolean,
   literal,
   number,
   object,
@@ -86,7 +87,16 @@ const runIdentityPayloadSchema = jwtBaseSchema.extend({
 
 const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
   scope: literal("sandbox"),
+  threadId: uuid().nullable().optional(),
+  modelBillable: boolean().optional(),
+  modelUsageProvider: string().min(1).nullable().optional(),
 });
+
+export interface SandboxTokenBillingClaims {
+  readonly threadId: string | null;
+  readonly modelBillable: boolean;
+  readonly modelUsageProvider: string | null;
+}
 
 // The firewall resolver and post-Run Memory archive lookup require this
 // host-only scope before checking the Run's authority.
@@ -324,6 +334,15 @@ export function verifySandboxToken(token: string): SandboxAuth | null {
     userId: parsed.data.userId,
     runId: parsed.data.runId,
     orgId: parsed.data.orgId,
+    ...(parsed.data.threadId !== undefined
+      ? { threadId: parsed.data.threadId }
+      : {}),
+    ...(parsed.data.modelBillable !== undefined
+      ? { modelBillable: parsed.data.modelBillable }
+      : {}),
+    ...(parsed.data.modelUsageProvider !== undefined
+      ? { modelUsageProvider: parsed.data.modelUsageProvider }
+      : {}),
   };
 }
 
@@ -397,6 +416,7 @@ export function generateSandboxToken(
   userId: string,
   runId: string,
   orgId: string,
+  billing?: SandboxTokenBillingClaims,
 ): string {
   const nowSeconds = Math.floor(now() / 1000);
   const payload: zInfer<typeof sandboxTokenPayloadSchema> = {
@@ -404,6 +424,13 @@ export function generateSandboxToken(
     userId,
     runId,
     orgId,
+    ...(billing
+      ? {
+          threadId: billing.threadId,
+          modelBillable: billing.modelBillable,
+          modelUsageProvider: billing.modelUsageProvider,
+        }
+      : {}),
     iat: nowSeconds,
     exp: nowSeconds + RUN_CONTROL_TOKEN_TTL_SECONDS,
   };

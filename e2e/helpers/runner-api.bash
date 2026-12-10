@@ -307,39 +307,46 @@ runner_e2e_wait_for_chat_event() {
     return 1
 }
 
+runner_e2e_thread_usage() {
+    local thread_id="$1"
+    local run_id="$2"
+    local payload
+    payload=$(jq -nc --arg runId "$run_id" '{chatEventIds: [$runId]}')
+    runner_api_curl "/api/chat-threads/${thread_id}/usage" -X POST -d "$payload"
+}
+
 runner_e2e_wait_for_usage_event() {
     local thread_id="$1"
     local run_id="$2"
     local provider="$3"
     local timeout_seconds="${4:-90}"
     local started_at=$SECONDS
-    local last_events='{}'
+    local last_usage='{}'
 
     while ((SECONDS - started_at < timeout_seconds)); do
-        if last_events=$(runner_chat_event_rows "$thread_id" 2>&1) &&
+        if last_usage=$(runner_e2e_thread_usage "$thread_id" "$run_id" 2>&1) &&
             jq -e \
                 --arg runId "$run_id" \
                 --arg provider "$provider" '
-                    any(.rows[]?;
+                    any(.runs[]?;
                         .runId == $runId and
-                        .eventType == "usage.recorded" and
-                        (.payload.usage.totalCredits > 0) and
-                        any(.payload.usage.breakdown[]?;
+                        (.usage.totalCredits > 0) and
+                        any(.usage.breakdown[]?;
                             .kind == "model" and
                             any(.providers[]?;
                                 .provider == $provider and .credits > 0
                             )
                         )
                     )
-                ' <<<"$last_events" >/dev/null; then
-            printf '%s\n' "$last_events"
+                ' <<<"$last_usage" >/dev/null; then
+            printf '%s\n' "$last_usage"
             return 0
         fi
         sleep 2
     done
 
     echo "Timed out waiting for usage from ${provider@Q} for run ${run_id}" >&2
-    echo "Last chat events: ${last_events}" >&2
+    echo "Last thread usage: ${last_usage}" >&2
     return 1
 }
 
@@ -387,17 +394,15 @@ runner_e2e_assert_no_usage_for_thread() {
     local run_id="$2"
     local observation_seconds="${3:-10}"
     local started_at=$SECONDS
-    local events record
+    local usage record
 
     while :; do
-        events=$(runner_chat_event_rows "$thread_id") || return
+        usage=$(runner_e2e_thread_usage "$thread_id" "$run_id") || return
         record=$(runner_e2e_usage_record) || return
         if ! jq -e --arg runId "$run_id" '
-            all(.rows[]?;
-                .runId != $runId or .eventType != "usage.recorded"
-            )
-        ' <<<"$events" >/dev/null; then
-            echo "Run ${run_id} unexpectedly emitted a usage event: ${events}" >&2
+            all(.runs[]?; .runId != $runId)
+        ' <<<"$usage" >/dev/null; then
+            echo "Run ${run_id} unexpectedly returned thread usage: ${usage}" >&2
             return 1
         fi
         if ! jq -e --arg threadId "$thread_id" '

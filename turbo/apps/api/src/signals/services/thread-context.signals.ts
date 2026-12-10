@@ -206,14 +206,14 @@ function createThreadModelContext(
         }
       : event.modelSelection;
   });
-  const creditsWaived$ = computed(async (get) => {
+  const isProactiveRun$ = computed(async (get) => {
     return Boolean(await get(proactiveInput$));
   });
   const model = createThreadModelSignals(
     bootstrap,
     chatThreadId,
     effectiveSelection$,
-    creditsWaived$,
+    isProactiveRun$,
     dispatchTiming$,
   );
   return {

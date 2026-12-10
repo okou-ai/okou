@@ -10,7 +10,6 @@ import {
   conflict,
   insufficientCredits,
   notConfigured,
-  resourceUnavailable,
   providerUnavailable,
 } from "../../lib/error";
 import { nowDate } from "../../lib/time";
@@ -72,8 +71,6 @@ const deliverTranscript$ = command(
           orgId: receipt.orgId,
           userId: receipt.userId,
           runId: receipt.runId ?? undefined,
-          billingRunId: receipt.runId,
-          billingContext: receipt.runId ? "run" : "runless",
           events,
         },
         signal,
@@ -227,9 +224,6 @@ export const transcribeClips$ = command(
         : conflict("Operation ID belongs to another input");
     }
     const credit = await set(checkBillableOperationCredits$, args, signal);
-    if (credit === "closed") {
-      return resourceUnavailable("This platform-paid run is no longer active");
-    }
     if (!credit) {
       return insufficientCredits();
     }

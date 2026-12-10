@@ -18,9 +18,9 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationRunUsageTest {
     @Test
-    fun visibleHintedRunsAreBatchedAndCacheIsScopedToTheirThread() = runTest {
+    fun visibleTerminatedRunsAreBatchedAndCacheIsScopedToTheirThread() = runTest {
         val visible = (1..CHAT_THREAD_USAGE_RUN_LIMIT + 2).map { "run-$it" }
-        val hints = visible.associateWith { "hint-$it" }
+        val terminated = visible.toSet()
         val requests = mutableListOf<Pair<String, List<String>>>()
         val store =
             ConversationRunUsageStore(
@@ -34,8 +34,8 @@ class ConversationRunUsageTest {
                 onDenied = { _, error -> throw error },
             )
         val viewport = Any()
-        store.historyChanged("thread", hints + ("out-of-view" to "later"))
-        store.show("thread", viewport, visible + "unhinted")
+        store.historyChanged("thread", terminated + "out-of-view")
+        store.show("thread", viewport, visible + "active")
         advanceUntilIdle()
         assertEquals(visible.chunked(CHAT_THREAD_USAGE_RUN_LIMIT).map { "thread" to it }, requests)
         assertEquals(0L, store.state.value.results.getValue(visible.first()).usage?.totalCredits)
@@ -45,58 +45,58 @@ class ConversationRunUsageTest {
         advanceUntilIdle()
         assertEquals(2, requests.size)
 
-        store.historyChanged("another", hints)
+        store.historyChanged("another", terminated)
         store.show("another", Any(), visible.take(1))
         advanceUntilIdle()
         assertEquals("another" to visible.take(1), requests.last())
-        store.historyChanged("thread", hints)
+        store.historyChanged("thread", terminated)
         assertEquals(0L, store.state.value.results.getValue(visible.first()).usage?.totalCredits)
         store.close()
     }
 
     @Test
-    fun newerHintsDoNotPublishOlderResponsesAndKeepTheLastConfirmedAmountDuringRefresh() = runTest {
-        val blocked = CompletableDeferred<Unit>()
-        val finalRead = CompletableDeferred<Unit>()
-        var calls = 0
-        val store =
-            ConversationRunUsageStore(
-                service = { _, _ ->
-                    val attempt = ++calls
-                    when (attempt) {
-                        2 -> blocked.await()
-                        3 -> finalRead.await()
-                    }
-                    mapOf("run" to usage(attempt.toLong()))
-                },
-                scope = this,
-                authorized = { true },
-                onFailure = { throw it },
-                onDenied = { _, error -> throw error },
-            )
-        store.historyChanged("thread", mapOf("run" to "first"))
-        store.show("thread", Any(), listOf("run"))
-        runCurrent()
-        store.historyChanged("thread", mapOf("run" to "second"))
-        runCurrent()
-        store.historyChanged("thread", mapOf("run" to "third"))
-        assertEquals(RunUsageResult("first", usage(1)), store.state.value.results["run"])
-        blocked.complete(Unit)
-        runCurrent()
-        assertEquals(3, calls)
-        assertEquals(RunUsageResult("first", usage(1)), store.state.value.results["run"])
+    fun invalidationsDoNotPublishOlderResponsesAndKeepTheLastConfirmedAmountDuringRefresh() =
+        runTest {
+            val blocked = CompletableDeferred<Unit>()
+            val finalRead = CompletableDeferred<Unit>()
+            var calls = 0
+            val store =
+                ConversationRunUsageStore(
+                    service = { _, _ ->
+                        val attempt = ++calls
+                        when (attempt) {
+                            2 -> blocked.await()
+                            3 -> finalRead.await()
+                        }
+                        mapOf("run" to usage(attempt.toLong()))
+                    },
+                    scope = this,
+                    authorized = { true },
+                    onFailure = { throw it },
+                    onDenied = { _, error -> throw error },
+                )
+            store.historyChanged("thread", setOf("run"))
+            store.show("thread", Any(), listOf("run"))
+            runCurrent()
+            store.invalidate("thread")
+            runCurrent()
+            store.invalidate("thread")
+            assertEquals(RunUsageResult(0L, usage(1)), store.state.value.results["run"])
+            blocked.complete(Unit)
+            runCurrent()
+            assertEquals(3, calls)
+            assertEquals(RunUsageResult(0L, usage(1)), store.state.value.results["run"])
 
-        finalRead.complete(Unit)
-        runCurrent()
-        assertEquals(RunUsageResult("third", usage(3)), store.state.value.results["run"])
-        // Revoking the last hint also drops its cached presentation.
-        store.historyChanged("thread", emptyMap())
-        assertTrue(store.state.value.results.isEmpty())
-        store.close()
-    }
+            finalRead.complete(Unit)
+            runCurrent()
+            assertEquals(RunUsageResult(2L, usage(3)), store.state.value.results["run"])
+            store.historyChanged("thread", emptySet())
+            assertTrue(store.state.value.results.isEmpty())
+            store.close()
+        }
 
     @Test
-    fun unavailableUsageEndsAfterThreeAttemptsAndANewHintCanRecover() = runTest {
+    fun unavailableUsageEndsAfterThreeAttemptsAndAnInvalidationCanRecover() = runTest {
         var calls = 0
         val store =
             ConversationRunUsageStore(
@@ -109,45 +109,15 @@ class ConversationRunUsageTest {
                 onFailure = {},
                 onDenied = { _, error -> throw error },
             )
-        store.historyChanged("thread", mapOf("run" to "first"))
+        store.historyChanged("thread", setOf("run"))
         store.show("thread", Any(), listOf("run"))
         advanceUntilIdle()
         assertEquals(3, calls)
-        assertEquals(RunUsageResult("first", null), store.state.value.results["run"])
+        assertEquals(RunUsageResult(0L, null), store.state.value.results["run"])
 
-        store.historyChanged("thread", mapOf("run" to "second"))
+        store.invalidate("thread")
         advanceUntilIdle()
-        assertEquals(RunUsageResult("second", usage(4)), store.state.value.results["run"])
-        store.close()
-    }
-
-    @Test
-    fun revokingAFailedHintRestoresThePreviouslyCachedHintWithoutStaleFailureState() = runTest {
-        var calls = 0
-        val store =
-            ConversationRunUsageStore(
-                service = { _, _ ->
-                    if (++calls == 1) mapOf("run" to usage(12)) else throw http(503)
-                },
-                scope = this,
-                authorized = { true },
-                onFailure = {},
-                onDenied = { _, error -> throw error },
-            )
-        store.historyChanged("thread", mapOf("run" to "first"))
-        store.show("thread", Any(), listOf("run"))
-        advanceUntilIdle()
-        assertEquals(RunUsageResult("first", usage(12)), store.state.value.results["run"])
-
-        store.historyChanged("thread", mapOf("run" to "second"))
-        advanceUntilIdle()
-        assertEquals(4, calls)
-        assertEquals(RunUsageResult("second", usage(12)), store.state.value.results["run"])
-
-        store.historyChanged("thread", mapOf("run" to "first"))
-        advanceUntilIdle()
-        assertEquals(4, calls)
-        assertEquals(RunUsageResult("first", usage(12)), store.state.value.results["run"])
+        assertEquals(RunUsageResult(1L, usage(4)), store.state.value.results["run"])
         store.close()
     }
 
@@ -170,17 +140,17 @@ class ConversationRunUsageTest {
                 onFailure = { throw it },
                 onDenied = { thread, _ -> denied += thread },
             )
-        store.historyChanged("thread", mapOf("run" to "first"))
+        store.historyChanged("thread", setOf("run"))
         store.show("thread", Any(), listOf("run"))
         runCurrent()
         assertEquals(15L, store.state.value.results["run"]?.usage?.totalCredits)
 
-        store.historyChanged("thread", mapOf("run" to "second"))
+        store.invalidate("thread")
         runCurrent()
         assertEquals(listOf("thread"), denied)
         assertTrue(store.state.value.results.isEmpty())
 
-        store.historyChanged("thread", mapOf("run" to "restored"))
+        store.historyChanged("thread", setOf("run"))
         store.show("thread", Any(), listOf("run"))
         runCurrent()
         assertEquals(3, calls)

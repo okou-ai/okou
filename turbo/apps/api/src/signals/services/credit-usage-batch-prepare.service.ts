@@ -1,6 +1,4 @@
-import { platformPaidCreditPolicies } from "./platform-paid-run.service";
 import { priceUsageEvents } from "./credit-usage-pricing";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { command } from "ccstate";
@@ -10,32 +8,7 @@ import {
   settlementPricingCondition,
   settlementPricingKeys,
   USAGE_SETTLEMENT_BATCH_SIZE,
-  type PendingUsageSnapshot,
 } from "./credit-usage-batch";
-
-function settlementUsageRecords(
-  events: readonly PendingUsageSnapshot[],
-  platformRuns: ReadonlyMap<
-    string,
-    Pick<
-      typeof billingRunAttribution.$inferSelect,
-      "userId" | "creditChargePolicy"
-    >
-  >,
-) {
-  return events.map(({ event }) => {
-    const payer = event.billingRunId
-      ? platformRuns.get(event.billingRunId)
-      : undefined;
-    return {
-      ...event,
-      creditChargePolicy:
-        payer && payer.userId === event.userId
-          ? payer.creditChargePolicy
-          : ("standard" as const),
-    };
-  });
-}
 
 export const prepareUsageSettlementBatch$ = command(
   async (
@@ -68,39 +41,9 @@ export const prepareUsageSettlementBatch$ = command(
       .from(usagePricing)
       .where(settlementPricingCondition(settlementPricingKeys(events)));
     signal.throwIfAborted();
-    const runIds = [
-      ...new Set(
-        events.flatMap(({ event }) => {
-          return event.billingRunId ? [event.billingRunId] : [];
-        }),
-      ),
-    ];
-    const freeRuns =
-      runIds.length === 0
-        ? []
-        : await db
-            .select({
-              runId: billingRunAttribution.runId,
-              userId: billingRunAttribution.userId,
-              creditChargePolicy: billingRunAttribution.creditChargePolicy,
-            })
-            .from(billingRunAttribution)
-            .where(
-              and(
-                eq(billingRunAttribution.orgId, args.orgId),
-                inArray(billingRunAttribution.runId, runIds),
-                inArray(billingRunAttribution.creditChargePolicy, [
-                  ...platformPaidCreditPolicies,
-                ]),
-              ),
-            );
-    signal.throwIfAborted();
-    const platformRuns = new Map(
-      freeRuns.map((run) => {
-        return [run.runId, run];
-      }),
-    );
-    const records = settlementUsageRecords(events, platformRuns);
+    const records = events.map(({ event }) => {
+      return event;
+    });
     const priced = priceUsageEvents(records, prices, args.orgId, false);
     return { events, prices, records, priced };
   },

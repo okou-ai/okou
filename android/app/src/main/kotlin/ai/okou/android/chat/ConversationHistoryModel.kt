@@ -104,7 +104,11 @@ class ConversationHistoryModel(
     private fun publish(next: ConversationUiState) {
         mutable.value = next
         output.reconcile()
-        runUsage?.historyChanged(next.thread?.id, next.transcript?.usageHints)
+        runUsage?.historyChanged(next.thread?.id, next.transcript?.terminatedRunIds)
+    }
+
+    internal fun invalidateUsage(threadId: String? = null) {
+        runUsage?.invalidate(threadId)
     }
 
     private val sync = ConversationHistorySync(service, dispatcher)

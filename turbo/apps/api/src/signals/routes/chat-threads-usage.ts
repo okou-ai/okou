@@ -18,13 +18,17 @@ const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   set(setResHeader$, "Cache-Control", "no-store");
+  // Rollout fallback (old web/app -> API): accept legacy `runIds` alongside
+  // `chatEventIds` while already-open Web pages and installed native clients
+  // can send it. Remove after client-version floors exclude `runIds` callers.
+  const chatEventIds = body.data.chatEventIds ?? body.data.runIds ?? [];
   const result = await set(
     readChatThreadUsage$,
     {
       threadId: id,
       orgId: auth.orgId,
       userId: auth.userId,
-      runIds: body.data.runIds,
+      chatEventIds,
     },
     signal,
   );

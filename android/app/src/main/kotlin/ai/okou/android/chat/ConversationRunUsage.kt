@@ -19,7 +19,7 @@ fun interface ConversationRunUsageService {
     suspend fun read(threadId: String, runIds: List<String>): Map<String, SettledRunUsage>
 }
 
-internal data class RunUsageResult(val hint: String, val usage: SettledRunUsage?)
+internal data class RunUsageResult(val revision: Long, val usage: SettledRunUsage?)
 
 internal data class ConversationUsageSnapshot(
     val threadId: String? = null,
@@ -37,27 +37,45 @@ internal class ConversationRunUsageStore(
     private data class RunKey(val threadId: String, val runId: String)
 
     private val cache = linkedMapOf<RunKey, RunUsageResult>()
-    private val failures = mutableMapOf<String, String>()
+    private val failures = mutableMapOf<String, Long>()
+    private val threadRevisions = mutableMapOf<String, Long>()
     private val mutable = MutableStateFlow(ConversationUsageSnapshot())
     val state = mutable.asStateFlow()
 
     private var threadId: String? = null
-    private var hints: Map<String, String>? = null
+    private var terminatedRuns: Set<String>? = null
     private var viewport: Any? = null
     private var visible = emptyList<String>()
     private var request: Job? = null
 
-    fun historyChanged(threadId: String?, hints: Map<String, String>?) {
-        if (this.threadId == threadId && this.hints == hints) return
+    fun historyChanged(threadId: String?, terminatedRuns: Set<String>?) {
+        if (this.threadId == threadId && this.terminatedRuns == terminatedRuns) return
         if (this.threadId != threadId) endViewport()
         this.threadId = threadId
-        this.hints = hints
-        if (hints != null) {
-            cache.keys.removeAll { it.threadId == threadId && it.runId !in hints }
-            failures.entries.retainAll { (run, hint) -> hints[run] == hint }
+        this.terminatedRuns = terminatedRuns
+        if (terminatedRuns != null) {
+            cache.keys.removeAll { it.threadId == threadId && it.runId !in terminatedRuns }
+            failures.keys.retainAll { it in terminatedRuns }
         }
         publish()
         readNext()
+    }
+
+    fun invalidate(threadId: String? = null) {
+        if (threadId == null) {
+            val targets = (threadRevisions.keys + listOfNotNull(this.threadId)).toSet()
+            for (target in targets) {
+                threadRevisions[target] = (threadRevisions[target] ?: 0L) + 1L
+            }
+            failures.clear()
+            readNext()
+            return
+        }
+        threadRevisions[threadId] = (threadRevisions[threadId] ?: 0L) + 1L
+        if (this.threadId == threadId) {
+            failures.clear()
+            readNext()
+        }
     }
 
     fun show(threadId: String, viewport: Any, runIds: List<String>) {
@@ -75,9 +93,10 @@ internal class ConversationRunUsageStore(
 
     fun forget(threadId: String) {
         cache.keys.removeAll { it.threadId == threadId }
+        threadRevisions.remove(threadId)
         if (this.threadId == threadId) {
             endViewport()
-            hints = null
+            terminatedRuns = null
             publish()
         }
     }
@@ -85,7 +104,8 @@ internal class ConversationRunUsageStore(
     fun close() {
         endViewport()
         cache.clear()
-        hints = null
+        threadRevisions.clear()
+        terminatedRuns = null
         threadId = null
         publish()
     }
@@ -98,21 +118,24 @@ internal class ConversationRunUsageStore(
         failures.clear()
     }
 
+    private fun revisionFor(thread: String): Long = threadRevisions[thread] ?: 0L
+
     private fun readNext() {
         val thread = threadId ?: return
-        val currentHints = hints ?: return
+        val currentRuns = terminatedRuns ?: return
         if (request != null || visible.isEmpty() || !authorized()) return
+        val revision = revisionFor(thread)
         val batch =
             visible
                 .asSequence()
                 .distinct()
-                .mapNotNull { run ->
-                    val hint = currentHints[run] ?: return@mapNotNull null
-                    if (cache[RunKey(thread, run)]?.hint == hint || failures[run] == hint) null
-                    else run to hint
+                .filter { run ->
+                    run in currentRuns &&
+                        cache[RunKey(thread, run)]?.revision != revision &&
+                        failures[run] != revision
                 }
                 .take(CHAT_THREAD_USAGE_RUN_LIMIT)
-                .toMap()
+                .toList()
         if (batch.isEmpty()) return
 
         request =
@@ -121,17 +144,18 @@ internal class ConversationRunUsageStore(
                 fun current() = request === job && authorized()
 
                 try {
-                    val result =
-                        readWithBoundedRetry(::current) {
-                            service.read(thread, batch.keys.toList())
-                        }
+                    val result = readWithBoundedRetry(::current) { service.read(thread, batch) }
                     ensureActive()
                     if (current()) {
-                        for ((run, hint) in batch) {
-                            if (hints?.get(run) != hint) continue
+                        val currentRevision = revisionFor(thread)
+                        for (run in batch) {
+                            if (
+                                terminatedRuns?.contains(run) != true || currentRevision != revision
+                            )
+                                continue
                             val key = RunKey(thread, run)
                             cache.remove(key)
-                            cache[key] = RunUsageResult(hint, result[run])
+                            cache[key] = RunUsageResult(revision, result[run])
                             failures.remove(run)
                         }
                         trimCache(thread)
@@ -149,8 +173,13 @@ internal class ConversationRunUsageStore(
                         } else {
                             onFailure(error)
                             if (current()) {
-                                batch.forEach { (run, hint) ->
-                                    if (hints?.get(run) == hint) failures[run] = hint
+                                val currentRevision = revisionFor(thread)
+                                batch.forEach { run ->
+                                    if (
+                                        terminatedRuns?.contains(run) == true &&
+                                            currentRevision == revision
+                                    )
+                                        failures[run] = revision
                                 }
                                 publish()
                             }
@@ -180,7 +209,7 @@ internal class ConversationRunUsageStore(
             for ((key, result) in cache) {
                 if (key.threadId == threadId) put(key.runId, result)
             }
-            for ((run, hint) in failures) put(run, RunUsageResult(hint, get(run)?.usage))
+            for ((run, revision) in failures) put(run, RunUsageResult(revision, get(run)?.usage))
         }
         mutable.value = ConversationUsageSnapshot(threadId, results)
     }

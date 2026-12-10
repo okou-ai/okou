@@ -30,6 +30,7 @@ import {
   autoRunBillingProvider,
   autoRunPricingLongContextMinTotalInputTokens,
   isAutoSelectedModel,
+  PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
@@ -153,7 +154,6 @@ import {
   deliverUnexpectedQueuedPromptRejection$,
   recordQueuedPromptRunLaunch$,
 } from "./internal-chat-run-callback.service";
-import { pendingLaunchBillingAttributionSql } from "./pending-launch-billing-plan";
 import {
   type PendingLaunchClaim,
   pendingLaunchClaimFenceSql,
@@ -205,8 +205,6 @@ import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
-
 import {
   chatEvents,
   type ChatEventUserMessage,
@@ -249,7 +247,6 @@ import {
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 import { PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE } from "./platform-task-thread.service";
-import { billingRunAttributionWrite } from "./managed-usage-attribution";
 import { isPersonalSubscriptionProviderType } from "./model-provider-account.service";
 import type { ModelFirstPin } from "./model-selection.service";
 
@@ -2675,6 +2672,8 @@ export function createThreadClaimRunObjects(
                 firstTerminalTransition: true,
                 runId: terminal.runId,
                 orgId: terminal.orgId,
+                userId: terminal.userId,
+                chatThreadId: pending.head.chatThreadId,
                 status: "failed",
               }
             : {
@@ -3134,15 +3133,19 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
         ? PROACTIVE_SELECTED_MODEL
         : modelPin.selectedModel,
     ...modelLaunchMetadataValues(args.modelProvider),
-    ...(args.modelProvider.builtInModelRuntimeRoute &&
-    isAutoSelectedModel(modelPin.selectedModel)
+    ...(args.content.triggerSource === "proactive"
       ? {
-          modelUsageProvider: autoRunBillingProvider(
-            modelPin.selectedModel,
-            args.modelProvider.builtInModelRuntimeRoute.upstreamModel,
-          ),
+          modelUsageProvider: PROACTIVE_USAGE_PRICING_PROVIDER,
         }
-      : {}),
+      : args.modelProvider.builtInModelRuntimeRoute &&
+          isAutoSelectedModel(modelPin.selectedModel)
+        ? {
+            modelUsageProvider: autoRunBillingProvider(
+              modelPin.selectedModel,
+              args.modelProvider.builtInModelRuntimeRoute.upstreamModel,
+            ),
+          }
+        : {}),
     selectedImageModel: args.selectedImageModel,
     chatThreadId: args.chatThreadId,
     apiStartedAt: new Date(args.apiStartTime),
@@ -3725,31 +3728,6 @@ function pendingAtomicLaunchPlan(
   args: AtomicLaunchRowsPlanArgs,
   context: AtomicLaunchCteContext,
 ) {
-  const capture = billingRunAttributionWrite({
-    id: context.rowsArgs.identity.runId,
-    orgId: context.rowsArgs.orgId,
-    userId: context.rowsArgs.userId,
-    startedAt: context.createdAt.toISOString(),
-    triggerSource: args.commit.persistence.rows.metadata.triggerSource,
-    threadId: args.commit.persistence.rows.metadata.chatThreadId,
-    status: "pending",
-    billingCompletedAt: null,
-    creditChargePolicy:
-      context.rowsArgs.content.triggerSource === "proactive"
-        ? "platform_proactive"
-        : "standard",
-  });
-  const attribution = new QueryBuilder()
-    .$with("inserted_launch_billing_attribution", {
-      runId: billingRunAttribution.runId,
-    })
-    .as(
-      pendingLaunchBillingAttributionSql(
-        capture,
-        returnedCteId(context.insertedRun),
-        sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
-      ),
-    );
   const rewardSource = new QueryBuilder()
     .$with("launch_workflow_source", {})
     .as(
@@ -3768,7 +3746,7 @@ function pendingAtomicLaunchPlan(
   const taskFact = new QueryBuilder()
     .$with("launch_task_fact", {})
     .as(copyWorkflowTaskFact("launch_workflow_source"));
-  const ctes = [...context.ctes, attribution, rewardSource, taskFact];
+  const ctes = [...context.ctes, rewardSource, taskFact];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });
@@ -3790,7 +3768,6 @@ function pendingAtomicLaunchPlan(
   const active = pendingLaunchActivePublication(
     args,
     context,
-    attribution,
     pendingLaunchBarrier(names),
   );
   const earlierRunEvents = new QueryBuilder()
@@ -3927,12 +3904,9 @@ function pendingLaunchGuardedRunId(
 function pendingLaunchActivePublication(
   args: AtomicLaunchRowsPlanArgs,
   context: AtomicLaunchCteContext,
-  attribution: WithSubquery & { readonly runId: SQLWrapper },
   barrier: SQL,
 ) {
-  const id = sql`CASE WHEN ${barrier} + (CASE WHEN
-      (SELECT ${attribution.runId} FROM ${attribution}) = ${context.rowsArgs.identity.runId}::uuid
-      THEN '0' ELSE '__TX0263_ATTRIBUTION__' END)::integer >= 0
+  const id = sql`CASE WHEN ${barrier} >= 0
     THEN ${returnedCteId(context.insertedRun)} ELSE NULL END`;
   const { metadata } = args.commit.persistence.rows;
   return pendingLaunchInsertSql(
@@ -3987,12 +3961,6 @@ function throwPendingLaunchGuardFailure(error: unknown): void {
     message === 'invalid input syntax for type integer: "__TX0263_THREAD__"'
   ) {
     throw new ChatThreadBindingChanged();
-  }
-  if (
-    message ===
-    'invalid input syntax for type integer: "__TX0263_ATTRIBUTION__"'
-  ) {
-    throw new Error("New Run billing attribution conflicts with history");
   }
 }
 

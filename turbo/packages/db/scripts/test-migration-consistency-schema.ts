@@ -49,7 +49,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import postgres from "postgres";
-import { array, literal, object, string } from "zod";
 import { migrationTimestamp } from "./migration-timestamp";
 import { applyPendingMigrations } from "./migration-runner";
 import { validateChatThreadEventExecutorRetirement } from "./test-chat-thread-event-executor-retirement";
@@ -201,39 +200,6 @@ async function validateHistoricalRunCleanupBeforeGuard(
   try {
     await applyPendingMigrations(client, { beforeMillis });
     await validateHistoricalRunCleanup(dbUrl);
-  } finally {
-    await client.end();
-  }
-}
-
-/** Late usage publication must reject Run deletion. */
-async function validateRestrictiveRunReferences(dbUrl: string): Promise<void> {
-  const names = ["usage_event_run_id_agent_runs_id_fk"];
-  const client = new Client({ connectionString: dbUrl });
-  await client.connect();
-  try {
-    const result = await client.query(
-      `SELECT conname AS name, confdeltype AS action,
-        convalidated AS validated, condeferrable AS deferrable
-      FROM pg_constraint
-      WHERE contype = 'f' AND conname = ANY($1::text[])
-      ORDER BY conname`,
-      [names],
-    );
-    const constraints = array(
-      object({
-        name: string(),
-        action: literal("a"),
-        validated: literal(true),
-        deferrable: literal(false),
-      }),
-    ).parse(result.rows);
-    assert.deepEqual(
-      constraints.map((constraint) => {
-        return constraint.name;
-      }),
-      names,
-    );
   } finally {
     await client.end();
   }
@@ -3108,7 +3074,6 @@ async function main(): Promise<void> {
     await validatePermanentTriggerAndFunctionInventory(dbUrl1);
     await validateCanonicalBillingSources(dbUrl1);
     await validateBillingRunLifecycle(dbUrl1);
-    await validateRestrictiveRunReferences(dbUrl1);
     await validatePermanentArtifactThreadCatalog(dbUrl1);
     await validatePiMemoryStage1Cost(dbUrl1);
     await validatePiMemoryRetirement(dbUrl1);
@@ -3185,7 +3150,6 @@ async function main(): Promise<void> {
     await validateFeedItemStorage(dbUrl2);
     await validateRetiredStorageSchema(dbUrl2);
     await validateBillingRunLifecycle(dbUrl2);
-    await validateRestrictiveRunReferences(dbUrl2);
     await validatePermanentArtifactThreadCatalog(dbUrl2);
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);

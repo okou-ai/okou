@@ -7,7 +7,10 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal const val USAGE_REPLY = "The release checklist is ready for review."
 
-internal class ConversationUsageApiFixture(fixture: ChatListApiFixture) {
+internal class ConversationUsageApiFixture(
+    fixture: ChatListApiFixture,
+    private val emptyRuns: Boolean = false,
+) {
     val reads = CopyOnWriteArrayList<ChatThreadUsageRequest>()
     @Volatile var beforeUsage: () -> Unit = {}
 
@@ -28,13 +31,6 @@ internal class ConversationUsageApiFixture(fixture: ChatListApiFixture) {
                     payload = """{"content":${JsonPrimitive(USAGE_REPLY)}}""",
                 ),
                 historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
-                historyEventWire(
-                    "51385000-0000-4000-8000-000000000013",
-                    4,
-                    type = "usage.recorded",
-                    payload =
-                        """{"usage":{"version":1,"totalCredits":9,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
-                ),
             ),
         )
         fixture.commandResponse = { request ->
@@ -44,20 +40,24 @@ internal class ConversationUsageApiFixture(fixture: ChatListApiFixture) {
             ) {
                 reads += Json.decodeFromString<ChatThreadUsageRequest>(request.body.readUtf8())
                 beforeUsage()
-                jsonResponse(
-                    """
-                    {"runs":[{"runId":"$HISTORY_RUN","usage":{
-                    "version":1,"totalCredits":148,"settledAt":"$CHAT_DATE","breakdown":[
-                    {"kind":"model/vendor/retired/tokens.input","credits":90,"providers":[
-                    {"provider":"vendor/retired","displayName":"Recorded model name","credits":90}]},
-                    {"kind":"web-search","credits":16,"providers":[{"provider":"provider-a","credits":16}]},
-                    {"kind":"finance","credits":20,"providers":[{"provider":"provider-b","credits":20}]},
-                    {"kind":"image/google/nano-banana-2-lite/output_image","credits":22,
-                    "providers":[{"provider":"ledger","credits":22}]}
-                    ]}}]}
-                    """
-                        .trimIndent(),
-                )
+                if (emptyRuns) {
+                    jsonResponse("""{"runs":[]}""")
+                } else {
+                    jsonResponse(
+                        """
+                        {"runs":[{"runId":"$HISTORY_RUN","usage":{
+                        "version":1,"totalCredits":148,"settledAt":"$CHAT_DATE","breakdown":[
+                        {"kind":"model/vendor/retired/tokens.input","credits":90,"providers":[
+                        {"provider":"vendor/retired","displayName":"Recorded model name","credits":90}]},
+                        {"kind":"web-search","credits":16,"providers":[{"provider":"provider-a","credits":16}]},
+                        {"kind":"finance","credits":20,"providers":[{"provider":"provider-b","credits":20}]},
+                        {"kind":"image/google/nano-banana-2-lite/output_image","credits":22,
+                        "providers":[{"provider":"ledger","credits":22}]}
+                        ]}}]}
+                        """
+                            .trimIndent(),
+                    )
+                }
             } else null
         }
     }

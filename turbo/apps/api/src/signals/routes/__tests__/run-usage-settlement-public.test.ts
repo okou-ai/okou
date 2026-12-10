@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   chatThreadByIdContract,
-  chatThreadEventsContract,
   chatThreadUsageContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
@@ -75,14 +74,14 @@ async function launchUsageRun(
 
 type Scene = Awaited<ReturnType<typeof startRun>>;
 
-function usage(scene: Scene, runId = scene.run.runId) {
+function usage(scene: Scene, chatEventId = scene.run.runId) {
   return accept(
     setupApp({ context, routes: chatThreadUsageRoutes })(
       chatThreadUsageContract,
     ).read({
       headers: session(scene.actor),
       params: { id: scene.run.threadId },
-      body: { runIds: [runId] },
+      body: { chatEventIds: [chatEventId] },
     }),
     [200],
   );
@@ -311,9 +310,6 @@ test(
     const chatThreadsByIdApi = setupApp({ context, routes: chatThreadRoutes })(
       chatThreadByIdContract,
     );
-    const chatThreadEventsApi = setupApp({ context, routes: chatThreadRoutes })(
-      chatThreadEventsContract,
-    );
 
     const expectedRecordBreakdown = [
       {
@@ -406,27 +402,9 @@ test(
       },
     ]);
 
-    const eventRows = (
-      await accept(
-        chatThreadEventsApi.rows({
-          headers: session(scene.actor),
-          params: { threadId: scene.run.threadId },
-          query: { sinceSeqId: 0 },
-        }),
-        [200],
-      )
-    ).body.rows;
-    expect(eventRows).toContainEqual(
-      expect.objectContaining({
-        eventType: "usage.recorded",
-        runId: scene.run.runId,
-        payload: {
-          usage: expect.objectContaining({
-            totalCredits: 32,
-            breakdown: expectedThreadBreakdown,
-          }),
-        },
-      }),
+    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+      `chatThreadUsageChanged:${scene.run.threadId}`,
+      null,
     );
 
     await accept(

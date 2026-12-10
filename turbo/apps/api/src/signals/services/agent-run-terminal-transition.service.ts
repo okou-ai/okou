@@ -3,7 +3,6 @@ import {
   unacceptedProviderCleanupCondition,
 } from "./unstarted-run-cleanup";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
-import { captureBillingRunTerminalSql } from "@okouai/db/operations/billing-run-lifecycle";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
@@ -11,7 +10,6 @@ import {
   type RunFailureReasonToken,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -230,10 +228,6 @@ function cancellationAccountCleanupCondition() {
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
     gte(
-      query.select({ count: count() }).from(sql`cancellation_run_billing`),
-      0,
-    ),
-    gte(
       query
         .select({ count: count() })
         .from(sql`cancellation_last_thread_run_meta`),
@@ -288,10 +282,6 @@ function cancellationSlotReleaseCondition() {
         })
         .from(sql`cancellation_terminal_runs`)
         .where(isNull(cancellationTerminalRows.startedAt)),
-    ),
-    gte(
-      query.select({ count: count() }).from(sql`cancellation_run_billing`),
-      0,
     ),
     gte(
       query
@@ -448,15 +438,6 @@ export const commitRunCancellation$ = command(
     );
     const terminalIds = cancellationTerminalIdsQuery();
     const completedAt = new Date(apiStartTime);
-    const billing = writeDb
-      .$with("cancellation_run_billing", { runId: billingRunAttribution.runId })
-      .as(
-        captureBillingRunTerminalSql({
-          condition: inArray(agentRuns.id, terminalIds),
-          status: "cancelled",
-          completedAt,
-        }),
-      );
     const lastThreadMeta = writeDb
       .$with("cancellation_last_thread_run_meta", {})
       .as(
@@ -515,7 +496,6 @@ export const commitRunCancellation$ = command(
         locked,
         terminal,
         hardUpgrade,
-        billing,
         lastThreadMeta,
         diagnostics,
         accounts,
@@ -597,17 +577,6 @@ function unacceptedRunCondition(args: UnacceptedRunFailure) {
   );
 }
 
-function unacceptedBillingSql(
-  status: "failed" | "cancelled",
-  completedAt: Date,
-) {
-  return captureBillingRunTerminalSql({
-    condition: sql`${agentRuns.id} IN (SELECT id FROM unaccepted_terminal_runs WHERE status = ${status})`,
-    status,
-    completedAt,
-  });
-}
-
 /** Only the in-memory sender that proved non-acceptance may release this owner. */
 export interface UnacceptedRunOwner {
   readonly runnerId: string;
@@ -629,25 +598,6 @@ export const failUnacceptedRun$ = command(
           .returning(unacceptedTerminalFields),
       );
     const terminalRunIds = db.select({ id: terminal.runId }).from(terminal);
-    // The two disjoint outcomes preserve a concurrent user cancellation.
-    const failedBilling = db
-      .$with("unaccepted_failed_billing", {
-        runId: billingRunAttribution.runId,
-      })
-      .as(unacceptedBillingSql("failed", completedAt));
-    const cancelledBilling = db
-      .$with("unaccepted_cancelled_billing", {
-        runId: billingRunAttribution.runId,
-      })
-      .as(unacceptedBillingSql("cancelled", completedAt));
-    const billing = db.$with("unaccepted_run_billing").as(
-      db
-        .select({ runId: failedBilling.runId })
-        .from(failedBilling)
-        .unionAll(
-          db.select({ runId: cancelledBilling.runId }).from(cancelledBilling),
-        ),
-    );
     const lastThreadMeta = db.$with("unaccepted_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
         condition: inArray(agentRuns.id, terminalRunIds),
@@ -690,7 +640,6 @@ export const failUnacceptedRun$ = command(
         .where(
           and(
             inArray(activeAgentRuns.runId, terminalRunIds),
-            gte(db.select({ count: count() }).from(billing), 0),
             gte(
               sql`(SELECT ${count()} FROM unaccepted_last_thread_run_meta)`,
               0,
@@ -707,9 +656,6 @@ export const failUnacceptedRun$ = command(
     const [row] = await db
       .with(
         terminal,
-        failedBilling,
-        cancelledBilling,
-        billing,
         lastThreadMeta,
         diagnostics,
         accounts,
@@ -801,16 +747,6 @@ export const commitClerkDeletedOwnerRuns$ = command(
         .where(and(runScope, inArray(agentRuns.status, ["pending", "running"])))
         .returning({ ...cancelledRunFields }),
     );
-    const capturedBilling = db.$with("clerk_captured_run_billing", {}).as(
-      captureBillingRunTerminalSql({
-        condition: inArray(
-          agentRuns.id,
-          db.select({ runId: cancelled.runId }).from(cancelled),
-        ),
-        status: "cancelled",
-        completedAt,
-      }),
-    );
     const lastThreadMeta = db.$with("clerk_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
         condition: inArray(
@@ -848,13 +784,7 @@ export const commitClerkDeletedOwnerRuns$ = command(
         }),
     );
     const runs = await db
-      .with(
-        cancelled,
-        capturedBilling,
-        lastThreadMeta,
-        removedDiagnostics,
-        released,
-      )
+      .with(cancelled, lastThreadMeta, removedDiagnostics, released)
       .select({
         completion: cancelled._.selectedFields,
         releasedOrgId: released.orgId,
@@ -938,7 +868,6 @@ function bannedSlotReleaseCondition() {
         .from(sql`banned_runs`)
         .where(isNull(bannedRunRows.startedAt)),
     ),
-    gte(query.select({ total: count() }).from(sql`banned_run_billing`), 0),
     gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
     gte(
       query.select({ total: count() }).from(sql`banned_removed_diagnostics`),
@@ -956,7 +885,6 @@ function bannedAccountCleanupWhere() {
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
     bannedUserAccountCleanupCondition(),
-    gte(query.select({ total: count() }).from(sql`banned_run_billing`), 0),
     gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
     gte(
       query.select({ total: count() }).from(sql`banned_removed_diagnostics`),
@@ -989,15 +917,6 @@ export const cancelClerkBannedUserRuns$ = command(
         .returning({ ...cancelledRunFields }),
     );
     const cancelledIds = db.select({ runId: cancelled.runId }).from(cancelled);
-    const capturedBilling = db
-      .$with("banned_run_billing", { runId: billingRunAttribution.runId })
-      .as(
-        captureBillingRunTerminalSql({
-          condition: inArray(agentRuns.id, cancelledIds),
-          status: "cancelled",
-          completedAt,
-        }),
-      );
     const lastThreadMeta = db.$with("banned_last_thread_run_meta", {}).as(
       upsertLastThreadRunMetaSql({
         condition: inArray(agentRuns.id, cancelledIds),
@@ -1057,7 +976,6 @@ export const cancelClerkBannedUserRuns$ = command(
     const runs = await db
       .with(
         cancelled,
-        capturedBilling,
         lastThreadMeta,
         removedDiagnostics,
         removedAccounts,
@@ -1183,7 +1101,6 @@ function timeoutAccountCleanupCondition() {
   const query = new QueryBuilder();
   return and(
     isNotNull(modelProviderAccounts.disconnectedAt),
-    gte(query.select({ count: count() }).from(sql`timeout_run_billing`), 0),
     gte(
       query.select({ count: count() }).from(sql`timeout_removed_diagnostics`),
       0,
@@ -1229,7 +1146,6 @@ function timeoutSlotReleaseCondition() {
         .select({ id: sql`${timeoutTerminalRows.id}`.mapWith(agentRuns.id) })
         .from(sql`timeout_terminal_runs`),
     ),
-    gte(query.select({ count: count() }).from(sql`timeout_run_billing`), 0),
     gte(
       query.select({ count: count() }).from(sql`timeout_removed_diagnostics`),
       0,
@@ -1328,18 +1244,6 @@ export const commitStaleRunTimeout$ = command(
           .where(timeoutTransitionCondition(cutoff))
           .returning({ ...timeoutTerminalFields }),
       );
-      const billing = db
-        .$with("timeout_run_billing", { runId: billingRunAttribution.runId })
-        .as(
-          captureBillingRunTerminalSql({
-            condition: inArray(
-              agentRuns.id,
-              db.select({ id: terminal.runId }).from(terminal),
-            ),
-            status: "timeout",
-            completedAt,
-          }),
-        );
       const diagnostics = db.$with("timeout_removed_diagnostics").as(
         db
           .delete(agentRunConnectorDiagnosticRegistrations)
@@ -1382,7 +1286,6 @@ export const commitStaleRunTimeout$ = command(
           locked,
           active,
           terminal,
-          billing,
           diagnostics,
           accounts,
           providers,

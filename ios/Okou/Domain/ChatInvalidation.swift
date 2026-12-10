@@ -18,6 +18,7 @@ enum ChatInvalidation: Hashable, Sendable {
   case forYou
   case history(threadID: String)
   case detail(threadID: String)
+  case usage(threadID: String)
   case readCursor
   case reconnected
 
@@ -58,11 +59,19 @@ enum ChatInvalidation: Hashable, Sendable {
         self = .mailDraft(id: id.lowercased())
         return
       }
-      let prefixes = ["chatThreadMessageCreated:", "chatThreadDetailChanged:"]
+      let prefixes = [
+        "chatThreadMessageCreated:",
+        "chatThreadDetailChanged:",
+        "chatThreadUsageChanged:"
+      ]
       guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
       let id = String(notification.dropFirst(prefix.count))
       guard UUID(uuidString: id) != nil else { return nil }
-      self = prefix == prefixes[0] ? .history(threadID: id) : .detail(threadID: id)
+      switch prefix {
+      case prefixes[0]: self = .history(threadID: id)
+      case prefixes[1]: self = .detail(threadID: id)
+      default: self = .usage(threadID: id)
+      }
     }
   }
 }

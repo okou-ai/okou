@@ -199,7 +199,7 @@ public func requireRunUsageRequest(
 ) throws {
   guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/usage"),
     let body = try? JSONDecoder().decode([String: [String]].self, from: chatRequestBody(request)),
-    body == ["runIds": runIDs]
+    body == ["chatEventIds": runIDs]
   else { throw URLError(.unsupportedURL) }
 }
 

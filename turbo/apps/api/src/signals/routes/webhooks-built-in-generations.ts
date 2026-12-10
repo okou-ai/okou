@@ -549,8 +549,6 @@ const handleFalImageCompletion$ = command(
     const result = await set(
       recordGeneratedImage$,
       {
-        billingRunId: args.job.billingRunId,
-        billingContext: args.job.billingContext,
         orgId: args.job.orgId,
         userId: args.job.userId,
         runId: args.job.runId ?? undefined,

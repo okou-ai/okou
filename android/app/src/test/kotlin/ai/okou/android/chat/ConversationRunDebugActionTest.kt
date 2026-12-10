@@ -71,7 +71,7 @@ class ConversationRunDebugActionTest {
             hasVisibleReplyActions(
                 reply = null,
                 canShare = false,
-                usageHint = null,
+                usageRunId = null,
                 usageResult = null,
                 debugRunId = null,
             ),
@@ -80,7 +80,7 @@ class ConversationRunDebugActionTest {
             hasVisibleReplyActions(
                 reply = null,
                 canShare = false,
-                usageHint = null,
+                usageRunId = null,
                 usageResult = null,
                 debugRunId = "   ",
             ),
@@ -89,7 +89,7 @@ class ConversationRunDebugActionTest {
             hasVisibleReplyActions(
                 reply = null,
                 canShare = false,
-                usageHint = null,
+                usageRunId = null,
                 usageResult = null,
                 debugRunId = SAMPLE_RUN_ID,
             ),
@@ -106,7 +106,7 @@ class ConversationRunDebugActionTest {
                     onCopyFeedback = {},
                     onShare = null,
                     shareOpened = false,
-                    usageHint = null,
+                    usageRunId = null,
                     usageResult = null,
                     onUsage = {},
                     usageOpened = false,
@@ -134,7 +134,7 @@ class ConversationRunDebugActionTest {
                         onCopyFeedback = {},
                         onShare = { true },
                         shareOpened = false,
-                        usageHint = usage.hint,
+                        usageRunId = SAMPLE_RUN_ID,
                         usageResult = usage,
                         onUsage = {},
                         usageOpened = false,
@@ -191,7 +191,7 @@ class ConversationRunDebugActionTest {
                             onCopyFeedback = {},
                             onShare = { true },
                             shareOpened = false,
-                            usageHint = null,
+                            usageRunId = null,
                             usageResult = null,
                             onUsage = {},
                             usageOpened = false,
@@ -240,7 +240,7 @@ class ConversationRunDebugActionTest {
                             onCopyFeedback = {},
                             onShare = { true },
                             shareOpened = false,
-                            usageHint = usage.hint,
+                            usageRunId = SAMPLE_RUN_ID,
                             usageResult = usage,
                             onUsage = {},
                             usageOpened = false,
@@ -312,7 +312,7 @@ class ConversationRunDebugActionTest {
                         onCopyFeedback = {},
                         onShare = null,
                         shareOpened = false,
-                        usageHint = null,
+                        usageRunId = null,
                         usageResult = null,
                         onUsage = {},
                         usageOpened = false,
@@ -346,7 +346,7 @@ class ConversationRunDebugActionTest {
 
     private fun sampleUsageResult(totalCredits: Long = 148L) =
         RunUsageResult(
-            hint = "usage-hint-1",
+            revision = 0L,
             usage =
                 SettledRunUsage(
                     version = CanonicalInteger1,

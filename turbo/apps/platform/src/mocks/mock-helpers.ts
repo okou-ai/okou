@@ -12,6 +12,11 @@ export function createChatEvent(threadId: string, payload?: unknown): void {
   triggerAblyEvent(`chatThreadMessageCreated:${threadId}`, payload);
 }
 
+/** Simulate settled usage changing for a chat thread. */
+export function changeChatThreadUsage(threadId: string): void {
+  triggerAblyEvent(`chatThreadUsageChanged:${threadId}`);
+}
+
 /** Simulate a persisted chat-thread event changing the shared thread list. */
 export function changeChatThreadList(): void {
   triggerAblyEvent("threadListChanged");

@@ -195,6 +195,8 @@ final class WorkspaceStoreTests: XCTestCase {
         guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
         unread.withLock { $0 = false }
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T12:00:00Z\"}")
+      case "/api/chat-threads/\(storeThreadID)/usage" where request.httpMethod == "POST":
+        return ChatHTTPResponse(body: "{\"runs\":[]}")
       default: throw URLError(.unsupportedURL)
       }
     }

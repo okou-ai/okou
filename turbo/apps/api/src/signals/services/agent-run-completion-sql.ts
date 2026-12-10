@@ -5,7 +5,6 @@ import {
   runStatusSchema,
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
-import { captureBillingRunTerminalSql } from "@okouai/db/operations/billing-run-lifecycle";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -254,7 +253,7 @@ function terminalCleanup() {
       table: activeAgentRuns,
       where: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_decision WHERE decision = 'ready')
       AND (SELECT ${count()} FROM completion_changed_run) >= 0 AND (SELECT ${count()} FROM completion_native_thread) >= 0
-      AND (SELECT ${count()} FROM completion_billing) >= 0 AND (SELECT ${count()} FROM completion_last_thread_run_meta) >= 0
+      AND (SELECT ${count()} FROM completion_last_thread_run_meta) >= 0
       AND (SELECT ${count()} FROM completion_diagnostics) >= 0`,
       returning: returned({
         runId: activeAgentRuns.runId,
@@ -330,13 +329,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         .as(
           sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d JOIN completion_changed_run AS changed ON changed.id = d.id WHERE d.status IN ('pending','running')`,
         ),
-      qb.$with("completion_billing", {}).as(
-        captureBillingRunTerminalSql({
-          condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,
-          status: terminalStatus,
-          completedAt: input.at,
-        }),
-      ),
       qb.$with("completion_last_thread_run_meta", {}).as(
         upsertLastThreadRunMetaSql({
           condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,

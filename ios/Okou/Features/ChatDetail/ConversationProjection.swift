@@ -207,7 +207,7 @@ final class ConversationProjection {
             message, collapsedWorkSources: collapsedSourcesByAnchor[message.id] ?? []))
       }
       if let runID = message.runID, usageAnchors[runID] == message.id,
-        history?.usageEventIDs[runID] != nil
+        history?.terminatedRunIDs.contains(runID) == true
       {
         items.append(.usage(runID: runID))
       }

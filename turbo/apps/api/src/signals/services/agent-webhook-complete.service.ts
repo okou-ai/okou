@@ -28,7 +28,10 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
+import {
+  publishChatThreadUsageChangedSafely,
+  publishDesktopShellAuthorizationChangedSafely,
+} from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
@@ -41,7 +44,6 @@ import {
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { completionPublicationPlan } from "./agent-run-completion-sql";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
-import { maybeEmitRunUsageEvent$ } from "./chat-usage-event.service";
 import { settleDataRouterRun$ } from "./data-router-billing.service";
 import { processOrgUsageEvents$ } from "./credit-usage.service";
 
@@ -60,6 +62,8 @@ export interface TerminalSideEffectsInput {
   readonly firstTerminalTransition: boolean;
   readonly runId: string;
   readonly orgId: string;
+  readonly userId: string;
+  readonly chatThreadId: string | null;
   readonly status: TerminalStatus;
   readonly deliveryNotification?: {
     readonly userId: string;
@@ -307,6 +311,8 @@ function completionResponse(
       firstTerminalTransition: commit.transitioned,
       runId,
       orgId: commit.run.orgId,
+      userId: commit.run.userId,
+      chatThreadId: commit.run.chatThreadId,
       status: commit.responseStatus,
       ...(commit.run.chatThreadId !== null
         ? {
@@ -417,7 +423,16 @@ const dispatchTerminalCompleteSideEffects$ = command(
 
     if (input.firstTerminalTransition) {
       await tapError(
-        set(settleDataRouterRun$, input.runId, signal),
+        set(
+          settleDataRouterRun$,
+          {
+            runId: input.runId,
+            orgId: input.orgId,
+            userId: input.userId,
+            threadId: input.chatThreadId,
+          },
+          signal,
+        ),
         (error) => {
           L.error("Data Router completion billing failed; no retry scheduled", {
             runId: input.runId,
@@ -431,21 +446,13 @@ const dispatchTerminalCompleteSideEffects$ = command(
     await set(processOrgUsageEvents$, input.orgId, signal);
     signal.throwIfAborted();
 
-    const usagePublication = await tapError(
-      set(maybeEmitRunUsageEvent$, input.runId, signal),
-      (error) => {
-        L.error("Failed to emit chat usage message after run completion", {
-          runId: input.runId,
-          orgId: input.orgId,
-          error,
-        });
-      },
-    );
-    signal.throwIfAborted();
-    if (usagePublication) {
-      waitUntil(
-        set(projectCommittedChatThreadSearch$, usagePublication, signal),
-      );
+    if (input.chatThreadId !== null) {
+      await publishChatThreadUsageChangedSafely({
+        userId: input.userId,
+        orgId: input.orgId,
+        threadId: input.chatThreadId,
+      });
+      signal.throwIfAborted();
     }
   },
 );

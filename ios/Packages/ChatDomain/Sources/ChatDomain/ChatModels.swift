@@ -179,7 +179,7 @@ public struct ChatHistory: Equatable, Sendable {
   public let completion: ChatRunCompletion?
   /// The latest visible user input once its run completed: the key of its recommended follow-up.
   public let latestCompletedUserEventID: String?
-  public let usageEventIDs: [String: String]
+  public let terminatedRunIDs: Set<String>
   public let runUsageAnchors: [String: String]
 
   public init(
@@ -196,7 +196,7 @@ public struct ChatHistory: Equatable, Sendable {
     retiredFailureIDs: Set<String> = [],
     completion: ChatRunCompletion? = nil,
     latestCompletedUserEventID: String? = nil,
-    usageEventIDs: [String: String] = [:],
+    terminatedRunIDs: Set<String> = [],
     runUsageAnchors: [String: String] = [:]
   ) {
     self.messages = messages
@@ -206,7 +206,7 @@ public struct ChatHistory: Equatable, Sendable {
     self.retiredFailureIDs = retiredFailureIDs
     self.completion = completion
     self.latestCompletedUserEventID = latestCompletedUserEventID
-    self.usageEventIDs = usageEventIDs
+    self.terminatedRunIDs = terminatedRunIDs
     self.runUsageAnchors = runUsageAnchors
     self.executionState = executionState
     self.activeRunIDs = activeRunIDs

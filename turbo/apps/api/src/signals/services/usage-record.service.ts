@@ -3,7 +3,6 @@ import type {
   UsageRecordResponse,
   UsageRecordScope,
 } from "@okouai/api-contracts/contracts/usage-record";
-import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
@@ -71,10 +70,11 @@ function tokenExpr(usage: FinalizedUsageRelation) {
 }
 
 /**
- * Grouping identity for a usage row, resolved without requiring its `agent_runs`
- * row to survive. `billing_run_attribution` carries the original thread id; the
- * live `chat_threads` row decides whether the bill still groups by that thread,
- * so deleting a thread keeps collapsing its usage into the threadless row.
+ * Grouping identity for a usage row, resolved directly from `thread_id` on the
+ * finalized usage ledger without requiring `agent_runs` or `billing_run_attribution`.
+ * The live `chat_threads` row decides whether the bill still groups by that
+ * thread, so deleted threads and pre-Release-1 unbackfilled hourly rollups
+ * (with `thread_id IS NULL`) naturally collapse into the `Unavailable thread` row.
  */
 function usageRecordRunsWith(
   userId: string | null,
@@ -86,12 +86,11 @@ function usageRecordRunsWith(
   const usageRows = builder.$with("usage_rows").as(
     builder
       .select({
-        billingRunId: usage.billingRunId,
-        billingAnchorAt: usage.billingAnchorAt,
+        threadId: usage.threadId,
         userId: usage.userId,
         credits: usageCreditsExpr(usage).as("credits"),
         tokens: tokenExpr(usage).as("tokens"),
-        processedHour: usage.processedHour,
+        activityAt: usage.activityAt,
       })
       .from(usage)
       .where(
@@ -109,20 +108,12 @@ function usageRecordRunsWith(
         tokens: usageRows.tokens,
         chatThreadId: chatThreads.id,
         title: chatThreads.title,
-        createdAt:
-          sql`COALESCE(${usageRows.billingAnchorAt}, ${usageRows.processedHour})`
-            .mapWith(usageEvent.createdAt)
-            .as("usage_created_at"),
+        createdAt: sql`${usageRows.activityAt}`
+          .mapWith(usageEvent.createdAt)
+          .as("usage_created_at"),
       })
       .from(usageRows)
-      .leftJoin(
-        billingRunAttribution,
-        eq(billingRunAttribution.runId, usageRows.billingRunId),
-      )
-      .leftJoin(
-        chatThreads,
-        eq(chatThreads.id, billingRunAttribution.threadId),
-      ),
+      .leftJoin(chatThreads, eq(chatThreads.id, usageRows.threadId)),
   );
   return { usageRows, runs };
 }
@@ -295,11 +286,7 @@ function usageRecordBreakdownQuery(
         credits: usageCreditsExpr(usage).as("credits"),
       })
       .from(usage)
-      .leftJoin(
-        billingRunAttribution,
-        eq(billingRunAttribution.runId, usage.billingRunId),
-      )
-      .leftJoin(chatThreads, eq(chatThreads.id, billingRunAttribution.threadId))
+      .leftJoin(chatThreads, eq(chatThreads.id, usage.threadId))
       .where(
         and(
           eq(usage.orgId, orgId),

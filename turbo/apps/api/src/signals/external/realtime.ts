@@ -772,6 +772,22 @@ export async function publishChatThreadMessageCreatedSafely(args: {
 }
 
 /**
+ * Notify open clients that settled usage for a chat thread changed (after run
+ * completion or late usage settlement). Payload is intentionally empty — the
+ * client re-fetches authoritative usage via `POST /api/chat-threads/:id/usage`.
+ */
+export async function publishChatThreadUsageChangedSafely(args: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly threadId: string;
+}): Promise<void> {
+  await publishChatDatabaseSignal(
+    args,
+    `chatThreadUsageChanged:${args.threadId}`,
+  );
+}
+
+/**
  * Notify a chat thread's UI that its linked automation set changed (created,
  * deleted, enabled, or disabled). The chat-thread header automation menu
  * subscribes to this topic and refetches its thread-scoped list.

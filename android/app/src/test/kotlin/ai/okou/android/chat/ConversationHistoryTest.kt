@@ -1144,14 +1144,8 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     fun deniedUsageKeepsLateThreadDetailsOutOfTheConversation() = runTest {
         val detailStarted = CompletableDeferred<Unit>()
         val releaseDetail = CompletableDeferred<Unit>()
-        val usageEvent =
-            row(
-                id = "usage-event",
-                seq = 38,
-                type = "usage.recorded",
-                payload =
-                    """{"usage":{"version":1,"totalCredits":9,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
-            )
+        val completed =
+            row(id = "completed-event", seq = 38, type = "run.completed", payload = "null")
         val service =
             object : Service() {
                 override suspend fun threadDetail(threadId: String): ThreadDetail {
@@ -1162,7 +1156,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             }
         service.rowsRead = { _, cursor ->
             if (cursor.seqId == 0L)
-                HistoryPage(listOf(row(), usageEvent), HistoryCursor(usageEvent.id, 38), false)
+                HistoryPage(listOf(row(), completed), HistoryCursor(completed.id, 38), false)
             else HistoryPage(emptyList(), cursor, false)
         }
         val lease = cache().open(identity) { true }
@@ -1202,14 +1196,8 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val releaseDetail = CompletableDeferred<Unit>()
         val secondHistoryStarted = CompletableDeferred<Unit>()
         val releaseHistory = CompletableDeferred<Unit>()
-        val usageEvent =
-            row(
-                id = "usage-event",
-                seq = 38,
-                type = "usage.recorded",
-                payload =
-                    """{"usage":{"version":1,"totalCredits":9,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
-            )
+        val completed =
+            row(id = "completed-event", seq = 38, type = "run.completed", payload = "null")
         var detailCalls = 0
         var historyCalls = 0
         var blockHistoryRefresh = false
@@ -1231,7 +1219,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 releaseHistory.await()
                 HistoryPage(emptyList(), cursor, false)
             } else if (cursor.seqId == 0L) {
-                HistoryPage(listOf(row(), usageEvent), HistoryCursor(usageEvent.id, 38), false)
+                HistoryPage(listOf(row(), completed), HistoryCursor(completed.id, 38), false)
             } else {
                 HistoryPage(emptyList(), cursor, false)
             }

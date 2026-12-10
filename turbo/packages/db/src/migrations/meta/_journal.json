@@ -4593,6 +4593,20 @@
       "when": 1796903461012,
       "tag": "1734_expand_active_agent_runs_runtime_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 1735,
+      "version": "7",
+      "when": 1796907331365,
+      "tag": "1735_decouple_billing_ledger_from_agent_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 1736,
+      "version": "7",
+      "when": 1796907360667,
+      "tag": "1736_add_billing_ledger_thread_and_owner_indexes",
+      "breakpoints": true
     }
   ]
 }
