@@ -323,11 +323,18 @@ describe("chat thread workspace routes and prompt injection", () => {
       );
       expect(prompt).not.toContain("State when this run started");
       expect(prompt).toContain(
-        `okou pipe forward <port> --connection-id ${host.hostId}`,
+        `okou remote exec --connection-id ${host.hostId} --cwd "~/Downloads/V60_Smooth90_ClearOpening" --reason "<purpose>" '<command>'`,
       );
-      expect(prompt).toContain("okou computer-use shell close <id>");
-      expect(prompt).toContain("survive closing the Shell session");
-      expect(prompt).toContain("use chroot = no");
+      expect(prompt).toContain(
+        `okou remote download --connection-id ${host.hostId}`,
+      );
+      expect(prompt).toContain(
+        `okou remote upload --connection-id ${host.hostId}`,
+      );
+      expect(prompt).toContain(
+        `okou remote pipe <port> --connection-id ${host.hostId} --reason "<purpose>"`,
+      );
+      expect(prompt).toContain("Remote Device operations:");
       expect(prompt).toContain("cloud sandbox with its own file system");
     },
   );

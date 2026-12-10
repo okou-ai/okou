@@ -8,13 +8,11 @@ import {
 import {
   getAllFeatureStates,
   getFeatureSwitchMetadata,
-  isFeatureSwitchAvailable,
 } from "@okouai/core/feature-switch";
 import {
   FeatureSwitchKey,
   RELEASED_PREFILL_CAPABILITY,
 } from "@okouai/core/feature-switch-key";
-import { isStaffOrg } from "@okouai/core/staff-org";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -32,37 +30,22 @@ const featureSwitchesAuthOptions = {
   missingOrganizationStatus: 401,
 } as const;
 
-function sanitizeOverrides(params: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly switches: Record<string, boolean>;
-}): Record<string, boolean> {
-  const switches = { ...params.switches };
-  if (!isFeatureSwitchAvailable(FeatureSwitchKey.MailBatchSend, params)) {
-    delete switches[FeatureSwitchKey.MailBatchSend];
-  }
-  if (!isStaffOrg(params.orgId)) {
-    delete switches[FeatureSwitchKey.GeminiAntigravity];
-  }
-  return switches;
-}
-
 function featureSwitchResponseBody(params: {
   readonly orgId: string;
   readonly userId: string;
   readonly switches: Record<string, boolean>;
 }) {
-  const switches = sanitizeOverrides(params);
   return {
-    switches,
+    switches: params.switches,
     effectiveSwitches: {
       ...getAllFeatureStates({
         orgId: params.orgId,
         userId: params.userId,
-        overrides: switches,
+        overrides: params.switches,
       }),
-      // Keep this released capability until the replacement App is published and
+      // Keep these released capabilities until the replacement App is published and
       // its enforced floor excludes old Web flag readers; follow-up #55518.
+      dailyCheckins: true,
       [RELEASED_PREFILL_CAPABILITY]: true,
       // Older iOS builds require this response field to review and apply batches.
       batchConnectorPermissions: true,
@@ -89,15 +72,10 @@ const enabledFeatureSwitchesResponse$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const switches = sanitizeOverrides({
-      orgId: auth.orgId,
-      userId: auth.userId,
-      switches: overrides,
-    });
     const effective = getAllFeatureStates({
       orgId: auth.orgId,
       userId: auth.userId,
-      overrides: switches,
+      overrides,
     });
     const enabled = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
@@ -105,7 +83,9 @@ const enabledFeatureSwitchesResponse$ = command(
     return {
       status: 200 as const,
       // Same old-Web bridge as effectiveSwitches; remove after #55518's App/floor gate.
-      body: { enabled: [...enabled, RELEASED_PREFILL_CAPABILITY] },
+      body: {
+        enabled: [...enabled, "dailyCheckins", RELEASED_PREFILL_CAPABILITY],
+      },
     };
   },
 );
@@ -127,24 +107,13 @@ const labFeatureSwitchesResponse$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const switches = sanitizeOverrides({
-      orgId: auth.orgId,
-      userId: auth.userId,
-      switches: overrides,
-    });
     const effective = getAllFeatureStates({
       orgId: auth.orgId,
       userId: auth.userId,
-      overrides: switches,
+      overrides,
     });
     const metadata = getFeatureSwitchMetadata();
     const items = Object.values(FeatureSwitchKey)
-      .filter((key) => {
-        return isFeatureSwitchAvailable(key, {
-          orgId: auth.orgId,
-          userId: auth.userId,
-        });
-      })
       .sort((a, b) => {
         return a.localeCompare(b, undefined, { sensitivity: "base" });
       })
@@ -202,34 +171,6 @@ const updateFeatureSwitchesInner$ = command(
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
-    }
-    if (
-      bodyResult.data.switches[FeatureSwitchKey.MailBatchSend] !== undefined &&
-      !isFeatureSwitchAvailable(FeatureSwitchKey.MailBatchSend, auth)
-    ) {
-      return {
-        status: 403 as const,
-        body: {
-          error: {
-            message: "This feature is not available for this account.",
-            code: "FORBIDDEN",
-          },
-        },
-      };
-    }
-    if (
-      bodyResult.data.switches[FeatureSwitchKey.GeminiAntigravity] &&
-      !isStaffOrg(auth.orgId)
-    ) {
-      return {
-        status: 403 as const,
-        body: {
-          error: {
-            message: "The Antigravity pilot is limited to staff workspaces.",
-            code: "FORBIDDEN",
-          },
-        },
-      };
     }
     const switches = await set(
       updateUserFeatureSwitches$,

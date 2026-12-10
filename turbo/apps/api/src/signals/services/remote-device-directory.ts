@@ -16,6 +16,7 @@ import {
   pgTextDecoder,
   zodEnumDriverValueDecoder,
 } from "../../lib/db-structured-result";
+import { nowDate } from "../../lib/time";
 import type { ReadonlyDb } from "../external/db";
 import {
   remoteDeviceMode,
@@ -46,10 +47,17 @@ function ownedDevices(owner: RemoteDeviceOwner) {
 
 export function remoteDeviceView(
   row: Pick<typeof remoteDevices.$inferSelect, keyof typeof remoteDeviceFields>,
+  now: Date = nowDate(),
 ): RemoteDevice {
+  const expired =
+    row.accessExpiresAt !== null &&
+    row.accessExpiresAt.getTime() <= now.getTime();
   return {
     ...row,
-    accessExpiresAt: row.accessExpiresAt?.toISOString() ?? null,
+    accessAllowed: row.accessAllowed && !expired,
+    accessExpiresAt: expired
+      ? null
+      : (row.accessExpiresAt?.toISOString() ?? null),
   };
 }
 
@@ -146,10 +154,11 @@ export async function readRemoteDeviceDirectory(
       asc(connections.displayName),
       asc(connections.id),
     );
+  const now = nowDate();
   const devices = new Map<string, RemoteDeviceDirectoryItem>();
   for (const row of rows) {
     const device = devices.get(row.device.id) ?? {
-      ...remoteDeviceView(row.device),
+      ...remoteDeviceView(row.device, now),
       connections: [],
     };
     if (row.connection) {

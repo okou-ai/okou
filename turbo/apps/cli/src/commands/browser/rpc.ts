@@ -1,13 +1,14 @@
+import { browserActiveSessionSchema } from "@okouai/api-contracts/contracts/browser";
+import type { RunnerBrowserCreateInput } from "@okouai/api-contracts/contracts/runner-browser";
 import {
-  browserActiveSessionSchema,
-  type BrowserCreateRequest,
-} from "@okouai/api-contracts/contracts/browser";
-import {
+  enum as zEnum,
+  iso,
   literal,
   number,
   strictObject,
   string,
   unknown as zUnknown,
+  uuid,
   type ZodType,
   type infer as zInfer,
 } from "zod";
@@ -20,7 +21,6 @@ import {
   type RunnerRpcLocalFailure,
   type RunnerRpcResponseReader,
 } from "../../lib/runner-rpc";
-import { proxyExitRecordSchema } from "./proxy-exit";
 
 const MAX_RESPONSE_BYTES = 24 * 1024 + 1; // runner-rpc-proto frame limit plus newline.
 const browserSchema = browserActiveSessionSchema.omit({
@@ -31,7 +31,25 @@ const openSchema = strictObject({ ok: literal(true), browser: browserSchema });
 const restartSchema = strictObject({ ok: literal(true) });
 const diagnoseSchema = strictObject({
   ok: literal(true),
-  lastProxyExit: proxyExitRecordSchema.nullable(),
+  lastProxyExit: strictObject({
+    reason: zEnum([
+      "owner-cancelled",
+      "upstream-socket-closed",
+      "upstream-socket-error",
+      "control-transport-retired",
+      "native-client-aborted",
+      "window-removed",
+      "window-refresh-failed",
+      "window-cleanup-failed",
+      "last-client-disconnected",
+      "unclaimed-listener-timeout",
+      "startup-failed",
+      "closed",
+    ]),
+    closeCode: number().int().min(1000).max(4999).optional(),
+    instanceId: uuid(),
+    closedAt: iso.datetime(),
+  }).nullable(),
 });
 const businessFailureSchema = strictObject({
   ok: literal(false),
@@ -124,7 +142,7 @@ export async function useBrowserViaRpc() {
   ).browser;
 }
 
-export async function createBrowserViaRpc(request: BrowserCreateRequest) {
+export async function createBrowserViaRpc(request: RunnerBrowserCreateInput) {
   return (
     await invokeRunnerRpc(
       "browser.create",

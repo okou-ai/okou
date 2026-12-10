@@ -13,6 +13,22 @@ import org.junit.Test
 
 class HistoryProjectionTest {
     @Test
+    fun onlyPersistedInputFactsMarkAnElicitationAnswerAsRecorded() {
+        val projected =
+            transcript(
+                event("CURRENT", 1, "input.prompt", revoke = "REPLACED"),
+                event("REJECTION", 2, "input.rejected", revoke = "REJECTED"),
+                event("REVOKE", 3, "control.revoke", revoke = "REVOKED"),
+                event("ASSISTANT", 4, "output.message", revoke = "OUTPUT"),
+                event("AUTOMATION", 5, "input.automation"),
+            )
+        assertEquals(
+            setOf("current", "replaced", "rejected", "revoked"),
+            projected.answeredInputIds,
+        )
+    }
+
+    @Test
     fun scheduledAndManualTriggersKeepVisibleBodyAheadOfTheirBrief() {
         val cases =
             listOf(

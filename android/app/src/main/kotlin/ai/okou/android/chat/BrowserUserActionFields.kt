@@ -90,7 +90,7 @@ internal fun BrowserInputField(
             FieldKind.SELECT ->
                 BrowserSelect(field, label, edit as? BrowserFieldEdit.Select, enabled, change)
             FieldKind.CHECKBOX ->
-                BrowserCheckbox(
+                ConversationFieldCheckbox(
                     label,
                     (edit as? BrowserFieldEdit.Check)?.checked ?: field.control.checked == true,
                     enabled,
@@ -270,7 +270,7 @@ private fun BrowserSelect(
         val enabledIndexes = options.filterNot { it.disabled }.mapTo(hashSetOf()) { it.index }
         for (option in options) {
             val checked = option.index in selected
-            BrowserCheckbox(
+            ConversationFieldCheckbox(
                 browserOptionLabel(option.label),
                 checked,
                 enabled && !option.disabled && (!field.isRequired || !option.empty || checked),
@@ -328,7 +328,7 @@ private fun browserOptionLabel(label: String): String = label.ifBlank {
 }
 
 @Composable
-private fun browserSelectionRowColors() =
+private fun conversationSelectionRowColors() =
     ListItemDefaults.colors(
         containerColor = Color.Transparent,
         disabledContainerColor = Color.Transparent,
@@ -339,7 +339,7 @@ private fun browserSelectionRowColors() =
     )
 
 @Composable
-private fun BrowserCheckbox(
+internal fun ConversationFieldCheckbox(
     label: String,
     checked: Boolean,
     enabled: Boolean,
@@ -356,7 +356,7 @@ private fun BrowserCheckbox(
                 .updateFocusOutline(rowShapes.focusedShape, focusColor, keyboardOnly = true),
         enabled = enabled,
         shapes = rowShapes,
-        colors = browserSelectionRowColors(),
+        colors = conversationSelectionRowColors(),
         leadingContent = { Checkbox(checked, onCheckedChange = null, enabled = enabled) },
     ) {
         Text(label)
@@ -373,39 +373,49 @@ private fun BrowserRadio(
 ) {
     val options = field.control.radioOptions.orEmpty()
     val current = edit?.index ?: field.selectedRadioIndex
-    val rowShapes = workspaceToolListItemShapes()
-    val rowColors = browserSelectionRowColors()
-    val focusColor = MaterialTheme.colorScheme.onSurface
     Text(label, style = MaterialTheme.typography.titleSmall)
     Column(Modifier.selectableGroup()) {
         for (option in options) {
-            val selected = current == option.index
-            val optionEnabled = enabled && !option.disabled
-            ListItem(
-                selected = selected,
-                onClick = { change(BrowserFieldEdit.Radio(option.index)) },
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .semantics { role = Role.RadioButton }
-                        .updateFocusOutline(
-                            rowShapes.focusedShape,
-                            focusColor,
-                            keyboardOnly = true,
-                        ),
-                enabled = optionEnabled,
-                shapes = rowShapes,
-                colors = rowColors,
-                leadingContent = {
-                    RadioButton(selected, onClick = null, enabled = optionEnabled)
-                },
+            ConversationFieldRadio(
+                browserOptionLabel(option.label),
+                selected = current == option.index,
+                enabled = enabled && !option.disabled,
             ) {
-                Text(browserOptionLabel(option.label))
+                change(BrowserFieldEdit.Radio(option.index))
             }
         }
     }
     if (options.isEmpty()) Text(stringResource(R.string.browser_input_no_options))
     if (!field.isRequired && current != -1L && options.none { it.selected && it.disabled }) {
         BrowserClearButton(enabled) { change(BrowserFieldEdit.Radio(-1)) }
+    }
+}
+
+@Composable
+internal fun ConversationFieldRadio(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    select: () -> Unit,
+) {
+    val rowShapes = workspaceToolListItemShapes()
+    ListItem(
+        selected = selected,
+        onClick = select,
+        modifier =
+            Modifier.fillMaxWidth()
+                .semantics { role = Role.RadioButton }
+                .updateFocusOutline(
+                    rowShapes.focusedShape,
+                    MaterialTheme.colorScheme.onSurface,
+                    keyboardOnly = true,
+                ),
+        enabled = enabled,
+        shapes = rowShapes,
+        colors = conversationSelectionRowColors(),
+        leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
+    ) {
+        Text(label)
     }
 }
 

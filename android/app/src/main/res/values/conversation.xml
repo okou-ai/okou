@@ -46,8 +46,7 @@
     <string name="conversation_skip_automation">Skip this automation</string>
     <string name="conversation_skip_failed">Couldn’t skip the automation.</string>
     <string name="conversation_find">Find messages</string>
-    <string name="conversation_find_turns">Browse turns</string>
-    <string name="conversation_find_loaded_scope">Only searches loaded messages</string>
+    <string name="conversation_find_date_unavailable">Date unavailable</string>
     <string name="conversation_find_empty">No messages to search</string>
     <string name="conversation_find_no_match">No matching messages</string>
     <string name="conversation_find_you">Your message</string>

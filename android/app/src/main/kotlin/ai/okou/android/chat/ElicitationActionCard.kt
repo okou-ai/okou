@@ -1,0 +1,158 @@
+package ai.okou.android.chat
+
+import ai.okou.android.R
+import androidx.activity.compose.LocalActivity
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal val LocalElicitationActions = staticCompositionLocalOf<ElicitationActionModel?> { null }
+
+@Composable
+internal fun ElicitationActionCard(
+    request: ElicitationActionRequest,
+    source: String,
+    modifier: Modifier = Modifier,
+) {
+    val model = LocalElicitationActions.current
+    if (model == null) {
+        ConversationUnavailableActionCard(modifier)
+        return
+    }
+    val activity = LocalActivity.current
+    DisposableEffect(model, request, source, activity) {
+        model.mount(request)
+        onDispose {
+            model.unmount(request, source, recreating = activity?.isChangingConfigurations == true)
+        }
+    }
+    LifecycleResumeEffect(model, request) {
+        model.resume(request)
+        onPauseOrDispose { model.pause(request) }
+    }
+    val state by
+        remember(model, request) { model.observe(request) }
+            .collectAsStateWithLifecycle(ElicitationCardState(ElicitationEntry(), null))
+    val entry = state.entry
+    val editor = state.editor?.takeIf { it.source == source }
+    val focus = remember(model, request, source) { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    var returnFocus by remember(model, request, source) { mutableStateOf(false) }
+    val canRestore =
+        state.editor == null &&
+            (entry.canRespond ||
+                entry.receipt == ElicitationReceipt.Unconfirmed && entry.operation == null)
+    val terminal =
+        entry.receipt == ElicitationReceipt.Answered ||
+            entry.receipt == ElicitationReceipt.Unavailable
+    LaunchedEffect(editor != null, canRestore, terminal) {
+        if (editor == null && returnFocus) {
+            if (canRestore) {
+                if (inputMode.inputMode == InputMode.Keyboard) {
+                    try {
+                        focus.requestFocus()
+                    } catch (_: IllegalStateException) {}
+                }
+                returnFocus = false
+            } else if (terminal) {
+                returnFocus = false
+            }
+        }
+    }
+    if (entry.receipt == ElicitationReceipt.Unavailable) {
+        ConversationUnavailableActionCard(modifier)
+        return
+    }
+
+    val form = request.payload.schema.fields.isNotEmpty()
+    FailureFeedbackCard(
+        R.string.elicitation_title,
+        modifier,
+        testTag = "elicitation-action-card",
+        titleText = request.payload.title,
+    ) {
+        request.payload.source?.let { ConversationActionText(it) }
+        ConversationActionText(request.payload.message)
+        if (entry.receipt == ElicitationReceipt.Loading && entry.problem == null) {
+            ConversationActionSkeleton(request.receiptKey, "elicitation-action-skeleton")
+        } else {
+            ElicitationStatus(entry)
+        }
+        if (state.editor == null) {
+            when (entry.receipt) {
+                ElicitationReceipt.Pending ->
+                    ConversationActionButtons {
+                        Button(
+                            onClick = {
+                                if (!form) model.submit(request, source)
+                                else if (model.open(request, source)) {
+                                    returnFocus = inputMode.inputMode == InputMode.Keyboard
+                                }
+                            },
+                            modifier = Modifier.focusRequester(focus),
+                            enabled = entry.canRespond,
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (form) R.string.elicitation_answer
+                                    else R.string.elicitation_submit,
+                                ),
+                            )
+                        }
+                        OutlinedButton({ model.decline(request) }, enabled = entry.canRespond) {
+                            Text(stringResource(R.string.elicitation_decline))
+                        }
+                    }
+                ElicitationReceipt.Unconfirmed ->
+                    ConversationActionButtons {
+                        Button(
+                            { model.check(request) },
+                            Modifier.focusRequester(focus),
+                            enabled = entry.operation == null,
+                        ) {
+                            Text(stringResource(R.string.banking_check))
+                        }
+                    }
+                else -> Unit
+            }
+        }
+    }
+    if (editor != null) ElicitationActionSheet(entry, editor, model)
+}
+
+@Composable
+internal fun ElicitationStatus(entry: ElicitationEntry) {
+    val status =
+        when {
+            entry.receipt == ElicitationReceipt.Answered -> R.string.elicitation_submitted to false
+            entry.operation == ElicitationOperation.Responding &&
+                entry.receipt != ElicitationReceipt.Unconfirmed ->
+                R.string.elicitation_submitting to false
+            entry.receipt == ElicitationReceipt.Unconfirmed ->
+                R.string.elicitation_unconfirmed to true
+            entry.problem == ElicitationProblem.ReadFailed ->
+                R.string.chat_remote_check_failed to true
+            entry.problem == ElicitationProblem.WriteFailed ->
+                R.string.elicitation_write_failed to true
+            else -> null
+        }
+    if (status != null) {
+        RecoveryNote(stringResource(status.first), error = status.second, announced = true)
+    }
+}

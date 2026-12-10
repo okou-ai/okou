@@ -1,4 +1,13 @@
-import { array, minLength, object, startsWith, string, url } from "zod/mini";
+import {
+  array,
+  int,
+  minLength,
+  nonnegative,
+  object,
+  startsWith,
+  string,
+  url,
+} from "zod/mini";
 
 export const HOSTED_SITE_FILES_PATH = "/.okou/files";
 export const HOSTED_SITE_FILE_DOWNLOAD_PATH = "/.okou/download";
@@ -10,6 +19,7 @@ export const hostedSiteDownloadManifestSchema = object({
     object({
       path: string().check(startsWith("/")),
       contentType: string(),
+      size: int().check(nonnegative()),
       downloadUrl: url(),
     }),
   ).check(minLength(1)),

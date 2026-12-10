@@ -29,7 +29,10 @@ import {
   getOnlyManualBuiltinConnectorStatusAuthMethod,
   manualGrantInputValuesForMethod,
 } from "../../signals/okou-page/settings/connectors.ts";
-import { submitBuiltinManualGrantAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
+import {
+  connectCustomConnectorAuthorizationAndContinue$,
+  submitBuiltinManualGrantAndContinue$,
+} from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { hasTokenInputValue } from "../../signals/okou-page/settings/token-input.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
 import {
@@ -797,6 +800,9 @@ function CustomDirectedConnectCard({
   const dialogKey = useGet(directedConnectCustomDialogKey$);
   const setDialogKey = useSet(setDirectedConnectCustomDialogKey$);
   const resetConnectInput = useSet(resetCustomConnectorConnectInput$);
+  const [authorization, connectAuthorization] = useLoadableSet(
+    connectCustomConnectorAuthorizationAndContinue$,
+  );
   const signal = useGet(pageSignal$);
   const connectors =
     connectorsLoadable.state === "hasData" ? connectorsLoadable.data : [];
@@ -835,7 +841,7 @@ function CustomDirectedConnectCard({
         isConnected={
           connectedLoadable.state === "hasData" && connectedLoadable.data
         }
-        isConnecting={false}
+        isConnecting={authorization.state === "loading"}
         canConnect={
           connection !== null && connectedLoadable.state === "hasData"
         }
@@ -843,11 +849,29 @@ function CustomDirectedConnectCard({
           if (!connection) {
             return;
           }
+          if (
+            connection.connector.authMode === "oauth" ||
+            connection.connector.authMode === "automatic"
+          ) {
+            detach(
+              connectAuthorization(
+                {
+                  connector: connection.connector,
+                  account: connection.accountOptions.account,
+                  origin: { kind: "directed-connect" },
+                },
+                signal,
+              ),
+              Reason.DomCallback,
+            );
+            return;
+          }
           resetConnectInput();
           setDialogOpen(true);
         }}
       />
       <DirectedActionError loadable={connectedLoadable} />
+      <DirectedActionError loadable={authorization} />
       <CustomDirectedConnectorDialog
         connection={connection}
         open={dialogOpen}

@@ -21,6 +21,7 @@ import {
 import { Button, cn, LoadErrorRow } from "@okouai/ui";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
+import { cancelCustomConnectorConnection$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { cancelBuiltinConnectorConnection$ } from "../../signals/okou-page/settings/connectors.ts";
 import { vncSummary$ } from "../../signals/vnc.ts";
 import { VncConnectorCard } from "./components/settings/vnc-connector-card.tsx";
@@ -221,7 +222,9 @@ function CustomConnectorDirectoryCard({
   connector,
   hasAccounts,
   onConnect,
+  connecting,
 }: {
+  readonly connecting: boolean;
   readonly connector: CustomConnectorResponse;
   readonly hasAccounts: boolean;
   readonly onConnect: () => void;
@@ -238,8 +241,10 @@ function CustomConnectorDirectoryCard({
       )}
       className={cn(
         DIRECTORY_SURFACE,
-        "overflow-hidden text-left hover:bg-card-hover",
+        "overflow-hidden text-left",
+        !connecting && "hover:bg-card-hover",
       )}
+      disabled={connecting}
       onClick={onConnect}
     >
       <span className="flex items-center gap-3 px-4 pb-2 pt-3.5">
@@ -591,9 +596,11 @@ function DirectoryCustomPanel({
   connectors,
   connectedTargets,
   onConnectCustom,
+  connecting,
 }: {
   readonly connectors: readonly CustomConnectorResponse[];
   readonly connectedTargets: ReadonlySet<string> | undefined;
+  readonly connecting: boolean;
   readonly onConnectCustom: (connector: CustomConnectorResponse) => void;
 }) {
   const { t } = useTranslation();
@@ -613,6 +620,7 @@ function DirectoryCustomPanel({
   const renderCard = (connector: CustomConnectorResponse) => {
     return (
       <CustomConnectorDirectoryCard
+        connecting={connecting}
         key={connector.id}
         connector={connector}
         hasAccounts={connectedTargets?.has(`custom:${connector.id}`) === true}
@@ -740,6 +748,7 @@ function DirectoryBody({
   category,
   onUpdateState,
   onConnectCustom,
+  connecting,
 }: {
   readonly tab: ConnectorDirectoryTab;
   readonly showSsh: boolean;
@@ -755,6 +764,7 @@ function DirectoryBody({
   readonly search: string;
   readonly category: string | null;
   readonly onUpdateState: UpdateDirectoryState;
+  readonly connecting: boolean;
   readonly onConnectCustom: (connector: CustomConnectorResponse) => void;
 }) {
   if (loading) {
@@ -797,6 +807,7 @@ function DirectoryBody({
       {accountStatus}
       {(!accountStatus || model.custom.length > 0) && (
         <DirectoryCustomPanel
+          connecting={connecting}
           connectors={model.custom}
           connectedTargets={connectedTargets}
           onConnectCustom={onConnectCustom}
@@ -878,6 +889,7 @@ function DirectoryBrowseView({
   renderCard,
   onUpdateState,
   onConnectCustom,
+  connecting,
 }: {
   readonly tab: ConnectorDirectoryTab;
   readonly search: string;
@@ -890,6 +902,7 @@ function DirectoryBrowseView({
   readonly model: ConnectorDirectoryModel;
   readonly renderCard: RenderConnectorCard;
   readonly onUpdateState: UpdateDirectoryState;
+  readonly connecting: boolean;
   readonly onConnectCustom: (connector: CustomConnectorResponse) => void;
 }) {
   const { t } = useTranslation();
@@ -961,6 +974,7 @@ function DirectoryBrowseView({
         )}
       >
         <DirectoryBody
+          connecting={connecting}
           tab={tab}
           showSsh={showSsh}
           showVnc={showVnc}
@@ -1075,6 +1089,7 @@ function useDirectoryDialogOpenChange(
   onClose: () => void,
 ): NonNullable<React.ComponentProps<typeof Dialog>["onOpenChange"]> {
   const cancelConnection = useSet(cancelBuiltinConnectorConnection$);
+  const cancelCustomConnection = useSet(cancelCustomConnectorConnection$);
   return (open, details) => {
     if (!open && connecting && details.reason === "outside-press") {
       details.cancel();
@@ -1083,6 +1098,7 @@ function useDirectoryDialogOpenChange(
     if (!open) {
       if (connecting) {
         cancelConnection();
+        cancelCustomConnection(undefined);
       }
       onClose();
     }
@@ -1191,6 +1207,7 @@ export function ConnectorDirectoryDialog({
           />
         ) : (
           <DirectoryBrowseView
+            connecting={connecting}
             tab={tab}
             search={search}
             category={category}

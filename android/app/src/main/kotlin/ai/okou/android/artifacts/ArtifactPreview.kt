@@ -15,6 +15,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.openInSystemBrowser
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -134,7 +135,7 @@ internal fun ArtifactPreview(
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dates = rememberArtifactDates()
+    val dates = rememberLocalActivityDates()
     val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
     val titleFocus = remember { FocusRequester() }

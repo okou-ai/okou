@@ -12,7 +12,6 @@ import {
   GetObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
-import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { HttpResponse, http } from "msw";
@@ -27,7 +26,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { browserRoutes } from "../browser";
 import { slackEventsRoutes } from "../slack-events";
 import { userPreferencesRoutes } from "../user-preferences";
 import { browserUserActionRoutes } from "../browser-user-actions";
@@ -441,20 +439,15 @@ async function browserForm(
 ) {
   const provider = browsers.profileProvider();
   const page = installForm(provider, fields);
-  const { owned, start } = await browsers.fixture(provider);
+  const { owned, start, runnerIdentity } = await browsers.fixture(provider);
   const chat = source === "slack" ? await runFromSlack(owned) : await start();
   const runHeaders = {
     authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
   };
-  const browser = (
-    await accept(
-      setupApp({ context, routes: browserRoutes })(browserContract).use({
-        headers: runHeaders,
-        body: {},
-      }),
-      [200],
-    )
-  ).body.browser;
+  const browser = await browsers.open({
+    runId: chat.execution.runId,
+    runnerIdentity,
+  });
   if (browser.status !== "active") {
     throw new Error("Expected to open the chat's Browser");
   }
