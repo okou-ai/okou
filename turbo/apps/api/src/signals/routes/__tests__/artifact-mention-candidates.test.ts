@@ -5,7 +5,6 @@ import {
   artifactCatalogContract,
   chatArtifactCatalogChangedEvent,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -16,38 +15,36 @@ import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { joinAll } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactMentionCandidatesRoutes } from "../artifact-mention-candidates";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { hostRoutes } from "../host";
 import { projectRoutes } from "../projects";
 import {
   ABLY_TEST_PUBLISH_KEY,
   captureAblyPublications,
 } from "./helpers/ably-publications";
-import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import type { ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import {
   hostedTextFile,
   installHostedUploadTransport,
   uploadHostedTextFiles,
 } from "./helpers/api-bdd-host-files";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
-const bdd = createBddApi(context);
 const fixture = createChatEventsFixture(context);
-const chat = createChatFilesBddApi(context);
-const callbacks = createChatCallbacksApi(context);
+const { bdd, chat, chatCallbacks } = fixture;
 const host = createHostBddApi(context);
-const credentials = createRunExecutionCredentials(context);
 const routes = Object.freeze([
   ...artifactMentionCandidatesRoutes,
   ...artifactCatalogRoutes,
-  ...featureSwitchesRoutes,
   ...hostRoutes,
   ...projectRoutes,
 ]);
@@ -60,25 +57,17 @@ function operationId() {
   return createProjectOperationId(now(), randomUUID());
 }
 
-async function enable(actor: ApiTestUser, enabled = true) {
-  await accept(
-    client()(featureSwitchesContract).update({
-      headers: fixture.sessionHeaders(actor),
-      body: {
-        switches: { [FeatureSwitchKey.ProjectArtifactMentions]: enabled },
-      },
-    }),
-    [200],
-  );
-}
-
-async function project(actor: ApiTestUser, name = "Mention project") {
+async function project(
+  actor: ApiTestUser,
+  name = "Mention project",
+  fromThreadId?: string,
+) {
   const id = operationId();
   return (
     await accept(
       client()(projectsContract).create({
         headers: fixture.sessionHeaders(actor),
-        body: { id, eventId: id, name },
+        body: { id, eventId: id, name, fromThreadId },
       }),
       [201],
     )
@@ -115,6 +104,33 @@ function candidates(
     params: { id: threadId },
     query,
   });
+}
+
+async function createSourceRuns() {
+  // The pilot member can use mentions in both workspaces without a staff org.
+  const actor = bdd.user({ userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" });
+  const owner = await publicChatActor(context, {
+    actor,
+    skipPersonalModel: true,
+  });
+  bdd.acceptStorageWrites();
+
+  async function start() {
+    const { runId, threadId } = await owner.sendChatRun(actor, {
+      prompt: "Publish a project report",
+      model: null,
+    });
+    const execution = await owner.executionInput(runId);
+    return { threadId, token: okouTokenFromExecution(execution) };
+  }
+
+  const firstRun = await start();
+  const secondRun = await start();
+  installHostedUploadTransport(
+    context,
+    chatCallbacks.acceptChatObjectStorage(),
+  );
+  return { actor, firstRun, secondRun };
 }
 
 async function publish(token: string, title: string, site?: string) {
@@ -158,33 +174,36 @@ describe("Project artifact mention candidates", () => {
       userId: actor.userId,
     });
     await accept(candidates(otherWorkspace, anchor.id), [404]);
-    await enable(actor, false);
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      { [FeatureSwitchKey.ProjectArtifactMentions]: false },
+    );
     await accept(candidates(actor, anchor.id), [403]);
   });
 
   it("pages the current Project, binds cursor scope, and follows source moves and deletion", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
-    const actor = bdd.user({
-      orgId,
-      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-    });
-    const firstRun = await credentials.forActor(actor);
-    const secondRun = await credentials.freshForActor(actor);
-    const storage = callbacks.acceptChatObjectStorage();
-    installHostedUploadTransport(context, storage);
-    await enable(actor);
-    const currentProject = await project(actor);
-    const otherProject = await project(actor, "Other project");
-    await move(actor, firstRun.threadId, currentProject.id);
-    await move(actor, secondRun.threadId, otherProject.id);
+    const { actor, firstRun, secondRun } = await createSourceRuns();
+    const currentProject = await project(
+      actor,
+      "Mention project",
+      firstRun.threadId,
+    );
+    const otherProject = await project(
+      actor,
+      "Other project",
+      secondRun.threadId,
+    );
     const anchor = await chat.createThread(actor, {
       model: null,
       projectId: currentProject.id,
     });
     await chat.renameThread(actor, firstRun.threadId, "Source chat");
-    await publish(firstRun.token, "Budget%_draft");
-    await publish(firstRun.token, "Another report");
-    await publish(secondRun.token, "Outside report");
+    await joinAll([
+      publish(firstRun.token, "Budget%_draft"),
+      publish(firstRun.token, "Another report"),
+      publish(secondRun.token, "Outside report"),
+    ]);
     await chat.requestSetThreadArchived(actor, firstRun.threadId, true, [204]);
     await chat.requestSetThreadMuted(actor, firstRun.threadId, true, [204]);
 
@@ -253,7 +272,6 @@ describe("Project artifact mention candidates", () => {
     );
 
     const otherWorkspace = bdd.user({ userId: actor.userId });
-    await enable(otherWorkspace);
     const otherWorkspaceProject = await project(otherWorkspace);
     const otherWorkspaceAnchor = await chat.createThread(otherWorkspace, {
       model: null,
@@ -329,17 +347,16 @@ describe("Project artifact mention candidates", () => {
 
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
     const publications = captureAblyPublications(context);
-    const actor = bdd.user({
-      orgId: createUniqueStaffOrgIdFixture(),
-      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-    });
-    const original = await credentials.forActor(actor);
-    const later = await credentials.freshForActor(actor);
-    const storage = callbacks.acceptChatObjectStorage();
-    installHostedUploadTransport(context, storage);
-    await enable(actor);
-    const currentProject = await project(actor);
-    await move(actor, original.threadId, currentProject.id);
+    const {
+      actor,
+      firstRun: original,
+      secondRun: later,
+    } = await createSourceRuns();
+    const currentProject = await project(
+      actor,
+      "Mention project",
+      original.threadId,
+    );
     await move(actor, later.threadId, currentProject.id);
     const site = `notice-${randomUUID().slice(0, 8)}`;
     async function expectSourceChatNotification() {
