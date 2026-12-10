@@ -14,6 +14,7 @@ import {
 import { HostedSiteAccessCard } from "../hosted-site-authorization/hosted-site-access-page.tsx";
 import { ArtifactAccessCard } from "../components/artifact-access-card.tsx";
 import { Button, DialogBody, cn } from "@okouai/ui";
+import { ProgressRing } from "@okouai/ui/components/ui/progress-ring";
 import {
   useGet,
   useLastLoadable,
@@ -44,7 +45,10 @@ import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { downloadAttachment$ } from "../../signals/attachment-download.ts";
+import {
+  attachmentDownloadProgress$,
+  downloadAttachment$,
+} from "../../signals/attachment-download.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -878,6 +882,8 @@ function ArtifactDialogGenericFileBody({
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
   const downloading = downloadLoadable.state === "loading";
+  const downloadPercent =
+    useGet(attachmentDownloadProgress$).get(preview.url) ?? null;
   const downloadMetadata = artifact ?? preview;
   return (
     <ArtifactDialogStage centered>
@@ -917,7 +923,13 @@ function ArtifactDialogGenericFileBody({
           }}
         >
           {downloading ? (
-            <Loader2 size={14} className="animate-spin" aria-hidden />
+            <ProgressRing
+              label={t(($) => {
+                return $.artifacts.actions.download;
+              })}
+              percent={downloadPercent}
+              className="size-3.5"
+            />
           ) : (
             <Download size={14} aria-hidden />
           )}
@@ -1966,47 +1978,16 @@ function UploadProgressRing({
 }) {
   const { t } = useTranslation();
   return (
-    <span
-      role="progressbar"
-      aria-label={t(
+    <ProgressRing
+      label={t(
         ($) => {
           return $.chat.attachments.loadingFile;
         },
         { filename },
       )}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent ?? undefined}
-      className="absolute -top-1 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-background"
-    >
-      <svg
-        viewBox="0 0 12 12"
-        className={cn(
-          "h-2.5 w-2.5 -rotate-90",
-          percent === null && "animate-spin motion-reduce:animate-none",
-        )}
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle
-          cx="6"
-          cy="6"
-          r="4"
-          strokeWidth="2"
-          className="stroke-muted-foreground/20"
-        />
-        <circle
-          cx="6"
-          cy="6"
-          r="4"
-          pathLength="100"
-          strokeWidth="2"
-          strokeDasharray="100"
-          strokeDashoffset={percent === null ? 75 : 100 - percent}
-          className="stroke-primary motion-safe:transition-[stroke-dashoffset] motion-safe:duration-200 motion-safe:ease-out"
-        />
-      </svg>
-    </span>
+      percent={percent}
+      className="absolute -top-1 -left-1 size-3.5 rounded-full bg-background p-0.5"
+    />
   );
 }
 

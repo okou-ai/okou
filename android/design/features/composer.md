@@ -168,6 +168,11 @@ Use `Project name` and `Use this name`. Reopen a pending name for editing.
 Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, and cursor or selection
 on every change. Restore focus and the previous keyboard state.
+Recreation restores the open picker or name editor with its in-progress
+name and selection. Closing the editor discards its unconfirmed changes.
+The composer's name field rejects edits above 256 UTF-16 code units to
+bound the restored input. Name confirmation uses the shared trimmed
+120-character validation.
 
 Freeze the target on Send and immediately dismiss the chip for that draft.
 Keep the selected `SecondaryContainer` appearance throughout the exit. The
@@ -538,6 +543,10 @@ position throughout.
   hidden. Accept a late receipt and verify one result per submission, including
   one Project, one chat, and one first message for a new Project. Keep newer
   edits, focus and selection at the chat handoff.
+- Recreate the Activity with the destination picker open, then with the
+  name editor open after typing. Verify the active panel, typed name and
+  selection. Cancel and reopen the editor and verify it starts from the
+  selected destination.
 - Check the selected destination chip in light and dark, including a long
   name at large text size in a short window. Verify the full accessible name
   before Send and after rejection. Opening a new draft or the read-only

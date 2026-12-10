@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.KnownRunFailureReason
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -149,6 +150,7 @@ internal constructor(
     /** The latest completed user input, which keys the thread's recommended follow-up. */
     internal val followupKey: String? = null,
     internal val usageHints: Map<String, String> = emptyMap(),
+    internal val answeredInputIds: Set<String> = emptySet(),
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -204,9 +206,18 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         checkpoint.rows.filter { it.type == "input.automation" }.mapTo(hashSetOf()) { it.id }
     // Capture the optimistic row's identity and timing before filtering replaced inputs.
     val promptOrigins = mutableMapOf<String, HistoryEvent>()
+    val answeredInputIds = mutableSetOf<String>()
     for (row in checkpoint.rows) {
         if (row.type == "input.prompt" || row.type == "input.rejected") {
             promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
+        }
+        if (row.type == "input.prompt") answeredInputIds.add(row.id.lowercase(Locale.ROOT))
+        if (
+            row.type == "input.prompt" ||
+                row.type == "input.rejected" ||
+                row.type == "control.revoke"
+        ) {
+            row.revokesId?.let { answeredInputIds.add(it.lowercase(Locale.ROOT)) }
         }
     }
     val rows = controls.rows
@@ -397,6 +408,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         historyReadBoundary(checkpoint.rows),
         latestCompletedInputId(visible.filter { it.id !in queued }, rows),
         usageHints,
+        answeredInputIds,
     )
 }
 

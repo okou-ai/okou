@@ -39,6 +39,7 @@ chat_thread_remote_toggles_floor=$(<"${repo_root}/.github/rollback-floors/chat-t
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
+runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
@@ -205,6 +206,13 @@ case "${1:-}" in
           origin/main) exit 0 ;;
           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
           *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_RUNNER_BROWSER_RPC_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_RUNNER_BROWSER_RPC_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RUNNER_BROWSER_RPC_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
       "$MOCK_RUN_EVENTS_FLOOR")
@@ -970,6 +978,10 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/runner-firewall-catalog-get")
         printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/runner-browser-rpc")
+        [ "${MOCK_RUNNER_BROWSER_RPC_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUNNER_BROWSER_RPC_COMMIT-$MOCK_RUNNER_BROWSER_RPC_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
@@ -1138,6 +1150,7 @@ run_resolver() {
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
+    MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
@@ -1547,6 +1560,24 @@ queue_rejection "predates Runner firewall catalog GET" '^(curl|ssh) ' '' '' \
   MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID=0
 queue_rejection "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
+
+queue_rejection "Cannot read the Runner Browser RPC rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RUNNER_BROWSER_RPC_AVAILABLE=0
+queue_rejection "Missing or invalid Runner Browser RPC rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RUNNER_BROWSER_RPC_COMMIT=not-a-commit
+queue_rejection "Runner Browser RPC rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RUNNER_BROWSER_RPC_ON_MAIN=0
+queue_rejection "Rollback API target predates Runner Browser RPC cutover" '^(curl|ssh) ' '' '' \
+  MOCK_RUNNER_BROWSER_RPC_API_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates Runner Browser RPC cutover" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID=0
+
+browser_rpc_boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+run_resolver "${tmp_dir}/browser-rpc-exact.output" \
+  TARGET_COMMIT="$browser_rpc_boundary" MOCK_RUNNER_BROWSER_RPC_FLOOR="$browser_rpc_boundary" \
+  >"${tmp_dir}/browser-rpc-exact.log"
+grep -Fxq "target_commit=${browser_rpc_boundary}" "${tmp_dir}/browser-rpc-exact.output" ||
+  fail "The exact Runner Browser RPC cutover must remain eligible"
 
 for component in API RUNNER; do
   queue_rejection "predates Run events Release 1" '^curl .*releases/tags/|^ssh ' '' '' \

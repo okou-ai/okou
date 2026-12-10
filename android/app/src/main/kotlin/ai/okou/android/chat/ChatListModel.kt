@@ -234,6 +234,16 @@ internal fun ChatListUiState.projectMoveDestinations(
     thread: ConfirmedChat,
 ): List<ConfirmedProject> = projects.filter { it.id != thread.projectId && it.archived != true }
 
+private fun ChatListUiState.canMoveProject(thread: ConfirmedChat): Boolean {
+    if (projectsSource == null) return false
+    if (projectList.pendingDeletes.isEmpty() && projectList.confirmedDeleteIds.isEmpty())
+        return true
+    if (thread.projectId?.let(projectList::isDeleting) == true) return false
+    // Optimistic detachment can hide the source until the chat feed confirms the move.
+    val confirmedProjectId = confirmedThreads.firstOrNull { it.id == thread.id }?.projectId
+    return confirmedProjectId == null || !projectList.isDeleting(confirmedProjectId)
+}
+
 internal val ChatListUiState.displayUnreadAt: Map<String, String>?
     get() = indicators?.unreadAt ?: cachedUnread?.unreadAt
 
@@ -367,8 +377,7 @@ internal fun ChatListUiState.rowActions(
     }
     if (source != null) {
         add(ChatRowAction.Rename)
-        if (projectsSource != null && projectList.pendingDeletes.isEmpty())
-            add(ChatRowAction.MoveProject)
+        if (canMoveProject(thread)) add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
         add(if (thread.archived) ChatRowAction.Unarchive else ChatRowAction.Archive)
         add(ChatRowAction.Delete)
@@ -436,6 +445,8 @@ class ChatListModel(
     internal val mailDraftInvalidations = mailChanges.asSharedFlow()
     private val browserChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
     internal val browserInvalidations = browserChanges.asSharedFlow()
+    private val elicitationChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val elicitationInvalidations = elicitationChanges.asSharedFlow()
     private val modelChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val modelInvalidations = modelChanges.asSharedFlow()
     private val readMutations =
@@ -695,6 +706,11 @@ class ChatListModel(
                 if (changes.resync || changes.connectorAccountAccess)
                     connectorAccessChanges.tryEmit(Unit)
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
+                if (changes.resync || changes.messageThreads.isNotEmpty()) {
+                    if (!elicitationChanges.tryEmit(changes)) {
+                        viewModelScope.launch { elicitationChanges.emit(changes) }
+                    }
+                }
                 if (
                     changes.resync ||
                         changes.browserSessionThreads.isNotEmpty() ||

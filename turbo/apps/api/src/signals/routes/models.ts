@@ -1,3 +1,4 @@
+import { modelListImagePreferenceTransforms } from "@okouai/api-contracts/client-transforms/image-model-preference";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { command } from "ccstate";
 
@@ -18,6 +19,7 @@ const listModels$ = command(async ({ set }, signal: AbortSignal) => {
 export const modelsV2Routes: readonly RouteEntry[] = [
   {
     route: modelsV2Contract.list,
+    responseTransforms: modelListImagePreferenceTransforms,
     handler: authRoute(
       {
         requireOrganization: true,

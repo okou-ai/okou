@@ -181,8 +181,6 @@ internal fun WorkspaceChatListPane(
                 chats?.setProjectArchived(id, archived) == true
             },
             stepProject = { id, up -> chats?.stepProject(id, up) == true },
-            renamingProjectId =
-                (namePresentation?.editor?.target as? WorkspaceRenameTarget.Project)?.id,
             renameFocus = namePresentation?.focusReturn,
             onRenameFocusFinished = onRenameFocusFinished,
             requestDeleteProject = onConfirmProjectDelete,
@@ -201,7 +199,6 @@ internal fun WorkspaceChatListPane(
             startupSyncPending = cachedStartupChats != null && startupRecovery == null,
             startupPending = chats == null && startupRecovery == null,
             startupRecovery = startupRecovery,
-            dismissProjectRenameRejection = { chats?.dismissProjectRenameRejection(it) },
             forYou =
                 forYouUnreadCount?.let { unreadCount ->
                     ForYouEntry(unreadCount, wide && forYouVisible, onOpenForYou)

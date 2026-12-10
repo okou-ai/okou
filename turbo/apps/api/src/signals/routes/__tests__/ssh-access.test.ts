@@ -518,6 +518,21 @@ describe("SSH remote device channel management", () => {
       expect(expiredCheck.body).toStrictEqual({ outcome: "unavailable" });
       expect(expiredResolve.body).toStrictEqual({ outcome: "unavailable" });
 
+      context.mocks.clerk.authenticateRequest.mockResolvedValue({
+        isAuthenticated: false,
+      });
+      const expiredDirectory = await accept(
+        remoteDevicesApi.listForRun({ headers: runHeaders }),
+        [200],
+      );
+      expect(expiredDirectory.body.devices).toContainEqual(
+        expect.objectContaining({
+          id: deviceId,
+          accessAllowed: false,
+          accessExpiresAt: null,
+        }),
+      );
+
       clearMockNow();
     },
   );

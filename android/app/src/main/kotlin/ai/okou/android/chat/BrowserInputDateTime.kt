@@ -56,25 +56,55 @@ internal fun BrowserDateTimeActions(
     val type = field.control.inputType
     val combined = type == InputType.DATETIME_LOCAL
     val current = text.text.toString()
-    var picker by remember { mutableStateOf<BrowserPicker?>(null) }
-    LaunchedEffect(enabled) { if (!enabled) picker = null }
     fun update(value: String) {
         text.setTextAndPlaceCursorAtEnd(value)
         change(value)
-        picker = null
     }
+    ConversationDateTimeActions(
+        date = current.substringBefore('T').takeIf { type == InputType.DATE || combined },
+        time =
+            (if (combined) current.substringAfter('T', "") else current).takeIf {
+                type == InputType.TIME || combined
+            },
+        enabled = enabled,
+        secure = secure,
+        clear = if (!field.isRequired && current.isNotEmpty()) ({ update("") }) else null,
+        pickDate = { date ->
+            update(if (combined) date + "T" + current.substringAfter('T', "") else date)
+        },
+        pickTime = { time ->
+            val date =
+                current.substringBefore('T').takeIf { browserDateMillis(it) != null }.orEmpty()
+            update(if (combined) date + "T" + time else time)
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ConversationDateTimeActions(
+    date: String?,
+    time: String?,
+    enabled: Boolean,
+    secure: Boolean = false,
+    clear: (() -> Unit)?,
+    pickDate: (String) -> Unit,
+    pickTime: (String) -> Unit,
+) {
+    var picker by remember { mutableStateOf<BrowserPicker?>(null) }
+    LaunchedEffect(enabled) { if (!enabled) picker = null }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (type == InputType.DATE || combined) {
+        if (date != null) {
             TextButton({ picker = BrowserPicker.Date }, enabled = enabled) {
                 Text(stringResource(R.string.browser_input_choose_date))
             }
         }
-        if (type == InputType.TIME || combined) {
+        if (time != null) {
             TextButton({ picker = BrowserPicker.Time }, enabled = enabled) {
                 Text(stringResource(R.string.browser_input_choose_time))
             }
         }
-        if (!field.isRequired && current.isNotEmpty()) BrowserClearButton(enabled) { update("") }
+        if (clear != null) BrowserClearButton(enabled, clear)
     }
     val properties =
         DialogProperties(
@@ -82,7 +112,7 @@ internal fun BrowserDateTimeActions(
         )
     when (picker.takeIf { enabled }) {
         BrowserPicker.Date -> {
-            val initialDate = current.substringBefore('T')
+            val initialDate = date.orEmpty()
             val locale = LocalLocale.current.platformLocale
             val dateState =
                 remember(locale) {
@@ -100,11 +130,8 @@ internal fun BrowserDateTimeActions(
                 confirmButton = {
                     BrowserPickerConfirm(dateState.selectedDateMillis != null) {
                         dateState.selectedDateMillis?.let {
-                            val date = browserDateFromMillis(it)
-                            update(
-                                if (combined) date + "T" + current.substringAfter('T', "")
-                                else date,
-                            )
+                            pickDate(browserDateFromMillis(it))
+                            picker = null
                         }
                     }
                 },
@@ -121,8 +148,7 @@ internal fun BrowserDateTimeActions(
             }
         }
         BrowserPicker.Time -> {
-            val initialTime =
-                browserLocalTime(if (combined) current.substringAfter('T', "") else current)
+            val initialTime = browserLocalTime(time.orEmpty())
             val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
             val window = currentWindowSizeDp()
             val compact =
@@ -137,14 +163,10 @@ internal fun BrowserDateTimeActions(
                 onDismissRequest = { picker = null },
                 confirmButton = {
                     BrowserPickerConfirm(timeState.isInputValid) {
-                        val time =
-                            BrowserClockTime(timeState.hour, timeState.minute, 0, 0).canonical()
-                        val datePrefix =
-                            current
-                                .substringBefore('T')
-                                .takeIf { browserDateMillis(it) != null }
-                                .orEmpty()
-                        update(if (combined) datePrefix + "T" + time else time)
+                        pickTime(
+                            BrowserClockTime(timeState.hour, timeState.minute, 0, 0).canonical(),
+                        )
+                        picker = null
                     }
                 },
                 dismissButton = { BrowserPickerCancel { picker = null } },

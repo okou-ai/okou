@@ -12,7 +12,9 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.UploadedAttachmentReturn
+import ai.okou.android.state.rememberComposerDestinationPanel
 import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
@@ -203,18 +205,19 @@ internal fun ChatComposerField(
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
-    var choosingDestination by remember(target.key) { mutableStateOf(false) }
-    var namingDestination by remember(target.key) { mutableStateOf(false) }
+    var destinationPanel by
+        if (sendProjects != null) rememberComposerDestinationPanel(target.key)
+        else remember { mutableStateOf<ComposerDestinationPanel?>(null) }
     var destinationReturn by
         remember(target.key) { mutableStateOf<Pair<TextFieldValue, Boolean>?>(null) }
     val captureDestinationReturn = rememberUpdatedState {
         destinationReturn = if (inputFocused) input.value to imeVisible else null
-        choosingDestination = true
+        destinationPanel = ComposerDestinationPanel.Picker
     }
     val openDestination = remember(target.key) { { captureDestinationReturn.value() } }
-    LaunchedEffect(choosingDestination, namingDestination) {
+    LaunchedEffect(destinationPanel == null) {
         val (original, restoreIme) = destinationReturn ?: return@LaunchedEffect
-        if (!choosingDestination && !namingDestination) {
+        if (destinationPanel == null) {
             withFrameNanos {}
             editorFocus.requestFocus()
             if (input.value.text == original.text)
@@ -224,6 +227,17 @@ internal fun ChatComposerField(
         }
     }
     val workspaceSendPending = sendProjects != null && state.firstInputPending
+    val canChooseDestination =
+        sendProjects != null &&
+            !workspaceSendPending &&
+            entry.pending?.firstInput == null &&
+            entry.createdThreadId == null
+    LaunchedEffect(state.journal != null, canChooseDestination) {
+        if (state.journal != null && !canChooseDestination) {
+            destinationPanel = null
+            destinationReturn = null
+        }
+    }
     val destination =
         sendDestination
             ?: sendProjects
@@ -249,32 +263,45 @@ internal fun ChatComposerField(
                         selectionEnabled = !workspaceSendPending && state.journal != null,
                     )
                 }
-    if (sendProjects != null && choosingDestination && !workspaceSendPending) {
-        FirstInputDestinationSheet(
-            sendProjects,
-            selectedDestination,
-            dismiss = { choosingDestination = false },
-            select = {
-                model.selectDestination(target, it)
-                choosingDestination = false
-            },
-            nameProject = {
-                choosingDestination = false
-                namingDestination = true
-            },
-        )
-    }
-    if (sendProjects != null && namingDestination && !workspaceSendPending) {
-        CreateProjectSheet(
-            remember { ProjectCreationEditor(false, selectedDestination.projectName.orEmpty()) },
-            phase = null,
-            create = {
-                model.selectDestination(target, DraftSendDestination(projectName = it))
-                namingDestination = false
-            },
-            dismiss = { namingDestination = false },
-            useNameOnly = true,
-        )
+    if (
+        canChooseDestination &&
+            state.journal != null &&
+            dismissOverlaysToken == 0 &&
+            !dismissChatOptions
+    ) {
+        when (val panel = destinationPanel) {
+            ComposerDestinationPanel.Picker ->
+                FirstInputDestinationSheet(
+                    sendProjects,
+                    selectedDestination,
+                    dismiss = { destinationPanel = null },
+                    select = {
+                        model.selectDestination(target, it)
+                        destinationPanel = null
+                    },
+                    nameProject = {
+                        destinationPanel =
+                            ComposerDestinationPanel.NewProject(
+                                ProjectCreationEditor(
+                                    restoreFocus = false,
+                                    initialName = selectedDestination.projectName.orEmpty(),
+                                ),
+                            )
+                    },
+                )
+            is ComposerDestinationPanel.NewProject ->
+                CreateProjectSheet(
+                    panel.editor,
+                    phase = null,
+                    create = {
+                        model.selectDestination(target, DraftSendDestination(projectName = it))
+                        destinationPanel = null
+                    },
+                    dismiss = { destinationPanel = null },
+                    useNameOnly = true,
+                )
+            null -> Unit
+        }
     }
     val editorDescription =
         destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
@@ -425,13 +452,9 @@ internal fun ChatComposerField(
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
-    LaunchedEffect(dismissChatOptions) {
-        if (dismissChatOptions) inputBeforeOptions = null
-    }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
-            choosingDestination = false
-            namingDestination = false
+            destinationPanel = null
             destinationReturn = null
             inputBeforeOptions = null
             uploadedAttachmentReturn = null
@@ -668,7 +691,12 @@ internal fun ChatComposerField(
                         onRecoveryModelOpened = onRecoveryModelOpened,
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
-                        onChatOptionsDismissed = onChatOptionsDismissed,
+                        onChatOptionsDismissed = {
+                            destinationPanel = null
+                            destinationReturn = null
+                            inputBeforeOptions = null
+                            onChatOptionsDismissed()
+                        },
                         onOpen = {
                             inputBeforeOptions = latestInput.value.takeIf { inputFocused }
                         },

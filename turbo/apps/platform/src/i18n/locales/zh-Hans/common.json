@@ -6081,6 +6081,7 @@
           "gptImage26Sunburst": "擅长复杂构图",
           "nanoBanana21": "换场景，保持主体一致",
           "nanoBanana2Lite": "省积分出草稿",
+          "nanoBanana3": "透明素材与精确局部编辑",
           "qwenImage3": "中文和多语言排版",
           "recraft41Vector": "可编辑的矢量图",
           "seedream55": "直接生成透明底图"
@@ -6711,6 +6712,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "输入 {{input}} · 输出 {{output}} · 缓存 {{cache}}",
+      "cacheHitRateShort": "缓存 {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} 总输入",
+      "cacheHitRateTitle": "缓存命中率",
       "emptyBillingPeriod": "当前没有生效的订阅账单周期。",
       "emptyRange": "该时间窗口内没有订阅 Token 消耗。",
       "loadError": "无法加载订阅 Token 用量。",
@@ -7376,8 +7380,7 @@
         "onlyMeHelp": "仅你可以访问",
         "ownerHelp": "只有你可以更改访问权限或删除此工作流。",
         "sharedHelp": "只有所有者可以更改访问权限或删除此工作流。",
-        "viewerHelp": "成员可以使用和复制",
-        "workspaceRole": "工作区 · {{role}}"
+        "viewerHelp": "成员可以使用和复制"
       },
       "delete": {
         "confirm": "{{title}}及其绑定的所有自动化都会被删除。",

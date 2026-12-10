@@ -1,4 +1,5 @@
 import { writeHostedPublicationZip } from "@okouai/core/hosted-publication-zip";
+import { readDownloadBlob } from "@okouai/core/download-progress";
 import {
   HOSTED_SITE_FILES_PATH,
   HOSTED_SITE_FILE_DOWNLOAD_PATH,
@@ -89,6 +90,22 @@ function readDownload(
   });
 }
 
+function updateDownloadProgress(percent: number | null) {
+  const ring = download?.querySelector('[role="progressbar"]');
+  const svg = ring?.querySelector("svg");
+  const indicator = ring?.querySelector(
+    '[data-slot="progress-ring-indicator"]',
+  );
+  if (!ring || !svg || !indicator) return;
+  if (percent === null) ring.removeAttribute("aria-valuenow");
+  else ring.setAttribute("aria-valuenow", String(percent));
+  svg.classList.toggle("animate-spin", percent === null);
+  indicator.setAttribute(
+    "stroke-dashoffset",
+    String(percent === null ? 75 : 100 - percent),
+  );
+}
+
 async function downloadPublication(signal: AbortSignal) {
   const response = await readDownload(
     new URL(HOSTED_SITE_FILES_PATH, location.origin),
@@ -109,7 +126,11 @@ async function downloadPublication(signal: AbortSignal) {
     const member = members[0]!;
     const file = await readDownload(member.deliveryUrl, signal);
     if (!file.ok) throw new Error("Site file unavailable");
-    const blob = await file.blob();
+    const blob = await readDownloadBlob(
+      file,
+      { size: member.size, onProgress: updateDownloadProgress },
+      signal,
+    );
     signal.throwIfAborted();
     saveDownload(blob, member.path.slice(member.path.lastIndexOf("/") + 1));
     return;
@@ -120,6 +141,7 @@ async function downloadPublication(signal: AbortSignal) {
       members,
       baseUrl: location.origin,
       read: readDownload,
+      onProgress: updateDownloadProgress,
       write: (chunk) => {
         chunks.push(chunk);
       },
@@ -139,6 +161,7 @@ download?.addEventListener("click", async () => {
   activeDownload = controller;
   download.disabled = true;
   download.setAttribute("aria-busy", "true");
+  updateDownloadProgress(null);
   try {
     await downloadPublication(controller.signal);
   } catch {

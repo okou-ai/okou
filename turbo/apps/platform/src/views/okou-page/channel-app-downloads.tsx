@@ -10,6 +10,7 @@ import {
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
+import { cn } from "@okouai/ui/lib/utils";
 import { brandName$ } from "../../signals/branding.ts";
 import {
   desktopDownloadSupportStatus$,
@@ -132,11 +133,10 @@ function DesktopDownload() {
       href={OKOU_DESKTOP_DOWNLOAD_URL}
       target="_blank"
       rel="noreferrer"
-      className={buttonVariants({
-        variant: "neutral",
-        size: "xs",
-        className: "h-auto min-h-7 max-w-full whitespace-normal text-left",
-      })}
+      className={cn(
+        buttonVariants({ variant: "neutral", size: "xs" }),
+        "h-auto min-h-7 max-w-full wrap-anywhere whitespace-normal text-left",
+      )}
     >
       <Download size={16} aria-hidden="true" />
       {t(($) => {
@@ -201,9 +201,9 @@ export function ChannelAppDownloads() {
         <img
           src={channelDesktopAppIllustrationImg}
           alt=""
-          width={80}
-          height={80}
-          className="size-20 shrink-0 object-contain"
+          width={720}
+          height={440}
+          className="h-20 w-auto shrink-0 object-contain"
         />
         <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
           <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

@@ -14,6 +14,8 @@ import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -38,6 +40,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
@@ -51,6 +55,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
+    SemanticsMatcher.expectValue(
+        SemanticsProperties.StateDescription,
+        if (count == 1) "1 matching message" else "$count matching messages",
+    )
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class SearchInputTest {
@@ -60,13 +70,16 @@ class SearchInputTest {
     fun findBrowsesAttachmentOnlyTurnsAndOpensOneResultPerMatchingMessage() {
         val first = "77777777-7777-4777-8777-777777777771"
         val second = "77777777-7777-4777-8777-777777777772"
-        fun prompt(id: String, sequence: Long, parts: String) =
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        fun prompt(id: String, sequence: Long, parts: String, day: LocalDate) =
             HistoryEvent.decode(
                 historyEventWire(
                     id = id,
                     seq = sequence,
                     type = "input.prompt",
                     payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+                    createdAt = day.atTime(12, 0).atZone(zone).toInstant().toString(),
                 ),
             )
         val file =
@@ -75,8 +88,8 @@ class SearchInputTest {
             """{"type":"file","fileId":"43","filenameSnapshot":"Launch Review.txt","contentType":"text/plain"}"""
         val rows =
             listOf(
-                prompt(first, 36, "$file,$otherFile"),
-                prompt(second, 37, """{"type":"text","text":"Review the draft"},$file"""),
+                prompt(first, 36, "$file,$otherFile", today.minusDays(1)),
+                prompt(second, 37, """{"type":"text","text":"Review the draft"},$file""", today),
             )
         val latest = rows.last()
         val visit =
@@ -94,8 +107,8 @@ class SearchInputTest {
             )
         var closed = false
         compose.setContent { OkouTheme(false) { ConversationFind(visit) { closed = true } } }
-        compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
-        compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
+        compose.waitUntilExactlyOneExists(hasText("Today"), 5_000)
+        compose.onNodeWithText("Only searches loaded messages").assertDoesNotExist()
         compose.onNodeWithText("Attachment").assertIsDisplayed()
         val barBounds = compose.onNodeWithTag("conversation_find_bar").getUnclippedBoundsInRoot()
         assertEquals(16.dp, barBounds.left)
@@ -110,17 +123,20 @@ class SearchInputTest {
             compose.onNode(hasText("Review the draft") and hasClickAction()).assertIsDisplayed()
         val turn =
             compose.onNodeWithText("Review the draft", useUnmergedTree = true).assertIsDisplayed()
-        val heading = compose.onNodeWithText("Browse turns").getUnclippedBoundsInRoot()
+        val heading = compose.onNodeWithText("Today").getUnclippedBoundsInRoot()
         assertEquals(16.dp, heading.left)
         assertEquals(heading.left, turnRow.getUnclippedBoundsInRoot().left)
         assertEquals(heading.left + 16.dp, turn.getUnclippedBoundsInRoot().left)
 
         query.performTextReplacement("draft Launch")
         compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
-        compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
+        compose.onNodeWithText("Only searches loaded messages").assertDoesNotExist()
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
-        compose.waitUntilExactlyOneExists(hasText("2 matching messages"), 5_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(2), 5_000)
+        compose.onNodeWithText("Today").assertIsDisplayed()
+        compose.onNodeWithText("Yesterday").assertIsDisplayed()
+        compose.onNodeWithText("Earlier").assertDoesNotExist()
         val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))
         matches[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
@@ -160,16 +176,16 @@ class SearchInputTest {
             }
         }
         val query = compose.onNodeWithTag("conversation_find_query").assertIsFocused()
-        fun awaitTurns() = compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
+        fun awaitTurns() = compose.waitUntilExactlyOneExists(hasText("Hello"), 5_000)
         awaitTurns()
         compose.waitUntil(5_000) { ime.connection != null }
         val connection = checkNotNull(ime.connection)
         compose.runOnIdle { assertTrue(connection.setComposingText("Native", 1)) }
         query.assertTextContains("Native").assertIsFocused()
-        compose.onNodeWithText("Browse turns").assertIsDisplayed()
+        compose.onNodeWithText("Hello").assertIsDisplayed()
 
         compose.runOnIdle { assertTrue(connection.commitText("Native history", 1)) }
-        compose.waitUntilExactlyOneExists(hasText("1 matching message"), 5_000)
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 5_000)
         compose.onNodeWithText("Native history reply").assertIsDisplayed()
         compose
             .onNodeWithContentDescription("Clear search")

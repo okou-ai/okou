@@ -92,6 +92,7 @@ describe("isFeatureEnabled", () => {
     }
   });
   it.each([
+    FeatureSwitchKey.ChannelAppDownloads,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,

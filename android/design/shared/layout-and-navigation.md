@@ -126,6 +126,29 @@ the selected chat or tool. Resizing and promoting the first-send draft to a
 conversation update in place. With animations disabled, show the destination
 immediately and preserve the same focus, query, scroll and draft behavior.
 
+On a phone, swiping Back from a conversation opened from the list, New Chat,
+For You, or a selected search artifact or connector reveals the source pane.
+The same gesture previews the parent of a Settings page or the workspace
+behind Settings. The preview is a visual snapshot with no controls or focus.
+Use the themed background when the source has yet to be drawn, including
+after reopening or following a deep link, or when window size, density,
+font scale, theme or language has changed. Use the same background when the
+source contains live native views and a visual preview is unavailable. Keep
+the current page interactive until the gesture completes. On release, finish
+from the current position.
+On cancellation, return to the original position with the same content,
+focus and scroll state.
+
+When Workspace Search owns Back, contract the toolbar and reveal Home as the
+gesture progresses. Cancelling keeps the search field, selection, query and
+result position. Completing closes Search using the same return behavior as
+its toolbar Back button. The contextual connector hub, a foreground detail
+or a protected editor keeps its own Back behavior. The IME, menus, dialogs
+and sheets, including Personal Instructions, take precedence. IME insets
+pause the page preview. Once Android delivers Back to the page, complete the
+navigation even if insets from the previous window are still present. At zero
+animation scale, apply the same Back action immediately on completion.
+
 ## Stable layout and gestures
 
 - Keep the same scroll container and visible anchor when data refreshes. For

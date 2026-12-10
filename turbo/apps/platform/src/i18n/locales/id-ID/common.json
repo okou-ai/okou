@@ -6081,6 +6081,7 @@
           "gptImage26Sunburst": "Komposisi rumit dengan detail tinggi",
           "nanoBanana21": "Subjek konsisten di berbagai adegan",
           "nanoBanana2Lite": "Draf dengan lebih sedikit kredit",
+          "nanoBanana3": "Aset transparan dan pengeditan presisi dengan mask",
           "qwenImage3": "Teks Mandarin dan multibahasa",
           "recraft41Vector": "Grafik vektor yang dapat diedit",
           "seedream55": "Gambar dengan latar transparan"
@@ -6711,6 +6712,9 @@
     },
     "subscriptionTokens": {
       "breakdownShort": "Masuk {{input}} · Keluar {{output}} · Cache {{cache}}",
+      "cacheHitRateShort": "Cache {{rate}}",
+      "cacheHitRateSummary": "{{cacheRead}} / {{totalInput}} input",
+      "cacheHitRateTitle": "Rasio hit cache",
       "emptyBillingPeriod": "Tidak ada periode penagihan aktif untuk penggunaan token langganan.",
       "emptyRange": "Tidak ada penggunaan token langganan dalam rentang waktu ini.",
       "loadError": "Tidak dapat memuat penggunaan token langganan.",
@@ -7376,8 +7380,7 @@
         "onlyMeHelp": "Hanya Anda yang dapat mengakses",
         "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus alur kerja ini.",
         "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus alur kerja ini.",
-        "viewerHelp": "Anggota dapat menggunakan dan menyalin",
-        "workspaceRole": "Ruang kerja · {{role}}"
+        "viewerHelp": "Anggota dapat menggunakan dan menyalin"
       },
       "delete": {
         "confirm": "{{title}} dan semua otomatisasi yang terikat akan dihapus.",

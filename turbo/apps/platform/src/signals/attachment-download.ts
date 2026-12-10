@@ -1,4 +1,5 @@
-import { command } from "ccstate";
+import { command, computed, state } from "ccstate";
+import type { DownloadProgress } from "@okouai/core/download-progress";
 import { artifactDownloadsContract } from "@okouai/api-contracts/client/artifact-downloads";
 import { hostContract } from "@okouai/api-contracts/client/host";
 import { isHostedSiteDocument } from "@okouai/api-contracts/validators/host";
@@ -23,13 +24,35 @@ import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-d
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
+import { pageVersion$ } from "./page-signal.ts";
 
 const log = logger("okou-attachment-download");
 
 type AttachmentDownload = {
   readonly filename: string;
   readonly url: string;
+  readonly onProgress?: DownloadProgress;
 };
+
+// Transfer measurements belong to the page and are released when each read ends.
+const transferProgressState$ = computed((get) => {
+  get(pageVersion$);
+  return state<
+    ReadonlyMap<
+      object,
+      { readonly url: string; readonly percent: number | null }
+    >
+  >(new Map());
+});
+
+export const attachmentDownloadProgress$ = computed((get) => {
+  const transfers = get(get(transferProgressState$));
+  return new Map(
+    Array.from(transfers.values(), ({ url, percent }) => {
+      return [url, percent] as const;
+    }),
+  );
+});
 
 function hostedPublicationUrl(url: string): URL | null {
   if (!isHostedSiteUrl(url)) {
@@ -107,6 +130,7 @@ const hostedPublication$ = command(
 async function writePublicationArchive(
   site: HostedSiteFilesResponse,
   resourceUrl: string,
+  onProgress: DownloadProgress | undefined,
   signal: AbortSignal,
 ): Promise<boolean> {
   const chunks: Uint8Array[] = [];
@@ -120,6 +144,7 @@ async function writePublicationArchive(
         return { ...file, ...(grant ? { deliveryUrl: file.downloadUrl } : {}) };
       }),
       baseUrl: resourceUrl,
+      onProgress,
       write: (chunk) => {
         chunks.push(chunk);
       },
@@ -193,7 +218,12 @@ const downloadHostedPublication$ = command(
           publicationUrl?.hostname.startsWith(`dpl-${site.deploymentId}.`)
             ? publicationUrl.href
             : args.resourceUrl;
-        return await writePublicationArchive(site, resourceUrl, signal);
+        return await writePublicationArchive(
+          site,
+          resourceUrl,
+          args.attachment.onProgress,
+          signal,
+        );
       })(),
       signal,
     );
@@ -221,7 +251,7 @@ const downloadHostedPublication$ = command(
  * Authorize each download independently of its preview. Signed attachments
  * use browser delivery; unmanaged URLs retain the CORS-readable blob path.
  */
-export const downloadAttachment$ = command(
+const performAttachmentDownload$ = command(
   async (
     { set },
     attachment: AttachmentDownload,
@@ -267,7 +297,6 @@ export const downloadAttachment$ = command(
     }
     await downloadAttachmentUrl(
       source.kind === "managed" ? source.downloadUrl : resourceUrl,
-      signal,
       attachment.filename,
       source.kind === "managed" ||
         classifyChatAttachment({
@@ -276,6 +305,44 @@ export const downloadAttachment$ = command(
         }) === "file"
         ? "native"
         : "blob",
+      attachment.onProgress,
+      signal,
     );
+  },
+);
+
+export const downloadAttachment$ = command(
+  async (
+    { get, set },
+    attachment: Omit<AttachmentDownload, "onProgress">,
+    signal: AbortSignal,
+  ) => {
+    const progress$ = get(transferProgressState$);
+    const transfer = {};
+    return await set(
+      performAttachmentDownload$,
+      {
+        ...attachment,
+        onProgress: (percent) => {
+          signal.throwIfAborted();
+          set(progress$, (current) => {
+            if (current.get(transfer)?.percent === percent) {
+              return current;
+            }
+            return new Map(current).set(transfer, {
+              url: attachment.url,
+              percent,
+            });
+          });
+        },
+      },
+      signal,
+    ).finally(() => {
+      set(progress$, (current) => {
+        const remaining = new Map(current);
+        remaining.delete(transfer);
+        return remaining;
+      });
+    });
   },
 );

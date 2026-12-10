@@ -4572,6 +4572,13 @@
       "when": 1796890509906,
       "tag": "1731_drop_agent_run_callbacks",
       "breakpoints": true
+    },
+    {
+      "idx": 1732,
+      "version": "7",
+      "when": 1796894075873,
+      "tag": "1732_nano_banana_3_usage_pricing",
+      "breakpoints": true
     }
   ]
 }

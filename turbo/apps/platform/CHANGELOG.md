@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1257.0](https://github.com/okou-ai/okou/compare/app-v0.1256.0...app-v0.1257.0) (2026-12-10)
+
+
+### Features
+
+* **app:** track follow-up placeholder telemetry in posthog ([#55477](https://github.com/okou-ai/okou/issues/55477)) ([2acf467](https://github.com/okou-ai/okou/commit/2acf4678d05ce6baa3cf807b26dd2d0452919e3d))
+
 ## [0.1256.0](https://github.com/okou-ai/okou/compare/app-v0.1255.2...app-v0.1256.0) (2026-12-10)
 
 

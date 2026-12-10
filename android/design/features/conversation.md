@@ -1264,6 +1264,36 @@ links. Check keyboard focus return, all field types, secure entry, and
 keep/replace/clear through the system picker. Verify light and dark appearance,
 320dp at 200% font scale, and compact height with all actions reachable.
 
+### MCP form elicitation requests
+
+Promote a valid MCP form request from the current conversation to an inline
+[action card](#conversation-action-cards). Keep table links inline. Show Action
+unavailable for invalid, cross-conversation or disabled requests. Show the
+request title, source when supplied, and message.
+
+For a confirmation without fields, use Submit and Decline on the card. For a
+form with fields, use Answer and Decline. Answer opens the shared adaptive
+settings sheet with a scrolling form and pinned Cancel and Submit actions.
+Compact-height windows use the full-screen dialog. Show field labels,
+descriptions, required indicators and defaults. Use native choice rows or a
+menu for a single choice, checkboxes for multiple choices and booleans, and
+editable text for numbers and strings. Date and date-time fields also offer
+native pickers. Date-time values include a time-zone offset.
+
+Show validation beside the affected field after the first submit attempt.
+Keep the draft in memory while the sheet is open. Cancel closes the sheet and
+returns keyboard focus to Answer. Decline answers the request without form
+values. Both responses answer the same original request. Show Response
+submitted after a receipt or matching transcript event, including answers from
+another client. When delivery is unknown, lock both responses and offer Check
+status. An ordinary read failure recovers automatically when the conversation
+is revisited or refreshed. Preserve a known request during refresh.
+
+Verify both responses, field validation, a response from another client,
+and an unconfirmed response followed by Check status. In light and dark
+themes, verify that long labels wrap and that every field and action remains
+reachable at 320dp and 200% font scale and in compact height.
+
 ### Cloud Browser authorization and usage resets
 
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser
@@ -1522,14 +1552,25 @@ Search the loaded snapshot at entry, covering current chat user and
 Okou text (including displayed feedback quotes, suggestion summaries, feedback
 notes, and inline reference titles), available earlier replies, alt text and
 visible filenames.
-No query shows `Browse turns`, newest request first, and shows the type for
-attachment- or reference-only messages. Use `No messages to search` when
-there is nothing loaded to browse. Trim the query, collapse whitespace
-and compare case-insensitively after IME commits. Show count, sender,
-and first excerpt per hit, newest first. Confirm an empty query result
-with shared empty and `Only searches loaded messages`. Clearing restores browse
-and input focus. To search earlier messages, first page in the chat
-and reopen Find. Cross-chat messages use workspace search.
+With an empty field, list sent requests and show the type for attachment-
+or reference-only messages. Trim the query, collapse whitespace, and compare
+case-insensitively after IME commits. For each hit, show the sender and first
+matching excerpt. Announce the localized match count through the search
+field's accessibility state. Clearing restores browse and input focus.
+Cross-chat messages use workspace search.
+
+Group both lists by the message's local date, newest first, with Today,
+Yesterday, and Earlier sections like the [artifact catalog](artifacts-and-sharing.md#artifact-catalog).
+Show local time for Today and Yesterday and the localized date for Earlier,
+including the year when it differs from the current year. Use the matched
+message's own time even when the reply and request are on different dates.
+Omit empty groups. Place messages with no usable time in a final
+`Date unavailable` section without a row timestamp.
+
+If Find opens before the first transcript is available, use the conversation
+history read and its loading or failure feedback. Once a snapshot is available,
+use the shared empty state for `No messages to search` when there are no
+requests to browse and `No matching messages` for an empty keyword result.
 
 Use the integrated 56dp-minimum [shared search
 pill](../shared/components.md#search-bars-and-filters) (with leading Back and
@@ -1537,12 +1578,12 @@ trailing Clear `IconButton`s, 16dp horizontal outer margin, 8dp top and 4dp
 bottom padding) within the 720dp content cap. Results and browse turns use
 16dp-inset Material 3 segmented [list rows](../shared/components.md#list-rows)
 scrolling under the fixed field and accommodating IME, so card outer edges
-align at 16dp while row text sits at a 32dp inset. Use `titleSmall` (14/20sp,
-weight 500) supporting group heading aligned at 16dp with `bodyMedium` scope
-caption, 8dp top spacing, and 8dp bottom padding above the segmented cards.
-Use default row typography and max two lines for a result excerpt or turn
-title. Bold matched text. Expose full content. Use full page on phone
-and detail pane on wide.
+align at 16dp while row text sits at a 32dp inset. Use the shared date-group
+heading and segmented row treatments. Show timestamps in `bodySmall` and
+`OnSurfaceVariant`, at the end of the row or below the content in narrow
+layouts and at larger font sizes. Use default row typography and max two lines
+for a result excerpt or request title. Bold matched text. Expose full content.
+Use full page on phone and detail pane on wide.
 
 Open a hit at its highlighted block, expanding its turn if needed.
 Back first restores results, query and row focus, and then returns to
@@ -1604,6 +1645,11 @@ are reached through Find.
 - Open Find, jump to a match, return to results and close it while the keyboard
   shows or hides. Verify a fixed horizontal position, retained query and anchor,
   and focus on the active page. Repeat at zero animation scale.
+- Browse and search Find in a conversation that crosses local midnight. Verify
+  dates and row timestamps in both modes. Open a hit below the first section
+  and return to the same row, focus and scroll position. Verify the loading
+  state before the first history read and the empty state after a completed
+  search without hits.
 - Follow a contextual link and return mid-transition. Verify the departing
   transcript remains readable as it fades, Back restores the origin, and motion
   stays inside the detail pane on a wide window. Repeat in RTL and resize

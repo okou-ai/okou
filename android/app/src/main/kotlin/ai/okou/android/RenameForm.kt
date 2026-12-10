@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +93,7 @@ internal fun RenameTextField(
     modifier: Modifier = Modifier,
     showLabel: Boolean = false,
     submit: (() -> Unit)? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -144,6 +146,7 @@ internal fun RenameTextField(
             },
             isError = hasError,
             lineLimits = TextFieldLineLimits.SingleLine,
+            inputTransformation = inputTransformation,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             onKeyboardAction = submit?.let { action -> { action() } },
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),

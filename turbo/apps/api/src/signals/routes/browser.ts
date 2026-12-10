@@ -21,7 +21,6 @@ function viewerModeError(tokenType: string, includeViewer: boolean) {
     : null;
 }
 
-const createBody$ = bodyResultOf(browserContract.create);
 const runBrowserInput$ = computed((get) => {
   const auth = get(organizationAuthContext$);
   return {
@@ -40,11 +39,6 @@ const threadBrowserInput$ = computed(async (get) => {
   };
 });
 const threadBrowser = createBrowserGraph(threadBrowserInput$);
-const createBrowserInput$ = computed(async (get) => {
-  const body = await get(createBody$);
-  return body.ok ? { ...(await get(runBrowserInput$)), ...body.data } : null;
-});
-const createBrowser = createBrowserGraph(createBrowserInput$);
 const resizeByThreadBody$ = bodyResultOf(browserContract.resizeByThread);
 const resizeBrowserInput$ = computed(async (get) => {
   const body = await get(resizeByThreadBody$);
@@ -56,47 +50,6 @@ const resizeBrowserInput$ = computed(async (get) => {
     : null;
 });
 const resizeBrowser = createBrowserGraph(resizeBrowserInput$);
-const createBrowserInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(createBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(createBrowser.open$, signal);
-    return result.kind === "error"
-      ? errorResponse(result)
-      : { status: 201 as const, body: result.value };
-  },
-);
-
-const useBody$ = bodyResultOf(browserContract.use);
-const useBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(useBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const result = await set(runBrowser.open$, signal);
-  return result.kind === "error"
-    ? errorResponse(result)
-    : { status: 200 as const, body: result.value };
-});
-
-const restartBody$ = bodyResultOf(browserContract.restart);
-const restartBrowserInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(restartBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(runBrowser.restart$, body.data.instanceId, signal);
-    return result.kind === "error"
-      ? errorResponse(result)
-      : { status: 200 as const, body: result.value };
-  },
-);
 
 const leaseBody$ = bodyResultOf(browserContract.lease);
 const leaseBrowserInner$ = command(
@@ -261,18 +214,6 @@ const browserCurrentAuth = Object.freeze({
 });
 
 export const browserRoutes: readonly RouteEntry[] = [
-  {
-    route: browserContract.create,
-    handler: authRoute(browserWriteAuth, createBrowserInner$),
-  },
-  {
-    route: browserContract.use,
-    handler: authRoute(browserWriteAuth, useBrowserInner$),
-  },
-  {
-    route: browserContract.restart,
-    handler: authRoute(browserWriteAuth, restartBrowserInner$),
-  },
   {
     route: browserContract.lease,
     handler: authRoute(browserWriteAuth, leaseBrowserInner$),

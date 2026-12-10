@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.chatEventWire
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -290,6 +291,64 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertNull(
                 model.uiState.value.confirmedThreads.single { it.id == CHAT_PERSONAL }.projectId,
             )
+        }
+    }
+
+    @Test
+    fun deletingProjectBlocksItsDetachedChatAndAllowsAnUnrelatedMove() = runTest {
+        val service = ProjectService()
+        val delete = CompletableDeferred<Unit>()
+        val children = CompletableDeferred<Unit>()
+        val startedMoves = mutableListOf<Pair<String, String?>>()
+        val wrapped =
+            object : ChatListService by service {
+                override suspend fun moveThreadToProject(
+                    threadId: String,
+                    projectId: String?,
+                    eventId: String,
+                ) {
+                    startedMoves += threadId to projectId
+                    awaitCancellation()
+                }
+            }
+        service.deleteResponse = { id, event ->
+            delete.await()
+            service.publishDeletion(id, event, detachChildren = false)
+        }
+        withCatchUpModel(wrapped) { model ->
+            fun actions(id: String): List<ChatRowAction> {
+                val state = model.uiState.value
+                return state.rowActions(state.threads.single { it.id == id })
+            }
+
+            model.refresh()
+            runCurrent()
+            assertTrue(ChatRowAction.MoveProject in actions(CHAT_IN_PROJECT))
+
+            model.deleteProject(CHAT_PROJECT)
+            runCurrent()
+            assertNull(model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
+            assertFalse(ChatRowAction.MoveProject in actions(CHAT_IN_PROJECT))
+            assertFalse(model.moveThreadToProject(CHAT_IN_PROJECT, projectC))
+            assertTrue(ChatRowAction.MoveProject in actions(CHAT_PERSONAL))
+            assertTrue(model.moveThreadToProject(CHAT_PERSONAL, projectC))
+            runCurrent()
+            assertEquals(listOf(CHAT_PERSONAL to projectC), startedMoves)
+
+            service.beforeChats = { children.await() }
+            delete.complete(Unit)
+            runCurrent()
+            val acknowledged = model.uiState.value
+            assertTrue(acknowledged.projectList.pendingDeletes.isEmpty())
+            assertTrue(acknowledged.projectList.isDeleting(CHAT_PROJECT))
+            assertFalse(ChatRowAction.MoveProject in actions(CHAT_IN_PROJECT))
+            assertFalse(model.moveThreadToProject(CHAT_IN_PROJECT, projectC))
+
+            service.detachChild(CHAT_IN_PROJECT)
+            children.complete(Unit)
+            runCurrent()
+            assertFalse(model.uiState.value.projectList.isDeleting(CHAT_PROJECT))
+            assertTrue(ChatRowAction.MoveProject in actions(CHAT_IN_PROJECT))
         }
     }
 

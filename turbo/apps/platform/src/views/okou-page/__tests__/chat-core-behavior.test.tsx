@@ -1,6 +1,7 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
-import { fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import { click } from "../../../__tests__/page-helper.ts";
@@ -16,6 +17,7 @@ import { installConnectedPersonalSubscriptions } from "./personal-subscription-f
 import {
   createChatRunFixtures,
   findButton,
+  findEnabledButton,
   NEW_CHAT_PATH,
   readyChat,
   sendText,
@@ -80,5 +82,36 @@ test("A new message keeps its attachment, text, and selected model together", as
     },
     { type: "text", text: "Review the launch brief." },
     { type: "model", selectedModel: "gpt-6-luna" },
+  ]);
+});
+
+test("Starting a new chat trims leading and trailing whitespace and blank lines from the sent message", async () => {
+  const sendRequest: {
+    latest: { prompt: string; userMessage?: UserMessageDocument } | null;
+  } = { latest: null };
+  installRunChat({
+    onSendRequest: (body) => {
+      sendRequest.latest = {
+        prompt: body.prompt,
+        userMessage: body.userMessage,
+      };
+    },
+  });
+  await setupPage({ context, path: NEW_CHAT_PATH });
+  await readyChat();
+
+  const composer = await screen.findByRole("textbox", { name: "Message" });
+  const user = userEvent.setup({ delay: null });
+  await user.click(composer);
+  await user.keyboard(
+    "  Line one{Shift>}{Enter}{Enter}{/Shift}Line two  {Shift>}{Enter}{Enter}{/Shift}",
+  );
+  click(await findEnabledButton("Send"));
+
+  await waitFor(() => {
+    expect(sendRequest.latest?.prompt).toBe("Line one\n\nLine two");
+  });
+  expect(sendRequest.latest?.userMessage?.parts).toStrictEqual([
+    { type: "text", text: "Line one\n\nLine two" },
   ]);
 });

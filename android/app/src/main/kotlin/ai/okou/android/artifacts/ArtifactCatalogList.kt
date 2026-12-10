@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LocalActivityDay
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
@@ -14,19 +15,12 @@ import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.icu.util.Calendar
-import android.icu.util.GregorianCalendar
-import android.icu.util.TimeZone as IcuTimeZone
-import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -58,7 +52,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,8 +62,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -80,11 +71,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleStartEffect
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.TimeZone
 import kotlin.math.abs
 
 private data class ArtifactCatalogListState(
@@ -154,14 +140,14 @@ internal fun ArtifactCatalogBody(
                     retainSearchResultsWhileComposing(listState, hasPendingInput)
                 }
         }
-    val localDates = rememberArtifactDates()
+    val localDates = rememberLocalActivityDates()
     val groups =
         remember(page, query, localDates.today, localDates.yesterday) {
             page
                 ?.items
                 ?.groupBy { item ->
                     if (query.keyword.isBlank()) localDates.group(checkNotNull(item.createdAt))
-                    else ArtifactDay.Search
+                    else null
                 }
                 .orEmpty()
         }
@@ -256,7 +242,7 @@ internal fun ArtifactCatalogBody(
                         reading == ArtifactCatalogRead.More &&
                         groups.isNotEmpty()
                 groups.entries.forEachIndexed { index, (day, rows) ->
-                    if (day != ArtifactDay.Search) {
+                    if (day != null) {
                         item(key = day.name) {
                             WorkspaceSearchGroupHeading(
                                 stringResource(day.label),
@@ -290,12 +276,12 @@ internal fun ArtifactCatalogBody(
                             date =
                                 localDates.timestamp(
                                     checkNotNull(item.createdAt),
-                                    showDay = day == ArtifactDay.Search,
+                                    showDay = day == null,
                                 ),
                             selected = item.id == selectedId,
                             model = model,
                             segmented = SegmentedRowPosition(rowIndex, segmentCount),
-                            topOffset = if (day == ArtifactDay.Search) 8.dp else 0.dp,
+                            topOffset = if (day == null) 8.dp else 0.dp,
                             modifier = focusModifier,
                         ) {
                             val visit =
@@ -336,14 +322,14 @@ internal fun ArtifactCatalogBody(
     }
 }
 
-private fun Map<ArtifactDay, List<ArtifactItem>>.returnRow(
+private fun Map<LocalActivityDay?, List<ArtifactItem>>.returnRow(
     openingKey: String,
     openingIndex: Int?,
 ): RowPosition? {
     var firstRowIndex = 0
     var nearest: RowPosition? = null
     for ((day, rows) in this) {
-        if (day != ArtifactDay.Search) firstRowIndex++
+        if (day != null) firstRowIndex++
         val index = rows.indexOfFirst { it.id == openingKey }
         if (index >= 0) return RowPosition(openingKey, firstRowIndex + index)
         if (openingIndex != null) {
@@ -593,114 +579,6 @@ internal fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modi
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-internal enum class ArtifactDay(@param:StringRes val label: Int) {
-    Today(R.string.artifact_today),
-    Yesterday(R.string.artifact_yesterday),
-    Earlier(R.string.artifact_earlier),
-    Search(R.string.artifact_search),
-}
-
-internal class ArtifactDates(
-    nowMillis: Long,
-    zone: TimeZone,
-    private val formatTime: java.text.DateFormat,
-    private val formatDate: java.text.DateFormat,
-    private val formatMonthDay: java.text.DateFormat,
-    private val todayLabel: String,
-    private val yesterdayLabel: String,
-) {
-    val today: Long
-    val yesterday: Long
-    private val startOfYear: Long
-
-    init {
-        val calendar =
-            GregorianCalendar(IcuTimeZone.getTimeZone(zone.id)).apply {
-                timeInMillis = nowMillis
-                // A local date begins at its first valid instant, even when midnight repeats or is
-                // skipped.
-                repeatedWallTimeOption = Calendar.WALLTIME_FIRST
-                skippedWallTimeOption = Calendar.WALLTIME_NEXT_VALID
-            }
-        val localDay = calendar.get(Calendar.JULIAN_DAY)
-        val firstDayOfYear = localDay - (calendar.get(Calendar.DAY_OF_YEAR) - 1)
-        today = calendar.startOfDayMillis(localDay)
-        yesterday = calendar.startOfDayMillis(localDay - 1)
-        startOfYear = calendar.startOfDayMillis(firstDayOfYear)
-        formatTime.timeZone = zone
-        formatDate.timeZone = zone
-        formatMonthDay.timeZone = zone
-    }
-
-    fun group(time: Long): ArtifactDay =
-        when {
-            time >= today -> ArtifactDay.Today
-            time >= yesterday -> ArtifactDay.Yesterday
-            else -> ArtifactDay.Earlier
-        }
-
-    fun timestamp(time: Long, showDay: Boolean): String {
-        val value = Date(time)
-        val day = group(time)
-        if (day == ArtifactDay.Earlier) {
-            return if (time >= startOfYear) formatMonthDay.format(value)
-            else formatDate.format(value)
-        }
-        val clock = formatTime.format(value)
-        return if (showDay) "${if (day == ArtifactDay.Today) todayLabel else yesterdayLabel} $clock"
-        else clock
-    }
-}
-
-@Composable
-internal fun rememberArtifactDates(): ArtifactDates {
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-    var calendarRevision by remember { mutableIntStateOf(0) }
-    LifecycleStartEffect(context) {
-        val receiver =
-            object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    calendarRevision++
-                }
-            }
-        val filter =
-            IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
-                addAction(Intent.ACTION_TIME_CHANGED)
-                addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        calendarRevision++
-        onStopOrDispose { context.unregisterReceiver(receiver) }
-    }
-    val todayLabel = stringResource(R.string.artifact_today)
-    val yesterdayLabel = stringResource(R.string.artifact_yesterday)
-    return remember(context, locale, calendarRevision, todayLabel, yesterdayLabel) {
-        ArtifactDates(
-            nowMillis = System.currentTimeMillis(),
-            zone = TimeZone.getDefault(),
-            formatTime = DateFormat.getTimeFormat(context),
-            formatDate = DateFormat.getMediumDateFormat(context),
-            formatMonthDay =
-                SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale),
-            todayLabel = todayLabel,
-            yesterdayLabel = yesterdayLabel,
-        )
-    }
-}
-
-private fun Calendar.startOfDayMillis(localDay: Int): Long {
-    clear()
-    set(Calendar.JULIAN_DAY, localDay)
-    set(Calendar.MILLISECONDS_IN_DAY, 0)
-    return timeInMillis
 }
 
 internal fun ArtifactFilter.label(): Int =

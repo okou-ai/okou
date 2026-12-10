@@ -40,6 +40,7 @@ import { selectedModelAvailable$ } from "../okou-page/model-first-personal-oauth
 import { requestedNewThreadReasoningEffort } from "../okou-page/model-reasoning-effort.ts";
 import {
   textToMessageDocument,
+  trimUserMessageForSend,
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
@@ -130,10 +131,13 @@ function userMessageForNewThread(
           : undefined,
         prepared.attachments,
       );
-  if (!userMessage) {
+  const trimmedUserMessage = userMessage
+    ? trimUserMessageForSend(userMessage)
+    : null;
+  if (!trimmedUserMessage) {
     throw new Error("Failed to serialize user message");
   }
-  return userMessage;
+  return trimmedUserMessage;
 }
 
 function createNewThreadOptimisticEventEntry({

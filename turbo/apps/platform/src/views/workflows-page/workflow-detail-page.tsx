@@ -1,6 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
+  useWorkflowAccessDescription,
   useWorkflowCanEdit,
   WorkflowSharingControl,
 } from "./workflow-sharing-control.tsx";
@@ -1476,6 +1477,7 @@ function WorkflowInfoTab({
       <WorkflowMetadataForm detail={detail} />
       <div className={surfaceVariants({ className: "overflow-hidden" })}>
         <div className="p-4 sm:p-5">
+          <WorkflowAccessSetting detail={detail} />
           <InlineSettingsRow
             label={i18n.t(($) => {
               return $.workflows.workspace.makePrivateCopy;
@@ -1674,7 +1676,6 @@ function WorkflowMetadataFields({
           className={WORKFLOW_EDIT_TEXTAREA_CLASS}
         />
       </InlineSettingsRow>
-      <WorkflowAccessSetting detail={detail} />
     </div>
   );
 }
@@ -1822,6 +1823,7 @@ function WorkflowAccessSetting({
   const sharingEnabled =
     !!features?.[FeatureSwitchKey.WorkflowSharingRoles] && !detail.official;
   const copy = workflowMetadataCopy();
+  const accessDescription = useWorkflowAccessDescription(detail);
   return (
     <InlineSettingsRow
       label={
@@ -1831,23 +1833,16 @@ function WorkflowAccessSetting({
             })
           : copy.visibility
       }
-      description={
-        sharingEnabled
-          ? i18n.t(($) => {
-              return $.workflows.detail.access.help;
-            })
-          : copy.visibilityHelp
-      }
-      wideControls={sharingEnabled}
+      description={sharingEnabled ? accessDescription : copy.visibilityHelp}
       alignControls="center"
     >
-      <div className={sharingEnabled ? "w-full" : "w-full max-w-72"}>
-        {sharingEnabled ? (
-          <WorkflowSharingControl detail={detail} />
-        ) : (
+      {sharingEnabled ? (
+        <WorkflowSharingControl detail={detail} />
+      ) : (
+        <div className="w-full max-w-72">
           <LegacyWorkflowPublicToggle detail={detail} />
-        )}
-      </div>
+        </div>
+      )}
     </InlineSettingsRow>
   );
 }

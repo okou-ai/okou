@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.historyEventWire
 import androidx.compose.runtime.snapshots.Snapshot
+import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,6 +102,42 @@ class ConversationFindTest {
         runCurrent()
 
         assertEquals(event.id, visit.results?.single()?.id)
+    }
+
+    @Test
+    fun matchesUseTheirOwnEventTimeAndKeepUndatedMessages() = runTest {
+        val replyTime = "2026-11-14T00:01:00Z"
+        val reply = HistoryEvent.decode(historyEventWire(seq = 2, createdAt = replyTime))
+        val request =
+            HistoryEvent.decode(
+                historyEventWire(
+                    id = "77777777-7777-4777-8777-777777777771",
+                    seq = 3,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Native history"}]}}""",
+                    createdAt = "2026-11-13T23:59:00Z",
+                ),
+            )
+        val undated =
+            HistoryEvent.decode(
+                historyEventWire(
+                    id = "77777777-7777-4777-8777-777777777772",
+                    seq = 4,
+                    createdAt = "invalid",
+                ),
+            )
+        val rows = listOf(reply, request, undated)
+        val transcript =
+            projectHistory(
+                HistoryCheckpoint(reply.threadId, rows, HistoryCursor(undated.id, undated.seqId)),
+            )
+        val results =
+            conversationFindResults(transcript.messages, rows, false, emptyMap(), "Native history")
+
+        assertEquals(listOf(reply.id, request.id, undated.id), results.map { it.id })
+        assertEquals(Instant.parse(replyTime).toEpochMilli(), results.first().occurredAtMillis)
+        assertNull(results.last().occurredAtMillis)
     }
 
     @Test

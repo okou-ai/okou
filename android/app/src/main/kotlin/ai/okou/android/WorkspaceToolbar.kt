@@ -226,7 +226,10 @@ internal fun WorkspaceListSearchToolbar(
     searchBack: @Composable () -> Unit,
     field: @Composable (Modifier, Boolean) -> Unit,
     actions: @Composable () -> Unit,
+    liveSearch: Boolean = transition.targetState,
+    retainHomeSnapshot: Boolean = false,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val expansion =
         transition.animateFloat(
             transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = OkouMotion.Standard) },
@@ -237,7 +240,7 @@ internal fun WorkspaceListSearchToolbar(
     WorkspaceSearchToolbar(
         widthDp = widthDp,
         listWidth = listWidth,
-        expansion = { expansion.value },
+        expansion = { if (reducedMotion) (if (liveSearch) 1f else 0f) else expansion.value },
         leading = {
             WorkspaceTransitionSnapshotHost(
                 transition = transition,
@@ -248,6 +251,8 @@ internal fun WorkspaceListSearchToolbar(
                     Modifier.size(workspaceSearchControlHeight())
                         .testTag("workspace_search_leading"),
                 contentAlignment = Alignment.Center,
+                liveState = liveSearch,
+                retainInactiveSnapshot = retainHomeSnapshot,
             ) { search ->
                 if (search) searchBack()
                 else if (avatar != null) avatar()
@@ -274,6 +279,8 @@ internal fun WorkspaceListSearchToolbar(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.CenterStart,
                 fillMaxSize = false,
+                liveState = liveSearch,
+                retainInactiveSnapshot = retainHomeSnapshot,
             ) { search ->
                 field(Modifier.fillMaxWidth(), search)
             }
@@ -286,6 +293,8 @@ internal fun WorkspaceListSearchToolbar(
                 enterDelayMillis = 100,
                 exitMillis = WorkspacePageExitMillis,
                 modifier = modifier,
+                liveVisible = !liveSearch,
+                retainInactiveSnapshot = retainHomeSnapshot,
             ) {
                 Row(
                     Modifier.fillMaxWidth(),

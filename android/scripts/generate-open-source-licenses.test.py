@@ -1,0 +1,412 @@
+"""Verify the bundled Android license catalog and the inputs passed by Gradle."""
+
+import json
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from base64 import b64encode
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
+
+SCRIPT = Path(__file__).with_name("generate-open-source-licenses.py")
+generator = runpy.run_path(str(SCRIPT))
+LicenseCatalog = generator["LicenseCatalog"]
+Module = generator["Module"]
+read_maven_pom = generator["read_maven_pom"]
+
+
+def pom(license_name=None, name="Example", website=None):
+    url = f"<url>{website}</url>" if website else ""
+    licenses = (
+        f"<licenses><license><name>{license_name}</name></license></licenses>"
+        if license_name
+        else ""
+    )
+    return read_maven_pom(
+        f"<project><name>{name}</name>{url}{licenses}</project>".encode()
+    )
+
+
+def write_zip(file, entries):
+    with ZipFile(file, "w") as archive:
+        for name, contents in entries.items():
+            archive.writestr(name, contents)
+
+
+def entry_for(catalog, coordinate):
+    return next(
+        entry for entry in catalog["entries"] if coordinate in entry["coordinates"]
+    )
+
+
+def texts_for(catalog, entry, field):
+    return [catalog["texts"][text_id] for text_id in entry[field]]
+
+
+class LicenseCatalogTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.licenses = self.root / "licenses"
+        self.bundled = self.root / "bundled"
+        self.licenses.mkdir()
+        self.bundled.mkdir()
+        self.geist = self.root / "Geist-LICENSE.txt"
+        self.geist.write_text("Font terms.", encoding="utf-8")
+        (self.bundled / "Material-Symbols-LICENSE.txt").write_text(
+            "Apache terms.", encoding="utf-8"
+        )
+        (self.licenses / "Android-SDK.txt").write_text("SDK terms.", encoding="utf-8")
+        self.write_policy()
+
+    def write_policy(self, upstream=None):
+        (self.licenses / "policy.json").write_text(
+            json.dumps(
+                {
+                    "families": {"example": "Example"},
+                    "upstreamLicenses": upstream or {},
+                    "googleSdk": ["example:sdk"],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def archive(self, filename, entries):
+        path = self.root / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_zip(path, entries)
+        return path
+
+    def generate(self, modules):
+        return LicenseCatalog(self.licenses, self.bundled).generate(modules, self.geist)
+
+    def test_groups_redirects_with_identical_attribution_and_keeps_distinct_notices(
+        self,
+    ):
+        apache = pom("Apache-2.0")
+        android = Module("example:library-android:1", None, [], [apache])
+        redirect = Module("example:library:1", android.coordinate, [], [pom(), apache])
+        bsd_text = "Copyright (c) 2026 Example Authors\n\nBSD terms."
+        bsd = Module(
+            "example:protocol:1",
+            None,
+            [
+                self.archive(
+                    "protocol.jar", {"META-INF/example/LICENSE.txt": bsd_text}
+                ),
+            ],
+            [pom("BSD-3-Clause")],
+        )
+        notice = "Separate vendored notice."
+        extra = Module(
+            "example:extra:1",
+            None,
+            [
+                self.archive("extra.jar", {"META-INF/NOTICE.txt": notice}),
+            ],
+            [apache],
+        )
+        modules = [android, redirect, bsd, extra]
+        data = self.generate(modules)
+        self.assertEqual(data, self.generate(modules[::-1]))
+        catalog = json.loads(data)
+        standard = entry_for(catalog, android.coordinate)
+        distinct = entry_for(catalog, extra.coordinate)
+        bsd_entry = entry_for(catalog, bsd.coordinate)
+        self.assertEqual(
+            standard["coordinates"], sorted([redirect.coordinate, android.coordinate])
+        )
+        self.assertEqual(standard["licenses"], distinct["licenses"])
+        self.assertEqual(texts_for(catalog, distinct, "notices"), [notice])
+        self.assertEqual(texts_for(catalog, bsd_entry, "licenses"), [bsd_text])
+        self.assertEqual(bsd_entry["copyright"], ["Copyright (c) 2026 Example Authors"])
+
+    def test_preserves_bundled_mermaid_license_and_copyright(self):
+        copyright_line = "Copyright 2026 Botiverse"
+        unicode_copyright = "Copyright © 1991-2026 Unicode, Inc."
+        apache_text = f"Mermaid Native Apache terms.\n\n{copyright_line}"
+        for filename, text in {
+            "Mermaid-Native-LICENSE.txt": apache_text,
+            "Mermaid-Native-LICENSE-mermaid.txt": "MIT terms.",
+            "Mermaid-Native-LICENSE-unicode.txt": f"UNICODE LICENSE V3\n\n{unicode_copyright}",
+            "Mermaid-Native-NOTICE.txt": "Mermaid Native notices.",
+        }.items():
+            (self.bundled / filename).write_text(text, encoding="utf-8")
+        (self.licenses / "Mermaid-Native-LICENSE-d3-sankey.txt").write_text(
+            "BSD terms.", encoding="utf-8"
+        )
+        mermaid = Module(
+            "build.raft.mermaid:mermaid-core-android:0.1.21",
+            None,
+            [
+                self.archive("mermaid.aar", {"AndroidManifest.xml": "<manifest />"}),
+            ],
+            [pom("Apache-2.0")],
+        )
+        catalog = json.loads(self.generate([mermaid]))
+        entry = entry_for(catalog, mermaid.coordinate)
+        self.assertIn(apache_text, texts_for(catalog, entry, "licenses"))
+        self.assertEqual(entry["copyright"], [copyright_line, unicode_copyright])
+        self.assertEqual(
+            texts_for(catalog, entry, "notices"), ["Mermaid Native notices."]
+        )
+
+    def test_resolves_redirects_deterministically_and_prefers_https(self):
+        self.write_policy({"other:bsd:1": "upstream-bsd.txt"})
+        bsd_text = "Copyright © 2026 Upstream BSD\n\nBSD terms."
+        (self.licenses / "upstream-bsd.txt").write_text(bsd_text, encoding="utf-8")
+        leaf = Module(
+            "other:lib-android:1", None, [], [pom("Apache-2.0", "Target Library")]
+        )
+        middle = Module(
+            "other:lib-middle:1",
+            leaf.coordinate,
+            [
+                self.archive(
+                    "middle.jar", {"META-INF/MANIFEST.MF": "Manifest-Version: 1.0"}
+                ),
+            ],
+            [pom("Apache-2.0", "Middle Alias")],
+        )
+        top = Module(
+            "other:lib:1", middle.coordinate, [], [pom("Apache-2.0", "Top Alias")]
+        )
+        http = Module(
+            "example:a:1",
+            None,
+            [],
+            [pom("Apache-2.0", website="http://example.invalid/a")],
+        )
+        https = Module(
+            "example:b:1",
+            None,
+            [],
+            [pom("Apache-2.0", website="https://example.invalid/b")],
+        )
+        bsd = Module("other:bsd:1", None, [], [pom("BSD-3-Clause")])
+        modules = [top, middle, leaf, http, https, bsd]
+        data = self.generate(modules)
+        self.assertEqual(data, self.generate(modules[::-1]))
+        catalog = json.loads(data)
+        redirected = entry_for(catalog, top.coordinate)
+        self.assertEqual(redirected["name"], "Target Library")
+        self.assertEqual(
+            redirected["coordinates"],
+            sorted([top.coordinate, middle.coordinate, leaf.coordinate]),
+        )
+        self.assertEqual(
+            entry_for(catalog, http.coordinate)["website"], "https://example.invalid/b"
+        )
+        bsd_entry = entry_for(catalog, bsd.coordinate)
+        self.assertEqual(texts_for(catalog, bsd_entry, "licenses"), [bsd_text])
+        self.assertEqual(bsd_entry["copyright"], ["Copyright © 2026 Upstream BSD"])
+
+        cycle_a = Module("cycle:a:1", "cycle:b:1", [], [pom("Apache-2.0")])
+        cycle_b = Module("cycle:b:1", "cycle:a:1", [], [pom("Apache-2.0")])
+        with self.assertRaisesRegex(ValueError, "Maven license redirect cycle"):
+            self.generate([cycle_a, cycle_b])
+
+    def test_google_notices_use_utf8_byte_ranges_and_share_identical_text(self):
+        notice = "Copyright © Example"
+        distinct = "Copyright © Another Author"
+        blob = bytearray("À\n".encode())
+
+        def append(text):
+            data = text.encode()
+            span = {"start": len(blob), "length": len(data)}
+            blob.extend(data)
+            return span
+
+        index = {
+            "Vendor": append(notice),
+            "Companion library": append(f"\n   {notice}\n"),
+            "Separate library": append(distinct),
+        }
+        blank = append("  \n")
+        files = {
+            "third_party_licenses.json": json.dumps(index),
+            "third_party_licenses.txt": bytes(blob),
+        }
+        google = Module(
+            "example:sdk:1",
+            None,
+            [
+                self.archive("google.aar", files),
+            ],
+            [pom("Android Software Development Kit License")],
+        )
+        other = Module(
+            "example:other:1",
+            None,
+            [
+                self.archive("other.aar", files),
+            ],
+            [pom("Apache-2.0")],
+        )
+        catalog = json.loads(self.generate([google, other]))
+        sdk = entry_for(catalog, google.coordinate)
+        self.assertEqual(sdk["licenseNames"], ["Android SDK License"])
+        self.assertCountEqual(
+            texts_for(catalog, sdk, "notices"),
+            [
+                f"Companion library\nVendor\n\n{notice}",
+                f"Separate library\n\n{distinct}",
+            ],
+        )
+        self.assertEqual(
+            sdk["notices"], entry_for(catalog, other.coordinate)["notices"]
+        )
+
+        for bad in ({"start": 0, "length": 999}, blank, {"start": 1, "length": 1}):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "Invalid Google license data"),
+            ):
+                archive = self.archive(
+                    "invalid.aar",
+                    files
+                    | {
+                        "third_party_licenses.json": json.dumps({"Vendor": bad}),
+                    },
+                )
+                self.generate([replace(google, archives=[archive])])
+        with self.assertRaisesRegex(ValueError, "Incomplete Google license data"):
+            incomplete = self.archive(
+                "incomplete.aar", {"third_party_licenses.txt": bytes(blob)}
+            )
+            self.generate([replace(google, archives=[incomplete])])
+
+    def test_rejects_missing_unknown_copyleft_and_unapproved_sdk_licenses(self):
+        for license_name in (
+            None,
+            "Strange custom license",
+            "GPL-3.0",
+            "Android Software Development Kit License",
+        ):
+            with (
+                self.subTest(license_name=license_name),
+                self.assertRaisesRegex(ValueError, "example:blocked:1"),
+            ):
+                self.generate(
+                    [Module("example:blocked:1", None, [], [pom(license_name)])]
+                )
+
+    def test_namespaced_pom_inherits_license_properties_authors_and_website(self):
+        child = read_maven_pom(b"""<project xmlns="http://maven.apache.org/POM/4.0.0">
+          <name>Library ${project.version}</name>
+          <properties><terms>Apache 2.0</terms></properties>
+        </project>""")
+        parent = read_maven_pom(b"""<project xmlns="http://maven.apache.org/POM/4.0.0">
+          <properties><terms>GPL-3.0</terms><name>${project.groupId}</name></properties>
+          <licenses><license><name>${terms}</name></license></licenses>
+          <scm><url>https://example.invalid/${project.artifactId}</url></scm>
+          <organization><name>${name}</name></organization>
+          <developers><developer><name>Developer</name></developer></developers>
+        </project>""")
+        library = Module("other:lib:1", None, [], [child, parent])
+        entry = entry_for(json.loads(self.generate([library])), library.coordinate)
+        self.assertEqual(entry["licenseNames"], ["Apache-2.0"])
+        self.assertEqual(entry["name"], "Library 1")
+        self.assertEqual(entry["website"], "https://example.invalid/lib")
+        self.assertEqual(entry["authors"], ["Developer", "other"])
+
+    def test_rejects_pom_doctype(self):
+        for xml in (
+            b"<!DOCTYPE project><project/>",
+            "<!DOCTYPE project><project/>".encode("utf-16"),
+        ):
+            with self.subTest(xml=xml), self.assertRaisesRegex(ValueError, "DOCTYPE"):
+                read_maven_pom(xml)
+
+    def test_cli_disambiguates_same_named_archives_and_keeps_nested_notices(self):
+        primary = "Copyright © 2026 Primary"
+        vendored = "Vendored terms."
+        classes = BytesIO()
+        write_zip(classes, {"META-INF/LICENSE": primary})
+        nested = BytesIO()
+        write_zip(nested, {"COPYING": vendored})
+        first = self.archive(
+            "hash-one/lib.aar",
+            {"classes.jar": classes.getvalue(), "libs/nested.jar": nested.getvalue()},
+        )
+        second = self.archive("hash-two/lib.aar", {"META-INF/LICENSE": "Other terms."})
+        output = self.root / "generated" / "open_source_licenses.json"
+        request = {
+            "runtime": {
+                "modules": [
+                    {
+                        "coordinate": "a:lib:1",
+                        "redirect": None,
+                        "archiveKeys": ["hash-one/lib.aar"],
+                        "pomChain": ["a:lib:1"],
+                    },
+                    {
+                        "coordinate": "b:lib:1",
+                        "redirect": None,
+                        "archiveKeys": ["hash-two/lib.aar"],
+                        "pomChain": ["b:lib:1"],
+                    },
+                ],
+                "poms": {
+                    coordinate: b64encode(
+                        b"<project><licenses><license><name>MIT</name></license></licenses></project>"
+                    ).decode()
+                    for coordinate in ("a:lib:1", "b:lib:1")
+                },
+            },
+            "archivePaths": {
+                "hash-one/lib.aar": str(first),
+                "hash-two/lib.aar": str(second),
+            },
+            "licensesDir": str(self.licenses),
+            "bundledNoticesDir": str(self.bundled),
+            "geistLicenseFile": str(self.geist),
+            "outputFile": str(output),
+        }
+
+        def run():
+            path = self.root / "request.json"
+            path.write_text(json.dumps(request), encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(SCRIPT), str(path)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        result = run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = output.read_bytes()
+        catalog = json.loads(data)
+        first_entry = entry_for(catalog, "a:lib:1")
+        self.assertEqual(texts_for(catalog, first_entry, "licenses"), [primary])
+        self.assertEqual(texts_for(catalog, first_entry, "notices"), [vendored])
+        self.assertEqual(
+            texts_for(catalog, entry_for(catalog, "b:lib:1"), "licenses"),
+            ["Other terms."],
+        )
+        self.assertIn(rb'"copyright":["Copyright \u00a9 2026 Primary"]', data)
+        self.assertTrue(data.startswith(b'{"entries":[') and data.endswith(b"}\n"))
+        self.assertEqual(
+            data,
+            (
+                json.dumps(catalog, ensure_ascii=True, separators=(",", ":")) + "\n"
+            ).encode(),
+        )
+
+        del request["archivePaths"]["hash-one/lib.aar"]
+        result = run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "Missing runtime archive 'hash-one/lib.aar' for a:lib:1", result.stderr
+        )
+        self.assertEqual(output.read_bytes(), data)
+
+
+if __name__ == "__main__":
+    unittest.main()

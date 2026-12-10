@@ -145,6 +145,9 @@ function useImageModelDescriptions(): Partial<Record<ImageModel, string>> {
     "google/gemini-nano-banana-2.1": t(($) => {
       return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana21;
     }),
+    "google/gemini-nano-banana-3": t(($) => {
+      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana3;
+    }),
     "bytedance-seed/seedream-5-5": t(($) => {
       return $.settings.paidTools.imageModel.modelDescriptions.seedream55;
     }),

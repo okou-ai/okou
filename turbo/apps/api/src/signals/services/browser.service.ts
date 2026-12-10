@@ -2,12 +2,12 @@ import { command, computed, type Computed } from "ccstate";
 import { and, eq, getTableColumns, gt, isNotNull } from "drizzle-orm";
 import type {
   BrowserSession,
-  BrowserConnection,
   BrowserViewerConnection,
   BrowserViewerAcquisition,
 } from "@okouai/api-contracts/contracts/browser";
 import {
   RUNNER_BROWSER_CDP_URL_MAX_LENGTH,
+  type RunnerBrowserConnection,
   type RunnerBrowserIdentity,
 } from "@okouai/api-contracts/contracts/runner-browser";
 import {
@@ -800,7 +800,7 @@ const connectBrowser$ = command(
       readonly initial: boolean;
     },
     signal: AbortSignal,
-  ): Promise<Result<BrowserConnection> | null> => {
+  ): Promise<Result<RunnerBrowserConnection> | null> => {
     const { owner, input, profile } = args;
     if (
       profile.status !== "active" ||
@@ -885,7 +885,7 @@ function browserOpen(
     async (
       { get, set },
       signal: AbortSignal,
-    ): Promise<Result<BrowserConnection>> => {
+    ): Promise<Result<RunnerBrowserConnection>> => {
       const ctx = await get(context$);
       signal.throwIfAborted();
       if (ctx.kind === "error") {
@@ -934,7 +934,7 @@ function browserOpen(
       const view = await get(reconciledView$);
       signal.throwIfAborted();
       const operation = await settleIncludingAbort(
-        (async (): Promise<Result<BrowserConnection>> => {
+        (async (): Promise<Result<RunnerBrowserConnection>> => {
           const provisioned = await set(
             provisionBrowserInstance$,
             {
@@ -1190,7 +1190,7 @@ const confirmBrowserViewer$ = command(
   async (
     { get },
     owner: BrowserPublicAuthority,
-    connection: BrowserConnection,
+    connection: RunnerBrowserConnection,
     signal: AbortSignal,
   ): Promise<Result<BrowserViewerConnection>> => {
     const identity = connection.browser.window;

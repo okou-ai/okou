@@ -10,6 +10,10 @@ import {
 } from "./artifact-mentions";
 import { chatThreadDetailTransforms } from "./chat-thread-detail";
 import {
+  imageModelPreferenceTransforms,
+  modelListImagePreferenceTransforms,
+} from "./image-model-preference";
+import {
   mailDraftBatchGetIosTransforms,
   mailDraftGetIosTransforms,
   mailDraftSendIosTransforms,
@@ -19,6 +23,8 @@ import type { ClientResponseTransform } from "./types";
 // Complete compatibility inventory for build-time checks. Runtime routes import
 // their own transforms directly and never load this aggregate registry.
 export const iosResponseTransforms: readonly ClientResponseTransform[] = [
+  ...imageModelPreferenceTransforms,
+  ...modelListImagePreferenceTransforms,
   ...chatThreadDetailTransforms,
   ...chatThreadDraftArtifactTransforms,
   ...threadComposerDraftArtifactTransforms,

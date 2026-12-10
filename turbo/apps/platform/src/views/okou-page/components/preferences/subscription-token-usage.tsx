@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { UsageRecordRange } from "@okouai/api-contracts/contracts/usage-record";
 import type {
   UsageSubscriptionTokenBucket,
+  UsageSubscriptionTokenBucketModel,
   UsageSubscriptionTokenModelSummary,
   UsageSubscriptionTokensResponse,
 } from "@okouai/api-contracts/contracts/usage-subscription-tokens";
@@ -10,6 +11,7 @@ import type {
 import {
   compactNumberFormat$,
   numberFormat$,
+  percentFormat$,
 } from "../../../../signals/locale-formatters.ts";
 import {
   hoveredSubscriptionTokenBucketKey$,
@@ -37,6 +39,12 @@ interface ModelSeries {
   readonly color: string;
 }
 
+interface CacheInputCounts {
+  readonly inputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+}
+
 function formatTokenCount(
   value: number,
   compactFormat: Intl.NumberFormat,
@@ -46,6 +54,43 @@ function formatTokenCount(
     return compactFormat.format(value);
   }
   return numberFormat.format(value);
+}
+
+function totalInputTokens(tokens: CacheInputCounts): number {
+  return tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheWriteTokens;
+}
+
+function computeCacheHitRate(tokens: CacheInputCounts): number | null {
+  const totalInput = totalInputTokens(tokens);
+  if (totalInput <= 0) {
+    return null;
+  }
+  return tokens.cacheReadTokens / totalInput;
+}
+
+function computeBucketCacheHitRate(
+  bucket: UsageSubscriptionTokenBucket,
+): number | null {
+  let inputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
+  for (const entry of bucket.byModel) {
+    inputTokens += entry.inputTokens;
+    cacheReadTokens += entry.cacheReadTokens;
+    cacheWriteTokens += entry.cacheWriteTokens;
+  }
+  return computeCacheHitRate({
+    inputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+  });
+}
+
+function formatCacheHitRate(
+  rate: number | null,
+  percentFormat: Intl.NumberFormat,
+): string {
+  return rate === null ? "—" : percentFormat.format(rate);
 }
 
 const Y_AXIS_SEGMENTS = 4;
@@ -85,6 +130,7 @@ interface ChartTooltipProps {
   readonly series: readonly ModelSeries[];
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
+  readonly percentFormat: Intl.NumberFormat;
 }
 
 function SubscriptionTokenChartTooltip({
@@ -92,46 +138,70 @@ function SubscriptionTokenChartTooltip({
   series,
   compactFormat,
   numberFormat,
+  percentFormat,
 }: ChartTooltipProps) {
   const { t } = useTranslation();
 
+  const bucketCacheHitRate = computeBucketCacheHitRate(bucket);
   const byModelMap = new Map(
     bucket.byModel.map((entry) => {
-      return [entry.modelKey, entry.totalTokens];
+      return [entry.modelKey, entry];
     }),
   );
   const entries = series
     .map((item) => {
-      const tokens = byModelMap.get(item.model.modelKey) ?? 0;
-      return tokens > 0 ? { item, tokens } : null;
+      const entry = byModelMap.get(item.model.modelKey);
+      return entry && entry.totalTokens > 0 ? { item, entry } : null;
     })
     .filter(
       (
-        entry,
-      ): entry is { readonly item: ModelSeries; readonly tokens: number } => {
-        return entry !== null;
+        item,
+      ): item is {
+        readonly item: ModelSeries;
+        readonly entry: UsageSubscriptionTokenBucketModel;
+      } => {
+        return item !== null;
       },
     )
     .sort((a, b) => {
-      return b.tokens - a.tokens;
+      return b.entry.totalTokens - a.entry.totalTokens;
     });
 
   return (
     <div className="min-w-52 rounded-lg border border-surface-border bg-popover p-3 text-xs text-foreground shadow-md">
       <div className="mb-2 flex items-baseline justify-between gap-4 border-b border-border/50 pb-1.5">
         <span className="font-medium text-foreground">{bucket.label}</span>
-        <span className="font-mono font-medium text-foreground tabular-nums">
-          {t(
-            ($) => {
-              return $.usage.subscriptionTokens.tokenCount;
-            },
-            {
-              value: formatTokenCount(
-                bucket.totalTokens,
-                compactFormat,
-                numberFormat,
-              ),
-            },
+        <span className="flex items-baseline gap-1.5 font-mono tabular-nums">
+          <span className="font-medium text-foreground">
+            {t(
+              ($) => {
+                return $.usage.subscriptionTokens.tokenCount;
+              },
+              {
+                value: formatTokenCount(
+                  bucket.totalTokens,
+                  compactFormat,
+                  numberFormat,
+                ),
+              },
+            )}
+          </span>
+          {bucketCacheHitRate !== null && (
+            <>
+              <span aria-hidden="true" className="text-muted-foreground">
+                {"·"}
+              </span>
+              <span className="text-muted-foreground">
+                {t(
+                  ($) => {
+                    return $.usage.subscriptionTokens.cacheHitRateShort;
+                  },
+                  {
+                    rate: percentFormat.format(bucketCacheHitRate),
+                  },
+                )}
+              </span>
+            </>
           )}
         </span>
       </div>
@@ -143,7 +213,8 @@ function SubscriptionTokenChartTooltip({
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
-          {entries.map(({ item, tokens }) => {
+          {entries.map(({ item, entry }) => {
+            const entryCacheHitRate = computeCacheHitRate(entry);
             return (
               <div
                 key={item.model.modelKey}
@@ -159,8 +230,29 @@ function SubscriptionTokenChartTooltip({
                     {item.model.label}
                   </span>
                 </span>
-                <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-                  {formatTokenCount(tokens, compactFormat, numberFormat)}
+                <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-muted-foreground tabular-nums">
+                  <span>
+                    {formatTokenCount(
+                      entry.totalTokens,
+                      compactFormat,
+                      numberFormat,
+                    )}
+                  </span>
+                  {entryCacheHitRate !== null && (
+                    <>
+                      <span aria-hidden="true">{"·"}</span>
+                      <span>
+                        {t(
+                          ($) => {
+                            return $.usage.subscriptionTokens.cacheHitRateShort;
+                          },
+                          {
+                            rate: percentFormat.format(entryCacheHitRate),
+                          },
+                        )}
+                      </span>
+                    </>
+                  )}
                 </span>
               </div>
             );
@@ -177,10 +269,17 @@ function SubscriptionTokenUsageSkeleton() {
       className="flex flex-col gap-4 rounded-xl border border-surface-border bg-card p-5"
       data-testid="subscription-token-usage-skeleton"
     >
-      <div className="flex flex-col gap-2">
-        <span className="h-3.5 w-36 animate-pulse rounded bg-muted/50" />
-        <span className="h-8 w-28 animate-pulse rounded bg-muted/60" />
-        <span className="h-3.5 w-52 animate-pulse rounded bg-muted/40" />
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="flex flex-col gap-2">
+          <span className="h-3.5 w-36 animate-pulse rounded bg-muted/50" />
+          <span className="h-8 w-28 animate-pulse rounded bg-muted/60" />
+          <span className="h-3.5 w-52 animate-pulse rounded bg-muted/40" />
+        </div>
+        <div className="flex flex-col gap-2 sm:items-end">
+          <span className="h-3.5 w-24 animate-pulse rounded bg-muted/50" />
+          <span className="h-8 w-20 animate-pulse rounded bg-muted/60" />
+          <span className="h-3.5 w-32 animate-pulse rounded bg-muted/40" />
+        </div>
       </div>
       <div className="h-52 w-full animate-pulse rounded-lg bg-muted/30" />
       <div className="flex flex-wrap gap-3 border-t border-border/50 pt-3">
@@ -327,6 +426,7 @@ function SubscriptionTokenChartPlot({
   series,
   compactFormat,
   numberFormat,
+  percentFormat,
 }: {
   readonly columns: readonly ChartColumn[];
   readonly yTicks: readonly number[];
@@ -334,6 +434,7 @@ function SubscriptionTokenChartPlot({
   readonly series: readonly ModelSeries[];
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
+  readonly percentFormat: Intl.NumberFormat;
 }) {
   const hoveredBucketKey = useGet(hoveredSubscriptionTokenBucketKey$);
   const setHoveredBucketKey = useSet(setHoveredSubscriptionTokenBucketKey$);
@@ -423,6 +524,7 @@ function SubscriptionTokenChartPlot({
             series={series}
             compactFormat={compactFormat}
             numberFormat={numberFormat}
+            percentFormat={percentFormat}
           />
         </div>
       )}
@@ -435,11 +537,13 @@ function SubscriptionTokenChart({
   series,
   compactFormat,
   numberFormat,
+  percentFormat,
 }: {
   readonly buckets: readonly UsageSubscriptionTokenBucket[];
   readonly series: readonly ModelSeries[];
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
+  readonly percentFormat: Intl.NumberFormat;
 }) {
   const columns = buildChartColumns(buckets, series);
   const maxBucketTokens = columns.reduce((max, column) => {
@@ -465,6 +569,7 @@ function SubscriptionTokenChart({
           series={series}
           compactFormat={compactFormat}
           numberFormat={numberFormat}
+          percentFormat={percentFormat}
         />
       </div>
       <SubscriptionTokenChartXAxis buckets={buckets} />
@@ -476,10 +581,12 @@ function SubscriptionTokenModelList({
   series,
   compactFormat,
   numberFormat,
+  percentFormat,
 }: {
   readonly series: readonly ModelSeries[];
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
+  readonly percentFormat: Intl.NumberFormat;
 }) {
   const { t } = useTranslation();
   return (
@@ -488,6 +595,7 @@ function SubscriptionTokenModelList({
       data-testid="subscription-token-model-list"
     >
       {series.map(({ model, color }) => {
+        const cacheHitRate = computeCacheHitRate(model);
         return (
           <li
             key={model.modelKey}
@@ -503,18 +611,35 @@ function SubscriptionTokenModelList({
                 {model.label}
               </span>
             </span>
-            <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-              {t(
-                ($) => {
-                  return $.usage.subscriptionTokens.tokenCount;
-                },
-                {
-                  value: formatTokenCount(
-                    model.totalTokens,
-                    compactFormat,
-                    numberFormat,
-                  ),
-                },
+            <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-muted-foreground tabular-nums">
+              <span>
+                {t(
+                  ($) => {
+                    return $.usage.subscriptionTokens.tokenCount;
+                  },
+                  {
+                    value: formatTokenCount(
+                      model.totalTokens,
+                      compactFormat,
+                      numberFormat,
+                    ),
+                  },
+                )}
+              </span>
+              {cacheHitRate !== null && (
+                <>
+                  <span aria-hidden="true">{"·"}</span>
+                  <span>
+                    {t(
+                      ($) => {
+                        return $.usage.subscriptionTokens.cacheHitRateShort;
+                      },
+                      {
+                        rate: percentFormat.format(cacheHitRate),
+                      },
+                    )}
+                  </span>
+                </>
               )}
             </span>
           </li>
@@ -528,59 +653,98 @@ function SubscriptionTokenUsageHeader({
   data,
   compactFormat,
   numberFormat,
+  percentFormat,
 }: {
   readonly data: UsageSubscriptionTokensResponse;
   readonly compactFormat: Intl.NumberFormat;
   readonly numberFormat: Intl.NumberFormat;
+  readonly percentFormat: Intl.NumberFormat;
 }) {
   const { t } = useTranslation();
   const cacheTokens =
     data.totals.cacheReadTokens + data.totals.cacheWriteTokens;
+  const cacheHitRate = computeCacheHitRate(data.totals);
+  const totalInput = totalInputTokens(data.totals);
 
   return (
-    <div className="flex flex-col gap-1">
-      <p className="text-xs font-medium text-muted-foreground">
-        {t(($) => {
-          return $.usage.subscriptionTokens.title;
-        })}
-      </p>
-      <p className="flex items-baseline gap-1.5">
-        <span
-          className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
-          data-testid="subscription-token-total"
-        >
-          {formatTokenCount(
-            data.totals.totalTokens,
-            compactFormat,
-            numberFormat,
-          )}
-        </span>
-        <span className="text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-medium text-muted-foreground">
           {t(($) => {
-            return $.usage.subscriptionTokens.tokensUnit;
+            return $.usage.subscriptionTokens.title;
           })}
-        </span>
-      </p>
-      <p className="font-mono text-xs text-muted-foreground tabular-nums">
-        {t(
-          ($) => {
-            return $.usage.subscriptionTokens.breakdownShort;
-          },
-          {
-            input: formatTokenCount(
-              data.totals.inputTokens,
+        </p>
+        <p className="flex items-baseline gap-1.5">
+          <span
+            className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
+            data-testid="subscription-token-total"
+          >
+            {formatTokenCount(
+              data.totals.totalTokens,
               compactFormat,
               numberFormat,
-            ),
-            output: formatTokenCount(
-              data.totals.outputTokens,
-              compactFormat,
-              numberFormat,
-            ),
-            cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
-          },
-        )}
-      </p>
+            )}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {t(($) => {
+              return $.usage.subscriptionTokens.tokensUnit;
+            })}
+          </span>
+        </p>
+        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+          {t(
+            ($) => {
+              return $.usage.subscriptionTokens.breakdownShort;
+            },
+            {
+              input: formatTokenCount(
+                data.totals.inputTokens,
+                compactFormat,
+                numberFormat,
+              ),
+              output: formatTokenCount(
+                data.totals.outputTokens,
+                compactFormat,
+                numberFormat,
+              ),
+              cache: formatTokenCount(cacheTokens, compactFormat, numberFormat),
+            },
+          )}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1 sm:items-end sm:text-right">
+        <p className="text-xs font-medium text-muted-foreground">
+          {t(($) => {
+            return $.usage.subscriptionTokens.cacheHitRateTitle;
+          })}
+        </p>
+        <p
+          className="font-mono text-2xl font-semibold tracking-tight text-foreground tabular-nums"
+          data-testid="subscription-token-cache-hit-rate"
+        >
+          {formatCacheHitRate(cacheHitRate, percentFormat)}
+        </p>
+        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+          {t(
+            ($) => {
+              return $.usage.subscriptionTokens.cacheHitRateSummary;
+            },
+            {
+              cacheRead: formatTokenCount(
+                data.totals.cacheReadTokens,
+                compactFormat,
+                numberFormat,
+              ),
+              totalInput: formatTokenCount(
+                totalInput,
+                compactFormat,
+                numberFormat,
+              ),
+            },
+          )}
+        </p>
+      </div>
     </div>
   );
 }
@@ -595,6 +759,7 @@ function SubscriptionTokenUsageCard({
   const { t } = useTranslation();
   const compactFormat = useGet(compactNumberFormat$);
   const numberFormat = useGet(numberFormat$);
+  const percentFormat = useGet(percentFormat$);
 
   const series: readonly ModelSeries[] = data.models.map((model, index) => {
     return {
@@ -620,6 +785,7 @@ function SubscriptionTokenUsageCard({
         data={data}
         compactFormat={compactFormat}
         numberFormat={numberFormat}
+        percentFormat={percentFormat}
       />
       {series.length === 0 ? (
         <div
@@ -635,11 +801,13 @@ function SubscriptionTokenUsageCard({
             series={series}
             compactFormat={compactFormat}
             numberFormat={numberFormat}
+            percentFormat={percentFormat}
           />
           <SubscriptionTokenModelList
             series={series}
             compactFormat={compactFormat}
             numberFormat={numberFormat}
+            percentFormat={percentFormat}
           />
         </>
       )}
