@@ -35,7 +35,9 @@ test.each([
   const trigger = await findFastControl("button", "Connectors");
   click(trigger);
   const menu = await screen.findByRole("dialog", { name: "Connectors" });
-  click(await findFastControl("button", "Connect my computer", menu));
+  const connect = await findFastControl("button", "Connect my computer", menu);
+  connect.focus();
+  await userEvent.keyboard("{Enter}");
 
   const guide = await screen.findByRole("dialog", {
     name: "Install and sign in",
