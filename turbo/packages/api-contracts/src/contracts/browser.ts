@@ -73,12 +73,6 @@ export type BrowserSuspensionReason = zInfer<
 >;
 export type BrowserSession = zInfer<typeof browserSessionSchema>;
 
-export const browserCreateRequestSchema = object({
-  name: string().trim().min(1).max(64).default("browser"),
-}).strict();
-
-export type BrowserCreateRequest = zInfer<typeof browserCreateRequestSchema>;
-
 const browserThreadParamsSchema = object({
   threadId: uuid(),
 });
