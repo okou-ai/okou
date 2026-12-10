@@ -85,6 +85,7 @@ internal class ConnectorApiFixture(
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
     @Volatile var firewallWriteStatus: Int? = null
+    @Volatile var firewallWriteRetryAfterSeconds: Long? = null
     @Volatile var firewallWriteStatusForSlug: ((String) -> Int?)? = null
     @Volatile var firewallWriteGate: CountDownLatch? = null
     val firewallWriteStarted = CountDownLatch(1)
@@ -281,8 +282,9 @@ internal class ConnectorApiFixture(
                     if (
                         request.method == "PUT" && url.encodedPath == "/api/connector-permissions"
                     ) {
+                        val gate = firewallWriteGate
                         firewallWriteStarted.countDown()
-                        firewallWriteGate?.await()
+                        gate?.await()
                     }
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
@@ -485,7 +487,11 @@ internal class ConnectorApiFixture(
         if (payload != null) {
             firewallWrites += payload
             (firewallWriteStatusForSlug?.invoke(targetSlug) ?: firewallWriteStatus)?.let {
-                return rejected(it)
+                val response = rejected(it)
+                firewallWriteRetryAfterSeconds?.let { seconds ->
+                    response.setHeader("Retry-After", seconds)
+                }
+                return response
             }
         }
         return synchronized(firewallRules) {

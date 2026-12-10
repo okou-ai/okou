@@ -1004,6 +1004,11 @@ internal constructor(
                             authorized() &&
                                 mutableState.value.let { it.slug == slug && it.canEditPermissions }
                         },
+                        awaitRetired = {
+                            mutableState.first {
+                                !authorized() || it.slug != slug || !it.canEditPermissions
+                            }
+                        },
                     ) {
                         service.firewall.save(slug, plan)
                     }

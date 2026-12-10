@@ -310,4 +310,43 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             }
         }
     }
+
+    @Test
+    fun switchingServicesCancelsPendingRetryWaitImmediately() {
+        val rejected = CountDownLatch(1)
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            fixture.firewallWriteRetryAfterSeconds = 60
+            fixture.firewallWriteStatusForSlug = { slug ->
+                if (slug == CONNECTOR_CALENDAR) {
+                    rejected.countDown()
+                    429
+                } else null
+            }
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            model.savePermissions()
+            withContext(Dispatchers.IO) { assertTrue(rejected.await(10, TimeUnit.SECONDS)) }
+            model.select("slack")
+            model.showPermissions()
+            model.await {
+                it.slug == "slack" &&
+                    it.permissions.data != null &&
+                    it.permissionGrants.data != null
+            }
+            model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
+            model.savePermissions()
+            val saved = model.await {
+                it.slug == "slack" &&
+                    it.permissionSave == ConnectorPermissionSave.Idle &&
+                    it.permissionGrants.data?.get(CALENDAR_WRITE)?.policy ==
+                        ConnectorFirewallPolicy.Deny
+            }
+            assertEquals(
+                ConnectorFirewallPolicy.Deny,
+                saved.permissionGrants.data?.get(CALENDAR_WRITE)?.policy,
+            )
+            assertEquals(2, fixture.firewallWrites.size)
+        }
+    }
 }

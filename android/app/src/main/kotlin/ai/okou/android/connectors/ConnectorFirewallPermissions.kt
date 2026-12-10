@@ -59,13 +59,14 @@ internal class ConnectorPermissionCatalog(
         categories?.let { mapping ->
             val grouped = this.permissions.groupBy { mapping[it.name] }
             val ordered = displayOrder.distinct()
+            val orderedSet = ordered.toSet()
             buildList {
                 for (category in ordered) {
                     grouped[category]?.let { add(ConnectorFirewallGroup(category, it)) }
                 }
                 val other =
                     this@ConnectorPermissionCatalog.permissions.filter {
-                        mapping[it.name] !in ordered
+                        mapping[it.name] !in orderedSet
                     }
                 if (other.isNotEmpty()) add(ConnectorFirewallGroup(null, other))
             }
