@@ -376,7 +376,11 @@ function ForYouHeader({
           })}
         </p>
       </div>
-      <div className="flex min-w-0 items-center gap-2 sm:gap-5">
+      {/* The header's right padding ends this column on the card's right edge.
+          Capping it at the card width (44rem, plus the first step's 0.5rem
+          inset) lands its start on the card's left edge too, so a wide page
+          does not stretch the bar from the title to the middle of the cover. */}
+      <div className="flex w-full min-w-0 max-w-[44.5rem] items-center gap-2 justify-self-end sm:gap-5">
         {total !== undefined && steps > 0 && position >= 0 && (
           <ForYouProgress
             firstStep={firstStep}
