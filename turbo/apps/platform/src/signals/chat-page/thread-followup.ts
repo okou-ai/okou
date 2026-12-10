@@ -75,10 +75,13 @@ export function createThreadFollowupSignals(
         return null;
       }
       const data = chatThreadFollowupResponseSchema.parse(response.body);
-      if (data.status !== "available" || data.followup === null) {
-        return null;
+      if (data.status === "available" && data.followup !== null) {
+        return { eventId: userEventId, followups: [data.followup] };
       }
-      return { eventId: userEventId, followups: [data.followup] };
+      if (data.status === "unavailable") {
+        return { eventId: userEventId, followups: [] };
+      }
+      return null;
     },
   );
   return { key$, source$ };

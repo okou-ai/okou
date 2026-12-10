@@ -21,6 +21,7 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { captureRecommendedFollowupSelected } from "../../lib/posthog.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import type { ComposerChatThreadSuggestionResult } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
@@ -28,7 +29,10 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerMentionSuggestionMenu } from "./chat-thread-suggestion.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
-import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
+import {
+  reportRecommendedFollowupsShown,
+  useRecommendedFollowupSource,
+} from "./recommended-followup-source.ts";
 import {
   buildComposerSlashWorkflows,
   findWorkflowQueryMatches,
@@ -1087,21 +1091,37 @@ function useFollowupPlaceholder(
 ) {
   const { t } = useTranslation();
   const source = useRecommendedFollowupSource(composer.followup);
-  const followup = source?.followups[0]?.prompt ?? "";
+  const followupItem = source?.followups[0];
+  const followup = followupItem?.prompt ?? "";
   const hasInput = useGet(composer.editor.hasInput$);
   const insertText = useSet(composer.editor.insertText$);
   const editor = composer.editor.editor;
-  const acceptFollowup = () => {
+  const acceptFollowupWithMethod = (acceptMethod: "button" | "tab") => {
     if (
-      !followup ||
+      !followupItem ||
+      !source ||
       hasInput ||
       editor.view.composing ||
       workflowComposerHasContent(editor)
     ) {
       return false;
     }
-    insertText(followup);
+    if (composer.threadId) {
+      captureRecommendedFollowupSelected({
+        threadId: composer.threadId,
+        messageId: source.eventId,
+        layout: "followup-placeholder",
+        followupIndex: 0,
+        followupCount: source.followups.length,
+        followup: followupItem,
+        acceptMethod,
+      });
+    }
+    insertText(followupItem.prompt);
     return true;
+  };
+  const acceptFollowup = () => {
+    return acceptFollowupWithMethod("button");
   };
   const displayPlaceholder =
     followup ||
@@ -1111,17 +1131,35 @@ function useFollowupPlaceholder(
         })
       : "");
   const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;
+  const tabKey = tabEnabled ? (source?.eventId ?? "") : "";
   const placeholderRef = (element: HTMLDivElement | null) => {
+    if (!element) {
+      return;
+    }
+    if (
+      composer.threadId &&
+      source &&
+      !hasInput &&
+      !workflowComposerHasContent(editor)
+    ) {
+      reportRecommendedFollowupsShown(
+        element,
+        source,
+        composer.threadId,
+        "followup-placeholder",
+      );
+    }
     const props = editor.options.editorProps;
     const attributes = props.attributes;
     if (
-      !element ||
       typeof attributes !== "object" ||
       (attributes.placeholder === displayPlaceholder &&
-        Boolean(props.handleKeyDown) === tabEnabled)
+        Boolean(props.handleKeyDown) === tabEnabled &&
+        element.dataset.followupTabKey === tabKey)
     ) {
       return;
     }
+    element.dataset.followupTabKey = tabKey;
     editor.setOptions({
       editorProps: {
         ...props,
@@ -1137,7 +1175,7 @@ function useFollowupPlaceholder(
                 event.target === view.dom &&
                 !event.isComposing &&
                 event.keyCode !== 229 &&
-                acceptFollowup()
+                acceptFollowupWithMethod("tab")
               );
             }
           : undefined,
