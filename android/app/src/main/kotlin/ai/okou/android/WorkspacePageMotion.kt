@@ -242,7 +242,8 @@ internal fun <T : Any> WorkspacePageHost(
         )
     val targetKey = contentKey(target)
     val outgoing = frame.outgoing
-    val snapshots = rememberWorkspaceSnapshots(targetKey, outgoing?.let(contentKey))
+    val snapshots =
+        rememberWorkspaceSnapshots(targetKey, outgoing?.let(contentKey), enabled = enabled)
     Box(modifier.clipToBounds()) {
         val outgoingSnapshot = snapshots.outgoing
         if (outgoing != null && outgoingSnapshot != null) {
@@ -283,6 +284,7 @@ internal class WorkspacePageSnapshot(
         val width = scope.size.width.roundToInt()
         val height = scope.size.height.roundToInt()
         if (width <= 0 || height <= 0) {
+            release()
             scope.drawContent()
             return
         }
@@ -367,6 +369,13 @@ internal class WorkspacePageSnapshot(
     }
 }
 
+private data class WorkspaceSnapshotPlan(
+    val liveKey: Any?,
+    val live: WorkspacePageSnapshot?,
+    val outgoingKey: Any?,
+    val outgoing: WorkspacePageSnapshot?,
+)
+
 private class WorkspaceSnapshotState(
     private val graphicsContext: GraphicsContext,
 ) {
@@ -374,81 +383,78 @@ private class WorkspaceSnapshotState(
     private var live: WorkspacePageSnapshot? = null
     private var outgoingKey: Any? = null
     private var outgoing: WorkspacePageSnapshot? = null
-    private val pendingRelease = mutableListOf<WorkspacePageSnapshot>()
 
-    fun sync(
+    fun plan(
+        record: Boolean,
         targetKey: Any,
         expectedOutgoingKey: Any?,
-    ): Pair<WorkspacePageSnapshot, WorkspacePageSnapshot?> {
+    ): WorkspaceSnapshotPlan {
+        if (!record) return WorkspaceSnapshotPlan(null, null, null, null)
         val currentLive = live
         if (currentLive != null && liveKey == targetKey) {
-            if (expectedOutgoingKey == null || outgoingKey != expectedOutgoingKey) {
-                outgoing?.let { pendingRelease.add(it) }
-                outgoing = null
-                outgoingKey = null
+            val keptOutgoing = outgoing.takeIf {
+                expectedOutgoingKey != null && outgoingKey == expectedOutgoingKey
             }
-            return currentLive to outgoing
+            return WorkspaceSnapshotPlan(
+                liveKey = targetKey,
+                live = currentLive,
+                outgoingKey = if (keptOutgoing != null) outgoingKey else null,
+                outgoing = keptOutgoing,
+            )
         }
-        val previousLiveKey = liveKey
         val previousLive = live
-        val previousOutgoingKey = outgoingKey
         val previousOutgoing = outgoing
-        val nextOutgoing: WorkspacePageSnapshot?
         val nextOutgoingKey: Any?
+        val nextOutgoing: WorkspacePageSnapshot?
         if (
             expectedOutgoingKey != null &&
                 previousLive != null &&
-                previousLiveKey == expectedOutgoingKey &&
+                liveKey == expectedOutgoingKey &&
                 previousLive.hasContent
         ) {
+            nextOutgoingKey = liveKey
             nextOutgoing = previousLive
-            nextOutgoingKey = previousLiveKey
-            if (previousOutgoing != null && previousOutgoing !== previousLive) {
-                pendingRelease.add(previousOutgoing)
-            }
         } else if (
             expectedOutgoingKey != null &&
                 previousOutgoing != null &&
-                previousOutgoingKey == expectedOutgoingKey &&
+                outgoingKey == expectedOutgoingKey &&
                 previousOutgoing.hasContent
         ) {
+            nextOutgoingKey = outgoingKey
             nextOutgoing = previousOutgoing
-            nextOutgoingKey = previousOutgoingKey
-            if (previousLive != null) pendingRelease.add(previousLive)
         } else {
-            if (previousLive != null) pendingRelease.add(previousLive)
-            if (previousOutgoing != null) pendingRelease.add(previousOutgoing)
-            nextOutgoing = null
             nextOutgoingKey = null
+            nextOutgoing = null
         }
-        val nextLive = WorkspacePageSnapshot(graphicsContext)
-        liveKey = targetKey
-        live = nextLive
-        outgoingKey = nextOutgoingKey
-        outgoing = nextOutgoing
-        return nextLive to nextOutgoing
+        return WorkspaceSnapshotPlan(
+            liveKey = targetKey,
+            live = WorkspacePageSnapshot(graphicsContext),
+            outgoingKey = nextOutgoingKey,
+            outgoing = nextOutgoing,
+        )
     }
 
-    fun clear(): Pair<WorkspacePageSnapshot?, WorkspacePageSnapshot?> {
-        live?.let { pendingRelease.add(it) }
-        live = null
-        liveKey = null
-        outgoing?.let { pendingRelease.add(it) }
-        outgoing = null
-        outgoingKey = null
-        return null to null
-    }
-
-    fun drainReleases() {
-        if (pendingRelease.isEmpty()) return
-        for (snapshot in pendingRelease) {
-            snapshot.release()
+    fun commit(plan: WorkspaceSnapshotPlan) {
+        val oldLive = live
+        val oldOutgoing = outgoing
+        if (oldLive != null && oldLive !== plan.live && oldLive !== plan.outgoing) {
+            oldLive.release()
         }
-        pendingRelease.clear()
+        if (
+            oldOutgoing != null &&
+                oldOutgoing !== oldLive &&
+                oldOutgoing !== plan.live &&
+                oldOutgoing !== plan.outgoing
+        ) {
+            oldOutgoing.release()
+        }
+        liveKey = plan.liveKey
+        live = plan.live
+        outgoingKey = plan.outgoingKey
+        outgoing = plan.outgoing
     }
 
     fun releaseAll() {
-        drainReleases()
         live?.release()
         live = null
         liveKey = null
@@ -476,9 +482,12 @@ internal fun rememberWorkspaceSnapshots(
     val graphicsContext = LocalGraphicsContext.current
     val state = remember(graphicsContext) { WorkspaceSnapshotState(graphicsContext) }
     DisposableEffect(state) { onDispose { state.releaseAll() } }
-    val (live, outgoing) = if (record) state.sync(targetKey, outgoingKey) else state.clear()
-    SideEffect { state.drainReleases() }
-    return WorkspaceSnapshots(live, outgoing)
+    val plan =
+        remember(state, record, targetKey, outgoingKey) {
+            state.plan(record, targetKey, outgoingKey)
+        }
+    SideEffect { state.commit(plan) }
+    return WorkspaceSnapshots(plan.live, plan.outgoing)
 }
 
 @Composable
@@ -562,7 +571,11 @@ internal fun WorkspaceTransitionVisibilitySnapshotHost(
         }
     val inFlight = transition.isRunning || transition.currentState != transition.targetState
     val snapshots =
-        rememberWorkspaceSnapshots(targetVisible, if (inFlight && !targetVisible) true else null)
+        rememberWorkspaceSnapshots(
+            targetVisible,
+            if (inFlight && !targetVisible) true else null,
+            enabled = targetVisible || inFlight,
+        )
     val outgoingSnapshot = snapshots.outgoing
     if (!targetVisible && (!inFlight || outgoingSnapshot == null)) return
     val density = LocalDensity.current

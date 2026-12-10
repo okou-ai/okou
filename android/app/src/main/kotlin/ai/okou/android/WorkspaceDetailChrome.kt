@@ -211,7 +211,12 @@ internal fun WorkspaceTwoPaneLayout(
             direction = ::workspacePhoneDirection,
         )
     val outgoing = frame.outgoing
-    val snapshots = rememberWorkspaceSnapshots(target, outgoing, enabled = listWidth == null)
+    val snapshots =
+        rememberWorkspaceSnapshots(
+            target,
+            outgoing,
+            enabled = animateNavigation && listWidth == null,
+        )
     val recordPhoneSnapshot = snapshots.recordModifier
     Box(modifier.fillMaxSize().clipToBounds()) {
         val outgoingSnapshot = snapshots.outgoing

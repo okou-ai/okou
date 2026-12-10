@@ -69,6 +69,7 @@ internal class WorkspacePageMotionTest {
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val page = mutableStateOf(false)
+    private val hostEnabled = mutableStateOf(true)
     private val viewport = mutableStateOf(IntSize(400, 800))
     private val homeFocus = FocusRequester()
     private val backs = mutableListOf<Boolean>()
@@ -468,6 +469,38 @@ internal class WorkspacePageMotionTest {
         }
     }
 
+    @Test
+    fun disabledHostSkipsSnapshotsAndResumesAnimatingWhenEnabled() {
+        hostEnabled.value = false
+        render()
+        val center = checkNotNull(marker(detail = false)).center
+        compose.mainClock.autoAdvance = false
+        try {
+            navigate(toDetail = true)
+            compose.mainClock.advanceTimeByFrame()
+            assertNull(marker(detail = false))
+            assertEquals(Marker(center, 1f), marker(detail = true))
+
+            compose.runOnIdle { hostEnabled.value = true }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertEquals(Marker(center, 1f), marker(detail = true))
+
+            navigate(toDetail = false)
+            val exiting = markerInMotion(detail = true, center)
+            assertTrue(
+                "Expected pop to slide exiting detail right of $center, saw $exiting",
+                exiting.center > center,
+            )
+            compose.mainClock.advanceTimeBy(250)
+            assertEquals(Marker(center, 1f), marker(detail = false))
+            assertNull(marker(detail = true))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
@@ -483,6 +516,7 @@ internal class WorkspacePageMotionTest {
                             Modifier.size(320.dp, 240.dp)
                                 .background(Color.White)
                                 .testTag("motion viewport"),
+                        enabled = hostEnabled.value,
                         transition = { _, to ->
                             WorkspacePageTransition(
                                 if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,

@@ -1291,7 +1291,9 @@ internal fun OkouApp(
         cancelNotificationRouting()
         focus.clearFocus()
         keyboard?.hide()
-        if (triggerSource != null && workflowRoute.mode == WorkflowsMode.Chat) {
+        if (
+            (triggerSource != null || sourceRow != null) && workflowRoute.mode == WorkflowsMode.Chat
+        ) {
             replaceWorkflowReturns(
                 (workflowChatReturns + WorkflowChatReturn(workflowOrigin, workflowRoute)).takeLast(
                     16,
@@ -3222,7 +3224,6 @@ internal fun OkouApp(
         navigation.searchMessageAnchor.takeIf {
             artifactSource == null && navigation.target == target
         }
-    val displayedLinkPosition = linkPosition
     fun workspaceContent(): @Composable () -> Unit = {
         Column(Modifier.fillMaxSize()) {
             if (
@@ -4163,7 +4164,7 @@ internal fun OkouApp(
                                                     )
                                                 },
                                             findTarget = findVisit?.target,
-                                            linkPosition = displayedLinkPosition,
+                                            linkPosition = linkPosition,
                                             onLink = ::openMessageLink,
                                             onBrowserUnavailable = ::reportBrowserUnavailable,
                                             onCopyFeedback = {
