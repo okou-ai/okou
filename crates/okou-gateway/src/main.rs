@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use tokio_util::sync::CancellationToken;
 
 use okou_gateway::api::{
@@ -14,7 +14,7 @@ use okou_gateway::config::{
     GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, audit_log_path, config_path, home_dir,
     os_version_string, pipe_pids_dir,
 };
-use okou_gateway::pipe_host::{daemonize_before_runtime, run_pipe_host};
+use okou_gateway::pipe_host::{PipeHostMode, daemonize_before_runtime, run_pipe_host_with_mode};
 use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabilities};
 use okou_gateway::service::{
     InstallOptions, install_user_service, service_file_path, uninstall_user_service,
@@ -30,6 +30,21 @@ use okou_gateway::shell::raise_open_file_limit;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum PipeModeArg {
+    Forward,
+    Remote,
+}
+
+impl From<PipeModeArg> for PipeHostMode {
+    fn from(value: PipeModeArg) -> Self {
+        match value {
+            PipeModeArg::Forward => Self::Forward,
+            PipeModeArg::Remote => Self::Remote,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -66,6 +81,9 @@ enum Command {
     },
     /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
     PipeHost {
+        /// Pipe host service mode (`forward` for loopback TCP, `remote` for exec + rsync)
+        #[arg(long, value_enum, default_value_t = PipeModeArg::Forward)]
+        mode: PipeModeArg,
         /// Detach into a background session (`setsid`) before connecting
         #[arg(long)]
         daemonize: bool,
@@ -112,7 +130,10 @@ fn main() -> ExitCode {
     // For `pipe-host`, read the signed URL from stdin BEFORE daemonizing (which
     // redirects stdin to `/dev/null`) and BEFORE starting the Tokio runtime
     // (because `fork()` must run single-threaded).
-    let pipe_url_from_stdin = if let Command::PipeHost { daemonize, ref log } = cli.command {
+    let pipe_url_from_stdin = if let Command::PipeHost {
+        daemonize, ref log, ..
+    } = cli.command
+    {
         let url = match read_pipe_url_from_stdin() {
             Ok(url) => url,
             Err(err) => {
@@ -183,9 +204,9 @@ async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), Stri
             no_shell,
             allow_dir,
         } => run_foreground(api_url, name, no_shell, allow_dir).await,
-        Command::PipeHost { .. } => {
+        Command::PipeHost { mode, .. } => {
             let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
-            let reason = run_pipe_host(&url).await?;
+            let reason = run_pipe_host_with_mode(&url, mode.into()).await?;
             tracing::info!(%reason, "Pipe host exited");
             Ok(())
         }

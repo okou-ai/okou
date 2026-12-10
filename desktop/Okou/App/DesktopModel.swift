@@ -1,8 +1,14 @@
 import AppKit
 import ClerkKit
 import Combine
+import Darwin
 import IOKit.pwr_mgt
 import OkouCore
+
+enum WindowMode: Int, CaseIterable {
+  case status = 0
+  case logs = 1
+}
 
 struct DesktopConfiguration: Decodable {
   let platformUrl: URL
@@ -55,6 +61,10 @@ final class DesktopModel: ObservableObject {
   @Published var keepAwake = false
   @Published var floatingPreviewEnabled = true
   @Published var showDiagnostics = false
+  @Published var windowMode: WindowMode = .status
+  @Published var remoteActivityEntries: [CommandLogEntry] = []
+  private var remoteActivityWatcher: RemoteActivityWatcher?
+  private var remoteActivityRefreshTask: Task<Void, Never>?
   private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
   let preferences: Preferences
@@ -80,6 +90,11 @@ final class DesktopModel: ObservableObject {
       && signedIn && organization != nil && permissionsReady && !compatibility.required
   }
   var online: Bool { ["online", "connecting", "recovering", "stopping"].contains(runtime.status) }
+  var logEntries: [CommandLogEntry] {
+    CommandLogEntry.buildTimeline(
+      commands: runtime.commands,
+      remoteEntries: remoteActivityEntries)
+  }
   var statusLabel: String {
     [
       "offline": "Offline", "online": "Online", "connecting": "Starting...",
@@ -203,6 +218,7 @@ final class DesktopModel: ObservableObject {
   }
   func start() {
     applyKeepAwake()
+    refreshRemoteActivity()
     authTask = Task {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
@@ -224,6 +240,7 @@ final class DesktopModel: ObservableObject {
             try await Task.sleep(for: .seconds(5))
             if !runtime.busy && !busy { await refreshPermissions() }
             shellSessionCount = await executor.shells.count()
+            refreshRemoteActivity()
             ticks += 1
             if ticks % 6 == 0 { await sessionCoordinator.synchronize() }
           } catch { return }
@@ -429,6 +446,46 @@ final class DesktopModel: ObservableObject {
       didChange?()
     } catch { self.error = error.localizedDescription }
   }
+  func setWindowMode(_ mode: WindowMode) {
+    guard windowMode != mode else { return }
+    windowMode = mode
+    if mode == .logs { refreshRemoteActivity() }
+    didChange?()
+  }
+  func refreshRemoteActivity() {
+    if remoteActivityWatcher?.isWatching != true {
+      let watcher = RemoteActivityWatcher { [weak self] in
+        Task { @MainActor [weak self] in
+          self?.refreshRemoteActivity()
+        }
+      }
+      if watcher.isWatching {
+        remoteActivityWatcher = watcher
+      }
+    }
+    remoteActivityRefreshTask?.cancel()
+    remoteActivityRefreshTask = Task { [weak self] in
+      let entries = await Task.detached(priority: .utility) {
+        RemoteActivityReader.load()
+      }.value
+      guard let self, !Task.isCancelled else { return }
+      if self.remoteActivityEntries != entries {
+        self.remoteActivityEntries = entries
+      }
+    }
+  }
+  func stopRemoteProcess(pid: Int32) {
+    guard logEntries.contains(where: { $0.status == .running && $0.stoppablePID == pid }) else {
+      return
+    }
+    _ = Darwin.kill(pid, SIGTERM)
+    refreshRemoteActivity()
+  }
+  func revealLogFile(at path: String) {
+    let url = URL(fileURLWithPath: path)
+    guard FileManager.default.fileExists(atPath: url.path) else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+  }
   private func applyKeepAwake() {
     if awakeAssertion != 0 {
       IOPMAssertionRelease(awakeAssertion)
@@ -446,6 +503,9 @@ final class DesktopModel: ObservableObject {
     compatibilityTask?.cancel()
     authTask?.cancel()
     refreshTask?.cancel()
+    remoteActivityRefreshTask?.cancel()
+    remoteActivityWatcher?.stop()
+    remoteActivityWatcher = nil
     floatingPreview.stopAll()
     await host.stop()
     await sessionCoordinator.stop()

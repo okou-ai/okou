@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { connect, type Socket } from "node:net";
+import { appendPipeActivityRecord } from "./activity-log";
 import { isAllowedPipeRelayUrl } from "./client";
 import {
   PipeConnection,
@@ -10,7 +12,10 @@ import {
   PIPE_PROTOCOL_VERSION,
   type OpenRequest,
 } from "./frames";
+import { serveExecStream, serveRsyncStream } from "./remote-host";
 import { deliverTo, pumpToStream } from "./streams";
+
+export type PipeHostMode = "forward" | "remote";
 
 type Log = (message: string) => void;
 
@@ -95,38 +100,136 @@ export function serveOpenRequest(
   request: OpenRequest | null,
   log: Log,
   allowedPort?: number,
+  mode: PipeHostMode = "forward",
+  activityLogPath?: string,
+  onForwardReason?: (reason: string) => void,
 ): void {
   if (!request || request.v !== PIPE_PROTOCOL_VERSION) {
     stream.reset("Unsupported okou pipe request");
+    return;
+  }
+  if (mode === "remote") {
+    if (request.service === "exec") {
+      serveExecStream(connection, stream, log, activityLogPath);
+      return;
+    }
+    if (request.service === "rsync") {
+      serveRsyncStream(
+        connection,
+        stream,
+        request.args,
+        log,
+        activityLogPath,
+        request.reason,
+      );
+      return;
+    }
+    stream.reset("Unsupported remote service request");
+    return;
+  }
+  if (request.service !== undefined) {
+    stream.reset("Remote services require a remote-mode pipe host");
     return;
   }
   if (allowedPort !== undefined && request.port !== allowedPort) {
     stream.reset("Port not authorized by pipe grant");
     return;
   }
+  if (request.reason) {
+    onForwardReason?.(request.reason);
+  }
   startTcp(connection, stream, request.port, log);
+}
+
+export interface RunPipeHostOptions extends PipeConnectionOptions {
+  readonly mode?: PipeHostMode;
+  readonly activityLogPath?: string;
 }
 
 /** Serves one pipe as the host until either side closes it. */
 export async function runPipeHost(
   url: string,
   log: Log,
-  options: PipeConnectionOptions = {},
+  options: RunPipeHostOptions = {},
 ): Promise<string> {
   if (!isAllowedPipeRelayUrl(url)) {
     throw new Error(
       "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
     );
   }
+  const mode = options.mode ?? "forward";
   const allowedPort = parseAllowedPort(url);
   const connection = await PipeConnection.open(url, "host", {
     ...options,
     log,
   });
+  let forwardActivityId: string | null = null;
+  let forwardStartedAt = "";
+  let forwardReason: string | undefined;
+
   connection.onOpenRequest = (stream, request) => {
-    serveOpenRequest(connection, stream, request, log, allowedPort);
+    serveOpenRequest(
+      connection,
+      stream,
+      request,
+      log,
+      allowedPort,
+      mode,
+      options.activityLogPath,
+      (reason) => {
+        if (forwardReason || !forwardActivityId) return;
+        forwardReason = reason;
+        appendPipeActivityRecord(
+          {
+            id: forwardActivityId,
+            kind: "pipe",
+            status: "running",
+            reason,
+            host: "localhost",
+            port: allowedPort,
+            startedAt: forwardStartedAt,
+          },
+          options.activityLogPath,
+        );
+      },
+    );
   };
   await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
   log("paired");
-  return connection.waitForClose();
+
+  if (mode !== "forward") {
+    return connection.waitForClose();
+  }
+
+  forwardActivityId = randomUUID();
+  forwardStartedAt = new Date().toISOString();
+  appendPipeActivityRecord(
+    {
+      id: forwardActivityId,
+      kind: "pipe",
+      status: "running",
+      ...(forwardReason ? { reason: forwardReason } : {}),
+      host: "localhost",
+      port: allowedPort,
+      startedAt: forwardStartedAt,
+    },
+    options.activityLogPath,
+  );
+  try {
+    return await connection.waitForClose();
+  } finally {
+    appendPipeActivityRecord(
+      {
+        id: forwardActivityId,
+        kind: "pipe",
+        status: "succeeded",
+        ...(forwardReason ? { reason: forwardReason } : {}),
+        host: "localhost",
+        port: allowedPort,
+        startedAt: forwardStartedAt,
+        finishedAt: new Date().toISOString(),
+      },
+      options.activityLogPath,
+    );
+  }
 }

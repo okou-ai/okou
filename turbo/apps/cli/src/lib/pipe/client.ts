@@ -90,6 +90,7 @@ function forwardSocket(
   socket: Socket,
   remotePort: number,
   log: (message: string) => void,
+  reason?: string,
 ): void {
   socket.pause();
   let stream: PipeStream | null = null;
@@ -98,35 +99,41 @@ function forwardSocket(
     stream?.reset(error.message);
     socket.destroy();
   });
-  connection.openStream({ v: PIPE_PROTOCOL_VERSION, port: remotePort }).then(
-    (opened) => {
-      if (socket.destroyed) {
-        opened.reset("The local connection closed");
-        return;
-      }
-      stream = opened;
-      opened.handlers = {
-        onData: deliverTo(socket, opened),
-        onEnd: () => {
-          socket.end();
-        },
-        onReset: (message) => {
-          log(`connection reset: ${message}`);
+  connection
+    .openStream({
+      v: PIPE_PROTOCOL_VERSION,
+      port: remotePort,
+      ...(reason ? { reason } : {}),
+    })
+    .then(
+      (opened) => {
+        if (socket.destroyed) {
+          opened.reset("The local connection closed");
+          return;
+        }
+        stream = opened;
+        opened.handlers = {
+          onData: deliverTo(socket, opened),
+          onEnd: () => {
+            socket.end();
+          },
+          onReset: (message) => {
+            log(`connection reset: ${message}`);
+            socket.destroy();
+          },
+        };
+        socket.resume();
+        void pumpToStream(socket, opened).catch(() => {
           socket.destroy();
-        },
-      };
-      socket.resume();
-      void pumpToStream(socket, opened).catch(() => {
+        });
+      },
+      (error: unknown) => {
+        log(
+          `could not open remote port ${remotePort}: ${error instanceof Error ? error.message : String(error)}`,
+        );
         socket.destroy();
-      });
-    },
-    (error: unknown) => {
-      log(
-        `could not open remote port ${remotePort}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      socket.destroy();
-    },
-  );
+      },
+    );
 }
 
 /** Listens on a sandbox loopback port and forwards each connection. */
@@ -135,11 +142,12 @@ export async function serveForward(
   localPort: number,
   remotePort: number,
   log: (message: string) => void,
+  reason?: string,
 ): Promise<Server> {
   // Half-close is forwarded as END, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {
-    forwardSocket(connection, socket, remotePort, log);
+    forwardSocket(connection, socket, remotePort, log, reason);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

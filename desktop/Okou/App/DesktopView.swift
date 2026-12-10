@@ -10,6 +10,11 @@ struct DesktopView: View {
   static let titlebarExtension: CGFloat = 4
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
+  @State private var selectedLogId: String?
+  @State private var hoveredLogId: String?
+  @State private var copiedLogId: String?
+  @State private var expandedCommandLogId: String?
+  @State private var copiedCommandLogId: String?
   var body: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
@@ -25,13 +30,20 @@ struct DesktopView: View {
             ProgressView().controlSize(.small)
             Text("Preparing").font(.system(size: 18, weight: .semibold))
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.ready && model.windowMode == .logs {
+          VStack(spacing: 0) {
+            logsView
+            footerBar.padding(.horizontal, 20)
+              .background(Color(red: 1, green: 0.996, blue: 0.992))
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
           GeometryReader { geometry in
             ScrollView {
               VStack(spacing: 16) {
                 if model.ready {
                   hero.frame(
-                    height: model.developerToolsEnabled ? 370 : max(628, geometry.size.height - 20))
+                    height: model.developerToolsEnabled ? 370 : max(460, geometry.size.height - 20))
                 } else {
                   accountCard
                   permissionCard
@@ -50,7 +62,6 @@ struct DesktopView: View {
                 if model.developerToolsAvailable && model.developerToolsEnabled {
                   shellPanel
                   runtimePanel
-                  commandPanel
                 }
               }
               .padding(.horizontal, 20).padding(.top, 20)
@@ -229,27 +240,397 @@ struct DesktopView: View {
             model.busy || model.runtime.status == "disabled")
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
-      HStack {
-        if !model.online {
-          Circle().fill(model.permissionsReady ? Color.green : brand).frame(width: 7, height: 7)
-        }
-        Text(model.email + (model.organization.map { " · " + $0 } ?? "")).font(.system(size: 12))
-          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686)).lineLimit(1)
-        Spacer()
-        Menu {
-          if model.online {
-            Button("Stop", role: .destructive) { model.goOffline() }
-          } else {
-            Button("Switch workspace") { model.switchWorkspace() }
-            Button("Sign out", role: .destructive) { model.signOut() }
-          }
-        } label: {
-          Image(systemName: "ellipsis").frame(width: 26, height: 26)
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.busy)
-      }.frame(height: 52).overlay(alignment: .top) {
-        Rectangle().fill(foreground.opacity(0.08)).frame(height: 1)
+      footerBar
+    }
+  }
+  private var footerBar: some View {
+    HStack {
+      if !model.online {
+        Circle().fill(model.permissionsReady ? Color.green : brand).frame(width: 7, height: 7)
       }
+      Text(model.email + (model.organization.map { " · " + $0 } ?? "")).font(.system(size: 12))
+        .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686)).lineLimit(1)
+      Spacer()
+      Menu {
+        if model.online {
+          Button("Stop", role: .destructive) { model.goOffline() }
+        } else {
+          Button("Switch workspace") { model.switchWorkspace() }
+          Button("Sign out", role: .destructive) { model.signOut() }
+        }
+      } label: {
+        Image(systemName: "ellipsis").frame(width: 26, height: 26)
+      }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.busy)
+    }.frame(height: 52).overlay(alignment: .top) {
+      Rectangle().fill(foreground.opacity(0.08)).frame(height: 1 / displayScale)
+    }
+  }
+  private var logsView: some View {
+    let entries = model.logEntries
+    let selectedEntry = entries.first { $0.id == selectedLogId } ?? entries.first
+    return Group {
+      if entries.isEmpty {
+        VStack(spacing: 10) {
+          Image(systemName: "text.alignleft")
+            .font(.system(size: 26))
+            .foregroundStyle(muted.opacity(0.6))
+          Text("No commands yet")
+            .font(.system(size: 15, weight: .medium))
+          Text("Commands Okou runs on this Mac appear here.")
+            .font(.system(size: 12.5))
+            .foregroundStyle(muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        HStack(spacing: 0) {
+          ScrollView {
+            LazyVStack(spacing: 2) {
+              ForEach(entries) { entry in
+                logRow(entry, selected: entry.id == selectedEntry?.id)
+              }
+            }
+            .padding(8)
+          }
+          .frame(width: 300)
+          .background(Color(red: 0.980, green: 0.976, blue: 0.969))
+
+          Rectangle()
+            .fill(foreground.opacity(0.085))
+            .frame(width: 1 / displayScale)
+
+          if let selectedEntry {
+            logDetail(selectedEntry)
+          }
+        }
+        .background(.white)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+  private func logRow(_ entry: CommandLogEntry, selected: Bool) -> some View {
+    Button {
+      selectedLogId = entry.id
+      copiedLogId = nil
+      copiedCommandLogId = nil
+      if expandedCommandLogId != entry.id {
+        expandedCommandLogId = nil
+      }
+    } label: {
+      HStack(spacing: 9) {
+        logStatusIndicator(entry.status)
+        Text(entry.compactTitle)
+          .font(
+            .system(
+              size: entry.isMonospaceTitle ? 12 : 13, weight: .medium,
+              design: entry.isMonospaceTitle ? .monospaced : .default)
+          )
+          .foregroundStyle(foreground)
+          .lineLimit(1)
+          .truncationMode(.tail)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Text(entry.startedAt.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
+          .font(.system(size: 11.5))
+          .monospacedDigit()
+          .foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 9)
+      .contentShape(Rectangle())
+      .background(
+        selected
+          ? brand.opacity(0.13)
+          : hoveredLogId == entry.id ? foreground.opacity(0.045) : .clear,
+        in: RoundedRectangle(cornerRadius: 8))
+    }
+    .buttonStyle(.plain)
+    .onHover { hoveredLogId = $0 ? entry.id : nil }
+  }
+  private func logStatusIndicator(_ status: CommandLogEntry.Status) -> some View {
+    ZStack {
+      switch status {
+      case .running:
+        ProgressView().controlSize(.mini).scaleEffect(0.65)
+      case .succeeded:
+        Circle().fill(Color.green).frame(width: 7, height: 7)
+      case .failed:
+        Circle().fill(Color(red: 0.863, green: 0.149, blue: 0.149)).frame(width: 7, height: 7)
+      }
+    }
+    .frame(width: 11, height: 11)
+  }
+  private func logDetail(_ entry: CommandLogEntry) -> some View {
+    VStack(spacing: 0) {
+      HStack(alignment: .top, spacing: 14) {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(entry.compactTitle)
+            .font(
+              .system(
+                size: entry.isMonospaceTitle ? 13 : 14, weight: .semibold,
+                design: entry.isMonospaceTitle ? .monospaced : .default)
+            )
+            .textSelection(.enabled)
+            .lineLimit(2)
+            .truncationMode(.tail)
+          HStack(spacing: 6) {
+            Text(statusText(for: entry.status))
+              .fontWeight(.medium)
+              .foregroundStyle(statusColor(for: entry.status))
+            Text("·")
+            Text(entry.startedAt.formatted(date: .omitted, time: .standard))
+              .monospacedDigit()
+            if let duration = entry.durationText() {
+              Text("·")
+              Text(duration).monospacedDigit()
+            }
+            if let cwd = entry.workingDirectory {
+              Text("·")
+              Text(cwd)
+                .font(.system(size: 11.5, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+          }
+          .font(.system(size: 12))
+          .foregroundStyle(muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        HStack(spacing: 6) {
+          if entry.status == .running, let pid = entry.stoppablePID {
+            Button("Stop") { model.stopRemoteProcess(pid: pid) }
+              .buttonStyle(LogActionButtonStyle(destructive: true))
+          }
+          Button(copiedLogId == entry.id ? "Copied" : "Copy") {
+            copyLogEntry(entry)
+          }
+          .buttonStyle(LogActionButtonStyle(destructive: false))
+        }
+      }
+      .padding(.horizontal, 20)
+      .padding(.vertical, 15)
+      .overlay(alignment: .bottom) {
+        Rectangle().fill(foreground.opacity(0.085)).frame(height: 1 / displayScale)
+      }
+
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          if entry.shouldShowCommandSection, let commandText = entry.displayCommand {
+            commandDisclosureCard(entry, commandText: commandText)
+          }
+          switch entry.content {
+          case .output(let text, let errorText, let truncatedPath):
+            logOutputBlock(text: text, errorText: errorText, running: entry.status == .running)
+            if let truncatedPath {
+              HStack {
+                Text("Output truncated")
+                  .font(.system(size: 12))
+                  .foregroundStyle(muted)
+                Spacer()
+                Button("Reveal in Finder") {
+                  model.revealLogFile(at: truncatedPath)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
+              }
+              .padding(.horizontal, 12)
+              .padding(.vertical, 9)
+              .background(
+                Color(red: 0.980, green: 0.976, blue: 0.969),
+                in: RoundedRectangle(cornerRadius: 8)
+              )
+              .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                  .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
+              }
+            }
+          case .details(let rows):
+            VStack(spacing: 0) {
+              ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 {
+                  Rectangle().fill(foreground.opacity(0.085)).frame(height: 1 / displayScale)
+                }
+                HStack(spacing: 12) {
+                  Text(row.label)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(row.value.isEmpty ? foreground : muted)
+                    .textSelection(.enabled)
+                  Spacer()
+                  if !row.value.isEmpty {
+                    Text(row.value)
+                      .font(.system(size: 12, design: .monospaced))
+                      .foregroundStyle(foreground)
+                      .textSelection(.enabled)
+                  }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+              }
+            }
+            .background(.white, in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+              RoundedRectangle(cornerRadius: 9)
+                .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
+            }
+          }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+  private func commandDisclosureCard(_ entry: CommandLogEntry, commandText: String) -> some View {
+    let canExpand = entry.canExpandCommand
+    let isExpanded = canExpand && expandedCommandLogId == entry.id
+    let lineCount = entry.commandLineCount
+    let label = lineCount > 1 ? "Command · \(lineCount) lines" : "Command"
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 10) {
+        if canExpand {
+          Button {
+            expandedCommandLogId = isExpanded ? nil : entry.id
+          } label: {
+            HStack(spacing: 6) {
+              Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(muted)
+                .frame(width: 10)
+              Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(muted)
+            }
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        } else {
+          Text(label)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(muted)
+        }
+        Spacer()
+        Button(copiedCommandLogId == entry.id ? "Copied" : "Copy command") {
+          copyCommandText(entry, commandText: commandText)
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(muted)
+        if canExpand {
+          Button(isExpanded ? "Collapse" : "Expand") {
+            expandedCommandLogId = isExpanded ? nil : entry.id
+          }
+          .buttonStyle(.plain)
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(Color(red: 0.706, green: 0.412, blue: 0))
+        }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+
+      Rectangle()
+        .fill(foreground.opacity(0.085))
+        .frame(height: 1 / displayScale)
+
+      if isExpanded {
+        let previewHeight = min(220, max(64, CGFloat(max(lineCount, 3)) * 18 + 24))
+        ScrollView {
+          Text(commandText)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(foreground)
+            .lineSpacing(3)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+        .frame(height: previewHeight)
+        .background(.white)
+      } else {
+        Text(commandText)
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(foreground)
+          .lineSpacing(3)
+          .lineLimit(2)
+          .truncationMode(.tail)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 10)
+          .background(.white)
+      }
+    }
+    .background(
+      Color(red: 0.980, green: 0.976, blue: 0.969),
+      in: RoundedRectangle(cornerRadius: 8)
+    )
+    .clipShape(RoundedRectangle(cornerRadius: 8))
+    .overlay {
+      RoundedRectangle(cornerRadius: 8)
+        .stroke(foreground.opacity(0.085), lineWidth: 1 / displayScale)
+    }
+  }
+  private func copyCommandText(_ entry: CommandLogEntry, commandText: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(commandText, forType: .string)
+    copiedCommandLogId = entry.id
+    let entryId = entry.id
+    Task { @MainActor in
+      try? await Task.sleep(for: .seconds(1.2))
+      if copiedCommandLogId == entryId { copiedCommandLogId = nil }
+    }
+  }
+  private func logOutputBlock(text: String, errorText: String?, running: Bool) -> some View {
+    let hasStdout = !text.isEmpty
+    let hasStderr = !(errorText ?? "").isEmpty
+    return VStack(alignment: .leading, spacing: 8) {
+      if !hasStdout && !hasStderr {
+        Text(running ? "Waiting for output..." : "No output")
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(Color(red: 0.549, green: 0.522, blue: 0.490))
+      } else {
+        if hasStdout {
+          Text(text)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(Color(red: 0.929, green: 0.918, blue: 0.902))
+            .lineSpacing(3)
+        }
+        if let errorText, hasStderr {
+          Text(errorText)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(Color(red: 0.988, green: 0.647, blue: 0.647))
+            .lineSpacing(3)
+        }
+      }
+    }
+    .textSelection(.enabled)
+    .frame(maxWidth: .infinity, minHeight: 160, alignment: .topLeading)
+    .padding(16)
+    .background(
+      Color(red: 0.110, green: 0.102, blue: 0.094),
+      in: RoundedRectangle(cornerRadius: 10))
+  }
+  private func statusText(for status: CommandLogEntry.Status) -> String {
+    switch status {
+    case .running: return "Running"
+    case .succeeded: return "Succeeded"
+    case .failed: return "Failed"
+    }
+  }
+  private func statusColor(for status: CommandLogEntry.Status) -> Color {
+    switch status {
+    case .running: return Color(red: 0.706, green: 0.412, blue: 0)
+    case .succeeded: return Color(red: 0.114, green: 0.478, blue: 0.212)
+    case .failed: return Color(red: 0.863, green: 0.149, blue: 0.149)
+    }
+  }
+  private func copyLogEntry(_ entry: CommandLogEntry) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(entry.copyableText, forType: .string)
+    copiedLogId = entry.id
+    let entryId = entry.id
+    Task { @MainActor in
+      try? await Task.sleep(for: .seconds(1.2))
+      if copiedLogId == entryId { copiedLogId = nil }
     }
   }
   private var shellPanel: some View {
@@ -298,45 +679,6 @@ struct DesktopView: View {
     }
     .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(
       Color(red: 0.973, green: 0.980, blue: 0.988), in: RoundedRectangle(cornerRadius: 7))
-  }
-  private var commandPanel: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Label("Command Log", systemImage: "list.bullet.rectangle").fontWeight(.semibold)
-      if model.runtime.commands.isEmpty {
-        Text("No commands yet.").foregroundStyle(muted).font(.system(size: 13))
-      }
-      ForEach(model.runtime.commands) { command in
-        DisclosureGroup {
-          VStack(alignment: .leading, spacing: 8) {
-            Text("Payload").fontWeight(.semibold)
-            Text(command.payload.formatted).font(.system(size: 12, design: .monospaced))
-              .textSelection(.enabled)
-            if let response = command.response {
-              Text("Result").fontWeight(.semibold)
-              Text(response.formatted).font(.system(size: 12, design: .monospaced)).textSelection(
-                .enabled)
-              if let screenshot = response["result"]["screenshot"].string,
-                let data = Data(
-                  base64Encoded: String(screenshot.split(separator: ",", maxSplits: 1).last ?? "")),
-                let image = NSImage(data: data)
-              {
-                Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 250)
-              }
-            }
-          }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-        } label: {
-          HStack {
-            Text(command.kind).fontWeight(.semibold)
-            Text(command.payload["app"].string ?? "").foregroundStyle(muted)
-            Spacer()
-            Text(command.status.capitalized).foregroundStyle(
-              command.status == "failed" ? .red : .green)
-            Text(command.startedAt.formatted(date: .omitted, time: .standard)).foregroundStyle(
-              muted)
-          }.font(.system(size: 12))
-        }
-      }
-    }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
   }
   private var diagnostics: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -549,6 +891,37 @@ private struct BrandButtonStyle: ButtonStyle {
     )
     .foregroundStyle(foreground).background(
       configuration.isPressed ? brand.opacity(0.8) : brand, in: RoundedRectangle(cornerRadius: 7))
+  }
+}
+private struct LogActionButtonStyle: ButtonStyle {
+  let destructive: Bool
+  @Environment(\.displayScale) private var displayScale
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 12, weight: .medium))
+      .padding(.horizontal, 11)
+      .frame(height: 26)
+      .foregroundStyle(
+        destructive ? Color(red: 0.863, green: 0.149, blue: 0.149) : Color(red: 0.361, green: 0.341, blue: 0.314)
+      )
+      .background(
+        destructive
+          ? (configuration.isPressed
+            ? Color(red: 0.996, green: 0.886, blue: 0.886)
+            : Color(red: 0.996, green: 0.949, blue: 0.949))
+          : (configuration.isPressed
+            ? foreground.opacity(0.06)
+            : .white),
+        in: RoundedRectangle(cornerRadius: 6)
+      )
+      .overlay {
+        RoundedRectangle(cornerRadius: 6).stroke(
+          destructive
+            ? Color(red: 0.863, green: 0.149, blue: 0.149).opacity(0.25)
+            : foreground.opacity(0.14),
+          lineWidth: 1 / displayScale)
+      }
   }
 }
 private struct GoOnlineButtonStyle: ButtonStyle {

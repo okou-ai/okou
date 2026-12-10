@@ -106,14 +106,57 @@ export function decodeUint32(payload: Uint8Array): number | null {
   ).getUint32(0, false);
 }
 
-/** Opens a stream to a TCP port on the other end's loopback interface. */
+/** Optional remote-service target multiplexed over an `okou pipe` stream. */
+export type PipeServiceKind = "exec" | "rsync";
+
+/** Opens a stream to a loopback TCP port or remote service on the host. */
 export interface OpenRequest {
   readonly v: number;
   readonly port: number;
+  readonly service?: PipeServiceKind;
+  readonly args?: readonly string[];
+  readonly reason?: string;
 }
 
 export function encodeOpenRequest(request: OpenRequest): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(request));
+}
+
+const MAX_OPEN_ARGS = 64;
+const MAX_OPEN_ARG_BYTES = 4096;
+const MAX_OPEN_REASON_BYTES = 512;
+
+function parseOptionalOpenArgs(
+  raw: unknown,
+): { readonly ok: true; readonly value?: string[] } | { readonly ok: false } {
+  if (raw === undefined) return { ok: true };
+  if (
+    !Array.isArray(raw) ||
+    raw.length > MAX_OPEN_ARGS ||
+    !raw.every((item) => {
+      return (
+        typeof item === "string" &&
+        Buffer.byteLength(item, "utf8") <= MAX_OPEN_ARG_BYTES
+      );
+    })
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, value: raw };
+}
+
+function parseOptionalOpenReason(
+  raw: unknown,
+): { readonly ok: true; readonly value?: string } | { readonly ok: false } {
+  if (raw === undefined) return { ok: true };
+  if (
+    typeof raw !== "string" ||
+    Buffer.byteLength(raw, "utf8") > MAX_OPEN_REASON_BYTES
+  ) {
+    return { ok: false };
+  }
+  const trimmed = raw.trim();
+  return { ok: true, value: trimmed.length > 0 ? trimmed : undefined };
 }
 
 export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
@@ -134,7 +177,24 @@ export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   ) {
     return null;
   }
-  return { v: record.v, port: record.port };
+  let service: PipeServiceKind | undefined;
+  if (record.service !== undefined) {
+    if (record.service !== "exec" && record.service !== "rsync") {
+      return null;
+    }
+    service = record.service;
+  }
+  const parsedArgs = parseOptionalOpenArgs(record.args);
+  if (!parsedArgs.ok) return null;
+  const parsedReason = parseOptionalOpenReason(record.reason);
+  if (!parsedReason.ok) return null;
+  return {
+    v: record.v,
+    port: record.port,
+    ...(service !== undefined ? { service } : {}),
+    ...(parsedArgs.value !== undefined ? { args: parsedArgs.value } : {}),
+    ...(parsedReason.value !== undefined ? { reason: parsedReason.value } : {}),
+  };
 }
 
 export function encodeReset(message: string): Uint8Array {

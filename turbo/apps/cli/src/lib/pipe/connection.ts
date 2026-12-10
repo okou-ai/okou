@@ -40,7 +40,23 @@ export class PipeStream {
   private localEnded = false;
   private remoteEnded = false;
   private closedState = false;
-  handlers: PipeStreamHandlers | null = null;
+  private _handlers: PipeStreamHandlers | null = null;
+  private pendingInbound: Frame[] = [];
+
+  get handlers(): PipeStreamHandlers | null {
+    return this._handlers;
+  }
+
+  set handlers(value: PipeStreamHandlers | null) {
+    this._handlers = value;
+    if (value && this.pendingInbound.length > 0) {
+      const queued = this.pendingInbound.splice(0);
+      for (const frame of queued) {
+        if (this.closedState) break;
+        this.dispatchInbound(frame);
+      }
+    }
+  }
 
   constructor(
     readonly id: number,
@@ -110,9 +126,6 @@ export class PipeStream {
   receive(frame: Frame): void {
     if (this.closedState) return;
     switch (frame.type) {
-      case FRAME.DATA:
-        this.handlers?.onData(frame.payload);
-        return;
       case FRAME.WINDOW: {
         const increment = decodeUint32(frame.payload);
         if (!increment) return;
@@ -120,17 +133,32 @@ export class PipeStream {
         for (const resolve of this.creditWaiters.splice(0)) resolve();
         return;
       }
-      case FRAME.END:
-        if (this.remoteEnded) return;
-        this.remoteEnded = true;
-        this.handlers?.onEnd();
-        this.finishIfDone();
-        return;
       case FRAME.RST:
         this.close(decodeReset(frame.payload), true);
         return;
+      case FRAME.DATA:
+      case FRAME.END:
+        if (!this._handlers) {
+          this.pendingInbound.push(frame);
+          return;
+        }
+        this.dispatchInbound(frame);
+        return;
       default:
         this.reset(`Unknown frame type ${frame.type}`);
+    }
+  }
+
+  private dispatchInbound(frame: Frame): void {
+    if (frame.type === FRAME.DATA) {
+      this._handlers?.onData(frame.payload);
+      return;
+    }
+    if (frame.type === FRAME.END) {
+      if (this.remoteEnded) return;
+      this.remoteEnded = true;
+      this._handlers?.onEnd();
+      this.finishIfDone();
     }
   }
 
