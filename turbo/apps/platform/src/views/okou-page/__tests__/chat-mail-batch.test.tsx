@@ -243,6 +243,66 @@ test("A batch card counts sent and unsent members from the batch read before any
   expect(mailbox.sends).toStrictEqual([]);
 });
 
+test.each([1, 6])(
+  "A %i-email chat card prioritizes a bounce and shows it on the affected row",
+  async (count) => {
+    const ids = Array.from({ length: count }, (_, index) => {
+      return batchMailId(index + 1);
+    });
+    const mailbox = installBatchMailApi(
+      context,
+      ids.map((id, index) => {
+        return [
+          id,
+          batchGmailDraft(index + 1, {
+            status: index < 4 ? "sent" : "draft",
+            bounces: [],
+          }),
+        ] as const;
+      }),
+    );
+    installCapabilityChat({
+      events: completedConversation(
+        batchMailUrl(context, ids, "Delivery review"),
+      ),
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await readyChat();
+    const card = await screen.findByTestId("mail-draft-batch-card-shell");
+    await within(card).findByText(count === 1 ? "Sent" : "2 drafts");
+    expect(mailbox.reads).toStrictEqual([]);
+
+    const first = ids[0]!;
+    mailbox.drafts.set(first, {
+      ...mailbox.drafts.get(first)!,
+      bounces: [
+        {
+          recipient: "reviewer@example.com",
+          reason: "address_not_found",
+          bouncedAt: MAIL_BATCH_TIMESTAMP,
+        },
+      ],
+    });
+    context.mocks.ably.triggerOnChannel(
+      `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
+      `mailDraftChanged:${first}`,
+    );
+
+    await within(card).findByText("Bounced");
+    const panel = await openBatch(card);
+    await findBatchStatus(panel, first, "Bounced");
+    if (count > 1) {
+      await findBatchStatus(panel, ids[1]!, "Sent");
+    }
+    expect(mailbox.sends).toStrictEqual([]);
+  },
+);
+
 test("The chat card uses a fresher batch status when a message was sent after its detail read", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);

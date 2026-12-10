@@ -438,7 +438,12 @@ function MailDraftBatchEmailStatus({
   let tone: BatchStatusTone;
   let busy = false;
   let queuedBadge = false;
-  if (sent) {
+  if (draft?.bounces?.length) {
+    label = t(($) => {
+      return $.chat.mail.status.bounced;
+    });
+    tone = "bounced";
+  } else if (sent) {
     label = t(($) => {
       return $.chat.mail.status.sent;
     });

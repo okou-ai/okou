@@ -80,11 +80,20 @@ function useBatchCardBadge(
   drafts: number,
   queued: number,
   sent: number,
+  bounced: boolean,
 ): {
   readonly badge: string | null;
-  readonly badgeStatus: "sent" | "queued" | "draft";
+  readonly badgeStatus: "bounced" | "sent" | "queued" | "draft";
 } {
   const { t } = useTranslation();
+  if (bounced) {
+    return {
+      badge: t(($) => {
+        return $.chat.mail.status.bounced;
+      }),
+      badgeStatus: "bounced",
+    };
+  }
   if (sent === count) {
     return {
       badge: t(($) => {
@@ -144,10 +153,14 @@ function useBatchCardLabels(
   });
   const title = resolved?.title ?? preview?.title ?? reviewLabel;
   const count = resolved?.mailDraftIds.length ?? preview?.count;
-  const drafts = preview?.drafts ?? 0;
-  const queued = preview?.queued ?? 0;
-  const sent = preview?.sent ?? 0;
-  const { badge, badgeStatus } = useBatchCardBadge(count, drafts, queued, sent);
+  const { drafts = 0, queued = 0, sent = 0, bounced = false } = preview ?? {};
+  const { badge, badgeStatus } = useBatchCardBadge(
+    count,
+    drafts,
+    queued,
+    sent,
+    bounced,
+  );
   const description = [
     count !== undefined &&
       t(
