@@ -333,6 +333,18 @@ if ! git merge-base --is-ancestor "$agent_contraction_commit" "$TARGET_COMMIT"; 
   fail "Rollback target predates the Agent storage contraction: ${agent_contraction_commit}."
 fi
 
+# #54975 stopped all production reads and writes of agent_run_callbacks, and
+# migration 1731 drops the table along with its remaining run-history-deletion
+# cleanup reference. Earlier APIs still name agent_run_callbacks in SQL.
+agent_run_callbacks_contraction_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- turbo/packages/db/src/migrations/1731_drop_agent_run_callbacks.sql | sed -n '1p')
+if [[ ! "$agent_run_callbacks_contraction_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged agent_run_callbacks contraction on main."
+fi
+if ! git merge-base --is-ancestor "$agent_run_callbacks_contraction_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the agent_run_callbacks table removal: ${agent_run_callbacks_contraction_commit}."
+fi
+
 # Identity uniqueness outlives the activating API. Earlier writers cannot replace
 # a duplicate authorization after its indexes exist. Keep the separately deployed
 # preparation eligible by resolving its merged main history, not activation.
